@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::Actor,
-    error::AppResult,
+    error::{AppError, AppResult},
     models::AuditEntry,
     services::{access, Page},
 };
@@ -493,10 +493,103 @@ pub async fn for_entities(
     Ok(redact(entries))
 }
 
+/// Whose entries the *Recent activity* feed shows (dashboard, desktop Home
+/// tab). The filter only narrows what [`recent`] returns: visibility and
+/// redaction stay the same.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct ActivityFilter {
+    /// Leave out the reader's own entries.
+    pub exclude_self: bool,
+    /// When not empty: only the entries of these users.
+    pub include: Vec<Uuid>,
+    /// Never the entries of these users.
+    pub exclude: Vec<Uuid>,
+}
+
+impl ActivityFilter {
+    /// The most people one list (include or exclude) may name.
+    pub const MAX_PEOPLE: usize = 50;
+
+    /// The feed of a reader as it was before the filter: everyone.
+    pub fn everyone() -> ActivityFilter {
+        ActivityFilter::default()
+    }
+
+    /// The filter of a request (`exclude_self`, `include=`, `exclude=` as in
+    /// [`Self::parse_ids`]).
+    pub fn from_params(
+        exclude_self: bool,
+        include: Option<&str>,
+        exclude: Option<&str>,
+    ) -> AppResult<ActivityFilter> {
+        Ok(ActivityFilter {
+            exclude_self,
+            include: Self::parse_ids("include", include)?,
+            exclude: Self::parse_ids("exclude", exclude)?,
+        })
+    }
+
+    /// Reads the comma-separated user ids of `include=` / `exclude=` (blank
+    /// parts are skipped); a malformed id or a list longer than
+    /// [`Self::MAX_PEOPLE`] is a user error.
+    pub fn parse_ids(field: &str, value: Option<&str>) -> AppResult<Vec<Uuid>> {
+        let mut ids = Vec::new();
+        for part in value.unwrap_or("").split(',').map(str::trim) {
+            if part.is_empty() {
+                continue;
+            }
+            let id = Uuid::parse_str(part).map_err(|_| {
+                AppError::BadRequest(format!("{field}: '{part}' is not a user id."))
+            })?;
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        if ids.len() > Self::MAX_PEOPLE {
+            return Err(AppError::BadRequest(format!(
+                "{field}: at most {} people.",
+                Self::MAX_PEOPLE
+            )));
+        }
+        Ok(ids)
+    }
+}
+
+/// Whether the reader's own entries are hidden from their *Recent activity*
+/// by default: for administrators and the managers of a project group, who
+/// want to see what the others did. Everybody else sees everyone, as before.
+pub async fn hides_own_activity_by_default(pool: &PgPool, actor: &Actor) -> AppResult<bool> {
+    if actor.is_admin() {
+        return Ok(true);
+    }
+    if !actor.can_edit() {
+        // managers are CAD editors (`projects::can_manage`)
+        return Ok(false);
+    }
+    Ok(!crate::services::projects::managed_memberships(pool, actor)
+        .await?
+        .is_empty())
+}
+
+/// The reader's default feed filter (see [`hides_own_activity_by_default`]).
+pub async fn default_activity_filter(pool: &PgPool, actor: &Actor) -> AppResult<ActivityFilter> {
+    Ok(ActivityFilter {
+        exclude_self: hides_own_activity_by_default(pool, actor).await?,
+        ..ActivityFilter::default()
+    })
+}
+
 /// Most recent activity the actor may see: entries about items, revisions,
 /// changes, requests and groups it may read; user, webhook and assistant
-/// entries only for admins (and the user's own).
-pub async fn recent(pool: &PgPool, actor: &Actor, limit: i64) -> AppResult<Vec<AuditEntry>> {
+/// entries only for admins (and the user's own). `filter` narrows whose
+/// entries (system entries without a user stay unless `include` names
+/// people); [`ActivityFilter::everyone`] = all of them.
+pub async fn recent(
+    pool: &PgPool,
+    actor: &Actor,
+    limit: i64,
+    filter: &ActivityFilter,
+) -> AppResult<Vec<AuditEntry>> {
     let entries = sqlx::query_as::<_, AuditEntry>(&format!(
         "SELECT {cols}
          FROM audit_log a
@@ -504,6 +597,9 @@ pub async fn recent(pool: &PgPool, actor: &Actor, limit: i64) -> AppResult<Vec<A
          LEFT JOIN items si ON si.id = CASE a.entity_type WHEN 'item' THEN a.entity_id
                                                           WHEN 'revision' THEN sr.item_id END
          WHERE {visible}
+           AND (NOT $5 OR a.user_id IS DISTINCT FROM $4)
+           AND (cardinality($6::uuid[]) = 0 OR a.user_id = ANY($6))
+           AND (a.user_id IS NULL OR a.user_id <> ALL($7::uuid[]))
          ORDER BY a.at DESC, a.id DESC LIMIT $1",
         cols = columns(2, 4),
         visible = visible_clause(2, 3, 4),
@@ -512,6 +608,9 @@ pub async fn recent(pool: &PgPool, actor: &Actor, limit: i64) -> AppResult<Vec<A
     .bind(&actor.hidden_projects)
     .bind(actor.is_admin())
     .bind(actor.id)
+    .bind(filter.exclude_self)
+    .bind(&filter.include)
+    .bind(&filter.exclude)
     .fetch_all(pool)
     .await?;
     Ok(redact(entries))

@@ -17,6 +17,7 @@ pub const TEMPLATES: &[(&str, &str)] = embed![
     "login.html",
     "error.html",
     "dashboard.html",
+    "activity_feed.html",
     "explorer.html",
     "items/list.html",
     "items/new.html",
@@ -737,6 +738,39 @@ mod tests {
             html.contains("Requests assigned to me") && html.contains("due 2026-12-01"),
             "change requests on the dashboard"
         );
+        // Recent activity: the filter on the heading's line, the rows in the feed
+        assert!(html.contains("data-default-exclude-self=\"false\""));
+        assert!(!html.contains("data-activity-self checked"));
+        assert!(html.contains("aria-controls=\"activity-people-list\""));
+        let manager = render(
+            &env,
+            "dashboard.html",
+            with_common(json!({
+                "stats": { "items": 0, "revisions_in_work": 0, "revisions_in_review": 0, "revisions_released": 0,
+                           "open_changes": 0, "files": 0, "stored_bytes": 0 },
+                "checkouts": [], "reviews": [], "my_changes": [], "activity": [], "impact_groups": [],
+                "assigned_requests": [], "my_requests": [], "activity_filtered": true,
+                "activity_filter": { "exclude_self": true, "default_exclude_self": true },
+            })),
+        );
+        assert!(manager.contains("data-default-exclude-self=\"true\""));
+        assert!(manager.contains("data-activity-self checked"));
+        assert!(manager.contains("No activity of the people in the filter"));
+        let feed = render(
+            &env,
+            "activity_feed.html",
+            json!({ "activity": [audit_entry()], "activity_filtered": true }),
+        );
+        assert!(
+            feed.contains("<table>") && !feed.contains("<html"),
+            "{feed}"
+        );
+        let feed = render(
+            &env,
+            "activity_feed.html",
+            json!({ "activity": [], "activity_filtered": false }),
+        );
+        assert!(feed.contains("No activity yet.") && !feed.contains("people in the filter"));
         assert!(html.contains("Saved &lt;ok&gt;"), "flash is escaped");
         assert!(html.contains("2 KiB"));
         assert!(

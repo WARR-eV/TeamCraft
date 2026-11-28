@@ -138,9 +138,14 @@ async fn none_hides_the_group_from_administrators_but_not_the_management() {
 
     // the audit log does not show the administrator what happened to the item
     let admin = app.actor("root").await;
-    let recent = teamcraft::services::audit::recent(&app.pool, &admin, 200)
-        .await
-        .unwrap();
+    let recent = teamcraft::services::audit::recent(
+        &app.pool,
+        &admin,
+        200,
+        &teamcraft::services::audit::ActivityFilter::everyone(),
+    )
+    .await
+    .unwrap();
     assert!(
         recent.iter().all(|e| !e.summary.contains(&item)),
         "an entry about the hidden item reached the administrator"

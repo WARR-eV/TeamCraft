@@ -432,8 +432,10 @@
   try {
     dayFmt = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "UTC" });
   } catch (e) { dayFmt = null; }
-  if (fmt) {
-    document.querySelectorAll("time[datetime]").forEach(function (el) {
+  // also for rows swapped in later (the dashboard's activity filter)
+  function localTimes(root) {
+    if (!fmt) return;
+    root.querySelectorAll("time[datetime]").forEach(function (el) {
       var d = new Date(el.getAttribute("datetime"));
       if (el.hasAttribute("data-day")) {
         if (dayFmt && !isNaN(d.getTime())) el.textContent = dayFmt.format(d);
@@ -445,6 +447,210 @@
       }
     });
   }
+  localTimes(document);
+
+  // Recent activity on the dashboard: whose entries, on the heading's line.
+  // "Only others" hides the reader's own entries (on by default for
+  // administrators and group managers, data-default-exclude-self); people
+  // added with the search become chips – checked = only the checked people,
+  // unchecked = never this person, × = forget them. The choice is remembered
+  // per user in localStorage and the rows come from /dashboard/activity.
+  // Without JavaScript the server's default stays and the line is hidden.
+  document.querySelectorAll("[data-activity-filter]").forEach(function (box) {
+    var card = box.closest(".card");
+    var feed = card && card.querySelector("[data-activity-feed]");
+    var self = box.querySelector("[data-activity-self]");
+    var chips = box.querySelector("[data-activity-people]");
+    var input = box.querySelector("[data-activity-search]");
+    var list = document.getElementById(input ? input.getAttribute("aria-controls") || "" : "");
+    if (!feed || !self || !chips || !input || !list) return;
+    var key = "tc.activity-filter." + (box.getAttribute("data-user") || "");
+    var defaultSelf = box.getAttribute("data-default-exclude-self") === "true";
+    var MAX_PEOPLE = 50;
+    var state = { excludeSelf: defaultSelf, people: [] };
+    try {
+      var saved = JSON.parse(window.localStorage.getItem(key) || "null");
+      if (saved && typeof saved === "object") {
+        if (typeof saved.excludeSelf === "boolean") state.excludeSelf = saved.excludeSelf;
+        if (Array.isArray(saved.people)) {
+          state.people = saved.people.filter(function (p) {
+            return p && typeof p.id === "string" && /^[0-9a-f-]{36}$/i.test(p.id) && typeof p.name === "string";
+          }).slice(0, MAX_PEOPLE).map(function (p) { return { id: p.id, name: p.name, on: p.on !== false }; });
+        }
+      }
+    } catch (e) { /* storage blocked or garbled: the default */ }
+    var request = null;
+
+    function save() {
+      try {
+        if (state.excludeSelf === defaultSelf && !state.people.length) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, JSON.stringify(state));
+      } catch (e) { /* storage blocked */ }
+    }
+    function ids(on) {
+      return state.people.filter(function (p) { return p.on === on; }).map(function (p) { return p.id; }).join(",");
+    }
+    function reload() {
+      if (request) request.abort();
+      request = new AbortController();
+      var url = "/dashboard/activity?exclude_self=" + (state.excludeSelf ? "true" : "false") +
+        "&include=" + encodeURIComponent(ids(true)) + "&exclude=" + encodeURIComponent(ids(false));
+      feed.setAttribute("aria-busy", "true");
+      fetch(url, { credentials: "same-origin", headers: { Accept: "text/html" }, signal: request.signal })
+        .then(function (response) {
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          return response.text();
+        }).then(function (html) {
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          feed.replaceChildren.apply(feed, Array.prototype.slice.call(doc.body.childNodes));
+          localTimes(feed);
+        }).catch(function (err) {
+          if (err && err.name === "AbortError") return;
+        }).then(function () { feed.removeAttribute("aria-busy"); });
+    }
+    function changed() { save(); drawChips(); reload(); }
+    function drawChips() {
+      chips.replaceChildren();
+      state.people.forEach(function (p) {
+        var chip = document.createElement("span");
+        chip.className = "activity-chip" + (p.on ? "" : " off");
+        var label = document.createElement("label");
+        label.title = p.on ? "Shown – uncheck to hide " + p.name : "Hidden – check to show only the checked people";
+        var check = document.createElement("input");
+        check.type = "checkbox";
+        check.checked = p.on;
+        check.addEventListener("change", function () { p.on = check.checked; changed(); });
+        label.appendChild(check);
+        var name = document.createElement("span");
+        name.className = "activity-chip-name";
+        name.textContent = p.name;
+        label.appendChild(name);
+        chip.appendChild(label);
+        var remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "activity-chip-remove";
+        remove.setAttribute("aria-label", "Remove " + p.name + " from the filter");
+        remove.textContent = "×";
+        remove.addEventListener("click", function () {
+          state.people = state.people.filter(function (q) { return q.id !== p.id; });
+          changed();
+          input.focus();
+        });
+        chip.appendChild(remove);
+        chips.appendChild(chip);
+      });
+    }
+
+    // the people search: like the component picker, a listbox under the field
+    var timer = null, lookupRequest = null, rows = [], active = -1, lastQuery = null;
+    function close() {
+      list.classList.add("hidden");
+      list.replaceChildren();
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      rows = []; active = -1;
+    }
+    function highlight(index) {
+      rows.forEach(function (row, i) { row.el.setAttribute("aria-selected", i === index ? "true" : "false"); });
+      active = index;
+      if (index >= 0 && rows[index]) input.setAttribute("aria-activedescendant", rows[index].el.id);
+      else input.removeAttribute("aria-activedescendant");
+    }
+    function choose(index) {
+      var row = rows[index];
+      if (!row) return;
+      var person = row.person;
+      var known = state.people.filter(function (p) { return p.id === person.id; })[0];
+      if (known) known.on = true;
+      else if (state.people.length < MAX_PEOPLE) state.people.push({ id: person.id, name: person.display_name || person.username, on: true });
+      input.value = "";
+      lastQuery = null;
+      close();
+      changed();
+    }
+    function render(people) {
+      list.replaceChildren();
+      rows = []; active = -1;
+      if (!people.length) {
+        var empty = document.createElement("li");
+        empty.className = "picker-empty";
+        empty.setAttribute("role", "presentation");
+        empty.textContent = "Nobody matches.";
+        list.appendChild(empty);
+      }
+      people.forEach(function (person, i) {
+        var li = document.createElement("li");
+        li.id = list.id + "-" + i;
+        li.className = "picker-option";
+        li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", "false");
+        var name = document.createElement("span");
+        name.textContent = person.display_name;
+        li.appendChild(name);
+        var login = document.createElement("span");
+        login.className = "small muted mono";
+        login.textContent = person.username + (person.active ? "" : " · deactivated");
+        li.appendChild(login);
+        li.addEventListener("mousedown", function (event) { event.preventDefault(); choose(i); });
+        list.appendChild(li);
+        rows.push({ el: li, person: person });
+      });
+      list.classList.remove("hidden");
+      input.setAttribute("aria-expanded", "true");
+    }
+    function lookup() {
+      var q = input.value.trim();
+      if (q === lastQuery) return;
+      lastQuery = q;
+      if (lookupRequest) lookupRequest.abort();
+      if (!q) { close(); return; }
+      lookupRequest = new AbortController();
+      fetch("/users/suggest?q=" + encodeURIComponent(q), {
+        credentials: "same-origin", headers: { Accept: "application/json" }, signal: lookupRequest.signal
+      }).then(function (response) {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      }).then(function (body) {
+        if (input.value.trim() !== q || document.activeElement !== input) return;
+        render(body.people || []);
+      }).catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        close();
+      });
+    }
+    input.addEventListener("input", function () {
+      clearTimeout(timer);
+      timer = setTimeout(lookup, 200);
+    });
+    input.addEventListener("keydown", function (event) {
+      var open = !list.classList.contains("hidden") && rows.length > 0;
+      if (event.key === "ArrowDown") {
+        if (!open) { lastQuery = null; lookup(); return; }
+        event.preventDefault();
+        highlight(active < rows.length - 1 ? active + 1 : 0);
+      } else if (event.key === "ArrowUp" && open) {
+        event.preventDefault();
+        highlight(active > 0 ? active - 1 : rows.length - 1);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        if (open) choose(active >= 0 ? active : 0);
+      } else if (event.key === "Escape" && !list.classList.contains("hidden")) {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
+    });
+    input.addEventListener("blur", function () {
+      setTimeout(function () { clearTimeout(timer); close(); }, 100);
+    });
+
+    self.checked = state.excludeSelf;
+    self.addEventListener("change", function () { state.excludeSelf = self.checked; changed(); });
+    drawChips();
+    box.classList.remove("hidden");
+    // the page came with the default; a remembered choice reloads the rows
+    if (state.excludeSelf !== defaultSelf || state.people.length) reload();
+  });
 
   // "Back" links: <a href="/" data-back> go back in history when possible.
   document.querySelectorAll("[data-back]").forEach(function (link) {

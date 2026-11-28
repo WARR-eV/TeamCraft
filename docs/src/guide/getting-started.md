@@ -90,6 +90,19 @@ needs the CAD editor role and that an administrator of the server grants it –
 so the missing buttons are not a mystery. These texts come from the message
 catalogs and follow the browser's language (English, German).
 
+**Recent activity** (dashboard, bottom card) lists the newest entries of the
+audit trail you may see. On the line of its heading you choose whose:
+*Only others* hides your own entries – ticked by default for administrators
+and for the managers of a project group, who mostly want to see what the
+team did; everybody else sees everyone by default. *Person…* searches people
+by username or display name and adds them as small chips: a **ticked** chip
+means *only the ticked people*, an **unticked** (struck-through) chip means
+*never this person*, × removes the chip. Everything stays on that one line
+(the chips scroll sideways when there are many). The choice is remembered in
+your browser, per account; with nothing changed from the default nothing is
+stored. Entries that name something you may not see stay hidden or redacted
+whatever the filter.
+
 **Appearance:** TeamCraft follows the light or dark appearance of your
 operating system. The menu under your name (top right) and *Account →
 Appearance* switch between *System*, *Light* and *Dark*; choose *Dark* to keep

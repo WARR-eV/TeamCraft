@@ -200,8 +200,25 @@
   <li><a href="/vault"><strong>{{ stats.files }}</strong> files, {{ stats.stored_bytes|filesize }}</a></li>
 </ul>
 
-<section class="card">
-  <div class="card-head"><h2>Recent activity</h2></div>
-  {{ m.history(activity) }}
+<section class="card" id="recent-activity">
+  {#- One line: the heading, then whose entries – Only others,
+      the picked people (checked = only them, unchecked = never them) and the
+      search to add someone. app.js shows it, remembers the choice per user in
+      localStorage and reloads the rows from /dashboard/activity. -#}
+  <div class="card-head activity-head">
+    <h2>Recent activity</h2>
+    <div class="activity-filter hidden" role="group" aria-label="Whose activity" data-activity-filter
+         data-user="{{ me.id }}" data-default-exclude-self="{{ 'true' if activity_filter is defined and activity_filter.default_exclude_self else 'false' }}">
+      <label class="check small" title="Hide your own entries"><input type="checkbox" data-activity-self{% if activity_filter is defined and activity_filter.exclude_self %} checked{% endif %}> Only others</label>
+      <span class="activity-people" data-activity-people></span>
+      <span class="picker activity-search">
+        <input type="search" class="small" placeholder="Person…" aria-label="Add a person to the activity filter"
+          autocomplete="off" maxlength="64" data-activity-search
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="activity-people-list">
+        <ul class="picker-list hidden" id="activity-people-list" role="listbox" aria-label="Matching people"></ul>
+      </span>
+    </div>
+  </div>
+  <div class="activity-feed" data-activity-feed aria-live="polite">{% include "activity_feed.html" %}</div>
 </section>
 {% endblock %}
