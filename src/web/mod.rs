@@ -85,6 +85,9 @@ pub fn router(state: &AppState) -> Router<AppState> {
 
     Router::new()
         .route("/", get(dashboard::show))
+        // the activity filter on the dashboard (static/app.js)
+        .route("/dashboard/activity", get(dashboard::activity))
+        .route("/users/suggest", get(dashboard::people_suggest))
         .route("/checkouts/checkin-all", post(dashboard::checkin_all))
         .route("/vault", get(explorer::show))
         .route("/assistant", get(assistant::show).post(assistant::ask))

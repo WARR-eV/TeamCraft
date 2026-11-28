@@ -1641,3 +1641,31 @@ pre.json { max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wr
   padding: 6px 12px 8px 16px; border-top: 1px solid var(--border); }
 .impact-group > form.impact-resolve .hint { margin: 0; }
 ul.impact-rows details.impact-menu > summary { height: var(--ctl-h-xs); min-width: 24px; }
+
+/* Recent activity on the dashboard: the heading, "Only others", the picked
+   people and the people search on one line (static/app.js). Nothing wraps:
+   the chips scroll sideways, names end in an ellipsis, the search shrinks. */
+.activity-head { flex-wrap: nowrap; }
+.activity-head h2 { flex: 0 0 auto; white-space: nowrap; }
+.activity-filter { display: flex; align-items: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+.activity-filter label.check { flex: 0 0 auto; gap: 4px; }
+.activity-people { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.activity-people:empty { display: none; }
+.activity-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 2px 0 6px;
+  font-size: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; }
+.activity-chip label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.activity-chip-name { max-width: 10rem; overflow: hidden; text-overflow: ellipsis; }
+.activity-chip.off .activity-chip-name { color: var(--text-dim); text-decoration: line-through; }
+button.activity-chip-remove { height: 18px; min-width: 18px; padding: 0; border: none; border-radius: 9px; background: transparent;
+  color: var(--text-muted); font-size: 14px; line-height: 1; box-shadow: none; }
+button.activity-chip-remove:hover { color: var(--text); background: var(--surface-hover); }
+.activity-search { flex: 0 1 9rem; min-width: 5rem; }
+.activity-search input[type=search] { width: 100%; height: var(--ctl-h-sm); font-size: 12px; }
+.activity-search .picker-list { left: auto; right: 0; min-width: 16rem; }
+/* the rows touch the panel edges like a table directly in the card */
+.card > .activity-feed { margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); }
+.card > .activity-feed > .empty { margin: 0; padding: 0 var(--space-4) var(--space-4); }
+.activity-feed > .table-wrap thead tr th { border-top: 1px solid var(--border); border-radius: 0; }
+.activity-feed > .table-wrap tbody tr:last-child > td:first-child { border-bottom-left-radius: var(--radius); }
+.activity-feed > .table-wrap tbody tr:last-child > td:last-child { border-bottom-right-radius: var(--radius); }
+.activity-feed[aria-busy="true"] { opacity: 0.6; }

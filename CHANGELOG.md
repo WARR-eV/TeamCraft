@@ -15,6 +15,17 @@ see the notices in the README.
 
 ### Added
 
+- Dashboard, *Recent activity*: **whose activity** on the heading's line.
+  *Only others* hides your own entries – on by default for administrators
+  and group managers, off for everybody else (unchanged). A people search
+  adds chips: ticked = only the ticked people, unticked = never this
+  person. One line, nothing wraps; the choice is kept per account in the
+  browser (`localStorage`). The filter runs on the server
+  (`audit::ActivityFilter`), visibility and redaction stay as they were.
+  New web routes `/dashboard/activity` (the rows as a fragment) and
+  `/users/suggest?q=` (people picker); `GET /api/v1/activity` takes
+  `exclude_self=`, `include=` and `exclude=` (comma-separated user ids), its
+  default stays *everyone*.
 - Desktop, *New on this computer*: **supplier downloads** (#564). A STEP,
   IGES, Parasolid, ACIS or JT file goes with the native part saved from it –
   one item for both – also one folder apart or with a download time stamp in
@@ -25,7 +36,6 @@ see the notices in the README.
   and checked in again, after a confirmation that says which item and why);
   so is a new part saved from a download that is an item already.
   `desktop/src/companions.rs`.
-
 - Desktop worklist, *Local changes*: **Discard my changes** (#559) – a small
   ↶ beside a modified file (and *Discard changes* for the ticked rows) puts
   back the server version the file was copied from. A byte-identical copy in

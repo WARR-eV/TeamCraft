@@ -690,6 +690,57 @@ pub async fn find_by_username(pool: &PgPool, username: &str) -> AppResult<Option
     .await?)
 }
 
+/// A person found by [`suggest`]: what a picker shows, nothing more (no
+/// e-mail, no role).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, sqlx::FromRow)]
+pub struct PersonSuggestion {
+    pub id: Uuid,
+    pub username: String,
+    pub display_name: String,
+    pub active: bool,
+}
+
+/// At most this many people per [`suggest`] answer.
+pub const SUGGEST_MAX: i64 = 10;
+
+/// People whose username or display name contains `query` (ignoring case,
+/// 1–64 characters) – the people picker of the *Recent activity* filter.
+/// Every signed-in user may look up the active users (their names are on
+/// every history row anyway); administrators also find deactivated ones,
+/// whose old entries still show. Exact and prefix matches come first.
+pub async fn suggest(
+    pool: &PgPool,
+    actor: &Actor,
+    query: &str,
+) -> AppResult<Vec<PersonSuggestion>> {
+    let query: String = query.trim().chars().take(64).collect();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let escaped = query
+        .to_lowercase()
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    Ok(sqlx::query_as::<_, PersonSuggestion>(
+        "SELECT id, username, display_name, active FROM users
+         WHERE (active OR $2)
+           AND (lower(username) LIKE '%' || $1 || '%' ESCAPE '\\'
+                OR lower(display_name) LIKE '%' || $1 || '%' ESCAPE '\\')
+         ORDER BY (lower(username) = $3 OR lower(display_name) = $3) DESC,
+                  (lower(username) LIKE $1 || '%' ESCAPE '\\'
+                   OR lower(display_name) LIKE $1 || '%' ESCAPE '\\') DESC,
+                  active DESC, display_name, username
+         LIMIT $4",
+    )
+    .bind(&escaped)
+    .bind(actor.is_admin())
+    .bind(query.to_lowercase())
+    .bind(SUGGEST_MAX)
+    .fetch_all(pool)
+    .await?)
+}
+
 /// Active users that may be asked to review a change.
 pub async fn reviewer_candidates(pool: &PgPool) -> AppResult<Vec<User>> {
     Ok(sqlx::query_as::<_, User>(&format!(

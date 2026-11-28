@@ -1,0 +1,8 @@
+{#- The rows of *Recent activity* on the dashboard: rendered with the page and
+    again by GET /dashboard/activity when the filter changes (static/app.js). -#}
+{% import "macros.html" as m %}
+{% if activity_filtered is defined and activity_filtered and not activity %}
+<p class="empty">No activity of the people in the filter – change it in the heading line.</p>
+{% else %}
+{{ m.history(activity) }}
+{% endif %}
