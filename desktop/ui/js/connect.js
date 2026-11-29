@@ -2,7 +2,7 @@
 // TeamCraft Desktop – Connect and sign in.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, call, errorText, invoke, state, toast } from "./core.js";
+import { $, call, clear, errorText, h, invoke, state, toast } from "./core.js";
 import { enterShell } from "./shell.js";
 
 // ======================================================================
@@ -50,6 +50,29 @@ export function checkServerUrl(url, warning) {
   invoke("server_url_insecure", { url: url }).then(function (insecure) {
     if (mine === warning.checkSeq) warning.classList.toggle("hidden", !insecure);
   }, function () { if (mine === warning.checkSeq) warning.classList.add("hidden"); });
+}
+
+/** The version of the connected server, small below the app's own in the
+ *  rail (#554): which server runs is one look away too. `GET /api/v1` needs
+ *  no sign-in; a server that does not answer shows nothing. Kept for problem
+ *  reports as well (report.js). */
+export function showServerVersion() {
+  var server = state.session.server_url;
+  var el = $("rail-server-version");
+  return call("server_version").then(function (v) {
+    if (server !== state.session.server_url) return; // the user switched meanwhile
+    state.serverVersion = v || null;
+    if (!el) return;
+    clear(el);
+    el.classList.toggle("hidden", !v);
+    el.title = v ? "TeamCraft server " + v + " – " + server : "";
+    if (v) {
+      el.appendChild(h("span.rail-version-label", { text: "Server" }));
+      el.appendChild(document.createTextNode(v));
+    }
+  }, function () {
+    if (el) el.classList.add("hidden");
+  });
 }
 
 /** A server of another version (`server_notice`): a warning, never an error,

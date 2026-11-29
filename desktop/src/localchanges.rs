@@ -14,8 +14,8 @@
 //!    budget (or without a known base hash) is *unknown*: compared first by
 //!    the server pass, but never listed as modified on the local pass alone.
 //!    An unchanged file is never read.
-//! 2. A **server pass** ([`scan`]): the Workspace status of one revision
-//!    after the other (`workspace::status_with` without side effects – the
+//! 2. A **server pass** ([`scan`]): the Workspace status of the revisions,
+//!    [`SERVER_CONCURRENCY`] at a time (`workspace::status_with` without side effects – the
 //!    comparison of the Workspace tab, but no read-only flags, renames or
 //!    state writes), at most [`MAX_REVISIONS`] – revisions with a local change
 //!    first, then my check-outs, then a window over the rest that moves on
@@ -51,6 +51,8 @@ use crate::{
 
 /// Revisions the server pass compares at most per scan.
 pub const MAX_REVISIONS: usize = 100;
+/// Revisions the server pass compares at the same time (#555).
+pub const SERVER_CONCURRENCY: usize = 6;
 /// Bytes the local pass hashes at most per scan (files with the same size
 /// but a new modification time); beyond it a file is *unknown* until the
 /// server pass compares it.
@@ -485,22 +487,56 @@ pub async fn scan(api: &Api, root: &Path) -> Result<LocalChangesScan, ApiError> 
             )
         })
         .collect();
+    let jobs: Vec<(RevKey, Option<String>, String, String)> = chosen
+        .iter()
+        .filter_map(|key| {
+            names.get(key).map(|(project, item, code)| {
+                (key.clone(), project.clone(), item.clone(), code.clone())
+            })
+        })
+        .collect();
     let mut server = HashMap::new();
     let mut errors = HashMap::new();
-    for key in &chosen {
-        let Some((project, item, code)) = names.get(key) else {
-            continue;
-        };
-        // compares only: no read-only flags, renames or state writes
-        match workspace::status_with(api, root, project.as_deref(), item, code, false).await {
-            Ok(status) => {
-                server.insert(key.clone(), ServerRevision::from(&status));
+    // [`SERVER_CONCURRENCY`] revisions at a time (#555): one after the other,
+    // 100 revisions were 200 round trips in a row
+    for batch in jobs.chunks(SERVER_CONCURRENCY) {
+        let mut running = Vec::with_capacity(batch.len());
+        for (key, project, item, code) in batch.iter().cloned() {
+            let api = api.clone();
+            let root = root.to_path_buf();
+            running.push((
+                key,
+                tokio::spawn(async move {
+                    // compares only: no read-only flags, renames or state writes
+                    workspace::status_with(&api, &root, project.as_deref(), &item, &code, false)
+                        .await
+                        .map(|status| ServerRevision::from(&status))
+                }),
+            ));
+        }
+        // the answers in order: the first failure stops the pass as before
+        let mut failed = false;
+        for (key, task) in running {
+            if failed {
+                task.abort();
+                continue;
             }
-            Err(e) => {
-                // unreachable server, signed out …: the rest keeps the local view
-                errors.insert(key.clone(), e.to_string());
-                break;
+            let answer = task
+                .await
+                .unwrap_or_else(|e| Err(ApiError::local(format!("The comparison stopped: {e}"))));
+            match answer {
+                Ok(revision) => {
+                    server.insert(key, revision);
+                }
+                Err(e) => {
+                    // unreachable server, signed out …: the rest keeps the local view
+                    errors.insert(key, e.to_string());
+                    failed = true;
+                }
             }
+        }
+        if failed {
+            break;
         }
     }
     let compared = server.len();

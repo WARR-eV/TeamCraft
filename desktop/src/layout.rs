@@ -790,6 +790,10 @@ pub struct ChangedRevision {
     /// Files changed locally *and* on the server: they have to be merged in
     /// the Workspace tab first, a check-in would be refused (409).
     pub conflicts: Vec<String>,
+    /// Where the files of `upload` are: `/`-separated paths below the
+    /// working folder, filled in by `workspace_local_changes` – *Check in
+    /// all* reads them for the names of new files they use (#561).
+    pub paths: Vec<String>,
 }
 
 /// The check-outs of the user split by their local changes.
@@ -838,6 +842,7 @@ where
                 revision,
                 upload,
                 conflicts,
+                paths: Vec::new(),
             });
         }
     }
@@ -1491,11 +1496,13 @@ mod tests {
                     revision: checkout("PRT-2"),
                     upload: vec!["b.prt".into(), "b.step".into()],
                     conflicts: vec!["b.drw".into()],
+                    paths: vec![],
                 },
                 ChangedRevision {
                     revision: checkout("PRT-5"),
                     upload: vec![],
                     conflicts: vec!["e.prt".into()],
+                    paths: vec![],
                 },
             ]
         );

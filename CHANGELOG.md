@@ -15,6 +15,30 @@ see the notices in the README.
 
 ### Added
 
+- Desktop: **new files in a check-in** (#561). *Check in all*, *Check in
+  selected* and *Check in…* first show the parts and assemblies under *New on
+  this computer* – ticked when a file being checked in uses them (or a new
+  sub-assembly that is used uses them), unticked otherwise; *Check in…* of
+  one revision shows only the used ones. *Create items and check in* creates
+  them as *Create items…* does (folder from where the file is, the duplicate
+  checks of #359), parts first and every sub-assembly after the new files it
+  uses, fills the BOM of each new assembly from its CAD file, checks them in,
+  then runs the check-ins – so *Update the BOM from the CAD file* finds every
+  new component. *Check in without them* keeps the old behaviour, and the
+  result says what is still only on this computer. After a check-in whose
+  BOM step names a new file as *not in TeamCraft*, a notice offers *Create
+  items and update the BOM* (the new files and what they use; the assembly is
+  checked out, its BOM updated and checked in again). *New on this computer*
+  has a one-line hint about the order; the worklist's *Create items…* also
+  creates parts first. New desktop command `new_files_used_by`
+  (`desktop/src/newrefs.rs`): which of the given file names a CAD file in the
+  working folder contains as a whole file name (ASCII/UTF-8 and UTF-16LE, as
+  the server's reference scan reads them); `workspace_local_changes` reports
+  the paths of the files to check in.
+- Desktop: the **server's version** small below the app's version in the
+  rail (#554), read from `GET /api/v1` after the sign-in; the tooltip names
+  the server's address.
+
 - Dashboard, *Recent activity*: **whose activity** on the heading's line.
   *Only others* hides your own entries – on by default for administrators
   and group managers, off for everybody else (unchanged). A people search
@@ -79,6 +103,12 @@ see the notices in the README.
 
 ### Changed
 
+- Desktop, *Check in…*: a new part or assembly next to the revision's files
+  (same name, other format) is no longer a tick box but a choice – **New
+  item** (the default: created in its folder before the check-in), *Add to
+  ITEM/REV* (with the warning that a second model file of an item is usually
+  wrong) or *Leave it on this computer* (#561). The link *New item from this
+  file* is gone.
 - Desktop worklist, *Local changes*: the state of a row no longer hides behind
   a long file name – only the name is cut with "…", the state always shows, and the row's buttons stay on its one line (they
   wrapped and spilled over the next rows). A modified file is marked with a
@@ -175,6 +205,25 @@ Other changes:
 
 ### Fixed
 
+- Desktop worklist, *Local changes*: in the navigator's default width a row
+  showed no file name at all and its buttons were cut off at the right edge
+  (#556) – the state, the versions and the buttons left the name no room.
+  A row now has two lines: the name and its state, then the versions and the
+  buttons under the name.
+- Desktop worklist: "Loading" no longer waits for the scans of the working
+  folder (#555). The server's worklist shows at once; *Local changes* and
+  *New on this computer* say "Comparing …" / "Looking …" until their scan is
+  done (a rescan keeps the last result meanwhile), and a worklist that
+  answers after the user moved on no longer replaces the other view. The
+  scan of *Local changes* asks the server about 6 revisions at a time instead
+  of one after the other (`localchanges::SERVER_CONCURRENCY`).
+- Desktop: the last rules of the style sheet never applied – an unclosed
+  block (`pre.usage-json`, *Show what is sent*) swallowed them, so the
+  problem report's text and recent messages, the links in toasts and error
+  lines, the update window's release notes, the busy cursor of the
+  right-click menu and the quantity field of BOM lines had no style.
+  `scripts/check-desktop-modules.mjs` now checks that every block of the
+  style sheets of both apps is closed.
 - Desktop: *Check in all*, *Check in selected* and *Check in and sign out*
   never sent *Update the BOM from the CAD file* (#407) – an assembly checked
   in that way kept its old BOM. Their dialogs now show the box (ticked by

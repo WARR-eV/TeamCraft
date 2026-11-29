@@ -14,8 +14,9 @@ import { refreshStructure } from "./navigator.js";
 import { fileFamily, openWithCad } from "./cad-open.js";
 import { incompleteGet, notOpenedText } from "./get-rules.js";
 import { formatKinds } from "./folder-import.js";
-import { isNewModelOfItsOwn, workspacePath } from "./new-files.js";
-import { newItemDialog } from "./dialogs.js";
+import { isNewModelOfItsOwn, kindOf, workspacePath } from "./new-files.js";
+import { createForCheckin, newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
+import { creationOrder, ownItemSuggestion, ownItemTexts } from "./checkin-new-rules.js";
 import { offerBomUpdate, checkinBomText } from "./checkin-bom.js";
 import { revisionInputs } from "./report-inputs.js";
 import { planStepExports } from "./export-rules.js";
@@ -638,14 +639,35 @@ export function checkinDialog(tab, park) {
   var rev = tab.data.rev;
   Promise.all([call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }), cadPrograms(),
     formatKinds().catch(function () { return {}; })]).then(function (r) {
-    var ws = r[0], programs = r[1], kinds = r[2] || {};
+    // #561: new files (New on this computer) that the files to check in use
+    // become items first, so *Update the BOM from the CAD file* finds them
+    var sending = r[0].files.filter(function (f) { return f.state === "modified" || f.state === "new"; })
+      .map(function (f) { return { rel: f.path, name: f.name }; });
+    return newFilesStep(sending, { then: "continue", usedOnly: true }).then(function (step) { return step ? r.concat([step]) : null; });
+  }).then(function (r) {
+    if (!r) return; // the new-files step was cancelled
+    var ws = r[0], programs = r[1], kinds = r[2] || {}, step = r[3];
     var candidates = ws.files.filter(function (f) { return f.state === "modified" || f.state === "new" || f.state === "conflict"; });
+    var own = ownItemTexts(rev);
     // conflicting files are offered, but not ticked: the server refuses them
-    // anyway; a second model file is usually a new item of its own (#359)
+    // anyway. A second model file is usually a new item of its own (#359):
+    // its choice is *New item* unless the user deliberately adds it (#561);
+    // `input` then only mirrors "add" for the code that reads the ticks.
     var boxes = candidates.map(function (f) {
       var ownItem = isNewModelOfItsOwn(f, ws.files, kinds);
-      return { name: f.name, path: f.path, size: f.size, ownItem: ownItem, input: h("input", { type: "checkbox", checked: f.state !== "conflict" && !ownItem }), state: f.state };
+      var b = { name: f.name, path: f.path, size: f.size, ownItem: ownItem, state: f.state,
+        input: ownItem ? { checked: false } : h("input", { type: "checkbox", checked: f.state !== "conflict" }) };
+      if (ownItem) {
+        b.choice = h("select", { "aria-label": "What happens with " + f.name }, own.options.map(function (o) { return h("option", { value: o.value, text: o.label }); }));
+        b.warning = h("p.small.notice.hidden", { text: own.warning });
+        b.choice.addEventListener("change", function () {
+          b.input.checked = b.choice.value === "add";
+          b.warning.classList.toggle("hidden", b.choice.value !== "add");
+        });
+      }
+      return b;
     });
+    var itemsMade = null; // the result of *New item* for such files (createForCheckin)
     var comment = h("input", { type: "text", maxlength: "2000", placeholder: "What changed, e.g. wall thickness 2 → 2.5 mm" });
     var progressLine = h("p.small.muted.hidden", { role: "status" });
     // Like the CAD add-ins of PDM systems: viewables at check-in.
@@ -674,15 +696,14 @@ export function checkinDialog(tab, park) {
     var body = h("div.stack", null, [
       h("p.small.muted", null, ["From ", h("span.mono", { text: ws.dir })]),
       candidates.length ? h("div.stack", null, boxes.map(function (b) {
-        var row = h("label.check", null, [b.input, b.name, " ", badge(b.state, SYNC_LABEL[b.state])]);
-        if (!b.ownItem) return row;
-        return h("div.stack", null, [row, h("p.small.muted", null, [
-          "A new part or assembly – usually an item of its own, not a file of " + rev.item_number + ". ",
-          h("button.link.small", { type: "button", on: { click: function () {
-            newItemDialog({ paths: [workspacePath(state.session.workspace_dir, b.path)] });
-          } } }, "New item from this file")
-        ])]);
+        if (!b.ownItem) return h("label.check", null, [b.input, b.name, " ", badge(b.state, SYNC_LABEL[b.state])]);
+        return h("div.stack.own-item", null, [
+          h("div.row", null, [h("span", null, [b.name, " ", badge(b.state, SYNC_LABEL[b.state])]), b.choice]),
+          h("p.small.muted", { text: own.note }),
+          b.warning
+        ]);
       })) : h("p.empty", { text: "No modified or new files – checking in only ends your check-out; the revision stays in work." }),
+      step && step.text ? h("p.small.muted", { text: step.text }) : null,
       candidates.some(function (f) { return f.open_in; }) ? h("p.notice", { text: "Still open: " +
         candidates.filter(function (f) { return f.open_in; }).map(openInText).join("; ") +
         ". Unsaved changes there are not checked in – save first, or check in anyway." }) : null,
@@ -734,6 +755,26 @@ export function checkinDialog(tab, park) {
     ], opts);
     function send(d, parking) {
       if (running) return;
+      // #561: a new part next to the revision left at *New item* becomes an
+      // item of its own first (checked in, its BOM from its CAD file); the
+      // check-in follows without it
+      var picks = boxes.filter(function (b) { return b.choice && b.choice.value === "new"; });
+      if (picks.length && !itemsMade) {
+        running = true;
+        progressLine.textContent = "Creating " + (picks.length === 1 ? "an item" : picks.length + " items") + " for the new " +
+          (picks.length === 1 ? "file" : "files") + " …";
+        progressLine.classList.remove("hidden");
+        var list = picks.map(function (b) {
+          return ownItemSuggestion({ name: b.name, path: b.path }, workspacePath(state.session.workspace_dir, b.path), kindOf(b.name, kinds));
+        });
+        createForCheckin(creationOrder(list, {})).then(function (made) {
+          running = false;
+          itemsMade = made;
+          picks.forEach(function (b) { b.choice.disabled = true; });
+          send(d, parking);
+        });
+        return;
+      }
       var files = boxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.name; });
       if (parking && !files.length) { d.fail("Tick the files to park – parking keeps the check-out and uploads only those."); return; }
       running = true; cancelled = false; skipping = false; opts.modal = true;
@@ -811,10 +852,15 @@ export function checkinDialog(tab, park) {
           : "Checked in " + ref + (all.length ? " with " + all.join(", ") : "")) +
           (bomLine ? ". " + bomLine : "") +
           (cancelled ? " – the server already had every file when you cancelled" : "") +
-          (exportFailures.length ? ". No STEP export for " + exportFailures.join("; ") : ""),
-          cancelled || exportFailures.length ? "info" : null);
+          (exportFailures.length ? ". No STEP export for " + exportFailures.join("; ") : "") +
+          (itemsMade ? ". " + itemsMade.text : ""),
+          cancelled || exportFailures.length || (itemsMade && itemsMade.failed) ? "info" : null);
         reloadActive();
         refreshWorklistCount(); rescanLocalChanges();
+        // new files the assembly uses that its BOM did not find (#561)
+        if (!parking && bomResult) {
+          noticeMissingNewFiles([{ ref: ref, bom: bomResult, rev: { project_code: rev.project_code, item_number: rev.item_number, code: rev.code } }]);
+        }
       }, function (err) {
         endTransfer();
         running = false; uploadWatcher = null; opts.modal = false; phase = "";

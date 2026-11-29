@@ -5,7 +5,7 @@
 import { $, ICONS, api, append, badge, call, clear, dialog, enc, errorNotice, errorText, field, h, lockIcon, setStatus, state, svgIcon, toast, transfer } from "./core.js";
 import { fmtDate, label } from "/static/shared/js/format.js";
 import { canSeeLocks, openLockOverview } from "./lock-overview.js";
-import { CHECK_IN_ALL_TITLE, bomChoiceBox, canEdit, canEditProject, checkInAll, fetchWorklist, refreshWorklistCount, reloadProjects, renderNotifications, rescanLocalChanges, rescanNewFiles, scanLocalChanges, scanNewFiles, sendLocalChanges, showWorklistCount } from "./shell.js";
+import { CHECK_IN_ALL_TITLE, bomChoiceBox, canEdit, canEditProject, checkInAll, checkinFiles, fetchWorklist, refreshWorklistCount, reloadProjects, renderNotifications, rescanLocalChanges, rescanNewFiles, scanLocalChanges, scanNewFiles, sendLocalChanges, showWorklistCount, workingFolderScans } from "./shell.js";
 import { assistantContextChanged } from "./assistant.js";
 import { agent, renderAgentView } from "./agent.js";
 import { openRevision } from "./revision.js";
@@ -14,11 +14,13 @@ import { getting, lockAge, reportDownload } from "./workspace.js";
 import { DISCARD_TITLE, discardPrompt, localStateMark, localSummaryText, localVersionText, revisionCheckin, selectionActions } from "./local-changes.js";
 import { openChange } from "./change.js";
 import { openRequest } from "./requests.js";
-import { checkNewItemFiles, createItemFromFiles, editableGroupOfFolder, newItemDialog } from "./dialogs.js";
+import { newItemDialog } from "./dialogs.js";
+import { createPlanned, newFilesStep, noticeMissingNewFiles, planNewItems } from "./checkin-new.js";
+import { creationOrder } from "./checkin-new-rules.js";
 import { getProjectsDialog } from "./group-sync.js";
 import { formatKinds, importFolderDialog } from "./folder-import.js";
 import { renderFiles } from "./browser.js";
-import { additionPrompt, ageText, batchSummary, companionNote, newItemFindings, newItemPlacement } from "./new-files.js";
+import { additionPrompt, ageText, batchSummary, companionNote } from "./new-files.js";
 import { checkedOutClass, favouriteKey, isMineLock, normalizeFavourite, suggestionKey } from "./files-view.js";
 import { cutLevel, describeNode, normalizeMode, pathKey, quantityText, rootNodes, usageBadge } from "./structure.js";
 import { thumbIco } from "./list-thumbs.js";
@@ -384,12 +386,22 @@ export function sectionTitle(text, n) {
 
 export function renderWorklist() {
   // the files on this computer are looked at again whenever the worklist is
-  // opened or refreshed (#359); a failing scan never hides the worklist
-  return Promise.all([fetchWorklist(), scanNewFiles(true).catch(function () { return null; }),
-    scanLocalChanges(false).catch(function () { return null; })]).then(function (r) {
+  // opened or refreshed (#359); a failing scan never hides the worklist.
+  // The server's worklist is drawn as soon as it is there (#555): the scans
+  // of the working folder – *Local changes* asks the server about up to 100
+  // revisions – fill in their sections when they are done, so "Loading" is
+  // never held up by a large working folder
+  var scans = Promise.all([scanNewFiles(true).catch(function () { return null; }),
+    scanLocalChanges(false).catch(function () { return null; })]);
+  return fetchWorklist().then(function (w) {
     showWorklistCount();
-    // null: the answer came after a sign-out (shell.js fetchWorklist)
-    if (r[0]) drawWorklist(r[0]);
+    // null: the answer came after a sign-out (shell.js fetchWorklist); and
+    // the user may have moved on to another view meanwhile
+    if (!w || state.view !== "worklist") return;
+    drawWorklist(w);
+    scans.then(function () {
+      if (state.view === "worklist" && state.worklist) drawWorklist(state.worklist);
+    });
   });
 }
 
@@ -422,8 +434,13 @@ export function drawWorklist(w) {
       ]));
     })) : emptyHint(worklistHint("checkouts", canEdit())));
   });
+  // a section whose first scan is still running says so (#555); a rescan
+  // keeps showing the last result until it is done
+  var scanning = workingFolderScans();
   if (state.localChanges) add("Local changes", state.localChanges.plan.count, localChangesSection);
+  else if (scanning.localChanges) sections.push(pendingSection("Local changes", "Comparing the working folder with the server"));
   if (canEdit() && state.newFiles) add("New on this computer", state.newFiles.plan.suggestions.length + (state.newFiles.plan.additions || []).length, newFilesSection);
+  else if (canEdit() && scanning.newFiles) sections.push(pendingSection("New on this computer", "Looking for new files in the working folder"));
   add("Waiting for my review", w.reviews.length, function (box) {
     box.appendChild(sectionTitle("Waiting for my review", w.reviews.length));
     box.appendChild(w.reviews.length ? h("ul.tree", null, w.reviews.map(changeNode)) : emptyHint(worklistHint("reviews", canEdit())));
@@ -450,6 +467,12 @@ export function drawWorklist(w) {
   sections.filter(function (s) { return s.full; }).concat(sections.filter(function (s) { return !s.full; }))
     .forEach(function (s) { nav.appendChild(s.el); });
   nav.scrollTop = top;
+}
+
+/** A worklist section whose scan of the working folder has not answered yet
+ *  (#555): its title and a loading line, drawn with the full sections. */
+function pendingSection(title, text) {
+  return { el: h("div.nav-section.pending", null, [h("p.section-title", { text: title }), h("p.small.loading", { text: text })]), full: true };
 }
 
 /** One worklist section (#513 T10): `fill` draws it into a box – its title
@@ -552,13 +575,17 @@ function localRevisionNode(rev, ticked, updateBar, editor) {
         localRowAction(a, rev, r);
       } } }, LOCAL_ACTION_LABEL[a]);
     });
+    // two lines (#556): the name and its state on top – only the name is cut
+    // with "…", the state never shrinks – and the versions and the buttons
+    // below it, so the narrow navigator never squeezes the name to nothing
     return h("li", null, h("div.node.local-change", { title: r.path }, [
       box,
-      // only the name is cut with "…": the state beside it never shrinks
       h("span.label", null, h("span.fname", { text: r.name })),
       localStateNode(r),
-      h("span.meta.small.dim", { text: localVersionText(r) }),
-      h("span.row", null, buttons)
+      h("span.local-sub", null, [
+        h("span.local-versions.small.dim", { text: localVersionText(r), title: localVersionText(r) }),
+        h("span.row", null, buttons)
+      ])
     ]));
   }))]);
 }
@@ -670,10 +697,14 @@ function localGet(refs) {
  *  the chosen files (revisions with a conflict stay checked out). */
 function localCheckin(report) {
   if (!report.changed.length) return;
-  formatKinds().catch(function () { return {}; }).then(function (kinds) { askLocalCheckin(report, kinds); });
+  // #561: new files the check-ins use become items first (their BOMs find them)
+  newFilesStep(checkinFiles(report)).then(function (step) {
+    if (!step) return; // cancelled
+    return formatKinds().catch(function () { return {}; }).then(function (kinds) { askLocalCheckin(report, kinds, step); });
+  });
 }
 
-function askLocalCheckin(report, kinds) {
+function askLocalCheckin(report, kinds, step) {
   var comment = h("input", { type: "text", maxlength: "500", placeholder: "What changed?" });
   // #407: ticked by default; not used by Park (the revision stays checked out)
   var bom = bomChoiceBox(report.changed, kinds);
@@ -699,10 +730,12 @@ function askLocalCheckin(report, kinds) {
       { bom: bom ? bom.input.checked : true }).then(function (sent) {
       var problems = sent.kept.concat(sent.failed);
       toast((sent.done.length ? (park ? "Parked " : "Checked in ") + sent.done.join(", ") : park ? "Nothing parked" : "Nothing checked in") +
-        (problems.length ? ". " + problems.join("; ") : "."), sent.failed.length ? "error" : null);
+        (problems.length ? ". " + problems.join("; ") : ".") + (step && step.text ? " " + step.text : ""), sent.failed.length ? "error" : null);
       state.localTicked = {};
       refreshWorklistCount();
       rescanLocalChanges();
+      // new files a checked-in assembly uses that its BOM did not find (#561)
+      if (!park) noticeMissingNewFiles(sent.boms);
     });
   }
 }
@@ -732,6 +765,8 @@ function newFilesSection(nav) {
     var active = activeProject();
     nav.appendChild(emptyHint(noNewFilesHint(), { project: active ? active.code : null }));
   } else {
+    // #561: the order that keeps the BOM complete, where the list is
+    nav.appendChild(h("p.small.dim.new-files-hint", { text: "Create items for new files before checking in the assembly that uses them – then its BOM includes them. Check in all offers them first." }));
     nav.appendChild(h("ul.tree", null, list.map(function (s) {
       var box = h("input", { type: "checkbox", "aria-label": "Tick " + s.name, checked: !!ticked[s.key],
         on: { click: function (ev) { ev.stopPropagation(); }, change: function () {
@@ -881,30 +916,10 @@ function showIgnored() {
 function createSuggested(list) {
   if (!list.length) return;
   setStatus("Checking " + list.length + (list.length === 1 ? " suggestion" : " suggestions") + " …");
-  Promise.all([formatKinds().catch(function () { return {}; }),
-    Promise.all(list.map(function (s) { return call("new_item_places", { paths: s.files.map(function (f) { return f.path; }) }); }))
-  ]).then(function (r) {
-    var kinds = r[0];
-    var jobs = list.map(function (s, i) {
-      var places = r[1][i], placement = newItemPlacement(places, kinds);
-      var group = editableGroupOfFolder(placement.project);
-      return { s: s, places: places, placement: placement, group: group ? group.code : null };
-    });
-    return Promise.all(jobs.map(function (j) {
-      if (!j.group || j.placement.problems.length || !j.placement.inside) return Promise.resolve(null);
-      return checkNewItemFiles(j.group, j.places, j.placement.targets);
-    })).then(function (checks) {
-      var planned = [], refused = [];
-      jobs.forEach(function (j, i) {
-        var f = newItemFindings(j.places, j.placement.targets, checks[i]);
-        var why = !j.group ? "no project group " + j.s.project + " you may create items in"
-          : !j.placement.inside ? "not in the working folder any more"
-          : j.placement.problems[0] || f.blocking[0] || f.sameName[0];
-        if (why) refused.push(j.s.name + ": " + why); else planned.push(j);
-      });
-      setStatus("");
-      confirmBatch(planned, refused);
-    });
+  // parts first (#561): an assembly created later finds them by name
+  planNewItems(creationOrder(list, {})).then(function (plan) {
+    setStatus("");
+    confirmBatch(plan.planned, plan.refused);
   }).catch(function (err) { setStatus(""); toast(errorText(err), "error"); });
 }
 
@@ -923,20 +938,10 @@ function confirmBatch(planned, refused) {
 }
 
 function runBatch(planned) {
-  var made = [], failed = [];
-  planned.reduce(function (chain, j, i) {
-    return chain.then(function () {
-      setStatus("Creating item " + (i + 1) + " of " + planned.length + ": " + j.s.name + " …");
-      return createItemFromFiles({
-        body: { item_type: j.s.type, name: j.s.name }, project: j.group, folder: j.placement.folder,
-        places: j.places, targets: j.placement.targets, main: j.placement.main, allowSameName: false
-      }).then(function (rev) { made.push(rev.item_number + "/" + rev.code); }, function (err) {
-        failed.push(j.s.name + ": " + errorText(err));
-        if (err && err.createdRevision) made.push(err.createdRevision.item_number + "/" + err.createdRevision.code + " (without files)");
-      });
-    });
-  }, Promise.resolve()).then(function () {
-    setStatus("");
+  createPlanned(planned).then(function (r) {
+    var made = r.made.map(function (m) { return m.rev.item_number + "/" + m.rev.code; })
+      .concat(r.partly.map(function (ref) { return ref + " (without files)"; }));
+    var failed = r.failed;
     state.newFilesTicked = {};
     var text = made.length + (made.length === 1 ? " item" : " items") + " created" + (made.length ? ": " + made.join(", ") : "") +
       (failed.length ? ". " + failed.length + " failed: " + failed.join("; ") : "") + ".";

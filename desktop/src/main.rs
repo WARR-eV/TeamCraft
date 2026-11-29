@@ -25,6 +25,7 @@ mod layout;
 mod localchanges;
 mod localserver;
 mod newfiles;
+mod newrefs;
 mod policy;
 mod profiles;
 mod report;
@@ -366,6 +367,7 @@ fn main() {
             newfiles::new_files_ignore,
             newfiles::new_files_unignore,
             newfiles::new_files_ignored,
+            newrefs::new_files_used_by,
         ])
         .build(tauri::generate_context!())
         .expect("error while building TeamCraft Desktop")

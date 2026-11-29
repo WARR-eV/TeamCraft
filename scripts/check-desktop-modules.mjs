@@ -15,6 +15,9 @@
 // Drift guard: a desktop module or static/app.js must not declare a name that
 // a shared module exports – it imports the shared one instead
 // (shared/README.md, "One source per rule").
+//
+// Style sheets (desktop/ui/app.css, static/style.css, shared/css/*.css): every
+// block is closed and no rule sits inside an ordinary rule (#561).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -150,6 +153,40 @@ const seen = new Set();
 for (const f of files) if (!seen.has(f)) errors.push(`${f}: not reachable from main.js`);
 const html = fs.readFileSync(path.join(root, "desktop/ui/index.html"), "utf8");
 if (!html.includes('<script type="module" src="js/main.js"></script>')) errors.push("desktop/ui/index.html does not load js/main.js as a module");
+
+// The style sheets of both apps: every block is closed, and no rule sits
+// inside an ordinary rule. A browser with CSS nesting reads a rule after an
+// unclosed block as nested in it and silently drops everything below – the
+// desktop's last rules were lost that way until #561.
+const sheets = ["desktop/ui/app.css", "static/style.css"]
+  .concat(fs.readdirSync(path.join(root, "shared/css")).filter((f) => f.endsWith(".css")).sort().map((f) => "shared/css/" + f));
+for (const sheet of sheets) {
+  const text = fs.readFileSync(path.join(root, sheet), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "))
+    .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, (s) => s.replace(/[^\n]/g, " "));
+  const open = []; // the preludes of the blocks around, innermost last
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "{") {
+      const prelude = text.slice(start, i).trim();
+      const line = text.slice(0, i).split("\n").length;
+      const outer = open[open.length - 1];
+      if (outer && !outer.text.startsWith("@") && !prelude.startsWith("@")) {
+        errors.push(`${sheet}:${line}: "${prelude.slice(0, 60)}" is inside the rule "${outer.text.slice(0, 60)}" (line ${outer.line}) – is a } missing?`);
+      }
+      open.push({ text: prelude, line });
+      start = i + 1;
+    } else if (c === "}") {
+      if (!open.length) errors.push(`${sheet}:${text.slice(0, i).split("\n").length}: } without a block`);
+      open.pop();
+      start = i + 1;
+    } else if (c === ";") {
+      start = i + 1;
+    }
+  }
+  for (const b of open) errors.push(`${sheet}:${b.line}: the block "${b.text.slice(0, 60)}" is never closed`);
+}
 
 if (errors.length) {
   console.error(errors.join("\n"));
