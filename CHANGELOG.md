@@ -13,6 +13,8 @@ see the notices in the README.
 
 ## [Unreleased]
 
+## [0.2.15] - 2026-11-29
+
 ### Added
 
 - Desktop: **new files in a check-in** (#561). *Check in all*, *Check in
@@ -2277,7 +2279,8 @@ Changes since the `v0.2.0` tag.
   app keeps the private file and shows a warning. Server addresses with plain
   `http://` to another computer get a warning.
 
-[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.14...HEAD
+[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.15...HEAD
+[0.2.15]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.12...v0.2.13
 [0.2.12]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.11...v0.2.12
