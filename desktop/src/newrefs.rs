@@ -18,12 +18,13 @@
 //! in compressed sections names nothing here; the check-in's BOM step lists
 //! such components as *not in TeamCraft* afterwards, and the desktop app
 //! offers to create them then. Nothing is written or uploaded.
+// No panics on file input (as the server's parser modules); not
+// `clippy::unreachable`: the code `#[tauri::command]` generates uses it.
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable
+    clippy::panic
 )]
 
 use std::{collections::HashMap, io::Read, path::Path};
