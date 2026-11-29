@@ -205,6 +205,13 @@ Other changes:
 
 ### Fixed
 
+- Dashboard, *Recent activity*: *Only others* and the people chips did not
+  narrow the feed for administrators – the visibility rule of
+  `audit::recent` ended in `admins OR others` without parentheses, so the
+  filter after it applied to the second branch only (`AND` binds first).
+  The rule is one parenthesised expression now (unit test
+  `the_visibility_clause_is_one_parenthesised_expression`; the database test
+  `managers_and_admins_see_only_the_others_by_default` failed on `main`).
 - Desktop worklist, *Local changes*: in the navigator's default width a row
   showed no file name at all and its buttons were cut off at the right edge
   (#556) – the state, the versions and the buttons left the name no room.

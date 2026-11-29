@@ -402,9 +402,13 @@ pub fn to_csv(entries: &[AuditEntry]) -> String {
 ///   visible, as without a policy);
 /// * everybody else sees the entries about subjects they may read, plus
 ///   their own user, webhook and assistant entries.
+///
+/// One parenthesised expression: a caller may put `AND …` after it. Without
+/// the outer parentheses `admins OR others AND filter` left the filter of
+/// *Recent activity* out for administrators (`AND` binds first).
 fn visible_clause(hidden: usize, admin: usize, actor: usize) -> String {
     format!(
-        "(${admin} AND NOT (
+        "((${admin} AND NOT (
                (a.entity_type IN ('item', 'revision') AND si.id IS NOT NULL AND NOT {item})
             OR (a.entity_type = 'change' AND EXISTS (
                    SELECT 1 FROM changes c WHERE c.id = a.entity_id AND NOT {change}))
@@ -418,7 +422,7 @@ fn visible_clause(hidden: usize, admin: usize, actor: usize) -> String {
             OR (a.entity_type = 'change_request' AND EXISTS (
                    SELECT 1 FROM change_requests cr WHERE cr.id = a.entity_id AND {request}))
             OR (a.entity_type = 'project' AND {project})
-            OR (a.entity_type IN ('user', 'webhook', 'assistant') AND a.user_id = ${actor})))",
+            OR (a.entity_type IN ('user', 'webhook', 'assistant') AND a.user_id = ${actor}))))",
         item = access::item_visible("si", hidden),
         change = access::change_visible("c", actor, hidden),
         request = access::request_visible("cr", actor, hidden),
@@ -651,5 +655,29 @@ mod tests {
         // the details are JSON in one quoted field
         assert!(row.ends_with(r#""{""comment"":""=SUM(A1)""}""#), "{row}");
         assert_eq!(lines.next(), None);
+    }
+
+    /// The visibility rule is one expression: `recent` puts the feed filter
+    /// after it with `AND`, which must not bind to its second branch only
+    /// (administrators saw their own entries with *Only others*).
+    #[test]
+    fn the_visibility_clause_is_one_parenthesised_expression() {
+        let clause = visible_clause(2, 3, 4);
+        let clause = clause.trim();
+        assert!(clause.starts_with('(') && clause.ends_with(')'), "{clause}");
+        // the opening parenthesis is closed only by the last character
+        let mut depth = 0i32;
+        for (i, c) in clause.char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+            assert!(
+                depth > 0 || i == clause.len() - 1,
+                "closed at {i}: {clause}"
+            );
+        }
+        assert_eq!(depth, 0, "{clause}");
     }
 }
