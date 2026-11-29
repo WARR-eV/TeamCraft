@@ -156,7 +156,9 @@ export function revisionCheckin(rev, chosen) {
     project: rev.project || null, item: rev.item, code: rev.code,
     upload: all.map(function (r) { return r.name; }),
     added: all.filter(function (r) { return !picked[r.key]; }).map(function (r) { return r.name; }),
-    conflicts: rev.rows.filter(function (r) { return r.state === "conflict"; }).map(function (r) { return r.name; })
+    conflicts: rev.rows.filter(function (r) { return r.state === "conflict"; }).map(function (r) { return r.name; }),
+    // where the files to check in are: read for the new files they use (#561)
+    paths: all.map(function (r) { return r.path; })
   };
 }
 

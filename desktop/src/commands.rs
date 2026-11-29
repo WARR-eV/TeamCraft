@@ -1034,15 +1034,38 @@ pub async fn workspace_local_changes(
     let api = signed_in_api(&state)?;
     let root = workspace_root(&app, &state);
     let mut results = Vec::with_capacity(revisions.len());
+    // (revision id, lower-case file name) → path below the working folder
+    let mut rels: HashMap<(String, String), String> = HashMap::new();
     for r in revisions {
         let files: Result<Vec<(String, String)>, String> =
             workspace::status(&api, &root, r.project.as_deref(), &r.item, &r.code)
                 .await
-                .map(|s| s.files.into_iter().map(|f| (f.name, f.state)).collect())
+                .map(|s| {
+                    s.files
+                        .into_iter()
+                        .map(|f| {
+                            rels.insert((r.id.clone(), f.name.to_lowercase()), f.path);
+                            (f.name, f.state)
+                        })
+                        .collect()
+                })
                 .map_err(|e| e.to_string());
         results.push((r, files));
     }
-    Ok(layout::local_changes(results))
+    let mut report = layout::local_changes(results);
+    // where the files to check in are: *Check in all* reads them for the
+    // names of new files they use (#561)
+    for c in &mut report.changed {
+        c.paths = c
+            .upload
+            .iter()
+            .filter_map(|name| {
+                rels.get(&(c.revision.id.clone(), name.to_lowercase()))
+                    .cloned()
+            })
+            .collect();
+    }
+    Ok(report)
 }
 
 /// *Local changes* (#416): the modified, outdated, conflicting, new and

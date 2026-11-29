@@ -826,6 +826,13 @@ needs an issue with a reason first (see *Direction*).
   a CAD save changed files without a check-out, instead of only on the next scan), #564 supplier downloads go with
   the native part saved from them in *New on this computer* and *Add to item* (left: the supplier from the STEP
   header as the item's description, and a sample Inventor part saved from an imported STEP among the fixtures),
+  #561 new files in a check-in (*Check in all*, *Check in selected* and *Check in…* create items for the new parts and
+  sub-assemblies a checked-in assembly uses first – parts first, each new assembly's BOM from its CAD file –, a notice
+  after a check-in whose BOM step did not find a new file, *New item* as the default for a new model next to a
+  revision; left: the manual test of its *Done when* on Windows with Inventor, in the release checklist, and a
+  reference check for programs that keep their references compressed – NX, SOLIDWORKS 2015+ – which only the notice
+  after the check-in covers today), the worklist shown at once while the folder scans run (#555, the server pass 6
+  revisions at a time) with two-line *Local changes* rows (#556), the server's version in the rail (#554),
   and the manual test of #408's *Done when* – someone
   new gets a group, opens an assembly in Inventor, changes a part in its context and checks in both without the guide
   – in the release checklist (*Desktop CAD loop without the guide*; to be run once on Windows with Inventor).

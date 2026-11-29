@@ -258,8 +258,9 @@ backups are described under [Enterprise management](#enterprise-management).
     - **New items from local files** – straight from the files saved in the
       working folder (group and folder taken from where they are, duplicates
       refused); the worklist suggests the parts and assemblies that belong to
-      no item yet. Files dropped from the file manager go into *New* or *Add
-      files…*.
+      no item yet, and *Check in all* creates the ones a checked-in assembly
+      uses first, so its BOM is complete. Files dropped from the file manager
+      go into *New* or *Add files…*.
     - ***Local changes*** of the whole working folder – modified, outdated,
       conflicting and missing files with *Check out (keep my file)*, *Get
       latest* and *Check in selected*.

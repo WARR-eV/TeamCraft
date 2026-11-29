@@ -92,7 +92,8 @@ test("own check-outs: modified and new files are checked in", () => {
   ticked[rows[0].key] = true;
   ticked[rows[1].key] = true;
   const sel = selectionActions(plan, ticked);
-  assert.deepEqual(sel.checkin.changed, [{ project: "ROVER", item: "PRT-1", code: "A", upload: ["bracket.prt", "bracket.step"], added: [], conflicts: [] }]);
+  assert.deepEqual(sel.checkin.changed, [{ project: "ROVER", item: "PRT-1", code: "A", upload: ["bracket.prt", "bracket.step"], added: [], conflicts: [],
+    paths: ["ROVER/PRT-1/bracket.prt", "ROVER/PRT-1/bracket.step"] }]);
   assert.deepEqual(selectionActions(plan, {}).checkin.changed, [], "nothing ticked, nothing to do");
 });
 

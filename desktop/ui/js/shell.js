@@ -8,7 +8,7 @@ import { bomBoxLabel, bomCheckins, checkinBomText } from "./checkin-bom.js";
 import { installText, misfitQuestion, releasePageArgs, releasePageLabel, serverNote, transferBusy, updateAction } from "./update-rules.js";
 import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { t } from "/static/shared/js/i18n.js";
-import { checkServerVersion, showConnect } from "./connect.js";
+import { checkServerVersion, showConnect, showServerVersion } from "./connect.js";
 import { drawWorklist, navHead, selectView } from "./navigator.js";
 import { activeTab, closeTab, renderActive, renderTabs, tabShortcut } from "./tabs.js";
 import { agent, agentProfiles, applyAiPolicy, localAgentsAllowed, openAgent, schedulePaint, updateAgentControls } from "./agent.js";
@@ -26,6 +26,7 @@ import { locksChanged } from "./lock-overview.js";
 import { planNewFiles } from "./new-files.js";
 import { planLocalChanges } from "./local-changes.js";
 import { maybeStartOnboarding } from "./onboarding.js";
+import { newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
 
 // ======================================================================
 // Shell
@@ -124,6 +125,7 @@ export function enterShell() {
     showConnection(true);
     $("status-ws").textContent = "Workspace: " + state.session.workspace_dir;
     checkServerVersion();
+    showServerVersion();
     // usage statistics for the own server (#383): a finished day goes now
     call("usage_flush").catch(function () {});
     applyBranding();
@@ -721,7 +723,9 @@ export function localChangesList(report) {
  * one after the other. A check-out with a conflict is left alone (the server
  * would refuse it). Resolves with `{done, kept, failed}` (lines of text). */
 export function sendLocalChanges(report, park, comment, opts) {
-  var out = { done: [], kept: [], failed: [] };
+  // boms: the BOM step of each check-in with *Update the BOM* (#407), for the
+  // notice about new files it did not find (#561)
+  var out = { done: [], kept: [], failed: [], boms: [] };
   // *Update the BOM from the CAD file* (#407): on unless the user unticked it,
   // never when parking; only for check-ins with an assembly file (bomCheckins)
   var withBom = !park && !(opts && opts.bom === false);
@@ -740,6 +744,9 @@ export function sendLocalChanges(report, park, comment, opts) {
           return call(park ? "workspace_park" : "workspace_checkin", args)
             .then(function (r) {
               var bomLine = args.bomFromReferences ? checkinBomText(r && r.bom) : "";
+              if (args.bomFromReferences && r && r.bom) {
+                out.boms.push({ ref: name, bom: r.bom, rev: { project_code: c.project, item_number: c.item, code: c.code } });
+              }
               out.done.push(name + " (" + c.upload.join(", ") + ")" + (bomLine ? " – " + bomLine : ""));
             }, function (err) { out.failed.push(name + ": " + errorText(err)); });
         });
@@ -786,18 +793,41 @@ export const CHECK_IN_ALL_TITLE = "Check in all your check-outs: the ones withou
  * conflict always stay checked out – merge them one at a time. */
 export function checkInAll() {
   var checkouts = (state.worklist && state.worklist.checkouts) || [];
-  run("Comparing " + checkouts.length + " check-outs with the workspace", function () {
-    return checkoutsWithChanges(checkouts);
-  }).then(function (report) {
-    if (!atRisk(report)) { releaseClean(checkouts.length, report, null); return; }
-    return formatKinds().catch(function () { return {}; }).then(function (kinds) { askCheckInAll(checkouts, report, kinds); });
+  var compare = function () {
+    return run("Comparing " + checkouts.length + " check-outs with the workspace", function () {
+      return checkoutsWithChanges(checkouts);
+    });
+  };
+  compare().then(function (report) {
+    // #561: the new files under *New on this computer* first – ticked when a
+    // file being checked in uses them, so its BOM finds them
+    return newFilesStep(checkinFiles(report)).then(function (step) {
+      if (!step) return; // cancelled
+      // the new items took their files: compare again, so no check-in sends them
+      return (step.created.length ? compare() : Promise.resolve(report)).then(function (now) {
+        if (!atRisk(now)) { releaseClean(checkouts.length, now, null, step); return; }
+        return formatKinds().catch(function () { return {}; }).then(function (kinds) { askCheckInAll(checkouts, now, kinds, step); });
+      });
+    });
   }, function () {});
+}
+
+/** The files a *Check in all* / *Check in selected* report checks in, as the
+ *  new-files step reads them (`{rel, name}`, #561). */
+export function checkinFiles(report) {
+  var out = [];
+  ((report && report.changed) || []).forEach(function (c) {
+    if (c.conflicts && c.conflicts.length) return; // not checked in at all
+    (c.paths || []).forEach(function (rel) { out.push({ rel: rel, name: rel.split("/").pop() }); });
+  });
+  return out;
 }
 
 /** The question of *Check in all* when check-outs hold local changes – with
  *  *Update the BOM from the CAD file* (ticked by default, #407) when one of
- *  them checks in an assembly file. */
-function askCheckInAll(checkouts, report, kinds) {
+ *  them checks in an assembly file. `step` is the result of the new-files
+ *  step (#561), named in the result. */
+function askCheckInAll(checkouts, report, kinds, step) {
   var bom = bomChoiceBox(report.changed, kinds);
   dialog("Local changes before Check in all", h("div.stack", null, [
     h("p", { text: atRisk(report) + " of your " + checkouts.length + " check-outs have changes in the working folder that are not on the server yet:" }),
@@ -807,13 +837,13 @@ function askCheckInAll(checkouts, report, kinds) {
       "Check-outs with a conflict stay checked out. Only the others: just the check-outs without local changes are released." })
   ]), [
     { label: "Cancel", onClick: function (d) { d.close(); } },
-    { label: "Only the others", onClick: function (d) { d.close(); releaseClean(checkouts.length, report, null); } },
+    { label: "Only the others", onClick: function (d) { d.close(); releaseClean(checkouts.length, report, null, step); } },
     { label: "Check them in first", primary: true, submit: true, onClick: function (d) {
       d.close();
       // one transfer from the first upload to the last release (#466)
       transfer(function () {
         return sendLocalChanges(report, false, "Checked in with Check in all", { bom: bom ? bom.input.checked : true }).then(function (sent) {
-          return releaseClean(checkouts.length, report, sent);
+          return releaseClean(checkouts.length, report, sent, step);
         });
       }).catch(function () {});
     } }
@@ -821,14 +851,14 @@ function askCheckInAll(checkouts, report, kinds) {
 }
 
 /** Releases the check-outs without local changes and reports everything. */
-function releaseClean(total, report, sent) {
+function releaseClean(total, report, sent, step) {
   // a counted transfer until the last revision's files are read-only again (#466)
   return transfer(function () {
     return run("Checking in " + report.clean.length + " check-outs without local changes", function () {
       return releaseOnServer(report);
     });
   }).then(function (result) {
-    showReleased(total, report, sent, result);
+    showReleased(total, report, sent, result, step);
   }, function () {});
 }
 
@@ -848,13 +878,17 @@ function releaseOnServer(report) {
   });
 }
 
-/** The result dialog of *Check in all*. */
-function showReleased(total, report, sent, result) {
+/** The result dialog of *Check in all*; `step` the new-files step before it
+ *  (#561): the items created, the new files left on this computer. Once it
+ *  is closed, new files a checked-in assembly uses but the BOM step did not
+ *  find are offered (noticeMissingNewFiles). */
+function showReleased(total, report, sent, result, step) {
   var failed = (result.revisions || []).filter(function (o) { return !o.ok; })
     .map(function (o) { return o.item_number + "/" + o.code + ": " + o.error; });
   var released = result.checked_in + (sent ? sent.done.length : 0);
   var body = h("div.stack", null, [
     h("p", { text: released + " of " + total + " check-outs checked in – their locks are released." }),
+    step && step.text ? h("p", { text: step.text }) : null,
     sent ? lines("Checked in with their local changes:", sent.done) : null,
     sent ? lines("Kept checked out:", sent.kept) : null,
     sent ? null : report.changed.length || report.unreadable.length ? h("div.stack", null, [
@@ -863,8 +897,10 @@ function showReleased(total, report, sent, result) {
     ]) : null,
     problems(failed.concat(sent ? sent.failed : []))
   ]);
-  dialog("Check in all my check-outs", body, [{ label: "Close", primary: true, submit: true, onClick: function (d) { d.close(); } }]);
+  dialog("Check in all my check-outs", body, [{ label: "Close", primary: true, submit: true, onClick: function (d) { d.close(); } }],
+    { onClose: function () { if (sent) noticeMissingNewFiles(sent.boms); } });
   rescanLocalChanges();
+  rescanNewFiles();
   refreshWorklistCount().then(function () { renderActive(); }, function () {});
 }
 
@@ -1008,6 +1044,12 @@ export function scanLocalChanges(force) {
     throw err;
   });
   return mine;
+}
+
+/** Which scans of the working folder are on their way: the worklist shows a
+ *  loading line for a section it has no result for yet (#555). */
+export function workingFolderScans() {
+  return { localChanges: !!(localChangesScan || localRescan), newFiles: !!newFilesScan };
 }
 
 /** After a check-in, Get or check-out: scan again (once the running scan is

@@ -99,6 +99,12 @@ mismatch.
   (4) check in both (*Check in all* in the Worklist, or *Check in…* on each).
   Write down every step where they hesitated or asked, with the screen they
   were on: a step that needed help is a finding for #408 (a new issue).
+- [ ] New parts in a checked-out assembly (#561), on Windows with Inventor:
+  check out an assembly, add a new sub-assembly with two new parts in
+  Inventor, save, and click only *Check in all* (keep the ticks, *Create
+  items and check in*). All three are items on the server, the assembly's
+  BOM lists the sub-assembly, the sub-assembly's BOM lists the two parts, and
+  no new file became a file of another item.
 - [ ] Note what was found in the soak in the changelog or in the release
   notes.
 

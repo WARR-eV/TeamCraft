@@ -80,7 +80,8 @@ jobs:
           done
       # the desktop modules: every import resolves, every name of another
       # module that is used is imported, all reachable from js/main.js; no
-      # desktop module or static/app.js re-declares a shared/js export
+      # desktop module or static/app.js re-declares a shared/js export; every
+      # block of the style sheets is closed (#561)
       - name: Check the imports of the desktop UI and shared modules
         run: node scripts/check-desktop-modules.mjs
       # the pure rules of the tab order (moving, switching, closing)
@@ -149,6 +150,10 @@ jobs:
       # offered, the result line
       - name: Test the check-in BOM rules
         run: node scripts/desktop-checkin-bom.test.mjs
+      # new files in a check-in (#561): which are offered and ticked, the
+      # order the items are created in, the notice after the check-in
+      - name: Test the rules of new files in a check-in
+        run: node scripts/desktop-checkin-new.test.mjs
       # files dropped on the window (#418): New, Add files… or a refusal
       - name: Test the drop routing
         run: node scripts/desktop-drop-route.test.mjs

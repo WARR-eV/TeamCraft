@@ -382,6 +382,10 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
   color: var(--text-dim); font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere; user-select: text; cursor: default;
 }
+/* the connected server's version below the app's own (#554): its own word
+   on a line above, so the two numbers are never mistaken for each other */
+.rail-server-version { margin-top: 2px; }
+.rail-version-label { display: block; font-size: 9px; letter-spacing: 0.02em; }
 .rail-mark { width: 28px; height: 28px; object-fit: contain; margin: 0 auto 6px; }
 
 .navigator {
@@ -584,6 +588,8 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
 /* worklist sections (#513 T10): the ones with something in them first; an
    empty one is one line that opens its explanation on a click */
 .nav-section > .small, .nav-section > .hint { margin: 0 8px 8px; }
+/* a section whose scan of the working folder has not answered yet (#555) */
+.nav-section.pending > .loading { padding: 0; }
 details.nav-empty { margin: 0; }
 details.nav-empty > summary {
   display: flex; align-items: center; gap: 4px;
@@ -1245,9 +1251,21 @@ ul.file-picks li .mono { overflow: hidden; text-overflow: ellipsis; white-space:
 /* worklist: Local changes – only the file name is cut with "…"; the state
    (a wrench for Modified, else the badge) and "not checked out" never shrink */
 .local-state { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-/* the buttons stay on the row's one line (a tree row is one line high: wrapped
-   buttons spilled over the next rows); the name gives way instead */
-.node.local-change .row { flex-wrap: nowrap; flex: none; gap: 4px; }
+/* a row of two lines (#556): the name and its state on top, the versions and
+   the buttons below, under the name – in the 300 px navigator one line left
+   no room for the name and cut the buttons off at the right edge */
+.node.local-change {
+  flex-wrap: wrap; height: auto; min-height: var(--tree-row-h);
+  row-gap: 0; padding-top: 2px; padding-bottom: 2px;
+}
+.node.local-change > .label { flex: 1 1 0; }
+.node.local-change > .local-sub {
+  flex: 1 0 100%; min-width: 0;
+  display: flex; align-items: center; gap: 6px;
+  padding-left: 23px; /* under the name: the tick box and its gap */
+}
+.local-sub .local-versions { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.local-sub .row { margin-left: auto; flex-wrap: nowrap; flex: none; gap: 4px; }
 .local-modified { display: inline-flex; color: var(--st-local-fg); }
 /* changed without a check-out: a warning, in the muted text colour – never the
    amber of a check-out, never the red of a conflict */
@@ -1523,6 +1541,7 @@ button.local-discard:hover, button.local-discard:focus-visible {
 pre.usage-json {
   max-height: 14rem; overflow: auto; margin: 0; padding: 8px 10px; white-space: pre-wrap;
   font-size: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
 /* Report a problem (#381): the editable report and the recent messages. */
 textarea.report-text { font-family: var(--font-mono, monospace); font-size: 12px; }
 pre.report-log {
@@ -1544,3 +1563,12 @@ body.menu-loading, body.menu-loading * { cursor: progress; }
 /* Structure tab: editable BOM lines (#419, js/bom-lines.js); the component
    picker of Add line… is styled in shared/css/components.css */
 td input.qty { width: 6.5em; text-align: right; }
+
+/* New files in a check-in (#561): one row per new file – its name, then what
+   it is and what uses it; the box stays at the top of a wrapped row */
+label.check.new-file-offer { align-items: flex-start; }
+label.check.new-file-offer input { margin-top: 3px; }
+/* Check in…: a new part next to the revision – its choice beside the name */
+.own-item > .row { justify-content: space-between; }
+.dialog .own-item select { width: auto; flex: none; max-width: 60%; }
+.own-item > p { margin: 0; }

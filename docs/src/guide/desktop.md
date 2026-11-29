@@ -167,9 +167,14 @@ check-outs and reviews, and a **local working folder**:
   byte is sent the server finishes the check-in on its own; the dialog says
   so (*too late to cancel*). A new file that is a part or assembly while the
   revision has a model already (a new `Bracket.iam` next to the checked-out
-  `Bracket.ipt` – the same name stem makes it a candidate) is offered
-  **unticked**, with *New item from this file*: it is usually an item of its
-  own (#359);
+  `Bracket.ipt` – the same name stem makes it a candidate) is usually an
+  item of its own (#359): instead of a tick box it has a choice, **New item**
+  by default – created in its folder before the check-in, with its BOM from
+  the CAD file, and checked in – or *Add to ITEM/REV*, which warns that a
+  second model file of an item is usually wrong, or *Leave it on this
+  computer* (#561). New parts and assemblies elsewhere in the working folder
+  that the files you check in use are offered before the dialog opens (see
+  [New parts in a checked-out assembly](#new-parts-in-a-checked-out-assembly));
 * **Update the BOM from the CAD file** (#407) – a box in *Check in…*,
   **ticked by default** every time (the choice is not remembered) and shown
   when the revision has an assembly whose references are read: the server
@@ -221,11 +226,19 @@ check-outs and reviews, and a **local working folder**:
   right after, unless you hold the check-out – after a confirmation that
   says which item and why. A part saved from a download that is an item
   already is offered the same way.
+  A line above the list says the order that keeps a BOM complete: create
+  items for new files before checking in the assembly that uses them;
+  *Create items…* creates parts before assemblies.
   The folder is looked at when the worklist opens or is refreshed and when
   the app window gets the focus back (at most every 15 s); one scan visits at
   most 50 000 entries and reports at most 2 000 files, so a huge folder never
   blocks the app. Nothing is uploaded from the worklist without the dialog or
   the confirmed summary. Viewers do not see the section;
+* the worklist shows the server's part (check-outs, reviews, changes) as
+  soon as the server answers; *Local changes* and *New on this computer* say
+  *Comparing the working folder with the server …* and *Looking for new
+  files …* until their scan is done, and a later scan keeps showing the last
+  result until the new one is there (#555);
 * **Local changes** (worklist, #416) lists every file of the working folder
   that is not the same as on the server, across all project groups and
   grouped by item: **modified**, **outdated** (somebody checked in a newer
@@ -251,7 +264,9 @@ check-outs and reviews, and a **local working folder**:
   of the revision along – the dialog names the ones you did not tick, and
   **Park** uploads them instead and keeps the check-out;
   **Merge…** opens the Workspace tab of a conflict; **Folder** opens the
-  folder. **Discard my changes** – the small ↶ beside the wrench, or
+  folder. A row has two lines – the file name and its state, then the
+  versions and the buttons under the name – so the name always shows in the
+  narrow navigator (#556). **Discard my changes** – the small ↶ beside the wrench, or
   *Discard changes* above the list for the ticked rows (#559) – puts back
   exactly the version you got from the server. It first looks in your CAD
   program's backup folder (Inventor's *OldVersions*): a copy there that
@@ -281,8 +296,10 @@ check-outs and reviews, and a **local working folder**:
   the dialog shows **Update the BOM from the CAD file** with the assembly
   names, ticked by default every time (the same box as in *Check in…*;
   *Check in selected* has it too, *Check in and sign out* uses the
-  default), and the result lists what changed in each BOM. Create items for
-  new parts first (*New on this computer*), so the BOM finds them. *Sign out* (and *Change server*) asks the
+  default), and the result lists what changed in each BOM. Before all that,
+  *Check in all* and *Check in selected* offer the new parts and assemblies
+  of *New on this computer* (see
+  [New parts in a checked-out assembly](#new-parts-in-a-checked-out-assembly)). *Sign out* (and *Change server*) asks the
   same before it signs you out: *Check in and sign out*, *Park and sign
   out* or *Sign out anyway*;
 * **Park…** (Workspace tab, *More ▾*, and a button of the check-in dialog)
@@ -429,8 +446,10 @@ toolbar of the open object with its one next step filled (see
 released, a ring: in review, a half-filled ring: in work, – obsolete, the
 name in the tooltip); the search field is `Ctrl+F` (`⌘F`). Above the logo
 at the bottom of the rail the app shows its own version (`0.2.10`), always –
-which app runs is one look at a screenshot away (#357); the desktop app
-should match the server's version.
+which app runs is one look at a screenshot away (#357). Below it, smaller
+and under the word *Server*, the version of the server you are connected to
+(#554; the tooltip names its address) – the desktop app should match the
+server's version.
 
 **Moving tabs:** drag an object tab to a new place (a bar shows where it
 lands; the tab keeps its state, and a plain click still just selects it).
@@ -633,6 +652,54 @@ shows without restarting the app.
 Keyboard: `Ctrl/Cmd+N` new item, `Ctrl/Cmd+F` search, `F5` refresh,
 `Ctrl/Cmd+1/2/3/4/5` Files, Worklist, Changes, Agent, Projects, `Ctrl/Cmd+W` close the tab,
 `Ctrl/Cmd` + `+` / `-` / `0` (or `Ctrl` + mouse wheel) zoom.
+
+## New parts in a checked-out assembly
+
+The most common way new CAD data is made: you check out an assembly, create
+new parts and a sub-assembly in the CAD program, place them in the assembly
+and save. The assembly is then under *Local changes*, the new files under
+*New on this computer* – they belong to no item yet (#561).
+
+Click **Check in all** (or *Check in selected*, or *Check in…* of the
+assembly). Before anything is checked in, the app shows the new files:
+
+> **3 new files are not in TeamCraft yet**
+> *Break_assembly.iam* is used by *Main assembly.iam*, which you are checking
+> in. Create items for the 2 ticked files first, so the BOM of *Main
+> assembly.iam* includes them?
+> ☑ Break_assembly.iam – new assembly in ROVER / Design/Brake, used by Main assembly.iam
+> ☑ Baseplate.ipt – new part in ROVER / Design/Brake, used by Break_assembly.iam
+> ☐ Sketch_test.ipt – new part in ROVER / Design, not used by anything you check in
+
+* A new file is **ticked** when a file you are checking in uses it – or a
+  new sub-assembly that is used uses it, and so on. The app looks for the new
+  file's name inside the CAD file, the way the server reads references
+  (Inventor, Solid Edge and other programs that keep their component paths as
+  text). A program that keeps its references compressed (NX, SOLIDWORKS 2015
+  or newer) gives no tick – tick the files yourself, or use the notice after
+  the check-in (below). *Check in…* of one revision shows only the ticked
+  ones.
+* **Create items and check in** creates an item for every ticked file the
+  way *Create items…* does: in the folder the file is in, with the drawings
+  and exports of the same name, refused when the file name is taken in the
+  group. Parts come first, then every sub-assembly after the new files it
+  uses; each new assembly gets its BOM from its CAD file, and the new items
+  are checked in. Then the check-ins run, and *Update the BOM from the CAD
+  file* of the assembly finds every new component.
+* **Check in without them** checks in as before; the result says how many
+  new files are still only on this computer.
+* **Cancel** stops before anything happens.
+
+After the check-in, when the BOM step of an assembly names a file that is
+still under *New on this computer* (*not in TeamCraft*), a notice offers
+**Create items and update the BOM**: the new files and the new files they
+use become items, then the assembly is checked out, its BOM updated from the
+CAD file and checked in again. *Later* leaves everything as it is.
+
+In *Check in…*, a new part with the same name as the checked-out one in
+another format (a new `Bracket.iam` next to `Bracket.ipt`) is offered as
+**New item** by default; adding it as a second file of the revision needs a
+deliberate *Add to …*, which says why that is usually wrong.
 
 ## Check out parts of an assembly
 
