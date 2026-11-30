@@ -56,6 +56,7 @@
 - [Accessibility](dev/accessibility.md)
 - [Shared UI](dev/shared-ui.md)
 - [Release checklist](dev/release-checklist.md)
+- [Windows test machine for CAD tests by an agent](dev/windows-test-setup.md)
 - [Architecture decision records](dev/adr/index.md)
     - [0001 Read access model](dev/adr/0001-access-model.md)
     - [0002 Outbox for notifications and webhooks](dev/adr/0002-outbox.md)
