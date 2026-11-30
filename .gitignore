@@ -17,6 +17,10 @@ AGENTS.md
 .codex/
 .agents/
 
+# Personal Claude configuration
+.claude/settings.local.json
+.claude/*.sh
+
 # Rust build output
 target/
 .cargo-home/
