@@ -453,6 +453,38 @@ pub(super) async fn project_files(
     )))
 }
 
+/// `GET /api/v1/projects/{code}/size` – what a whole-group *Get* copies at
+/// most: items, and files and bytes of the latest and of the latest released
+/// revisions (#422, see `services::folders::group_size`).
+pub(super) async fn project_size(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(code): Path<String>,
+) -> AppResult<Json<Value>> {
+    let project = projects::get_by_code(&st.db, &me, &code).await?;
+    Ok(Json(json!(
+        folders::group_size(&st.db, &me, project.id).await?
+    )))
+}
+
+/// `GET /api/v1/projects/{code}/cad-setup` – the CAD setup the group keeps
+/// (read-only, #422): its default CAD program and its Inventor project
+/// files (see `services::folders::project_files`).
+pub(super) async fn project_cad_setup(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(code): Path<String>,
+) -> AppResult<Json<Value>> {
+    let project = projects::get_by_code(&st.db, &me, &code).await?;
+    let files = folders::project_files(&st.db, &me, project.id).await?;
+    Ok(Json(json!({
+        "default_cad": project.default_cad,
+        "default_cad_version": project.default_cad_version,
+        "project_files": files,
+        "more": files.len() as i64 >= folders::MAX_PROJECT_FILES,
+    })))
+}
+
 #[derive(Deserialize)]
 pub(super) struct FileCheckBody {
     /// The files to check (1 to `file_check::MAX_FILES`).

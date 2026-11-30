@@ -722,9 +722,10 @@ real files and belong to section 3 once such files are at hand.
 - [x] First-start wizard (#422): *Getting started* in the desktop app is a read-only, CAD-neutral hand-over – where
   your files go, your project group, your first assembly (*Show* opens its revision tab with *Check out and open*
   highlighted); it creates no file or folder, remembered per saved connection (research page *The first start of the
-  desktop app*). Follow-ups: the self-ticking *Getting started* card on Home for users who closed the wizard early is done (`startCard`); left:
-  the size and file count of a whole-group *Get* before it starts (`group-sync.js`), a read-only view of a group's
-  CAD setup for its managers on the Projects page
+  desktop app*). Follow-ups: the self-ticking *Getting started* card on Home for users who closed the wizard early is done (`startCard`), and so
+  are the size and file count of a whole-group *Get* before it starts (`GET /projects/{code}/size`, `group-sync.js`)
+  and the read-only *CAD setup* of a group for its managers on the Projects page (`GET /projects/{code}/cad-setup`,
+  `ui/js/cad-setup.js`); left: nothing in code – #478 needs the admin page checked with each CAD program
 - [ ] CAD project setup without generated files (#478): team-owned project and configuration files of the CAD
   programs kept as ordinary vaulted files of the group, search paths set in each program's own dialogs, documented
   per CAD program at equal depth (admin page *Set up CAD programs for a project group*, public sources only).
@@ -838,8 +839,8 @@ needs an issue with a reason first (see *Direction*).
   – in the release checklist (*Desktop CAD loop without the guide*; to be run once on Windows with Inventor).
   Left: follow-ups – *Revise and check out* for released parts (#415), a list picture
   for revisions with only STEP or mesh files (#420: a fallback rendered from the 3D preview needs
-  `thumbnail::supports` and `cadformat` widened), the *Getting started* follow-ups (#422: the Home card is done; left:
-  Get size preview, managers' CAD-setup view), the other empty states (detail tabs, admin pages; still in English only), a *Get…* hint for viewers and a check
+  `thumbnail::supports` and `cadformat` widened), the *Getting started* follow-ups (#422: the Home card, the Get size preview and the managers'
+  CAD-setup view are done), the other empty states (detail tabs, admin pages; still in English only), a *Get…* hint for viewers and a check
   whether the working folder really lacks the active group's files (#423)
 - [ ] Responsive pages on large data (1M files, 100k items, 10k-line BOMs – see the scale targets)
 - [ ] Faster opening of large CAD files and assemblies

@@ -5,6 +5,7 @@
 import { $, ICONS, api, append, badge, call, clear, dialog, enc, errorNotice, errorText, field, h, lockIcon, setStatus, state, svgIcon, toast, transfer } from "./core.js";
 import { fmtDate, label } from "/static/shared/js/format.js";
 import { canSeeLocks, openLockOverview } from "./lock-overview.js";
+import { openCadSetup } from "./cad-setup.js";
 import { CHECK_IN_ALL_TITLE, bomChoiceBox, canEdit, canEditProject, checkInAll, checkinFiles, fetchWorklist, refreshWorklistCount, reloadProjects, renderNotifications, rescanLocalChanges, rescanNewFiles, scanLocalChanges, scanNewFiles, sendLocalChanges, showWorklistCount, workingFolderScans } from "./shell.js";
 import { assistantContextChanged } from "./assistant.js";
 import { agent, renderAgentView } from "./agent.js";
@@ -273,7 +274,13 @@ function pickNode(p, active) {
         type: "button", title: "Check-outs of " + p.code + " – who has what checked out, as a graph",
         "aria-label": "Check-outs of " + p.code,
         on: { click: function (ev) { ev.stopPropagation(); openLockOverview(p.code); } }
-      }, svgIcon(ICONS.checkout)) : null
+      }, svgIcon(ICONS.checkout)) : null,
+      // the group's CAD setup, read-only (#422): the same people
+      canSeeLocks(p) ? h("button.icon.small", {
+        type: "button", title: "CAD setup of " + p.code + " – default CAD program, Inventor project files, what each user sets",
+        "aria-label": "CAD setup of " + p.code,
+        on: { click: function (ev) { ev.stopPropagation(); openCadSetup(p); } }
+      }, svgIcon(ICONS.wrench)) : null
     ])
   ]));
 }

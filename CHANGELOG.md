@@ -13,6 +13,21 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Added
+
+- Desktop, *Get project groups*: before it starts, a line says what the
+  ticked groups hold at most – *Up to 2.3 GiB: 3 410 files of 1 240 items*,
+  for the released rule with the items without a release that are skipped
+  (#422). New `GET /api/v1/projects/{code}/size` (`items`, files and bytes of
+  the latest and of the latest released revisions, visible items only).
+- Desktop, Projects page: **CAD setup** of a group for its managers and
+  administrators (#422) – read-only: the default CAD program, the group's
+  Inventor project files, what breaks the rules of the admin guide *Set up
+  CAD programs* (none while Inventor is the default, two in one folder, none
+  at the top, nested ones) and what each user sets once. New
+  `GET /api/v1/projects/{code}/cad-setup` (`default_cad`,
+  `default_cad_version`, `project_files`, `more`).
+
 ## [0.2.15] - 2026-11-29
 
 ### Added

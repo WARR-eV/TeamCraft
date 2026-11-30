@@ -99,3 +99,30 @@ export function mergeGotGroups(previous, codes) {
   });
   return out.slice(-200);
 }
+
+/** "1 file", "3 files". */
+function sizeCount(n, one, many) { return n + " " + (n === 1 ? one : many); }
+
+/**
+ * The line of *Get project groups* about what the ticked groups hold, before
+ * the Get starts (#422). `sizes` are the answers of `GET
+ * /projects/{code}/size` of the ticked groups – `null` while one is still
+ * being counted, `false` when the server cannot tell (older than the route);
+ * `rule` is "latest" or "released"; `fmtSize` formats a number of bytes.
+ * Empty for no ticked group or a server that cannot tell.
+ */
+export function getSizeText(sizes, rule, fmtSize) {
+  if (!sizes || !sizes.length || sizes.some(function (s) { return s === false; })) return "";
+  if (sizes.some(function (s) { return !s; })) return "Counting the files of the chosen groups …";
+  function sum(key) { return sizes.reduce(function (n, s) { return n + (Number(s[key]) || 0); }, 0); }
+  var items = sum("items");
+  if (!items) return sizes.length === 1 ? "The chosen group has no items yet." : "The chosen groups have no items yet.";
+  var released = rule === "released";
+  var withRelease = sum("released_items");
+  var text = "Up to " + fmtSize(sum(released ? "released_bytes" : "latest_bytes")) + ": " +
+    sizeCount(sum(released ? "released_files" : "latest_files"), "file", "files") + " of " +
+    (released ? sizeCount(withRelease, "released item", "released items") : sizeCount(items, "item", "items"));
+  var skipped = items - withRelease;
+  if (released && skipped > 0) text += " (" + sizeCount(skipped, "item", "items") + " without a release " + (skipped === 1 ? "is" : "are") + " skipped)";
+  return text + " – files already up to date on this computer are skipped.";
+}

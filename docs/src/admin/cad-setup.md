@@ -38,6 +38,14 @@ shaped around one CAD program
   for the policies of TeamCraft Desktop, e.g. `WorkspaceRoot` for where
   working folders go.
 
+**Check it in the desktop app.** The managers of a group and administrators
+see a wrench next to the group on the desktop app's Projects page: *CAD
+setup* shows, read-only, the group's default CAD program and its Inventor
+project files, and says what breaks the rules above – no project file while
+Inventor is the default, two in one folder, none at the top of the group,
+nested ones – and what each user sets once (#422). The same data is in the
+REST API (`GET /api/v1/projects/{code}/cad-setup`).
+
 ## Per program
 
 Each section answers the same three questions: how the program finds the
