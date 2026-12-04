@@ -119,6 +119,27 @@ pub struct NewFilesScan {
     /// the ignore list be cleaned up (`prune_ignored`).
     #[serde(skip)]
     pub(crate) complete: bool,
+    /// Empty folders below a group folder (no file, no sub-folder): made on
+    /// this computer, maybe for a team member – the worklist offers to create
+    /// them in TeamCraft (the server lists created folders while they are
+    /// empty) unless the server knows them already. At most [`MAX_FOLDERS`].
+    pub folders: Vec<NewFolder>,
+}
+
+/// Empty folders one scan reports at most.
+pub const MAX_FOLDERS: usize = 500;
+
+/// An empty folder in the working folder ([`NewFilesScan::folders`]).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NewFolder {
+    /// `<group>/<folder>` below the working folder, `/`-separated, composed.
+    pub rel: String,
+    /// The project group folder.
+    pub project: String,
+    /// The folder inside the group (`Design/Brake/Left`), never empty.
+    pub folder: String,
+    /// Last change, milliseconds since 1970 (0 if unknown).
+    pub modified_ms: u64,
 }
 
 /// Where the walk stops ([`MAX_ENTRIES`], [`MAX_FILES`]; smaller in tests).
@@ -159,6 +180,41 @@ pub async fn new_files_scan(
     tokio::task::spawn_blocking(move || scan_workspace(&root))
         .await
         .map_err(|e| ApiError::local(format!("The scan for new files stopped: {e}")))
+}
+
+/// *Delete* of an empty folder from [`NewFilesScan::folders`]: removes it
+/// from the working folder – only while it is still empty (`remove_dir`
+/// refuses anything else) and only inside a project group folder.
+#[tauri::command]
+pub fn new_folder_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    rel: String,
+) -> Result<(), ApiError> {
+    remove_empty_folder(&workspace_root(&app, &state), &rel)
+}
+
+/// [`new_folder_remove`] below `root`.
+pub(crate) fn remove_empty_folder(root: &Path, rel: &str) -> Result<(), ApiError> {
+    let parts: Vec<&str> = rel.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    if parts.len() < 2
+        || parts
+            .iter()
+            .any(|p| *p == "." || *p == ".." || p.starts_with('.') || p.contains(':'))
+    {
+        return Err(ApiError::local(
+            "Only an empty folder inside a project group folder can be deleted here.",
+        ));
+    }
+    let path = layout::join_rel(root, &parts.join("/"));
+    if !path.is_dir() {
+        return Err(ApiError::local("The folder is gone already."));
+    }
+    std::fs::remove_dir(&path).map_err(|e| {
+        ApiError::local(format!(
+            "The folder could not be deleted – it is not empty any more, or in use ({e})."
+        ))
+    })
 }
 
 /// *Ignore*: hides files (their `rel` from [`new_files_scan`]) from later
@@ -269,23 +325,33 @@ pub(crate) fn scan_root(
         let rel_dir = join(&dir.project, &dir.folder);
         let dir_stems = stems.get(&layout::key_of(&rel_dir));
         let mut subdirs = Vec::new();
+        // entries that make this folder non-empty (not lock or system files,
+        // not the CAD program's backup folders)
+        let mut content = 0usize;
         for entry in entries {
             let Ok(kind) = entry.file_type() else {
                 complete = false;
+                content += 1;
                 continue;
             };
             // a name that is no valid Unicode cannot become a server name
             let Ok(disk) = entry.file_name().into_string() else {
+                content += 1;
                 continue;
             };
             if kind.is_symlink() {
+                content += 1;
                 continue;
             }
             if kind.is_dir() {
                 if !skipped_dir(&disk) {
+                    content += 1;
                     subdirs.push(child(&dir, entry.path(), &disk));
                 }
                 continue;
+            }
+            if !layout::is_ignored(&disk) {
+                content += 1;
             }
             // files directly in the working folder belong to no group
             if !kind.is_file() || dir.project.is_empty() || layout::is_ignored(&disk) {
@@ -325,9 +391,25 @@ pub(crate) fn scan_root(
         if result.truncated {
             break;
         }
+        // an empty folder inside a group (not the group folder itself)
+        if content == 0 && !dir.project.is_empty() && !dir.folder.is_empty() {
+            let key = layout::key_of(&rel_dir);
+            if ignored.contains(&key) {
+                result.ignored += 1;
+                result.seen_ignored.insert(key);
+            } else if result.folders.len() < MAX_FOLDERS {
+                result.folders.push(NewFolder {
+                    rel: rel_dir.clone(),
+                    project: dir.project.clone(),
+                    folder: dir.folder.clone(),
+                    modified_ms: std::fs::metadata(&dir.path).map_or(0, |m| modified_ms_of(&m)),
+                });
+            }
+        }
         // taken from the end: the folders are walked in name order
         stack.extend(subdirs.into_iter().rev());
     }
+    result.folders.sort_by_key(|f| f.rel.to_lowercase());
     result.complete = complete && !result.truncated;
     result.files.sort_by_key(|f| f.rel.to_lowercase());
     result
@@ -761,5 +843,58 @@ mod tests {
         let scan = scan_workspace(root);
         assert!(scan.files.is_empty());
         assert_eq!(scan.ignored, 1);
+    }
+
+    #[test]
+    fn empty_folders_inside_a_group_are_reported_and_can_be_deleted() {
+        let ws = tempfile::tempdir().unwrap();
+        let root = ws.path();
+        write(root, "GRAKSLER/Design/Bracket.ipt", "x");
+        // empty: a new sub-folder, one with only lock files and a backup folder
+        std::fs::create_dir_all(root.join("GRAKSLER/Design/Brake/Left")).unwrap();
+        write(root, "GRAKSLER/Design/Scratch/Thumbs.db", "x");
+        std::fs::create_dir_all(root.join("GRAKSLER/Design/Scratch/OldVersions")).unwrap();
+        // not empty, or not inside a group
+        write(root, "GRAKSLER/Design/Pump/Pump.ipt", "x");
+        std::fs::create_dir_all(root.join("GRAKSLER2")).unwrap();
+        let none: HashSet<String> = HashSet::new();
+        let state = layout::State::default();
+        let scan = scan_root(root, &state, &none, &none, Limits::default());
+        let rels: Vec<&str> = scan.folders.iter().map(|f| f.rel.as_str()).collect();
+        assert_eq!(
+            rels,
+            ["GRAKSLER/Design/Brake/Left", "GRAKSLER/Design/Scratch"],
+            "only the empty leaves"
+        );
+        assert_eq!(scan.folders[0].project, "GRAKSLER");
+        assert_eq!(scan.folders[0].folder, "Design/Brake/Left");
+        // ignored like a file
+        let ignored: HashSet<String> = [layout::key_of("GRAKSLER/Design/Brake/Left")]
+            .into_iter()
+            .collect();
+        let scan = scan_root(root, &state, &none, &ignored, Limits::default());
+        assert_eq!(scan.folders.len(), 1);
+        assert_eq!(scan.ignored, 1);
+        // Delete: only an empty folder inside a group
+        assert!(
+            remove_empty_folder(root, "GRAKSLER/Design/Pump").is_err(),
+            "not empty"
+        );
+        assert!(
+            remove_empty_folder(root, "GRAKSLER").is_err(),
+            "a group folder"
+        );
+        assert!(remove_empty_folder(root, "GRAKSLER/../x").is_err());
+        assert!(remove_empty_folder(root, "GRAKSLER/.teamcraft").is_err());
+        remove_empty_folder(root, "GRAKSLER/Design/Brake/Left").unwrap();
+        assert!(!root.join("GRAKSLER/Design/Brake/Left").exists());
+        assert!(
+            root.join("GRAKSLER/Design/Brake").is_dir(),
+            "only the folder itself"
+        );
+        assert!(
+            remove_empty_folder(root, "GRAKSLER/Design/Brake/Left").is_err(),
+            "gone already"
+        );
     }
 }

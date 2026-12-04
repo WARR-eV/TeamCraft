@@ -289,3 +289,51 @@ export function workspacePath(root, rel) {
   while (base.length > 1 && (base.charAt(base.length - 1) === "/" || base.charAt(base.length - 1) === "\\")) base = base.slice(0, -1);
   return base + sep + String(rel || "").split("/").filter(Boolean).join(sep);
 }
+
+// ------------------------------------------------ empty folders
+
+/**
+ * The empty folders of the scan (`scan.folders`: `{rel, project, folder,
+ * modified_ms}`) that TeamCraft does not know yet: `known` maps a group's
+ * code (any case) to its folders (GET /projects/{code}/folders); a group
+ * missing there was not asked (its folders are left out, nothing is
+ * offered blindly). `editable(code)` as in planNewFiles. Newest first.
+ */
+export function planNewFolders(folders, known, editable) {
+  var byGroup = {};
+  Object.keys(known || {}).forEach(function (code) {
+    var set = {};
+    (known[code] || []).forEach(function (p) { set[String(p).normalize("NFC").toLowerCase()] = true; });
+    byGroup[code.toLowerCase()] = set;
+  });
+  return (folders || []).filter(function (f) {
+    if (editable && !editable(f.project)) return false;
+    var set = byGroup[(f.project || "").toLowerCase()];
+    return !!set && !set[String(f.folder || "").normalize("NFC").toLowerCase()];
+  }).sort(function (a, b) { return (b.modified_ms || 0) - (a.modified_ms || 0) || a.rel.localeCompare(b.rel); });
+}
+
+/** The groups whose folder lists a scan needs (the groups of its empty
+ *  folders that the user may edit), each once. */
+export function folderGroups(folders, editable) {
+  var seen = {}, out = [];
+  (folders || []).forEach(function (f) {
+    var code = f.project || "";
+    if (!code || seen[code.toLowerCase()] || (editable && !editable(code))) return;
+    seen[code.toLowerCase()] = true;
+    out.push(code);
+  });
+  return out;
+}
+
+/** The texts of an empty-folder row, for someone who has never seen it. */
+export function newFolderText(f) {
+  var where = f.project + " / " + f.folder;
+  return {
+    name: f.folder.split("/").pop(),
+    where: f.project + (f.folder.indexOf("/") >= 0 ? " / " + f.folder.slice(0, f.folder.lastIndexOf("/")) : ""),
+    title: "An empty folder you made on this computer (" + where + "). Create it in TeamCraft so everyone in " +
+      f.project + " sees it, for example to prepare a sub-assembly for a team member – or delete it here.",
+    created: "Created the folder " + where + " in TeamCraft – everyone in " + f.project + " sees it now, also while it is empty."
+  };
+}

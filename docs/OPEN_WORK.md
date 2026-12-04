@@ -826,6 +826,8 @@ needs an issue with a reason first (see *Direction*).
   a CAD save changed files without a check-out, instead of only on the next scan), #564 supplier downloads go with
   the native part saved from them in *New on this computer* and *Add to item* (left: the supplier from the STEP
   header as the item's description, and a sample Inventor part saved from an imported STEP among the fixtures),
+  empty folders created on purpose (`project_folders`, *Create in TeamCraft* for empty local folders – left: *New
+  folder* in the web vault explorer and the desktop *Files* view, and Get creating the empty folders locally),
   #561 new files in a check-in (*Check in all*, *Check in selected* and *Check in…* create items for the new parts and
   sub-assemblies a checked-in assembly uses first – parts first, each new assembly's BOM from its CAD file –, a notice
   after a check-in whose BOM step did not find a new file, *New item* as the default for a new model next to a

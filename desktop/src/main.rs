@@ -365,6 +365,7 @@ fn main() {
             commands::record_ui_error,
             newfiles::new_files_scan,
             newfiles::new_files_ignore,
+            newfiles::new_folder_remove,
             newfiles::new_files_unignore,
             newfiles::new_files_ignored,
             newrefs::new_files_used_by,

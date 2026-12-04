@@ -20,7 +20,7 @@ import { creationOrder } from "./checkin-new-rules.js";
 import { getProjectsDialog } from "./group-sync.js";
 import { formatKinds, importFolderDialog } from "./folder-import.js";
 import { renderFiles } from "./browser.js";
-import { additionPrompt, ageText, batchSummary, companionNote } from "./new-files.js";
+import { additionPrompt, ageText, batchSummary, companionNote, newFolderText } from "./new-files.js";
 import { checkedOutClass, favouriteKey, isMineLock, normalizeFavourite, suggestionKey } from "./files-view.js";
 import { cutLevel, describeNode, normalizeMode, pathKey, quantityText, rootNodes, usageBadge } from "./structure.js";
 import { thumbIco } from "./list-thumbs.js";
@@ -439,7 +439,7 @@ export function drawWorklist(w) {
   var scanning = workingFolderScans();
   if (state.localChanges) add("Local changes", state.localChanges.plan.count, localChangesSection);
   else if (scanning.localChanges) sections.push(pendingSection("Local changes", "Comparing the working folder with the server"));
-  if (canEdit() && state.newFiles) add("New on this computer", state.newFiles.plan.suggestions.length + (state.newFiles.plan.additions || []).length, newFilesSection);
+  if (canEdit() && state.newFiles) add("New on this computer", state.newFiles.plan.suggestions.length + (state.newFiles.plan.additions || []).length + (state.newFiles.folders || []).length, newFilesSection);
   else if (canEdit() && scanning.newFiles) sections.push(pendingSection("New on this computer", "Looking for new files in the working folder"));
   add("Waiting for my review", w.reviews.length, function (box) {
     box.appendChild(sectionTitle("Waiting for my review", w.reviews.length));
@@ -760,11 +760,11 @@ function newFilesSection(nav) {
   createBtn.disabled = !chosen().length;
   var head = h("div.row", { id: "worklist-new-files" }, [sectionTitle("New on this computer", list.length), list.length ? createBtn : null]);
   nav.appendChild(head);
-  if (!list.length) {
+  if (!list.length && !(nf.folders || []).length) {
     // Get… starts with the active group (#423)
     var active = activeProject();
     nav.appendChild(emptyHint(noNewFilesHint(), { project: active ? active.code : null }));
-  } else {
+  } else if (list.length) {
     // #561: the order that keeps the BOM complete, where the list is
     nav.appendChild(h("p.small.dim.new-files-hint", { text: "Create items for new files before checking in the assembly that uses them – then its BOM includes them. Check in all offers them first." }));
     nav.appendChild(h("ul.tree", null, list.map(function (s) {
@@ -785,6 +785,27 @@ function newFilesSection(nav) {
         h("span.meta.small.dim", { text: (s.files.length > 1 ? s.files.length + " files · " : "") + ageText(s.modified_ms) }),
         h("button.icon.small", { type: "button", title: "Ignore " + files + " – not suggested again", "aria-label": "Ignore " + s.name,
           on: { click: function (ev) { ev.stopPropagation(); ignoreFiles(s.files); } } }, "×")
+      ]));
+    })));
+  }
+  // empty folders made on this computer that TeamCraft does not know yet
+  var newFolders = nf.folders || [];
+  if (newFolders.length) {
+    nav.appendChild(h("p.small.dim", { text: "New empty folders (" + newFolders.length + ") – create them in TeamCraft so everyone in the group sees them:" }));
+    nav.appendChild(h("ul.tree", null, newFolders.map(function (f) {
+      var t = newFolderText(f);
+      return h("li", null, h("div.node.new-file", { title: t.title }, [
+        h("span.twisty"), h("span.ico", null, svgIcon(ICONS.folder)),
+        h("span.label", null, [h("span.fname", { text: t.name }), h("span.dim", { text: " " + t.where })]),
+        h("span.meta.small.dim", { text: ageText(f.modified_ms) }),
+        h("span.row", null, [
+          h("button.small", { type: "button", title: "Create " + f.folder + " in " + f.project + " – everyone in the group sees it, also while it is empty",
+            on: { click: function (ev) { ev.stopPropagation(); createFolderOnServer(f); } } }, "Create in TeamCraft"),
+          h("button.small.ghost", { type: "button", title: "Delete this empty folder from your working folder",
+            on: { click: function (ev) { ev.stopPropagation(); deleteLocalFolder(f); } } }, "Delete"),
+          h("button.icon.small", { type: "button", title: "Ignore " + f.folder + " – not suggested again", "aria-label": "Ignore " + f.folder,
+            on: { click: function (ev) { ev.stopPropagation(); ignoreFiles([f]); } } }, "×")
+        ])
       ]));
     })));
   }
@@ -881,6 +902,26 @@ function addToItem(a) {
       });
     } }
   ]);
+}
+
+/** *Create in TeamCraft*: the empty folder becomes a folder of the group on
+ *  the server (POST /projects/{code}/folders), listed for everyone. */
+function createFolderOnServer(f) {
+  api("POST", "/projects/" + enc(f.project) + "/folders", { path: f.folder }).then(function () {
+    toast(newFolderText(f).created);
+    rescanNewFiles();
+    refreshWorklistCount();
+  }, function (err) { toast("Could not create the folder " + f.folder + ": " + errorText(err), "error"); });
+}
+
+/** *Delete*: removes the empty folder from the working folder (only while it
+ *  is empty – a folder that got files meanwhile stays). */
+function deleteLocalFolder(f) {
+  call("new_folder_remove", { rel: f.rel }).then(function () {
+    toast("Deleted the empty folder " + f.folder + " from your working folder.");
+    rescanNewFiles();
+    refreshWorklistCount();
+  }, function (err) { toast(errorText(err), "error"); });
 }
 
 function ignoreFiles(files) {

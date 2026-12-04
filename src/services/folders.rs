@@ -121,19 +121,24 @@ pub async fn level(
     // "<folder>/" (every folder is below the top). The comparison is on the
     // prefix itself, not a LIKE pattern: folder names may contain % and _.
     // An item without files counts in its own folder (items.folder).
+    // Folders created on purpose (project_folders) count with 0 files, so an
+    // empty one is listed too.
     let mut folders = sqlx::query_as::<_, SubFolder>(&format!(
-        "SELECT sub.name, COUNT(*) AS files
+        "SELECT sub.name, SUM(sub.n)::bigint AS files
          FROM (SELECT split_part(CASE WHEN $3 = '' THEN p.folder
-                                      ELSE substr(p.folder, length($3) + 2) END, '/', 1) AS name
-               FROM (SELECT f.folder
+                                      ELSE substr(p.folder, length($3) + 2) END, '/', 1) AS name,
+                      p.n
+               FROM (SELECT f.folder, 1 AS n
                      FROM items i {LATEST}
                      JOIN files f ON f.revision_id = lr.id
                      WHERE i.project_id = $1 AND {visible}
                      UNION ALL
-                     SELECT i.folder
+                     SELECT i.folder, 1
                      FROM items i {LATEST}
                      WHERE i.project_id = $1 AND {visible}
-                       AND NOT EXISTS (SELECT 1 FROM files f WHERE f.revision_id = lr.id)) p
+                       AND NOT EXISTS (SELECT 1 FROM files f WHERE f.revision_id = lr.id)
+                     UNION ALL
+                     SELECT pf.path, 0 FROM project_folders pf WHERE pf.project_id = $1) p
                WHERE CASE WHEN $3 = '' THEN p.folder <> ''
                           ELSE left(p.folder, length($3) + 1) = $3 || '/' END) sub
          GROUP BY sub.name
@@ -228,4 +233,211 @@ pub async fn level(
         total,
         project_folders,
     })
+}
+
+// ---------------------------------------------------------------------------
+// Folders created on purpose (also while empty)
+// ---------------------------------------------------------------------------
+
+/// Folders one group lists at most in [`all`].
+pub const MAX_ALL_FOLDERS: usize = 20_000;
+
+/// Creates `path` (normalised by `domain::normalize_folder`, not empty) in a
+/// project group as a folder of its own, so it is listed – for everyone who
+/// may see the group – while it is still empty (an engineer prepares a
+/// sub-folder for a team member). Creating a folder that exists already
+/// (as a created folder, or as the folder of a file or item) changes nothing
+/// and answers `false`.
+///
+/// # Invariants
+///
+/// * **Permission:** the actor may edit in the group (`can_edit_project`);
+///   a hidden group answers "not found", an archived one is refused.
+/// * **Audit:** `folder.create` in the same transaction.
+pub async fn create(pool: &PgPool, actor: &Actor, project_id: Uuid, path: &str) -> AppResult<bool> {
+    let path = crate::domain::normalize_folder(path)?;
+    if path.is_empty() {
+        return Err(AppError::BadRequest("A folder needs a name.".into()));
+    }
+    let (code, active) = editable_group(pool, actor, project_id).await?;
+    if !active {
+        return Err(AppError::BadRequest(format!(
+            "The project group {code} is archived."
+        )));
+    }
+    let mut tx = pool.begin().await?;
+    if exists_tx(&mut tx, project_id, &path).await? {
+        return Ok(false);
+    }
+    let inserted = sqlx::query(
+        "INSERT INTO project_folders (id, project_id, path, created_by) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (project_id, path) DO NOTHING",
+    )
+    .bind(Uuid::new_v4())
+    .bind(project_id)
+    .bind(&path)
+    .bind(actor.id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if inserted == 0 {
+        return Ok(false);
+    }
+    crate::services::audit::record(
+        &mut tx,
+        Some(actor),
+        "folder.create",
+        "project",
+        Some(project_id),
+        format!("Created the folder {path} in {code}"),
+        serde_json::json!({ "path": path }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Removes a folder created with [`create`] (and the created folders below
+/// it). Files and items are never touched: a folder that holds files stays
+/// listed through them. Answers how many created folders were removed.
+///
+/// # Invariants
+///
+/// * **Permission:** as [`create`]. **Audit:** `folder.remove` when
+///   anything was removed.
+pub async fn remove(pool: &PgPool, actor: &Actor, project_id: Uuid, path: &str) -> AppResult<u64> {
+    let path = crate::domain::normalize_folder(path)?;
+    if path.is_empty() {
+        return Err(AppError::BadRequest("A folder needs a name.".into()));
+    }
+    let (code, _) = editable_group(pool, actor, project_id).await?;
+    let mut tx = pool.begin().await?;
+    let removed = sqlx::query(
+        "DELETE FROM project_folders
+         WHERE project_id = $1 AND (path = $2 OR left(path, length($2) + 1) = $2 || '/')",
+    )
+    .bind(project_id)
+    .bind(&path)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if removed > 0 {
+        crate::services::audit::record(
+            &mut tx,
+            Some(actor),
+            "folder.remove",
+            "project",
+            Some(project_id),
+            format!("Removed the folder {path} from {code}"),
+            serde_json::json!({ "path": path, "removed": removed }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(removed)
+}
+
+/// Every folder of a group the actor may see – of files, of items and the
+/// ones created on purpose, with all the folders above them – sorted, at most
+/// [`MAX_ALL_FOLDERS`]. The desktop app compares new local folders with it.
+pub async fn all(pool: &PgPool, actor: &Actor, project_id: Uuid) -> AppResult<Vec<String>> {
+    access::ensure_visible(
+        actor,
+        Some(project_id),
+        AppError::not_found("Project group not found."),
+    )?;
+    let visible = access::item_visible("i", 2);
+    let leaves = sqlx::query_scalar::<_, String>(&format!(
+        "SELECT DISTINCT p.folder
+         FROM (SELECT f.folder FROM items i {LATEST} JOIN files f ON f.revision_id = lr.id
+               WHERE i.project_id = $1 AND {visible}
+               UNION
+               SELECT i.folder FROM items i WHERE i.project_id = $1 AND {visible}
+               UNION
+               SELECT pf.path FROM project_folders pf WHERE pf.project_id = $1) p
+         WHERE p.folder <> ''"
+    ))
+    .bind(project_id)
+    .bind(&actor.hidden_projects)
+    .fetch_all(pool)
+    .await?;
+    Ok(with_parents(leaves, MAX_ALL_FOLDERS))
+}
+
+/// The folders and every folder above them, sorted, at most `max`.
+pub fn with_parents(leaves: Vec<String>, max: usize) -> Vec<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for leaf in leaves {
+        for (i, c) in leaf.char_indices() {
+            if c == '/' {
+                out.insert(leaf[..i].to_string());
+            }
+        }
+        out.insert(leaf);
+        if out.len() >= max {
+            break;
+        }
+    }
+    out.into_iter().take(max).collect()
+}
+
+/// Whether `path` is a folder of the group already: created, of a file, of
+/// an item, or above one of them (visibility does not matter here: a folder
+/// is never created twice).
+async fn exists_tx(conn: &mut sqlx::PgConnection, project_id: Uuid, path: &str) -> AppResult<bool> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM project_folders pf WHERE pf.project_id = $1
+                          AND (pf.path = $2 OR left(pf.path, length($2) + 1) = $2 || '/'))
+             OR EXISTS (SELECT 1 FROM files f JOIN revisions r ON r.id = f.revision_id
+                          JOIN items i ON i.id = r.item_id
+                        WHERE i.project_id = $1
+                          AND (f.folder = $2 OR left(f.folder, length($2) + 1) = $2 || '/'))
+             OR EXISTS (SELECT 1 FROM items i WHERE i.project_id = $1
+                          AND (i.folder = $2 OR left(i.folder, length($2) + 1) = $2 || '/'))",
+    )
+    .bind(project_id)
+    .bind(path)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// The group's code and whether it is active, when the actor may edit in it.
+async fn editable_group(
+    pool: &PgPool,
+    actor: &Actor,
+    project_id: Uuid,
+) -> AppResult<(String, bool)> {
+    access::ensure_visible(
+        actor,
+        Some(project_id),
+        AppError::not_found("Project group not found."),
+    )?;
+    let (code, active) =
+        sqlx::query_as::<_, (String, bool)>("SELECT code, active FROM projects WHERE id = $1")
+            .bind(project_id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| AppError::not_found("Project group not found."))?;
+    if !actor.can_edit() || !actor.can_edit_project(Some(project_id)) {
+        return Err(AppError::Forbidden(format!(
+            "You may not create folders in {code}: you need to be an editor in the group."
+        )));
+    }
+    Ok((code, active))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_parents;
+
+    #[test]
+    fn parents_are_listed_once_sorted() {
+        let got = with_parents(
+            vec!["a/b/c".into(), "a/x".into(), "z".into(), "a/b".into()],
+            100,
+        );
+        assert_eq!(got, ["a", "a/b", "a/b/c", "a/x", "z"]);
+        assert_eq!(with_parents(vec!["a/b/c".into()], 2).len(), 2);
+        assert!(with_parents(vec![], 10).is_empty());
+    }
 }
