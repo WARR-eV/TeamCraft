@@ -21,6 +21,7 @@ mod compat;
 mod crash;
 mod discard;
 mod folderimport;
+mod folderwatch;
 mod layout;
 mod localchanges;
 mod localserver;
@@ -324,6 +325,8 @@ fn main() {
             commands::quit_app,
             commands::set_update_check,
             commands::set_checkout_parts,
+            commands::set_watch_folder,
+            commands::working_folder_stamp,
             commands::open_release_page,
             commands::open_donate_page,
             commands::set_donate_tag,
