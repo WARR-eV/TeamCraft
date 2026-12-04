@@ -319,6 +319,8 @@ pub fn router(state: &AppState) -> Router<AppState> {
                 .post(create_project_folder)
                 .delete(remove_project_folder),
         )
+        .route("/projects/{code}/size", get(project_size))
+        .route("/projects/{code}/cad-setup", get(project_cad_setup))
         .route("/projects/{code}/file-check", post(project_file_check))
         .route("/items/{number}/revisions/{code}/similar", get(get_similar))
         .route(
@@ -609,7 +611,9 @@ async fn index() -> Json<Value> {
             "GET    /api/v1/projects/{code}/folders                   every folder of the group (of files, items and created folders, with the folders above them), for the desktop app",
             "POST   /api/v1/projects/{code}/folders                   {path} – create a folder that is listed while it is empty (editors of the group; 201 created, 200 existed)",
             "DELETE /api/v1/projects/{code}/folders?path=             remove a created folder and the created ones below it (files are never touched)",
-            "POST   /api/v1/projects/{code}/file-check               {files: [{folder, filename, sha256?}]} (1–200) – read-only duplicate check before an item is created: per file the item with a current file at the same place (same_place), files of the same name in other folders (same_name) and with the same content (same_content), at most 20 each",
+            "GET    /api/v1/projects/{code}/size                      what a whole-group Get copies at most: items, latest_files/latest_bytes, released_items/released_files/released_bytes",
+            "GET    /api/v1/projects/{code}/cad-setup                 the group's CAD setup (read-only): default_cad, default_cad_version, project_files (Inventor .ipj of the latest revisions: filename, folder, item_number, code, state), more",
+            "POST   /api/v1/projects/{code}/file-check                {files: [{folder, filename, sha256?}]} (1–200) – read-only duplicate check before an item is created: per file the item with a current file at the same place (same_place), files of the same name in other folders (same_name) and with the same content (same_content), at most 20 each",
             "POST   /api/v1/bom-imports                               multipart: file (CSV/Excel BOM or STEP assembly of a CAD program), project, name?, numbers=file|generate, match_existing=true|false, dry_run=true → plan only; creates a new assembly",
             "GET    /api/v1/items/{number}/revisions/{code}/bom/from-references  the BOM the CAD references lead to: children with instance counts, status (new/already_in_bom/differs/circular), unmatched names, hidden count",
             "POST   /api/v1/items/{number}/revisions/{code}/bom/from-references  {children: [item numbers], update_quantities?: false} – adds the chosen lines in one transaction (revision checked out by me)",

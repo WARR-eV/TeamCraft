@@ -3,8 +3,8 @@
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
 import { api, beginTransfer, call, dialog, enc, errorText, field, h, state, toast } from "./core.js";
-import { label } from "/static/shared/js/format.js";
-import { addDownload, groupsGetResult, mergeGotGroups, rememberGroups } from "./get-rules.js";
+import { fmtSize, label } from "/static/shared/js/format.js";
+import { addDownload, getSizeText, groupsGetResult, mergeGotGroups, rememberGroups } from "./get-rules.js";
 import { freshProjects } from "./shell.js";
 
 // ------------------------------------------- whole project groups locally
@@ -79,6 +79,8 @@ export function openGetProjectsDialog(opts) {
   ]);
   var bar = h("progress.hidden", { max: "1", value: "0" });
   var report = h("p.small", { role: "status" });
+  // what the ticked groups hold, before the Get starts (#422)
+  var sizeLine = h("p.small.muted.get-size", { "aria-live": "polite" });
   var stop = false, running = false, finished = false;
   var content = h("div.stack", null, [
     h("p", { text: "Copies the files of every item of the chosen project groups into your working folder – one folder per group with the folder structure of the files: " +
@@ -87,8 +89,25 @@ export function openGetProjectsDialog(opts) {
     groups.length ? h("div.stack", null, boxes.map(function (b) { return h("label.check", null, [b.input, b.label]); }))
       : h("p.empty", { text: "There are no project groups yet." }),
     field("Revision", rule),
+    sizeLine,
     bar, report
   ]);
+  // each group is counted once per dialog (GET /projects/{code}/size):
+  // null while it is counted, false when the server cannot tell (older)
+  var sizes = {};
+  function showSize() {
+    if (running || finished) return;
+    var codes = boxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.code; });
+    codes.forEach(function (code) {
+      if (code in sizes) return;
+      sizes[code] = null;
+      api("GET", "/projects/" + enc(code) + "/size").then(function (s) { sizes[code] = s; }, function () { sizes[code] = false; }).then(showSize);
+    });
+    sizeLine.textContent = getSizeText(codes.map(function (code) { return sizes[code]; }), rule.value, fmtSize);
+  }
+  boxes.forEach(function (b) { b.input.addEventListener("change", showSize); });
+  rule.addEventListener("change", showSize);
+  showSize();
   // modal while the Get runs: Escape or a click beside the dialog would hide
   // it without stopping the Get (only *Stop* stops it)
   var dopts = { wide: true };

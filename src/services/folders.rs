@@ -235,6 +235,106 @@ pub async fn level(
     })
 }
 
+/// What a whole-group *Get* copies (#422), counted before it starts: the
+/// visible items of the group and the files of their latest revision and of
+/// their latest released revision (the two rules of the desktop's *Get
+/// project groups*). Files already up to date on a computer are skipped
+/// there, so these are the most a *Get* downloads.
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq, sqlx::FromRow)]
+pub struct GroupSize {
+    /// Visible items of the group.
+    pub items: i64,
+    /// Files of the latest revision of every item, and their bytes.
+    pub latest_files: i64,
+    pub latest_bytes: i64,
+    /// Items with a released revision.
+    pub released_items: i64,
+    /// Files of the latest released revision of those items, and their bytes.
+    pub released_files: i64,
+    pub released_bytes: i64,
+}
+
+/// The [`GroupSize`] of a project group (read-only; a hidden group answers
+/// "not found", items of hidden groups are never counted).
+pub async fn group_size(pool: &PgPool, actor: &Actor, project_id: Uuid) -> AppResult<GroupSize> {
+    access::ensure_visible(
+        actor,
+        Some(project_id),
+        AppError::not_found("Project group not found."),
+    )?;
+    let visible = access::item_visible("i", 2);
+    Ok(sqlx::query_as::<_, GroupSize>(&format!(
+        "WITH g AS (
+             SELECT (SELECT r.id FROM revisions r WHERE r.item_id = i.id
+                     ORDER BY r.seq DESC LIMIT 1) AS latest,
+                    (SELECT r.id FROM revisions r WHERE r.item_id = i.id AND r.state = 'released'
+                     ORDER BY r.seq DESC LIMIT 1) AS released
+             FROM items i
+             WHERE i.project_id = $1 AND {visible}),
+         lf AS (SELECT COUNT(f.id) AS n, COALESCE(SUM(f.size_bytes), 0)::bigint AS b
+                FROM g JOIN files f ON f.revision_id = g.latest),
+         rf AS (SELECT COUNT(f.id) AS n, COALESCE(SUM(f.size_bytes), 0)::bigint AS b
+                FROM g JOIN files f ON f.revision_id = g.released)
+         SELECT (SELECT COUNT(*) FROM g) AS items,
+                lf.n AS latest_files, lf.b AS latest_bytes,
+                (SELECT COUNT(*) FROM g WHERE g.released IS NOT NULL) AS released_items,
+                rf.n AS released_files, rf.b AS released_bytes
+         FROM lf CROSS JOIN rf"
+    ))
+    .bind(project_id)
+    .bind(&actor.hidden_projects)
+    .fetch_one(pool)
+    .await?)
+}
+
+/// More project files than this are never returned ([`project_files`]).
+pub const MAX_PROJECT_FILES: i64 = 50;
+
+/// A CAD project file the group keeps (an Inventor `.ipj`), in the latest
+/// revision of its item.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq, sqlx::FromRow)]
+pub struct ProjectFile {
+    pub filename: String,
+    /// Folder inside the group (`""` = the top).
+    pub folder: String,
+    pub item_number: String,
+    /// Code and state of the item's latest revision.
+    pub code: String,
+    pub state: String,
+}
+
+/// The CAD project files of a group (#422, the read-only *CAD setup* of a
+/// group for its managers): every Inventor project file (`.ipj`, by format
+/// or – stored before the format was known – by extension) of a latest
+/// revision, by folder, at most [`MAX_PROJECT_FILES`]. The other CAD
+/// programs keep nothing program-specific in the group (admin guide *Set up
+/// CAD programs for a project group*).
+pub async fn project_files(
+    pool: &PgPool,
+    actor: &Actor,
+    project_id: Uuid,
+) -> AppResult<Vec<ProjectFile>> {
+    access::ensure_visible(
+        actor,
+        Some(project_id),
+        AppError::not_found("Project group not found."),
+    )?;
+    let visible = access::item_visible("i", 2);
+    Ok(sqlx::query_as::<_, ProjectFile>(&format!(
+        "SELECT f.filename, f.folder, i.number AS item_number, lr.code, lr.state
+         FROM items i {LATEST}
+         JOIN files f ON f.revision_id = lr.id
+         WHERE i.project_id = $1 AND {visible}
+           AND (f.format = 'inventor-project' OR lower(f.filename) LIKE '%.ipj')
+         ORDER BY lower(f.folder), f.folder, lower(f.filename), i.number
+         LIMIT {MAX_PROJECT_FILES}"
+    ))
+    .bind(project_id)
+    .bind(&actor.hidden_projects)
+    .fetch_all(pool)
+    .await?)
+}
+
 // ---------------------------------------------------------------------------
 // Folders created on purpose (also while empty)
 // ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/get-rules.js");
 const src = fs.readFileSync(file, "utf8");
-const { addDownload, groupsGetResult, incompleteGet, mergeGotGroups, notOpenedText, rememberGroups } = await import(
+const { addDownload, getSizeText, groupsGetResult, incompleteGet, mergeGotGroups, notOpenedText, rememberGroups } = await import(
   "data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
@@ -160,6 +160,25 @@ test("the got groups merge without duplicates, strings only, the last 200", () =
   assert.equal(kept.length, 200);
   assert.equal(kept[0], "G51");
   assert.equal(kept[199], "NEW");
+});
+
+test("the size line of Get project groups (#422)", () => {
+  const mb = (b) => b + " B";
+  const rover = { items: 3, latest_files: 3, latest_bytes: 15, released_items: 1, released_files: 2, released_bytes: 10 };
+  const rocket = { items: 1, latest_files: 1, latest_bytes: 5, released_items: 0, released_files: 0, released_bytes: 0 };
+  assert.equal(getSizeText([rover], "latest", mb), "Up to 15 B: 3 files of 3 items – files already up to date on this computer are skipped.");
+  assert.equal(getSizeText([rover, rocket], "latest", mb), "Up to 20 B: 4 files of 4 items – files already up to date on this computer are skipped.");
+  assert.equal(getSizeText([rover, rocket], "released", mb),
+    "Up to 10 B: 2 files of 1 released item (3 items without a release are skipped) – files already up to date on this computer are skipped.");
+  assert.equal(getSizeText([{ items: 1, latest_files: 1, latest_bytes: 5, released_items: 1, released_files: 1, released_bytes: 5 }], "released", mb),
+    "Up to 5 B: 1 file of 1 released item – files already up to date on this computer are skipped.");
+  // still counting, a server without the route, nothing ticked, empty groups
+  assert.equal(getSizeText([rover, null], "latest", mb), "Counting the files of the chosen groups …");
+  assert.equal(getSizeText([rover, false], "latest", mb), "");
+  assert.equal(getSizeText([], "latest", mb), "");
+  const empty = { items: 0, latest_files: 0, latest_bytes: 0, released_items: 0, released_files: 0, released_bytes: 0 };
+  assert.equal(getSizeText([empty], "latest", mb), "The chosen group has no items yet.");
+  assert.equal(getSizeText([empty, empty], "released", mb), "The chosen groups have no items yet.");
 });
 
 console.log(`${n} tests passed`);

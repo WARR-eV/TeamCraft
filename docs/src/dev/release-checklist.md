@@ -25,6 +25,12 @@ rules of the [support policy](../admin/support-policy.md) apply.
 - [ ] `CHANGELOG.md` has every change since the last tag under *Unreleased*,
   grouped as *Added*, *Changed*, *Fixed* and *Security*. Each entry is
   taken from a merged change; nothing is added from memory.
+- [ ] The version section of `CHANGELOG.md` has a **Mixed versions** part, and
+  the row of the release in the upgrade guide's
+  [table](../admin/upgrade.md#breaking-changes-per-version) says the same in
+  short. Both directions are covered: the new server with the previous desktop
+  app, and the new desktop app with the previous server. See
+  [Mixed versions of server and desktop](#mixed-versions-of-server-and-desktop).
 - [ ] The threat model (`docs/src/dev/threat-model.md`) and
   `docs/OPEN_WORK.md` show no open finding that the release claims to fix.
 - [ ] The work-in-progress and no-warranty notices are still in the README,
@@ -148,7 +154,8 @@ The image `ghcr.io/warr-ev/teamcraft` is published by CI only.
 ## 7. Announcement
 
 - [ ] Publish the GitHub Release (it is created by the workflow; check that it
-  is not a draft).
+  is not a draft). Put the changelog's *Mixed versions* part at the top of its
+  notes, above the generated *What's Changed* list.
 - [ ] Update the install examples that name a version (`deploy/install.sh`
   help text and the Docker guide) through a pull request, if they still
   name an older release.
@@ -232,6 +239,51 @@ no pill and refuses *Help → Check for Updates…*.
 
 Write down what failed in the release notes or as an issue before the final
 tag.
+
+## Mixed versions of server and desktop
+
+Server and desktop app are not updated at the same moment. The administrator
+upgrades the server once, but each person installs the desktop update when
+the app offers it, and some take days. Someone may also install a new desktop
+release before the administrator has upgraded the server. Every release
+therefore says what happens in both cases, measured against the **previous
+release**:
+
+1. **New server, previous desktop app** – the team after the server upgrade,
+   before everyone has updated the app.
+2. **New desktop app, previous server** – one person a release ahead of the
+   server.
+
+How to find out, from the diff between the two tags (`git diff
+v<previous>..v<new> -- src/api src/services desktop/ui/js desktop/src`):
+
+- **Routes:** a route the new app calls but the previous server lacks answers
+  404. Check that the app handles it: it leaves the part out or names the
+  older server, and nothing else breaks. A route the previous app calls that
+  was removed or renamed breaks that app outright, so call it out in bold.
+- **Fields:** a field the new app reads but the previous server does not send
+  arrives as `undefined`. Check the fallback: a missing id must not make an own
+  lock look foreign, and a missing flag must not hide or tick a step. A field
+  the previous app reads that changed meaning, or was dropped, changes what
+  that app shows.
+- **Behaviour without a new field:** list the server-side fixes that every app
+  gets with the upgrade (notifications, search, permissions) and the desktop
+  features that need the new server to work fully.
+- **Version notice:** the app warns only when the versions do not fit
+  (`desktop/src/compat.rs`). Before 1.0 that means a different
+  `major.minor`, so a patch release in between shows **no** notice; after 1.0,
+  an app newer than the server warns, and an older app does not. Say whether
+  the notice appears, and whether the previous app's update notice offers the
+  new release (releases before #493 never did).
+- **Migrations and settings** are covered by the upgrade guide row; here, only
+  what they mean for the other side.
+
+Write it as *Mixed versions* in the version section of `CHANGELOG.md`, in two
+bullets (one per case). Write "works as before" when nothing changes, so the
+reader knows the case was checked. Copy it into the GitHub Release notes and
+in short into the upgrade guide row. When a case breaks real work (an app
+cannot check in, or data looks wrong), the announcement says which side to
+update first.
 
 ## What is not part of a release
 

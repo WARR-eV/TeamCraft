@@ -13,6 +13,14 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Mixed versions
+
+- **This server, desktop app 0.2.15 still installed:** works as before. The
+  group size line and the *CAD setup* dialog come only with the new app.
+- **New desktop app, server still 0.2.15:** works. *Get project groups*
+  shows no size line (no `GET /projects/{code}/size`). *CAD setup* says that
+  the server is too old to list it (no `GET /projects/{code}/cad-setup`).
+
 ### Added
 
 - **Empty folders** in a project group: a folder can be created on purpose
@@ -39,7 +47,43 @@ see the notices in the README.
   of the allow list, and network shares and virtual-machine folders often
   send no events.
 
+- Desktop, *Get project groups*: before it starts, a line says what the
+  ticked groups hold at most – *Up to 2.3 GiB: 3 410 files of 1 240 items*,
+  for the released rule with the items without a release that are skipped
+  (#422). New `GET /api/v1/projects/{code}/size` (`items`, files and bytes of
+  the latest and of the latest released revisions, visible items only).
+- Desktop, Projects page: **CAD setup** of a group for its managers and
+  administrators (#422) – read-only: the default CAD program, the group's
+  Inventor project files, what breaks the rules of the admin guide *Set up
+  CAD programs* (none while Inventor is the default, two in one folder, none
+  at the top, nested ones) and what each user sets once. New
+  `GET /api/v1/projects/{code}/cad-setup` (`default_cad`,
+  `default_cad_version`, `project_files`, `more`).
+
+### Changed
+
+- Release checklist: every release says what happens with **mixed
+  versions**. It covers the new server with the previous desktop app (people
+  who have not updated yet) and the new desktop app with the previous server.
+  The note goes in the changelog, the GitHub Release notes and the upgrade
+  guide. Added after the fact for 0.2.14 and 0.2.15.
+
 ## [0.2.15] - 2026-11-29
+
+### Mixed versions
+
+- **Server 0.2.15, desktop app 0.2.14 still installed:** works as before.
+  The app shows no version notice (same 0.2 line), and its update notice
+  offers 0.2.15. Every app gets the server-side changes with the upgrade:
+  review requests leave the bell once they are answered, and searches that
+  name a file format are faster. What 0.2.15 adds on the desktop – *Recent
+  activity* on Home, new files in *Check in all*, the server version under
+  the app version – comes only with the 0.2.15 app.
+- **Desktop app 0.2.15, server still 0.2.14:** works, without one panel.
+  Home has no *Recent activity* panel, because the server has no
+  `GET /api/v1/activity` and the app leaves the panel out. New files in a
+  check-in and the server version line work against 0.2.14 as well. No
+  version notice appears.
 
 ### Added
 
@@ -271,6 +315,27 @@ Other changes:
   screen readers.
 
 ## [0.2.14] - 2026-11-24
+
+### Mixed versions
+
+- **Server 0.2.14, desktop app 0.2.13 still installed:** works, but the
+  0.2.13 app never offers the update (#493), so each person installs 0.2.14
+  by hand once. The impact analysis of a change looks different in the old
+  app. The change's own revisions are no longer listed as dependents, so
+  there are no *in this change* rows any more. Each dependent shows only the
+  first item it depends on (`relation`, `via_number`), not all of them
+  (`paths`, #525). No version notice appears.
+- **Desktop app 0.2.14, server still 0.2.13:** works, with three
+  differences. Without `checked_out_by` in folder entries and structure
+  nodes, the app recognises the user's own locks by display name. Two people
+  with the same display name therefore both see a lock as their own in
+  *Files* and the structure. The server does not say whether the user has
+  checked in before (no `has_checked_in`). Someone who has worked on the
+  server but holds no check-out right now therefore gets the first-start
+  wizard again when they sign in on a new computer. Closing it once is
+  enough; it is remembered for that connection. The impact analysis lists the change's own
+  revisions as dependents, marked *in this change*, one link each. No
+  version notice appears.
 
 ### Security
 
