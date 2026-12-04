@@ -25,6 +25,7 @@ import { acceptSeq, dropPending, droppedAnswer, takeSeq } from "./lock-rules.js"
 import { locksChanged } from "./lock-overview.js";
 import { folderGroups, planNewFiles, planNewFolders } from "./new-files.js";
 import { planLocalChanges } from "./local-changes.js";
+import { TICK_MS, initialWatch, looseNoticeText, newlyLoose, watchStep } from "./background-scan.js";
 import { maybeStartOnboarding } from "./onboarding.js";
 import { newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
 
@@ -134,6 +135,8 @@ export function enterShell() {
     renderActive();
     refreshWorklistCount();
     scanNewFiles(false).catch(function () {});
+    // the working folder in the background: changes and loose files at once
+    startFolderWatch();
     pollNotifications(true);
     // the Agent view's backend: the server's policy (TEAMCRAFT_LOCAL_AGENTS, the
     // company AI) and the user's pick; then an agent that kept running while
@@ -942,6 +945,7 @@ export function forgetWorklist() {
   scanSession++;
   newFilesScan = null;
   localChangesScan = null;
+  folderWatch.memo = initialWatch();
   state.worklist = null;
   state.newFiles = null;
   state.localChanges = null;
@@ -1072,4 +1076,53 @@ export function rescanLocalChanges() {
     if (state.view === "worklist" && state.worklist) drawWorklist(state.worklist);
   }, function () { localRescan = null; });
   return localRescan;
+}
+
+// ------------------------------------------------ watching the working folder
+
+/** The background watch (background-scan.js, src/folderwatch.rs): a cheap
+ *  stamp every TICK_MS; *Local changes* and *New on this computer* are
+ *  scanned when it changed and settled, and every FULL_MS anyway. Off with
+ *  *Settings → Watch the working folder*. Skips a tick while a transfer or a
+ *  scan is on its way. */
+var folderWatch = { timer: null, memo: initialWatch(), busy: false };
+
+export function startFolderWatch() {
+  if (folderWatch.timer) return;
+  folderWatch.timer = setInterval(folderWatchTick, TICK_MS);
+}
+
+function folderWatchTick() {
+  if (!state.me || !state.session || state.session.watch_folder === false) return;
+  if (folderWatch.busy || (state.transfers || 0) > 0 || localChangesScan || localRescan || newFilesScan) return;
+  folderWatch.busy = true;
+  var session = scanSession;
+  call("working_folder_stamp").then(function (stamp) {
+    if (session !== scanSession) return null; // signed out meanwhile
+    var step = watchStep(folderWatch.memo, stamp, Date.now());
+    var told = newlyLoose(step.memo, stamp);
+    folderWatch.memo = told.memo;
+    if (told.fresh.length) noticeLoose(told.fresh);
+    if (!step.scan) return null;
+    return Promise.all([scanLocalChanges(true).catch(function () {}), scanNewFiles(true).catch(function () {})]).then(function () {
+      if (session === scanSession && state.view === "worklist" && state.worklist) drawWorklist(state.worklist);
+    });
+  }).catch(function () {}).then(function () { folderWatch.busy = false; });
+}
+
+/** The notice about files saved without a check-out, with the way to the
+ *  worklist (where ↶ puts the server version back, #559). */
+function noticeLoose(paths) {
+  var el = h("div.toast", { role: "status" }, [
+    h("span", { text: looseNoticeText(paths) }),
+    h("button.link.small", { type: "button", on: { click: function () {
+      el.remove();
+      selectView("worklist");
+    } } }, "Show in the worklist")
+  ]);
+  $("toasts").appendChild(el);
+  setTimeout(function () {
+    el.classList.add("leaving");
+    setTimeout(function () { el.remove(); }, 160);
+  }, 15000);
 }
