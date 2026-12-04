@@ -192,6 +192,10 @@ pub struct Settings {
     pub update_check: Option<bool>,
     /// When checking out an assembly: also get its parts (read-only); `None` = on.
     pub checkout_parts: Option<bool>,
+    /// Watch the working folder in the background (src/folderwatch.rs);
+    /// `None` = on.
+    #[serde(default)]
+    pub watch_folder: Option<bool>,
     /// When the release check last ran (seconds since the Unix epoch).
     pub update_checked_at: Option<u64>,
     /// The latest release version the last check found (without the `v`).

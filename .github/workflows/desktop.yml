@@ -146,6 +146,10 @@ jobs:
       # item and the actions per file and per selection
       - name: Test the rules of the Local changes list
         run: node scripts/desktop-local-changes.test.mjs
+      # watching the working folder in the background: when the scans run,
+      # which files saved without a check-out are told
+      - name: Test the rules of the background watch
+        run: node scripts/desktop-background-scan.test.mjs
       # Update the BOM from the CAD file at check-in (#407): when the box is
       # offered, the result line
       - name: Test the check-in BOM rules

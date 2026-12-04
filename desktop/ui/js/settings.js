@@ -72,6 +72,11 @@ export function openSettings() {
     call("set_checkout_parts", { enabled: on }).then(function () { state.session.checkout_parts = on; },
       function (e) { withParts.checked = !on; toast(errorText(e), "error", "Saving a setting", settingInputs("check out with parts", on)); });
   } } });
+  var watchFolder = h("input", { type: "checkbox", checked: state.session.watch_folder !== false, on: { change: function () {
+    var on = watchFolder.checked;
+    call("set_watch_folder", { enabled: on }).then(function () { state.session.watch_folder = on; },
+      function (e) { watchFolder.checked = !on; toast(errorText(e), "error", "Saving a setting", settingInputs("watch the working folder", on)); });
+  } } });
   var notifyBox = h("div.stack");
   var notify = notificationSettings(notifyBox);
   var updateCheck = h("input", { type: "checkbox", checked: !!state.session.update_check, disabled: fixedByPolicy("update_check"), on: { change: function () {
@@ -135,6 +140,8 @@ export function openSettings() {
         TAURI.dialog.open({ directory: true, defaultPath: ws.value }).then(function (dir) { if (dir) ws.value = dir; });
       } } }, "Choose…") : null])),
     h("label.check", null, [withParts, "When checking out an assembly, also get its parts"]),
+    h("label.check", null, [watchFolder, "Watch the working folder in the background – the worklist follows your changes, " +
+      "and you are told at once when a CAD program saves files you have not checked out"]),
     h("p.hint", { text: "Only the assembly is locked. Its parts are copied read-only into your working folder, so it opens in the CAD program; parts you changed locally are never overwritten and are listed in the report. Switch off to copy only the assembly." }),
     // the administrator may have turned local agents off (TEAMCRAFT_LOCAL_AGENTS):
     // then only why, and where the company AI is

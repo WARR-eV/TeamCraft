@@ -823,8 +823,9 @@ needs an issue with a reason first (see *Direction*).
   the desktop Home views, #407 *Update the BOM from the CAD file* at check-in – and onboarding: #422 the first-start
   wizard *Getting started*, #423 empty states that name the next step (web and desktop, by role, i18n catalogs),
   #424 the desktop screenshots retaken (`scripts/screenshots.sh`), #559 *Discard my changes* in *Local changes* (the
-  base version back from Inventor's `OldVersions` or the server, the user's copy kept – left: a notice right after
-  a CAD save changed files without a check-out, instead of only on the next scan), #564 supplier downloads go with
+  base version back from Inventor's `OldVersions` or the server, the user's copy kept; the notice right after a CAD
+  save changed files without a check-out comes from the background watch of the working folder, `src/folderwatch.rs`
+  – left: an operating-system file watcher once a crate under an allowed licence fits), #564 supplier downloads go with
   the native part saved from them in *New on this computer* and *Add to item* (left: the supplier from the STEP
   header as the item's description, and a sample Inventor part saved from an imported STEP among the fixtures),
   #561 new files in a check-in (*Check in all*, *Check in selected* and *Check in…* create items for the new parts and

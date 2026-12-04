@@ -149,6 +149,8 @@ pub struct Session {
     pub update_check: bool,
     /// Check-out of an assembly also gets its parts.
     pub checkout_parts: bool,
+    /// The working folder is watched in the background (src/folderwatch.rs).
+    pub watch_folder: bool,
     /// After a crash, ask at the next start whether to share the report.
     pub crash_prompt: bool,
     /// Show the *Support us on Ko-fi* tag once at this start (#403): the
@@ -182,6 +184,7 @@ pub fn session(app: AppHandle, state: State<'_, AppState>) -> Session {
         token_storage: s.token.as_ref().and(s.token_storage),
         update_check: policy::current().update_check(s.update_check),
         checkout_parts: s.checkout_parts != Some(false),
+        watch_folder: s.watch_folder != Some(false),
         report_url: policy::current().report_target(s.report_url.clone()),
         crash_prompt: policy::current().crash_prompt(s.crash_prompt),
         donate_tag: policy::current().donate_tag(s.donate_tag),
@@ -1587,6 +1590,27 @@ pub fn quit_app(app: AppHandle) {
 pub fn set_checkout_parts(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
     update_settings(&state, |s| s.checkout_parts = Some(enabled))?;
     Ok(())
+}
+
+/// *Settings → Workspace*: watch the working folder in the background.
+#[tauri::command]
+pub fn set_watch_folder(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
+    update_settings(&state, |s| s.watch_folder = Some(enabled))?;
+    Ok(())
+}
+
+/// The stamp of the working folder (src/folderwatch.rs): metadata of the
+/// tracked files only, no content, no server – cheap enough to be taken
+/// every few seconds; the interface scans again when it changes.
+#[tauri::command]
+pub async fn working_folder_stamp(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<crate::folderwatch::FolderStamp> {
+    let root = workspace_root(&app, &state);
+    tokio::task::spawn_blocking(move || crate::folderwatch::stamp_workspace(&root))
+        .await
+        .map_err(|e| ApiError::local(format!("Looking at the working folder stopped: {e}")))
 }
 
 /// Switches the daily release check on or off.

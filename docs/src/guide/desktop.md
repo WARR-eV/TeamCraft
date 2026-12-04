@@ -234,7 +234,15 @@ check-outs and reviews, and a **local working folder**:
   items for new files before checking in the assembly that uses them;
   *Create items…* creates parts before assemblies.
   The folder is looked at when the worklist opens or is refreshed and when
-  the app window gets the focus back (at most every 15 s); one scan visits at
+  the app window gets the focus back (at most every 15 s), and **in the
+  background**: every 15 s the app looks at the size, time and read-only flag
+  of the files it got for you (no content is read, the server is not asked);
+  when something changed and the saving is done, *Local changes* and *New on
+  this computer* are scanned again, and every 10 minutes anyway. Files a CAD
+  program saved although you had not checked them out – Inventor's *Save
+  All* does that – are told at once in a notice with *Show in the worklist*.
+  *Settings → Watch the working folder in the background* switches this off.
+  One scan visits at
   most 50 000 entries and reports at most 2 000 files, so a huge folder never
   blocks the app. Nothing is uploaded from the worklist without the dialog or
   the confirmed summary. Viewers do not see the section;

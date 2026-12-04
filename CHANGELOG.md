@@ -23,6 +23,18 @@ see the notices in the README.
 
 ### Added
 
+- Desktop: the working folder is **watched in the background**. Every 15 s
+  the app takes a cheap stamp of the files it tracks (size, time, read-only
+  flag and the times of their folders – no content, no server;
+  `working_folder_stamp`, `desktop/src/folderwatch.rs`); when it changed and
+  settled, *Local changes* and *New on this computer* are scanned again, and
+  every 10 minutes anyway. Files a CAD program saved without a check-out
+  (Inventor's *Save All*) are told at once, with *Show in the worklist*.
+  *Settings → Watch the working folder in the background* (on by default).
+  No operating-system file watcher: the crates for it are not under a licence
+  of the allow list, and network shares and virtual-machine folders often
+  send no events.
+
 - Desktop, *Get project groups*: before it starts, a line says what the
   ticked groups hold at most – *Up to 2.3 GiB: 3 410 files of 1 240 items*,
   for the released rule with the items without a release that are skipped
