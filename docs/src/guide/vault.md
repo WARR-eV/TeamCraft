@@ -205,6 +205,13 @@ group that mirrors the folder structure of the files**, one copy of each
 file (`TeamCraft/ROVER/chassis/brackets/bracket.prt`); the revision is
 metadata, not a folder level.
 
+A folder usually exists because files are in it. To prepare a folder before
+anything is in it – a sub-folder for a team member's sub-assembly – create
+it in your working folder and use *Create in TeamCraft* under *New on this
+computer* in the desktop worklist (or `POST /api/v1/projects/{code}/folders`).
+Everyone in the group then sees it in the vault explorer and in the desktop
+*Files*, also while it is empty.
+
 * *Get* copies an item with its BOM (revision rule *latest* or *released*)
   and the parts its CAD files reference; only missing and outdated files
   are downloaded, checked by SHA-256, with progress and cancel.

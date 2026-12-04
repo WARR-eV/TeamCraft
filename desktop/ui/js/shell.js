@@ -23,7 +23,7 @@ import { markLock } from "./browser.js";
 import { lockMarks } from "./files-view.js";
 import { acceptSeq, dropPending, droppedAnswer, takeSeq } from "./lock-rules.js";
 import { locksChanged } from "./lock-overview.js";
-import { planNewFiles } from "./new-files.js";
+import { folderGroups, planNewFiles, planNewFolders } from "./new-files.js";
 import { planLocalChanges } from "./local-changes.js";
 import { TICK_MS, initialWatch, looseNoticeText, newlyLoose, watchStep } from "./background-scan.js";
 import { maybeStartOnboarding } from "./onboarding.js";
@@ -959,7 +959,7 @@ export function showWorklistCount() {
   if (!w) return;
   // dependents count once, however many changes they have to be checked against
   var n = w.checkouts.length + w.reviews.length + impactGroups(w).length + (w.requests_assigned || []).length +
-    (state.newFiles ? state.newFiles.plan.suggestions.length + (state.newFiles.plan.additions || []).length : 0) +
+    (state.newFiles ? state.newFiles.plan.suggestions.length + (state.newFiles.plan.additions || []).length + (state.newFiles.folders || []).length : 0) +
     (state.localChanges ? state.localChanges.plan.count : 0);
   var el = $("worklist-count");
   el.textContent = String(n);
@@ -983,14 +983,21 @@ export function scanNewFiles(force) {
   if (!force && state.newFiles && Date.now() - state.newFiles.at < 15000) return Promise.resolve(state.newFiles);
   if (newFilesScan) return newFilesScan;
   var session = scanSession, mine;
+  var editable = function (code) {
+    var wanted = (code || "").toLowerCase();
+    return state.projects.some(function (p) { return p.active && canEditProject(p.id) && p.code.toLowerCase() === wanted; });
+  };
   mine = newFilesScan = Promise.all([call("new_files_scan"), formatKinds().catch(function () { return {}; })]).then(function (r) {
+    // empty folders: compared with the folders the server knows, per group
+    var groups = folderGroups(r[0].folders, editable), known = {};
+    return Promise.all(groups.map(function (code) {
+      return api("GET", "/projects/" + enc(code) + "/folders").then(function (a) { known[code] = a.folders || []; }, function () {});
+    })).then(function () { return [r[0], r[1], known]; });
+  }).then(function (r) {
     if (newFilesScan === mine) newFilesScan = null;
     if (session !== scanSession) return null; // signed out meanwhile
-    var editable = function (code) {
-      var wanted = (code || "").toLowerCase();
-      return state.projects.some(function (p) { return p.active && canEditProject(p.id) && p.code.toLowerCase() === wanted; });
-    };
-    state.newFiles = { at: Date.now(), scan: r[0], plan: planNewFiles(r[0].files, r[1], editable) };
+    state.newFiles = { at: Date.now(), scan: r[0], plan: planNewFiles(r[0].files, r[1], editable),
+      folders: planNewFolders(r[0].folders, r[2], editable) };
     showWorklistCount();
     return state.newFiles;
   }, function (err) {

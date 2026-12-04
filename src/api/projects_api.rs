@@ -486,6 +486,58 @@ pub(super) async fn project_cad_setup(
 }
 
 #[derive(Deserialize)]
+pub(super) struct FolderBody {
+    /// Folder inside the group (`chassis/brackets`), not empty.
+    path: String,
+}
+
+/// `GET /api/v1/projects/{code}/folders` – every folder of the group (of
+/// files, of items and the ones created on purpose, with the folders above
+/// them), for the desktop app to compare new local folders with.
+pub(super) async fn project_folders(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(code): Path<String>,
+) -> AppResult<Json<Value>> {
+    let project = projects::get_by_code(&st.db, &me, &code).await?;
+    Ok(Json(
+        json!({ "folders": folders::all(&st.db, &me, project.id).await? }),
+    ))
+}
+
+/// `POST /api/v1/projects/{code}/folders` `{path}` – creates a folder that is
+/// listed while it is still empty; 201 when created, 200 when it existed.
+pub(super) async fn create_project_folder(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(code): Path<String>,
+    ApiJson(body): ApiJson<FolderBody>,
+) -> AppResult<Response> {
+    let project = projects::get_by_code(&st.db, &me, &code).await?;
+    let created = folders::create(&st.db, &me, project.id, &body.path).await?;
+    let path = domain::normalize_folder(&body.path)?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(json!({ "path": path, "created": created }))).into_response())
+}
+
+/// `DELETE /api/v1/projects/{code}/folders?path=` – removes a folder created
+/// on purpose (and the created ones below it); files are never touched.
+pub(super) async fn remove_project_folder(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(code): Path<String>,
+    Query(q): Query<FolderBody>,
+) -> AppResult<Json<Value>> {
+    let project = projects::get_by_code(&st.db, &me, &code).await?;
+    let removed = folders::remove(&st.db, &me, project.id, &q.path).await?;
+    Ok(Json(json!({ "removed": removed })))
+}
+
+#[derive(Deserialize)]
 pub(super) struct FileCheckBody {
     /// The files to check (1 to `file_check::MAX_FILES`).
     files: Vec<file_check::Wanted>,

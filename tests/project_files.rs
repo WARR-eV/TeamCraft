@@ -809,3 +809,102 @@ async fn the_cad_setup_of_a_group() {
         "{rocket}"
     );
 }
+
+/// A folder created on purpose is listed while it is empty – for everyone
+/// in the group – counts no files, is created once, and can be removed
+/// again without touching files; viewers and outsiders may not create one.
+#[tokio::test]
+async fn empty_folders_created_on_purpose() {
+    let app = app_or_skip!();
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROVER"]).await;
+    let (_, olaf) = app.user_in("olaf", Role::Editor, &["ROVER"]).await;
+    let (_, vera) = app.user_in("vera", Role::Viewer, &["ROVER"]).await;
+    let (_, max) = app.user_in("max", Role::Editor, &["ROCKET"]).await;
+    item(
+        &app,
+        &erika,
+        "ROVER",
+        "part",
+        "Bracket",
+        "chassis",
+        &["Bracket.SLDPRT"],
+    )
+    .await;
+    let create = |token: String, path: &'static str| {
+        let app = &app;
+        async move {
+            app.api(
+                Method::POST,
+                "/api/v1/projects/ROVER/folders",
+                &token,
+                Some(json!({ "path": path })),
+            )
+            .await
+        }
+    };
+
+    let r = create(erika.clone(), "chassis/brake\\left").await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    assert_eq!(r.json()["path"], "chassis/brake/left", "normalised");
+    // the same folder again, and the folder of a file: nothing new
+    assert_eq!(
+        create(olaf.clone(), "chassis/brake/left").await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        create(erika.clone(), "chassis").await.status,
+        StatusCode::OK
+    );
+    // olaf sees erika's empty folder, counted with 0 files
+    let top = level(&app, &olaf, "").await;
+    assert_eq!(subfolders(&top), vec![sub("chassis", "chassis", 1)]);
+    let chassis = level(&app, &olaf, "?folder=chassis").await;
+    assert_eq!(subfolders(&chassis), vec![sub("brake", "chassis/brake", 0)]);
+    assert_eq!(names(&chassis), vec!["Bracket.SLDPRT"]);
+    let brake = level(&app, &olaf, "?folder=chassis/brake").await;
+    assert_eq!(
+        subfolders(&brake),
+        vec![sub("left", "chassis/brake/left", 0)]
+    );
+    assert!(names(&brake).is_empty());
+    // every folder for the desktop app, with the folders above
+    let all = get(&app, &olaf, "/api/v1/projects/ROVER/folders").await;
+    assert_eq!(all.status, StatusCode::OK, "{}", all.text());
+    assert_eq!(
+        all.json()["folders"],
+        json!(["chassis", "chassis/brake", "chassis/brake/left"])
+    );
+
+    // refusals: a viewer, an outsider, a bad or empty name
+    assert_eq!(
+        create(vera.clone(), "x").await.status,
+        StatusCode::FORBIDDEN
+    );
+    // ROVER is not restricted: max sees it but is no member
+    assert_eq!(create(max.clone(), "x").await.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        create(erika.clone(), "../up").await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        create(erika.clone(), " / ").await.status,
+        StatusCode::BAD_REQUEST
+    );
+
+    // removing it: gone from the listing, the file's folder stays
+    let r = app
+        .api(
+            Method::DELETE,
+            "/api/v1/projects/ROVER/folders?path=chassis/brake",
+            &erika,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["removed"], 1);
+    let chassis = level(&app, &olaf, "?folder=chassis").await;
+    assert!(subfolders(&chassis).is_empty());
+    assert_eq!(names(&chassis), vec!["Bracket.SLDPRT"]);
+    let all = get(&app, &olaf, "/api/v1/projects/ROVER/folders").await;
+    assert_eq!(all.json()["folders"], json!(["chassis"]));
+}

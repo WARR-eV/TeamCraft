@@ -23,6 +23,18 @@ see the notices in the README.
 
 ### Added
 
+- **Empty folders** in a project group: a folder can be created on purpose
+  and is listed for everyone in the group while it holds nothing yet – for
+  example a sub-folder prepared for a team member's sub-assembly.
+  `POST/DELETE /api/v1/projects/{code}/folders` (editors of the group,
+  audited as `folder.create` / `folder.remove`), `GET …/folders` (every
+  folder of the group); the file browser (web vault explorer, desktop
+  *Files*) lists created folders with 0 files; migration `0079`
+  (`project_folders`). The desktop app finds empty folders made in the
+  working folder and lists the ones TeamCraft does not know yet under *New
+  on this computer*: **Create in TeamCraft**, **Delete** (only while it is
+  empty) or ignore.
+
 - Desktop: the working folder is **watched in the background**. Every 15 s
   the app takes a cheap stamp of the files it tracks (size, time, read-only
   flag and the times of their folders – no content, no server;

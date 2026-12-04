@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/new-files.js");
 const {
-  additionPrompt, ageText, batchSummary, companionNote, companionReasonText, folderText, isNewModelOfItsOwn, kindOf, nameParts, newItemFindings, newItemKeyText,
+  additionPrompt, ageText, batchSummary, companionNote, companionReasonText, folderGroups, folderText, newFolderText, planNewFolders, isNewModelOfItsOwn, kindOf, nameParts, newItemFindings, newItemKeyText,
   newItemPlacement, newItemSummary, planNewFiles, workspacePath
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
@@ -219,6 +219,29 @@ test("#564: a supplier download of a tracked part is offered as Add to item, exp
   // groups the user may not edit are left out, as for suggestions
   assert.equal(planNewFiles([{ rel: "X/a.step", project: "X", folder: "", name: "a.step", belongs_to: owner }], kinds, () => false).additions.length, 0);
   assert.equal(companionReasonText("unknown"), "it belongs to the part");
+});
+
+test("empty folders: only the ones the server does not know, of groups that were asked and may be edited", () => {
+  const folders = [
+    { rel: "G/Design/Brake/Left", project: "G", folder: "Design/Brake/Left", modified_ms: 2 },
+    { rel: "G/Design/Old", project: "G", folder: "Design/Old", modified_ms: 3 },
+    { rel: "G/Design/Ünits", project: "G", folder: "Design/Ünits", modified_ms: 1 },
+    { rel: "H/x", project: "H", folder: "x", modified_ms: 5 },
+    { rel: "R/y", project: "R", folder: "y", modified_ms: 4 }
+  ];
+  const editable = (code) => code !== "R";
+  assert.deepEqual(folderGroups(folders, editable), ["G", "H"], "each editable group once");
+  // the server knows Design/old (another case) and Design/Ünits (composed); H was not answered
+  const got = planNewFolders(folders, { g: ["Design", "design/old", "Design/Ünits"] }, editable);
+  assert.deepEqual(got.map((f) => f.rel), ["G/Design/Brake/Left"]);
+  assert.deepEqual(planNewFolders(folders, {}, editable), [], "nothing offered without the server's answer");
+  const t = newFolderText(folders[0]);
+  assert.equal(t.name, "Left");
+  assert.equal(t.where, "G / Design/Brake");
+  assert.match(t.title, /everyone in G sees it/);
+  assert.match(t.title, /sub-assembly for a team member/);
+  assert.match(t.created, /^Created the folder G \/ Design\/Brake\/Left in TeamCraft/);
+  assert.equal(newFolderText({ project: "G", folder: "Top" }).where, "G");
 });
 
 console.log(passed + " tests passed");

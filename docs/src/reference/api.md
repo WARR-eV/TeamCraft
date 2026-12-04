@@ -365,6 +365,19 @@ versions of that file after a grace period, see
 [Data retention](../admin/operations.md#data-retention). File lists
 and `file-status` return the `folder`.
 
+A folder can also exist **while it is empty**: `POST /projects/{code}/folders`
+with `{"path": "chassis/brackets/new-subassembly"}` creates it (editors of the
+group; normalised like the `folder` of an upload; **201** created, **200** it
+existed already – as a created folder or as the folder of a file or item;
+audited as `folder.create`). It is listed in the file browser like any other
+folder, with `files: 0`, until files arrive. `DELETE
+/projects/{code}/folders?path=` removes a created folder and the created ones
+below it (files are never touched; a folder with files stays listed through
+them; `folder.remove`). `GET /projects/{code}/folders` answers `{folders}`:
+every folder of the group – of files, of items and the created ones, with the
+folders above them, sorted, at most 20 000 – which the desktop app compares
+new local folders with.
+
 An **item** has a folder too (`""` = the top): `POST /items` takes it as
 `folder`, `PATCH /items/{number}` changes it with
 `{"folder": "chassis/brackets"}` (the files keep theirs), and items and
@@ -409,7 +422,8 @@ time: `GET /projects/{code}/files?folder=&limit=&offset=` answers
 `{folder, folders, entries, total}` for the folder (`chassis/brackets`; empty
 = the top of the group; normalised like the `folder` of an upload). `folders`
 are the folders directly below it (`name`, `path` to ask for, `files` = files
-in it at any depth, an item without files counted as one). `entries` are its files by name, each with the item it
+in it at any depth, an item without files counted as one; a folder created on
+purpose and still empty is listed with `files: 0`). `entries` are its files by name, each with the item it
 belongs to: `file_id`, `filename`, `size_bytes`, `format`, `format_label`,
 `format_kind` (`part`, `assembly`, `drawing`, …; `null` if unknown),
 `item_number`, `item_type`, and `name`, `code`, `state`, `checked_out_by`
@@ -598,7 +612,7 @@ the caller cannot read are left out; a successor there is a placeholder with
 | Simulations             | `GET/POST /projects/{code}/result-templates`, `PUT/DELETE /result-templates/{id}`, `GET …/simulation`, `GET/POST …/simulation/bases`, `DELETE /simulation-bases/{id}`, `GET/POST/PUT …/simulation/results`, `…/results/import`, `PATCH/DELETE /simulation-results/{id}`, `…/simulation/compare`, `GET /items/{number}/simulations`                                                                                                                                                                                                           |
 | As-built                | `GET …/as-built`, `PUT …/as-built/record`, `GET/POST …/as-built/deviations`, `PATCH/DELETE /as-built-deviations/{id}`, `GET /items/{number}/built-units`, `POST …/revisions/{code}/built-units`                                                                                                                                                                                                                                                                                                                                              |
 | Changes                 | `GET/POST /changes`, items (`{item, revision?, action?: release\|obsolete\|supersede, successor?}`), reviewers (`POST {username}`; `DELETE /changes/{n}/reviewers/{username}` on a draft), `suggested-reviewers`, `readiness`, `dependencies` (add all unreleased), `submit`, `review`, `withdraw`, `cancel` (a draft or rejected change; its revisions are free again), `impact`                                                                                                                                                            |
-| Projects                | `GET/POST /projects`, `GET /projects/manager-gaps` (admins), `GET/POST /projects/{code}/members`, `GET/PUT /projects/{code}/numbering` (`?scheme=` previews), `PUT /projects/{code}/default-cad` (`{program, version?}`, managers and admins), `POST /projects/{code}/file-check` (duplicates of new files, read-only), `GET /projects/{code}/size` and `GET /projects/{code}/cad-setup` (read-only summaries, #422), `GET /projects/{code}/checkouts` (who holds which lock, grouped per holder: `total`, `holders[]` with `name`, `active`, `locks[]` – `revision_id`, `item_number`, `code`, `name`, `item_type`, `checked_out_at`; managers and admins, #428)                                                                                                                                                                                                                                                                                                                                                                                 |
+| Projects                | `GET/POST /projects`, `GET /projects/manager-gaps` (admins), `GET/POST /projects/{code}/members`, `GET/PUT /projects/{code}/numbering` (`?scheme=` previews), `PUT /projects/{code}/default-cad` (`{program, version?}`, managers and admins), `POST /projects/{code}/file-check` (duplicates of new files, read-only), `GET/POST/DELETE /projects/{code}/folders` (every folder; create or remove a folder that is listed while empty), `GET /projects/{code}/size` and `GET /projects/{code}/cad-setup` (read-only summaries, #422), `GET /projects/{code}/checkouts` (who holds which lock, grouped per holder: `total`, `holders[]` with `name`, `active`, `locks[]` – `revision_id`, `item_number`, `code`, `name`, `item_type`, `checked_out_at`; managers and admins, #428)                                                                                                                                                                                                                                                                                                                                                                                 |
 | Notifications           | `GET /notifications`, `POST /notifications/read`, settings, watches; a review request is marked read by itself once the reviewer has decided or the change has left review (#513)                                                                                                                                                                                                                                                                                                                                                            |
 | Personal                | `GET /favorites`, `POST/DELETE /items/{number}/favorite`, `GET/POST /searches`, `DELETE /searches/{id}`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Audit log               | `GET /audit?entity_type=&username=&action=&format=json\|csv` – administrators; the filtered log as a download (at most 100 000 entries, `x-truncated`), recorded as `audit.export`; every entry has `username` (the login name when it was written) and `user_display_name` (the current display name, `null` for a deleted user); see [Operations](../admin/operations.md)                                                                                                                                                                                                            |
