@@ -158,6 +158,10 @@ jobs:
       # order the items are created in, the notice after the check-in
       - name: Test the rules of new files in a check-in
         run: node scripts/desktop-checkin-new.test.mjs
+      # the read-only CAD setup of a group on the Projects page (#422): the
+      # project files, what is missing or competes, what each user sets
+      - name: Test the rules of the CAD setup view
+        run: node scripts/desktop-cad-setup-rules.test.mjs
       # files dropped on the window (#418): New, Add files… or a refusal
       - name: Test the drop routing
         run: node scripts/desktop-drop-route.test.mjs

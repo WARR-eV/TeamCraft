@@ -73,7 +73,11 @@ check-outs and reviews, and a **local working folder**:
   takes the **latest revision, also in work**, unless *Latest released
   revision* is chosen (#355): most items of a team that releases only before
   manufacturing are in work, and *released* would leave the working folder
-  almost empty and the assemblies without their parts;
+  almost empty and the assemblies without their parts. Before it starts, a
+  line under the revision choice says what the ticked groups hold (#422):
+  *Up to 2.3 GiB: 3 410 files of 1 240 items* – for the released rule with
+  the items that have no release and are skipped; files already up to date on
+  this computer are skipped, so the Get copies at most that much;
 * the folder icon next to it (*Tools → Import CAD Folder…*) brings an existing CAD folder in:
   scan first (nothing is uploaded), then one item per part or assembly with
   its drawings and exports; every file keeps its folder, so the working
@@ -578,6 +582,14 @@ front, and while it is in front it looks again every 30 seconds and when the
 window gets the focus back, so a check-out by someone else shows up without
 *Refresh*. A failed look is tried again at the next one; the keyboard focus
 stays on the revision it was on when the overview is painted again.
+The same people see a wrench next to it: **CAD setup** shows, read-only,
+what the group keeps for its CAD programs (#422) – its default CAD program,
+its Inventor project files (`.ipj`) and where they are – and checks them
+against the rules of [Set up CAD programs for a project group](../admin/cad-setup.md):
+no project file while Inventor is the default program, two project files in
+one folder (they compete), project files only below the top of the group or
+nested ones. It also names what each user sets once in the default program;
+*Set up CAD programs* opens the admin guide. Nothing is changed there.
 CAD editors create a new group there (*New* – you become its manager; tick *Restricted* to keep it to its members), and
 the page offers *Get…* (copy
 groups into your workspace) and *Import CAD folder…*. While *Get…* copies,

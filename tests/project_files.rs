@@ -661,3 +661,151 @@ async fn an_item_has_its_own_folder() {
         .await;
     assert_eq!(other.status, StatusCode::CONFLICT, "{}", other.text());
 }
+
+/// What a whole-group *Get* copies at most (#422, `GET /projects/{code}/size`):
+/// the visible items, and the files and bytes of their latest and of their
+/// latest released revisions; nothing of another group.
+#[tokio::test]
+async fn the_size_of_a_whole_group_get() {
+    let app = app_or_skip!();
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROVER"]).await;
+    let (_, rolf) = app.user_in("rolf", Role::Editor, &["ROVER"]).await;
+    let (_, max) = app.user_in("max", Role::Editor, &["ROCKET"]).await;
+
+    let path = "/api/v1/projects/ROVER/size";
+    let r = get(&app, &erika, path).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        r.json(),
+        json!({ "items": 0, "latest_files": 0, "latest_bytes": 0,
+                "released_items": 0, "released_files": 0, "released_bytes": 0 })
+    );
+
+    // every uploaded file is b"\x00data": 5 bytes
+    let bracket = item(
+        &app,
+        &erika,
+        "ROVER",
+        "part",
+        "Bracket",
+        "chassis",
+        &["Bracket.ipt", "Bracket.step"],
+    )
+    .await;
+    item(&app, &erika, "ROVER", "part", "Wheel", "", &["Wheel.ipt"]).await;
+    item(&app, &erika, "ROVER", "part", "Bought motor", "", &[]).await;
+    item(&app, &max, "ROCKET", "part", "Nozzle", "", &["Nozzle.ipt"]).await;
+    let r = app
+        .api(
+            Method::POST,
+            &format!("/api/v1/items/{bracket}/revisions/A/checkin"),
+            &erika,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    app.release(&erika, ("rolf", &rolf), &[&bracket]).await;
+
+    let size = get(&app, &erika, path).await.json();
+    assert_eq!(
+        size,
+        json!({ "items": 3, "latest_files": 3, "latest_bytes": 15,
+                "released_items": 1, "released_files": 2, "released_bytes": 10 }),
+        "the released Bracket counts for both rules, Wheel only for the latest"
+    );
+    // the other group's member sees only theirs; an unknown group is not found
+    let rocket = get(&app, &max, "/api/v1/projects/ROCKET/size").await.json();
+    assert_eq!(rocket["items"], 1, "{rocket}");
+    assert_eq!(rocket["latest_files"], 1, "{rocket}");
+    let r = get(&app, &erika, "/api/v1/projects/NOPE/size").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text());
+}
+
+/// The CAD setup a group keeps (#422, `GET /projects/{code}/cad-setup`): its
+/// default CAD program and every Inventor project file of a latest revision –
+/// also one at the top of the group – by folder.
+#[tokio::test]
+async fn the_cad_setup_of_a_group() {
+    let app = app_or_skip!();
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROVER"]).await;
+    let (_, max) = app.user_in("max", Role::Editor, &["ROCKET"]).await;
+
+    let path = "/api/v1/projects/ROVER/cad-setup";
+    let r = get(&app, &erika, path).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let setup = r.json();
+    assert_eq!(setup["default_cad"], "", "{setup}");
+    assert_eq!(setup["project_files"], json!([]), "{setup}");
+    assert_eq!(setup["more"], false, "{setup}");
+
+    let top = item(
+        &app,
+        &erika,
+        "ROVER",
+        "document",
+        "Team project",
+        "",
+        &["Rover.ipj"],
+    )
+    .await;
+    item(
+        &app,
+        &erika,
+        "ROVER",
+        "document",
+        "Arm project",
+        "Design/arm",
+        &["ARM.IPJ", "notes.txt"],
+    )
+    .await;
+    item(&app, &erika, "ROVER", "part", "Wheel", "", &["Wheel.ipt"]).await;
+    item(
+        &app,
+        &max,
+        "ROCKET",
+        "document",
+        "Rocket project",
+        "",
+        &["Rocket.ipj"],
+    )
+    .await;
+
+    let setup = get(&app, &erika, path).await.json();
+    let files: Vec<(String, String, String)> = setup["project_files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["folder"].as_str().unwrap().to_string(),
+                f["filename"].as_str().unwrap().to_string(),
+                f["item_number"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(files.len(), 2, "{setup}");
+    assert_eq!(
+        (files[0].0.as_str(), files[0].1.as_str()),
+        ("", "Rover.ipj"),
+        "{setup}"
+    );
+    assert_eq!(files[0].2, top, "{setup}");
+    assert_eq!(
+        (files[1].0.as_str(), files[1].1.as_str()),
+        ("Design/arm", "ARM.IPJ"),
+        "{setup}"
+    );
+    assert_eq!(setup["project_files"][0]["code"], "A", "{setup}");
+    assert_eq!(setup["project_files"][0]["state"], "in_work", "{setup}");
+
+    // the outsider's group answers for its members only
+    let r = get(&app, &erika, "/api/v1/projects/NOPE/cad-setup").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text());
+    let rocket = get(&app, &max, "/api/v1/projects/ROCKET/cad-setup")
+        .await
+        .json();
+    assert_eq!(
+        rocket["project_files"][0]["filename"], "Rocket.ipj",
+        "{rocket}"
+    );
+}
