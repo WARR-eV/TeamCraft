@@ -133,6 +133,7 @@ pub const KNOWN_VARIABLES: &[&str] = &[
     "TEAMCRAFT_PREVIEW_MAX_MESH_MB",
     "TEAMCRAFT_PREVIEW_MAX_RESULT_MB",
     "TEAMCRAFT_PREVIEW_MAX_STEP_MB",
+    "TEAMCRAFT_PREVIEW_PARALLEL",
     "TEAMCRAFT_PUBLIC_URL",
     "TEAMCRAFT_REQUEST_DIGEST_HOURS",
     "TEAMCRAFT_RETENTION_LATEST_GRACE_DAYS",
@@ -1051,6 +1052,15 @@ impl Config {
                     defaults.max_memory_bytes,
                     0,
                 )?,
+                // 0 or unset = one per CPU core but one (#574)
+                parallel: match env.parse_or("TEAMCRAFT_PREVIEW_PARALLEL", 0usize)? {
+                    0 => defaults.parallel,
+                    n if n <= crate::preview::MAX_PARALLEL => n,
+                    _ => bail!(
+                        "TEAMCRAFT_PREVIEW_PARALLEL must be between 0 (one per CPU core but one) and {}",
+                        crate::preview::MAX_PARALLEL
+                    ),
+                },
             }
         };
         // 0 = no limit; at most 16 TiB
@@ -2270,10 +2280,23 @@ mod tests {
         .preview;
         assert_eq!(c.max_result_bytes, 8 * 1024 * 1024);
         assert_eq!(c.max_memory_bytes, 0, "0 = no limit");
+        // conversions at the same time (#574): unset or 0 = by the cores
+        assert_eq!(d.parallel, crate::preview::auto_parallel());
+        for (raw, want) in [("0", crate::preview::auto_parallel()), ("6", 6), ("64", 64)] {
+            let p = config_from(&[
+                ("TEAMCRAFT_DB_PASSWORD", "x"),
+                ("TEAMCRAFT_PREVIEW_PARALLEL", raw),
+            ])
+            .unwrap()
+            .preview;
+            assert_eq!(p.parallel, want, "{raw}");
+        }
         for bad in [
             ("TEAMCRAFT_PREVIEW_MAX_RESULT_MB", "0"),
             ("TEAMCRAFT_PREVIEW_MAX_MESH_MB", "x"),
             ("TEAMCRAFT_PREVIEW_MAX_STEP_MB", "0"),
+            ("TEAMCRAFT_PREVIEW_PARALLEL", "65"),
+            ("TEAMCRAFT_PREVIEW_PARALLEL", "-1"),
         ] {
             assert!(config_from(&[("TEAMCRAFT_DB_PASSWORD", "x"), bad]).is_err());
         }

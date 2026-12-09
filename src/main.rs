@@ -313,10 +313,10 @@ enum VaultCommand {
         /// Also convert 3D files that have no cached preview yet (slower).
         #[arg(long)]
         convert: bool,
-        /// Signatures computed at the same time (1–2, the limit of the
-        /// preview processes).
-        #[arg(long, default_value_t = teamcraft::preview::MAX_PARALLEL)]
-        jobs: usize,
+        /// Signatures computed at the same time (default and most: the
+        /// preview processes of the server, TEAMCRAFT_PREVIEW_PARALLEL).
+        #[arg(long)]
+        jobs: Option<usize>,
     },
     /// Show the storage usage and quota of the whole vault; with --mb set
     /// the quota (counted over the sizes of all stored versions).
@@ -1317,13 +1317,14 @@ async fn vault_purge_versions(apply: bool, grace_days: Option<u32>) -> Result<Ex
 
 /// `teamcraft vault signatures`: walks the 3D files without a shape
 /// signature in pages, at most `jobs` at a time.
-async fn shape_signatures(convert: bool, jobs: usize) -> Result<ExitCode> {
+async fn shape_signatures(convert: bool, jobs: Option<usize>) -> Result<ExitCode> {
     use teamcraft::preview::PreviewFormat;
     let config = load_config()?;
     let pool = db::connect(&config).await?;
     let state = AppState::new(config, pool).await?;
     // more would only queue for the preview slots
-    let jobs = jobs.clamp(1, teamcraft::preview::MAX_PARALLEL);
+    let most = state.previews.parallel();
+    let jobs = jobs.unwrap_or(most).clamp(1, most);
     let (mut stored, mut skipped, mut failed) = (0usize, 0usize, 0usize);
     let mut after = String::new();
     loop {

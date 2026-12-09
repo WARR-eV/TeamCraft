@@ -1248,6 +1248,16 @@ ul.file-picks li .mono { overflow: hidden; text-overflow: ellipsis; white-space:
 .new-item-info .notice { margin: 0; }
 /* worklist: New on this computer – the tick box before the row's icon */
 .node.new-file input[type="checkbox"], .node.local-change input[type="checkbox"] { flex: none; margin: 0 4px 0 2px; }
+/* Local changes (#578): the search and the *Tick…* menu on one line, the
+   item and revision boxes where the twisty was */
+.local-tools { margin: 0 8px 6px; gap: 6px; flex-wrap: nowrap; }
+.local-tools .local-search { flex: 1 1 auto; min-width: 0; }
+.local-tools .local-pick { flex: none; max-width: 45%; }
+.local-list > .small, .local-list > .empty { margin: 0 8px 6px; }
+.nav-section .node > input[type="checkbox"] { flex: none; margin: 0 4px 0 2px; }
+/* whether the working folder is still being checked (#572) */
+.navigator .scan-state { margin: 0 8px 6px; padding: 0; }
+.navigator .scan-state[hidden] { display: none; }
 /* worklist: Local changes – only the file name is cut with "…"; the state
    (a wrench for Modified, else the badge) and "not checked out" never shrink */
 .local-state { display: inline-flex; align-items: center; gap: 4px; flex: none; }

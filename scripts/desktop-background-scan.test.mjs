@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/background-scan.js");
-const { FULL_MS, TICK_MS, initialWatch, looseNoticeText, newlyLoose, watchStep } =
+const { FULL_MS, TICK_MS, initialWatch, looseNoticeText, newlyLoose, scanStateText, watchStep } =
   await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
 let passed = 0;
@@ -74,6 +74,20 @@ test("the notice says what happened, that nothing reached the server and what to
   const many = looseNoticeText(Array.from({ length: 31 }, (_, i) => "G/p" + i + ".ipt"));
   assert.match(many, /^31 files were saved although you have not checked them out/);
   assert.match(many, /Save All/);
+});
+
+test("the worklist says while the working folder is being checked, and when it was (#572)", () => {
+  const t0 = 1_000_000_000_000;
+  assert.equal(scanStateText({ localChanges: false, newFiles: false }, { localChanges: null, newFiles: null }, t0), null, "nothing ran yet");
+  const busy = scanStateText({ localChanges: true, newFiles: false }, { localChanges: t0, newFiles: t0 }, t0);
+  assert.equal(busy.busy, true);
+  assert.match(busy.text, /^Checking the working folder/);
+  assert.equal(scanStateText({ localChanges: false, newFiles: true }, null, t0).busy, true);
+  const done = scanStateText({ localChanges: false, newFiles: false }, { localChanges: t0 - 20_000, newFiles: t0 - 5_000 }, t0);
+  assert.deepEqual(done, { busy: false, text: "Working folder checked just now" });
+  assert.equal(scanStateText({}, { localChanges: t0 - 7 * 60_000, newFiles: t0 }, t0).text, "Working folder checked 7 min ago", "the older scan counts");
+  assert.equal(scanStateText({}, { localChanges: t0 - 3 * 3_600_000, newFiles: null }, t0).text, "Working folder checked 3 h ago", "a viewer has no new-files scan");
+  assert.equal(scanStateText(null, { localChanges: t0 + 5_000 }, t0).text, "Working folder checked just now", "a clock step back");
 });
 
 console.log(passed + " tests passed");

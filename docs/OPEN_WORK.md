@@ -1,7 +1,7 @@
 # Open work
 
 The to-do list of TeamCraft, in order of priority, then what is done, then details on the open features.
-Tick an entry (`[x]`) when it is done and move it to *Done*. Last update: 2026-11-22.
+Tick an entry (`[x]`) when it is done and move it to *Done*. Last update: 2026-12-09.
 
 ## Direction
 
@@ -836,7 +836,10 @@ needs an issue with a reason first (see *Direction*).
   revision; left: the manual test of its *Done when* on Windows with Inventor, in the release checklist, and a
   reference check for programs that keep their references compressed – NX, SOLIDWORKS 2015+ – which only the notice
   after the check-in covers today), the worklist shown at once while the folder scans run (#555, the server pass 6
-  revisions at a time) with two-line *Local changes* rows (#556), the server's version in the rail (#554),
+  revisions at a time) with two-line *Local changes* rows (#556), the server's version in the rail (#554), a line in the worklist
+  whether the working folder is still being checked (#572), *Local changes* with search, ticks per item and revision,
+  *Tick…* by kind and *Tick all changed without a check-out*, rows leaving the list right after a check-in (#578,
+  #576), open item tabs that follow a check-in made elsewhere (#579),
   and the manual test of #408's *Done when* – someone
   new gets a group, opens an assembly in Inventor, changes a part in its context and checks in both without the guide
   – in the release checklist (*Desktop CAD loop without the guide*; to be run once on Windows with Inventor).
@@ -846,7 +849,9 @@ needs an issue with a reason first (see *Direction*).
   CAD-setup view are done), the other empty states (detail tabs, admin pages; still in English only), a *Get…* hint for viewers and a check
   whether the working folder really lacks the active group's files (#423)
 - [ ] Responsive pages on large data (1M files, 100k items, 10k-line BOMs – see the scale targets)
-- [ ] Faster opening of large CAD files and assemblies
+- [ ] Faster opening of large CAD files and assemblies – #574: preview conversions one per CPU core but one
+  (`TEAMCRAFT_PREVIEW_PARALLEL`) and gzip-compressed preview meshes are done; left: instancing in TCMESH (each distinct
+  part once plus its placements, drawn as instances by the viewer) and thinning dense scan meshes for assembly previews
 - [ ] Configurable lifecycle states and site-specific allowed transitions instead of one built-in state machine
 - [ ] Electrical routing and harness data in the product definition
 - [ ] Repair CAD references after a file is renamed or moved

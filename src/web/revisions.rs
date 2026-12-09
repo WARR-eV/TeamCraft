@@ -1539,11 +1539,17 @@ async fn preview_page(
 /// The preview mesh of a blob (`shared/js/viewer.js` format). The content is
 /// addressed by its hash, so browsers may cache it for good. Shared with the
 /// REST API.
+///
+/// `gzip` (the client sent `Accept-Encoding: gzip`, [`accepts_gzip`]): the
+/// mesh is compressed while it is sent (#574) – an assembly preview of a few
+/// hundred parts is over 100 MB, mostly coordinates that compress well. The
+/// browser and the desktop app take it apart on their own.
 pub(crate) async fn mesh_response(
     st: &AppState,
     me: &Actor,
     file: &FileRecord,
     sha256: &str,
+    gzip: bool,
 ) -> AppResult<Response> {
     let format = preview_of(file).ok_or_else(no_preview)?;
     let path = match st.previews.mesh(&st.vault, sha256, format).await {
@@ -1564,13 +1570,78 @@ pub(crate) async fn mesh_response(
         .await
         .map(|m| m.len())
         .map_err(|e| AppError::Other(anyhow::anyhow!("cannot read the preview: {e}")))?;
-    Response::builder()
+    let builder = Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
-        .header(header::CONTENT_LENGTH, size)
         .header(header::CACHE_CONTROL, "private, no-cache")
-        .header("x-content-sha256", sha256)
-        .body(Body::from_stream(ReaderStream::new(handle)))
-        .map_err(|e| AppError::Other(anyhow::anyhow!("building the mesh response failed: {e}")))
+        .header(header::VARY, "accept-encoding")
+        .header("x-content-sha256", sha256);
+    let built = if gzip {
+        builder
+            .header(header::CONTENT_ENCODING, "gzip")
+            .body(gzip_body(handle.into_std().await))
+    } else {
+        builder
+            .header(header::CONTENT_LENGTH, size)
+            .body(Body::from_stream(ReaderStream::new(handle)))
+    };
+    built.map_err(|e| AppError::Other(anyhow::anyhow!("building the mesh response failed: {e}")))
+}
+
+/// Whether the client takes a gzip-compressed answer: `gzip` (or `*`) in
+/// `Accept-Encoding`, not refused with `q=0`.
+pub(crate) fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|part| {
+            let mut fields = part.split(';');
+            let coding = fields.next().unwrap_or("").trim();
+            let refused = fields.any(|p| {
+                p.trim()
+                    .strip_prefix("q=")
+                    .and_then(|q| q.trim().parse::<f32>().ok())
+                    .is_some_and(|q| q <= 0.0)
+            });
+            (coding.eq_ignore_ascii_case("gzip") || coding == "*") && !refused
+        })
+}
+
+/// `file` gzip-compressed while it is sent: a blocking thread compresses
+/// (fast level – the time goes into the network, not the CPU) into a small
+/// pipe the response reads from. Memory stays at a few hundred KiB, also for
+/// a mesh of 100 MB and more; a client that goes away stops the thread.
+fn gzip_body(file: std::fs::File) -> Body {
+    use std::io::Read;
+    use tokio::io::AsyncWriteExt;
+    let (reader, mut writer) = tokio::io::duplex(256 * 1024);
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let mut encoder = flate2::read::GzEncoder::new(
+            std::io::BufReader::with_capacity(1024 * 1024, file),
+            flate2::Compression::fast(),
+        );
+        let mut buf = vec![0u8; 128 * 1024];
+        loop {
+            match encoder.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    // the client went away: the reading half is gone
+                    if runtime.block_on(writer.write_all(&buf[..n])).is_err() {
+                        return;
+                    }
+                }
+                Err(e) => {
+                    // ends the body early: the client sees a cut-off answer, never a wrong mesh
+                    tracing::warn!("compressing a preview mesh failed: {e}");
+                    return;
+                }
+            }
+        }
+        let _ = runtime.block_on(writer.shutdown());
+    });
+    Body::from_stream(ReaderStream::new(reader))
 }
 
 /// Preview mesh of the current version of a file.
@@ -1578,10 +1649,11 @@ pub async fn mesh(
     State(st): State<AppState>,
     WebUser(me): WebUser,
     Path(id): Path<Uuid>,
+    headers: HeaderMap,
 ) -> AppResult<Response> {
     let file = files::get(&st.db, &me, id).await?;
     let sha = file.sha256.clone();
-    let mut response = mesh_response(&st, &me, &file, &sha).await?;
+    let mut response = mesh_response(&st, &me, &file, &sha, accepts_gzip(&headers)).await?;
     // "current version" changes with every check-in
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -1595,10 +1667,11 @@ pub async fn mesh_version(
     State(st): State<AppState>,
     WebUser(me): WebUser,
     Path(id): Path<Uuid>,
+    headers: HeaderMap,
 ) -> AppResult<Response> {
     let (version, _) = files::get_version(&st.db, &me, id).await?;
     let file = files::get(&st.db, &me, version.file_id).await?;
-    mesh_response(&st, &me, &file, &version.sha256).await
+    mesh_response(&st, &me, &file, &version.sha256, accepts_gzip(&headers)).await
 }
 
 #[derive(Deserialize)]
@@ -1796,5 +1869,26 @@ mod tests {
             "{text}"
         );
         assert_eq!(super::used_by_warning("other.prt", &many), "");
+    }
+
+    #[test]
+    fn gzip_only_when_the_client_takes_it() {
+        use axum::http::{header::ACCEPT_ENCODING, HeaderMap, HeaderValue};
+        let with = |values: &[&str]| {
+            let mut h = HeaderMap::new();
+            for v in values {
+                h.append(ACCEPT_ENCODING, HeaderValue::from_str(v).unwrap());
+            }
+            super::accepts_gzip(&h)
+        };
+        assert!(!with(&[]), "no header: plain");
+        assert!(with(&["gzip"]));
+        assert!(with(&["gzip, deflate, br, zstd"]), "browsers");
+        assert!(with(&["br", "GZIP;q=0.5"]), "several headers, any case");
+        assert!(with(&["*"]));
+        assert!(!with(&["gzip;q=0"]), "refused");
+        assert!(!with(&["gzip; q=0.0, br"]));
+        assert!(!with(&["identity"]));
+        assert!(!with(&["x-gzip-like"]));
     }
 }
