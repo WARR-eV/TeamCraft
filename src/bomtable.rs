@@ -1462,6 +1462,38 @@ mod tests {
         assert_eq!(field_label("colour"), "?");
     }
 
+    /// Fuzzing (target `bomtable`, 2026-12-06): an `.xls` whose sector chain
+    /// points past the end of its FAT – still inside the file – panicked the
+    /// CFB reader of calamine 0.38 (`index out of bounds: the len is 512 but
+    /// the index is 516`, RUSTSEC-2026-0628). calamine 0.39 reads the
+    /// container with the `cfb` crate; the file is now an error. Built here
+    /// the same way: the directory's next sector is 129 in a file with one
+    /// FAT sector (128 entries), padded so that sector 129 exists.
+    #[test]
+    fn a_chain_past_the_fat_is_an_error_not_a_panic() {
+        use std::io::Write as _;
+        let mut ole =
+            cfb::CompoundFile::create_with_version(cfb::Version::V3, Cursor::new(Vec::new()))
+                .unwrap();
+        ole.create_stream("/Workbook")
+            .unwrap()
+            .write_all(&[0; 64])
+            .unwrap();
+        ole.flush().unwrap();
+        let mut bytes = ole.into_inner().into_inner();
+        let word =
+            |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+        assert_eq!(bytes[0x1E..0x20], [9, 0], "512-byte sectors");
+        assert_eq!(word(&bytes, 0x2C), 1, "one FAT sector: 128 entries");
+        let fat = 512 + word(&bytes, 0x4C) * 512;
+        let next = fat + 4 * word(&bytes, 0x30);
+        bytes[next..next + 4].copy_from_slice(&129u32.to_le_bytes());
+        bytes.resize(bytes.len() + 140 * 512, 0);
+        for name in ["bom.xls", "bom.xlsx", "bom.ods"] {
+            assert!(read(name, &bytes).is_err(), "{name}");
+        }
+    }
+
     #[test]
     fn spreadsheet_numbers_become_cell_text() {
         use calamine::Data;

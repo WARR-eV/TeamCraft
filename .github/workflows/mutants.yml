@@ -131,8 +131,10 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        # the denominator of --shard below must be the number of shards
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        # ~9 700 mutants at ~28 s each (incremental build + lib tests): 32 shards
+        # of ~300 take about 2.5 h each; --shard below takes the count from
+        # strategy.job-total
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -148,12 +150,15 @@ jobs:
           CARGO_INCREMENTAL: "1"
         run: |
           # every shard runs its own baseline (one build it needs anyway, the
-          # unit tests take seconds) and derives the timeout from it
+          # unit tests take seconds) and derives the timeout from it; stopped
+          # with SIGINT before the job timeout, so a slow shard still uploads
+          # the results found so far
           status=0
-          cargo mutants --in-place --no-shuffle --shard ${{ matrix.shard }}/16 || status=$?
+          timeout --signal=INT 225m cargo mutants --in-place --no-shuffle --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
           echo "exit code $status"
           case "$status" in
             0|2|3) ;;
+            124) echo "::warning::shard ${{ matrix.shard }} stopped after 225 min, its results are partial" ;;
             *) exit "$status" ;;
           esac
       - uses: actions/upload-artifact@v4

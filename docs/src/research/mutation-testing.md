@@ -95,7 +95,9 @@ Measured on the developer machine (12 threads, 15 GB, `-j 1`): baseline
 tests per mutant, about 30 s**. The lib tests are more than half of it. The
 whole configuration selects ~1 900 mutants: ~16 hours on one machine. On a
 4-core GitHub runner a mutant takes longer; 16 shards of ~120 mutants each
-stay within a few hours per job. Details per module: [first runs](#first-runs).
+stay within a few hours per job. (2026-12-09: the configuration had grown to
+~9 700 mutants, 606 per shard of 16 at ~28 s each – every shard ran into the
+4-hour job limit; the workflow now uses 32 shards.) Details per module: [first runs](#first-runs).
 
 ### Pull requests: `--in-diff`
 
