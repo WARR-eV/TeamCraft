@@ -13,17 +13,29 @@ see the notices in the README.
 
 ## [Unreleased]
 
+## [0.2.16] - 2026-12-09
+
 ### Mixed versions
 
 - **This server, desktop app 0.2.15 still installed:** works as before. The
   group size line and the *CAD setup* dialog come only with the new app.
+  *Files* also lists the folders created on purpose while they are empty,
+  with 0 files, because the existing folder listing now includes them. The
+  old app shows them like any other folder. It cannot create or remove them,
+  and it does not offer the empty folders of the working folder.
   The old app asks for the preview meshes without `Accept-Encoding: gzip`
   and gets them uncompressed, as before.
 - **New desktop app, server still 0.2.15:** works. *Get project groups*
   shows no size line (no `GET /projects/{code}/size`). *CAD setup* says that
   the server is too old to list it (no `GET /projects/{code}/cad-setup`).
-  The app asks for gzip-compressed meshes; the older server sends them
-  uncompressed, which the app reads as before.
+  *New on this computer* offers no empty folders: there is no
+  `GET /projects/{code}/folders`, and the app offers nothing it cannot
+  compare. The app asks for gzip-compressed meshes; the older server sends
+  them uncompressed, which the app reads as before. The background watch,
+  the new *Local changes* tools and the item tabs that follow a check-in
+  need nothing from the server.
+- **Version notice:** none in either direction, since both are 0.2. The
+  update notice of a 0.2.15 app offers 0.2.16.
 
 ### Added
 
@@ -2435,7 +2447,8 @@ Changes since the `v0.2.0` tag.
   app keeps the private file and shows a warning. Server addresses with plain
   `http://` to another computer get a warning.
 
-[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.15...HEAD
+[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.16...HEAD
+[0.2.16]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.12...v0.2.13
