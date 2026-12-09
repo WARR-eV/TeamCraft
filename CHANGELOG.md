@@ -112,6 +112,13 @@ see the notices in the README.
   input could overflow the stack past the depth limit; RUSTSEC-2026-0659:
   a non-UTF-8 error message for a `bool` map key). TeamCraft reads no
   `RawValue`, but the advisories turned `cargo deny` red.
+- `calamine` 0.38 → 0.40 for the BOM import from spreadsheets
+  (RUSTSEC-2026-0628: crafted `.xls`, `.xlsb` and `.ods` files could panic
+  the reader or make it allocate without bound). The server already reads
+  spreadsheets only in the isolated `text-extract` child with memory and time
+  limits, so such a file failed the import without affecting the server.
+  0.40 rejects these files outright, and it reads ODS error cells
+  (`#DIV/0!`) as errors; their text in the import stays the same.
 
 ## [0.2.15] - 2026-11-29
 
