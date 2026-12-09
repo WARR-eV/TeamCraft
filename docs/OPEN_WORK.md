@@ -306,7 +306,8 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 - [ ] Mutation testing
   (`cargo mutants`, [research](src/research/mutation-testing.md), [how to](src/dev/mutation-testing.md)):
   `.cargo/mutants.toml` examines the pure modules with `cargo test --lib` (no PostgreSQL); workflow `mutants.yml`
-  runs `--in-diff` on pull requests (report-only) and a weekly sharded full run. Done: `httprange` (0 missed) and
+  runs `--in-diff` on pull requests (report-only) and a weekly sharded full run (32 shards since 2026-12-09 – with 16
+  every shard hit the 4-hour job limit, so no full report exists yet). Done: `httprange` (0 missed) and
   `util` (3 missed → 0, `byte_sizes_stop_at_tib`), plus the field mutants of `resultscan::TemplateInput::validated`
   (7 missed → 0, `template_input_is_stored_normalised`). Next, in this order: `pagecontext` (58 mutants, 5 tests),
   `src/domain/**` (~500, the rules – lifecycle, roles, revisions, validation; the unit tests sit in `domain/mod.rs`,

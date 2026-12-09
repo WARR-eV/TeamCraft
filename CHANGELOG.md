@@ -103,6 +103,19 @@ see the notices in the README.
   after the revision was checked in from the worklist or with *Check in all*;
   it now loads again – the one in front at once, the others when they come
   to the front (#579).
+- Scheduled CI runs of `main`:
+  - **Mutation testing:** the weekly full run never finished. Each of its
+    16 shards ran into the 4-hour job limit and was cancelled without
+    results. It now uses 32 shards of about 300 mutants each. A shard that
+    is still running after 225 minutes stops with a warning and uploads
+    what it found so far.
+  - **A flaky unit test** (`backupcrypt::tests::roundtrips_at_chunk_boundaries`)
+    compared the first ciphertext byte of a 1-byte backup with the plain
+    byte. With a random nonce the two are equal once in 256 runs, and that
+    happened in the weekly run. The check now needs 16 bytes.
+  - **Fuzzing:** a regression test for the `bomtable` crash (a sector chain
+    past the FAT inside an `.xls`). The crash itself is fixed by calamine
+    0.40, see *Security*.
 
 ### Security
 

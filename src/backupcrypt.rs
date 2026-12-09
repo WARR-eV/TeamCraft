@@ -297,8 +297,11 @@ mod tests {
         let (sha, n) = encrypt(&key, &mut plain.as_slice(), &mut sealed).unwrap();
         assert_eq!(n, len as u64);
         assert_eq!(sha, hex::encode(Sha256::digest(&plain)));
-        if len > 0 {
-            assert_ne!(&sealed[27..27 + len.min(16)], &plain[..len.min(16)]);
+        // the nonce is random: a single byte of ciphertext equals the plain
+        // byte once in 256 runs (the weekly mutation run hit it), 16 bytes
+        // practically never
+        if len >= 16 {
+            assert_ne!(&sealed[27..27 + 16], &plain[..16]);
         }
         let mut back = Vec::new();
         assert_eq!(

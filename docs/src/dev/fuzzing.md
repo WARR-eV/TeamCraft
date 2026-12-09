@@ -86,3 +86,11 @@ flag; only CI does.
    returns an error or a sensible result. Then fix the reader.
 4. Put the input into `fuzz/seeds/<target>/` as well when it is small and
    says something about the format.
+
+When the crash is inside a library and the library's fix is the update, a
+test that builds a small input with the same defect does as well as the
+minimised bytes. Example: the `bomtable` crash of 2026-12-06, a sector chain
+past the end of the FAT in calamine 0.38's CFB reader (RUSTSEC-2026-0628).
+Its 1 MB input was not added; the unit test
+`bomtable::tests::a_chain_past_the_fat_is_an_error_not_a_panic` builds such
+a file with the `cfb` crate instead, and calamine 0.40 rejects it.

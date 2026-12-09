@@ -94,10 +94,15 @@ Workflow *Mutation testing* (`.github/workflows/mutants.yml`):
   stopped after 80 minutes with a warning and partial results; check a large
   diff locally.
 * **Weekly and by hand** (Actions → Mutation testing → Run workflow): every
-  examined file, split over 16 shards (`--shard k/16`), each shard with its
-  own baseline, at most 8 shards at a time (a single run at a time, weekly or
-  manual); the *mutants report* job merges the shards' `missed.txt` into
-  one summary, counted per file.
+  examined file, split over 32 shards (`--shard k/32`, the count from the
+  matrix), each shard with its own baseline, at most 8 shards at a time (a
+  single run at a time, weekly or manual). The configuration selects about
+  9 700 mutants, about 300 per shard at about 28 s each: about 2.5 hours per
+  shard and 10 hours for the whole run. A shard still running after 225
+  minutes is stopped with a warning and uploads what it found so far, before
+  the job limit of 240 minutes would cancel it without results (with 16
+  shards every shard hit that limit until 2026-12-09). The *mutants report*
+  job merges the shards' `missed.txt` into one summary, counted per file.
 
 ## Policy
 
