@@ -132,6 +132,8 @@ mismatch.
   installers *with local server* (`TeamCraft-with-local-server_…`) – when they
   are switched on again ([How releases are built](#how-releases-are-built)),
   check them here too.
+  *Paused since 0.2.17:* the macOS `.dmg` and `.app.zip` (no macOS runner was
+  available for 0.2.16) – check them again once the row is back.
 - [ ] Download `SHA256SUMS.txt` and at least one archive and check the hash
   with `sha256sum -c SHA256SUMS.txt --ignore-missing`. A mismatch means
   the release is withdrawn, not patched.
@@ -306,6 +308,15 @@ needed only by the installers *with local server*. To bring them back: drop
 `false &&`, uncomment the two server matrix rows and add `local-server` to
 the `needs` of `publish` (the top of `release.yml` says the same). The
 description below is the full build.
+
+**macOS installer paused** (since 0.2.17, 2026-12-09): the `macos-latest` row of
+the `desktop` matrix is commented out. For 0.2.16 GitHub had no macOS arm64
+runner for hours; the job never started, the `publish` job that needs it was
+skipped, and 0.2.16 got its image but no GitHub Release. Without the row a
+release does not wait for a macOS runner; Macs get no `.dmg`, and the app's
+update window offers only the release page (no *Update now*, `pick_asset`
+finds no `_aarch64.dmg`). To bring it back: uncomment the row (the top of
+`release.yml` says the same) and check the `.dmg` under *Verify the assets*.
 
 **Build artifacts.** `.github/workflows/release.yml` builds the server
 binaries (Linux x86_64/ARM64, Windows x64) and the desktop installers
