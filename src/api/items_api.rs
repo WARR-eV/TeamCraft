@@ -77,9 +77,19 @@ pub(super) async fn list_items(
     };
     let page = Page::new(q.limit, q.offset);
     let (rows, total) = items::search(&st.db, &me, &filter, page).await?;
-    Ok(Json(
-        json!({ "items": rows, "total": total, "limit": page.limit, "offset": page.offset }),
-    ))
+    let mut body =
+        json!({ "items": rows, "total": total, "limit": page.limit, "offset": page.offset });
+    // nothing found for a plain text: items with a similar number or name (#583)
+    if let Some(text) = filter
+        .text_only()
+        .filter(|_| total == 0 && page.offset == 0)
+    {
+        let similar = items::similar(&st.db, &me, text, items::SIMILAR_MAX).await?;
+        if !similar.is_empty() {
+            body["similar"] = json!(similar);
+        }
+    }
+    Ok(Json(body))
 }
 
 #[derive(Deserialize)]

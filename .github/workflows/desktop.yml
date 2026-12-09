@@ -165,6 +165,9 @@ jobs:
       # files dropped on the window (#418): New, Add files… or a refusal
       - name: Test the drop routing
         run: node scripts/desktop-drop-route.test.mjs
+      # the live suggestions under the search field (#583): rows, keys, texts
+      - name: Test the search suggestion rules
+        run: node scripts/desktop-quick-search.test.mjs
       # the mesh check of the shared 3D viewer: empty, cut-off or invalid
       # models end in a message, not in an empty canvas (#290)
       - name: Test the 3D viewer's mesh check

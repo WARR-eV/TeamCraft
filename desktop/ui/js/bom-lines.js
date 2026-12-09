@@ -29,7 +29,9 @@ export function suggestItems(q) {
 }
 
 var pickerThumbUrls = {};
-function pickerThumb(fileId) {
+/** The picture of a suggestion (cached per file for this run); also the live
+ *  suggestions of the search field (js/quick-search.js, #583). */
+export function pickerThumb(fileId) {
   if (!fileId) return h("span.picker-thumb.picker-thumb-none");
   var img = h("img.picker-thumb.hidden", { alt: "" });
   var url = pickerThumbUrls[fileId] || (pickerThumbUrls[fileId] = invoke("file_bytes", { kind: "thumbnail", id: fileId })

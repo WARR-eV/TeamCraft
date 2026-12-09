@@ -28,6 +28,7 @@ import { checkedInRows, planLocalChanges, withoutRows } from "./local-changes.js
 import { TICK_MS, initialWatch, looseNoticeText, newlyLoose, scanStateText, watchStep } from "./background-scan.js";
 import { maybeStartOnboarding } from "./onboarding.js";
 import { newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
+import { initQuickSearch } from "./quick-search.js";
 
 // ======================================================================
 // Shell
@@ -454,6 +455,7 @@ export function initShell() {
     if (state.query) call("usage_count", { action: "search" }).catch(function () {});
     selectView("search");
   });
+  initQuickSearch();
   $("open-settings").addEventListener("click", openSettings);
   $("open-notifications").addEventListener("click", function () { selectView("notifications"); });
   // New notifications: bell count and a toast, every minute while signed in;

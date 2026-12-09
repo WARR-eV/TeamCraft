@@ -338,6 +338,22 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
 .global-search input:focus { outline: none; }
 .global-search:focus-within { border-color: var(--focus); outline: 2px solid var(--focus); outline-offset: 0; }
 .global-search:focus-within kbd { visibility: hidden; }
+/* live suggestions under the search field (issue 583, js/quick-search.js):
+   the matches with their picture, similar items after a heading, last the
+   row that runs the full search */
+.global-search { position: relative; }
+.global-search .picker-list {
+  position: absolute; top: calc(100% + 4px); left: -1px; right: -1px; z-index: 50;
+  max-height: min(70vh, 32rem); margin: 0;
+  border-color: var(--border-strong); border-radius: var(--radius);
+  box-shadow: var(--shadow-pop); color: var(--text);
+}
+.global-search .picker-list kbd { visibility: visible; margin-left: auto; }
+.global-search .picker-thumb { width: 40px; height: 40px; }
+.global-search .picker-empty { padding: 4px 10px; color: var(--text-dim); }
+.quick-heading { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; }
+.quick-all { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 6px; color: var(--text-dim); }
+.quick-all-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .userbox { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 .user-name { font-weight: 500; color: var(--text); padding: 0 4px 0 8px; }
 .userbox .badge { margin-right: 4px; }

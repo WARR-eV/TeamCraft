@@ -48,6 +48,31 @@ pub struct ItemFilter {
     pub result_name: Option<String>,
 }
 
+impl ItemFilter {
+    /// The search text when it is the only condition – no type, group, state,
+    /// CAD program, classification, attribute or result filter. A search like
+    /// that which finds nothing lists similar items instead (#583).
+    pub fn text_only(&self) -> Option<&str> {
+        fn blank(s: &Option<String>) -> bool {
+            s.as_deref().is_none_or(|v| v.trim().is_empty())
+        }
+        let query = self
+            .query
+            .as_deref()
+            .map(str::trim)
+            .filter(|q| !q.is_empty())?;
+        (self.item_type.is_none()
+            && self.project_id.is_none()
+            && self.state.is_none()
+            && blank(&self.system)
+            && self.classification.is_none()
+            && blank(&self.attribute)
+            && self.result.is_none()
+            && blank(&self.result_name))
+        .then_some(query)
+    }
+}
+
 /// Bind values of an attribute condition: key, LIKE pattern, yes/no, min, max.
 type AttributeBinds = (
     Option<String>,
@@ -383,15 +408,31 @@ async fn with_thumbnails(pool: &PgPool, items: &mut [ItemSummary]) -> AppResult<
     Ok(())
 }
 
-/// Most suggestions the component picker shows (#419).
+/// Most suggestions the component picker and the search field show (#419, #583).
 pub const SUGGEST_MAX: i64 = 10;
-/// Shortest search text the component picker answers (shorter: nothing).
+/// Shortest search text the suggestions answer (shorter: nothing).
 pub const SUGGEST_MIN_CHARS: usize = 2;
-/// Longest search text the component picker takes (longer: cut).
+/// Longest search text the suggestions take (longer: cut).
 const SUGGEST_MAX_CHARS: usize = 200;
+/// Rows of the item search the suggestions are ranked from (#583): enough
+/// that the exact number or a name that starts with the text is among them
+/// although the search orders by text rank and number.
+const SUGGEST_POOL: i64 = 50;
+/// Shortest text for which similar items – a typing error, a letter missing
+/// or swapped – are looked for (#583); shorter texts match too much.
+pub const SIMILAR_MIN_CHARS: usize = 4;
+/// Most similar items a search without a match lists (#583).
+pub const SIMILAR_MAX: i64 = 25;
+/// How close a similar item must be: pg_trgm word similarity of the text to
+/// a part of the item number or of the name (0..1): the share of the text's
+/// trigrams found in it. 0.5 finds `brackt` for *Bracket* (5 of 7) and
+/// `gegenrole` for *Gegenrolle* (9 of 10), but not `bolt` for *Belt* (2 of 5).
+const SIMILAR_THRESHOLD: &str = "0.5";
 
-/// One suggestion of the component picker: an item the actor may read whose
-/// number, name, description, attributes or file name matched (#419).
+/// One suggestion of the component picker and the search field: an item
+/// the actor may read whose number, name, description, attributes or file
+/// name matched (#419), or whose number or name is similar to the text
+/// (`similar`, #583).
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Suggestion {
     pub id: Uuid,
@@ -407,13 +448,51 @@ pub struct Suggestion {
     /// A file of the latest revision with an embedded preview image
     /// (`/files/{id}/thumbnail`), if there is one.
     pub thumbnail_file_id: Option<Uuid>,
+    /// The content hash of that picture (image URL `?v=`, the desktop's
+    /// picture cache).
+    pub thumbnail_sha256: Option<String>,
+    /// Not a match of the text but an item whose number or name is close
+    /// to it (a typing error, #583); listed after the matches.
+    pub similar: bool,
+}
+
+/// Place of a matching item among the suggestions for `query` (#583), best
+/// first: 0 the exact item number, 1 a number that starts with the text,
+/// 2 a name that starts with it or has a word that does, 3 a number or name
+/// that contains it, 4 anything else the search matched (description,
+/// attribute values, file name or content). Case does not count.
+pub fn suggest_rank(query: &str, number: &str, name: &str) -> u8 {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return 4;
+    }
+    let number = number.to_lowercase();
+    let name = name.to_lowercase();
+    if number == q {
+        0
+    } else if number.starts_with(&q) {
+        1
+    } else if name.starts_with(&q)
+        || name
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word.starts_with(&q))
+    {
+        2
+    } else if number.contains(&q) || name.contains(&q) {
+        3
+    } else {
+        4
+    }
 }
 
 /// Suggestions of the component picker of the BOM (web *Add component*,
-/// desktop *Add line*): the item search ([`search`]) with the actor's read
-/// rights – restricted groups the actor does not belong to stay invisible –
-/// at most [`SUGGEST_MAX`] rows, nothing for a text shorter than
-/// [`SUGGEST_MIN_CHARS`] characters.
+/// desktop *Add line*, #419) and of the search field of web and desktop
+/// (#583): the item search ([`search`]) with the actor's read rights –
+/// restricted groups the actor does not belong to stay invisible – ranked
+/// by [`suggest_rank`], at most [`SUGGEST_MAX`] rows, nothing for a text
+/// shorter than [`SUGGEST_MIN_CHARS`] characters. When fewer items match,
+/// items with a similar number or name fill up the list ([`similar`],
+/// marked `similar`).
 pub async fn suggest(
     pool: &PgPool,
     actor: &Actor,
@@ -424,21 +503,24 @@ pub async fn suggest(
     if query.chars().count() < SUGGEST_MIN_CHARS {
         return Ok(Vec::new());
     }
+    let limit = limit.unwrap_or(SUGGEST_MAX).clamp(1, SUGGEST_MAX);
     let filter = ItemFilter {
-        query: Some(query),
+        query: Some(query.clone()),
         ..ItemFilter::default()
     };
     let page = Page {
-        limit: limit.unwrap_or(SUGGEST_MAX).clamp(1, SUGGEST_MAX),
+        limit: SUGGEST_POOL,
         offset: 0,
     };
-    let (rows, _) = search(pool, actor, &filter, page).await?;
-    let revision_ids: Vec<Uuid> = rows.iter().map(|r| r.latest_revision_id).collect();
-    let thumbs = crate::services::similar::thumbnails(pool, &revision_ids).await?;
-    Ok(rows
+    let (mut rows, _) = search(pool, actor, &filter, page).await?;
+    // stable: within a rank the order of the search stays
+    rows.sort_by_key(|r| suggest_rank(&query, &r.number, &r.name));
+    rows.truncate(usize::try_from(limit).unwrap_or(0));
+    let mut found: Vec<Suggestion> = rows
         .into_iter()
         .map(|r| Suggestion {
-            thumbnail_file_id: thumbs.get(&r.latest_revision_id).copied(),
+            thumbnail_file_id: r.thumbnail_file_id,
+            thumbnail_sha256: r.thumbnail_sha256,
             id: r.id,
             number: r.number,
             item_type: r.item_type,
@@ -448,6 +530,111 @@ pub async fn suggest(
             latest_state: r.latest_state,
             project_code: r.project_code,
             matched_file: r.matched_file,
+            similar: false,
+        })
+        .collect();
+    let missing = limit - i64::try_from(found.len()).unwrap_or(limit);
+    if missing > 0 {
+        let skip: Vec<Uuid> = found.iter().map(|s| s.id).collect();
+        found.extend(similar_except(pool, actor, &query, missing, &skip).await?);
+    }
+    Ok(found)
+}
+
+/// Items the actor may read whose number or name is similar to `query` – a
+/// typing error, a letter missing or swapped (#583) – best first, at most
+/// `limit` (capped at [`SIMILAR_MAX`]); nothing for a text shorter than
+/// [`SIMILAR_MIN_CHARS`]. The search lists them when it found nothing.
+pub async fn similar(
+    pool: &PgPool,
+    actor: &Actor,
+    query: &str,
+    limit: i64,
+) -> AppResult<Vec<Suggestion>> {
+    let query: String = query.trim().chars().take(SUGGEST_MAX_CHARS).collect();
+    similar_except(pool, actor, &query, limit.clamp(1, SIMILAR_MAX), &[]).await
+}
+
+/// [`similar`] without the items in `skip`. pg_trgm's word similarity
+/// (`<%`) of the text to the item number and to the name of any revision
+/// finds the candidates through the trigram indexes (`items_number_trgm_idx`,
+/// `revisions_name_trgm_idx`); the latest revision decides. The threshold is
+/// set for this transaction only.
+async fn similar_except(
+    pool: &PgPool,
+    actor: &Actor,
+    query: &str,
+    limit: i64,
+    skip: &[Uuid],
+) -> AppResult<Vec<Suggestion>> {
+    if query.chars().count() < SIMILAR_MIN_CHARS || limit < 1 {
+        return Ok(Vec::new());
+    }
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: Uuid,
+        number: String,
+        item_type: String,
+        unit: String,
+        project_code: Option<String>,
+        latest_revision_id: Uuid,
+        latest_code: String,
+        latest_state: String,
+        name: String,
+    }
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('pg_trgm.word_similarity_threshold', $1, true)")
+        .bind(SIMILAR_THRESHOLD)
+        .execute(&mut *tx)
+        .await?;
+    let rows = sqlx::query_as::<_, Row>(&format!(
+        "SELECT i.id, i.number, i.item_type, i.unit, p.code AS project_code,
+                lr.id AS latest_revision_id, lr.code AS latest_code, lr.state AS latest_state,
+                lr.name
+         FROM items i
+         LEFT JOIN projects p ON p.id = i.project_id
+         CROSS JOIN LATERAL (
+             SELECT r.id, r.code, r.state, r.name FROM revisions r
+             WHERE r.item_id = i.id ORDER BY r.seq DESC LIMIT 1
+         ) lr
+         WHERE i.id IN (SELECT ci.id FROM items ci WHERE $1 <% ci.number
+                        UNION
+                        SELECT cr.item_id FROM revisions cr WHERE $1 <% cr.name)
+           AND ($1 <% i.number OR $1 <% lr.name)
+           AND NOT (i.id = ANY($4))
+           AND {}
+         ORDER BY GREATEST(word_similarity($1, i.number), word_similarity($1, lr.name)) DESC,
+                  i.number
+         LIMIT $2",
+        access::item_visible("i", 3)
+    ))
+    .bind(query)
+    .bind(limit)
+    .bind(&actor.hidden_projects)
+    .bind(skip)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let revision_ids: Vec<Uuid> = rows.iter().map(|r| r.latest_revision_id).collect();
+    let thumbs = thumbnails::main_for_revisions(pool, &revision_ids).await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let thumb = thumbs.get(&r.latest_revision_id);
+            Suggestion {
+                thumbnail_file_id: thumb.map(|t| t.file_id),
+                thumbnail_sha256: thumb.map(|t| t.sha256.clone()),
+                id: r.id,
+                number: r.number,
+                item_type: r.item_type,
+                unit: r.unit,
+                name: r.name,
+                latest_code: r.latest_code,
+                latest_state: r.latest_state,
+                project_code: r.project_code,
+                matched_file: None,
+                similar: true,
+            }
         })
         .collect())
 }
@@ -1337,4 +1524,62 @@ pub async fn where_used_levels(
         out.extend(rows);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{suggest_rank, ItemFilter, LifecycleState};
+
+    #[test]
+    fn suggestions_rank_the_number_first_then_the_start_of_a_word() {
+        // the exact number, then a number that starts with the text
+        assert_eq!(suggest_rank("prt-000065", "PRT-000065", "Box"), 0);
+        assert_eq!(suggest_rank(" PRT-0000 ", "PRT-000065", "Box"), 1);
+        // a name or a word of it that starts with the text
+        assert_eq!(suggest_rank("gegen", "PRT-000070", "Gegenrolle 40"), 2);
+        assert_eq!(suggest_rank("rolle", "PRT-000070", "Gegen-Rolle"), 2);
+        // inside a word or inside the number
+        assert_eq!(suggest_rank("enrol", "PRT-000070", "Gegenrolle"), 3);
+        assert_eq!(suggest_rank("000070", "PRT-000070", "Gegenrolle"), 3);
+        // matched elsewhere (description, attributes, file name)
+        assert_eq!(suggest_rank("kevlar", "PRT-000070", "Gegenrolle"), 4);
+        assert_eq!(suggest_rank("  ", "PRT-000070", "Gegenrolle"), 4);
+        // sorted by rank, the order of equal ranks stays
+        let mut rows = [
+            ("PRT-2", "Box cover"),
+            ("PRT-1", "Cover plate"),
+            ("COVER", "Lid"),
+            ("PRT-3", "Hardcover"),
+        ];
+        rows.sort_by_key(|(number, name)| suggest_rank("cover", number, name));
+        let numbers: Vec<&str> = rows.iter().map(|(n, _)| *n).collect();
+        assert_eq!(numbers, ["COVER", "PRT-2", "PRT-1", "PRT-3"]);
+    }
+
+    #[test]
+    fn only_a_plain_text_search_lists_similar_items() {
+        let text = |q: &str| ItemFilter {
+            query: Some(q.to_string()),
+            ..ItemFilter::default()
+        };
+        assert_eq!(text(" brakt ").text_only(), Some("brakt"));
+        assert_eq!(text("  ").text_only(), None);
+        assert_eq!(ItemFilter::default().text_only(), None);
+        let with_state = ItemFilter {
+            state: Some(LifecycleState::Released),
+            ..text("brakt")
+        };
+        assert_eq!(with_state.text_only(), None);
+        let with_system = ItemFilter {
+            system: Some("inventor".into()),
+            ..text("brakt")
+        };
+        assert_eq!(with_system.text_only(), None);
+        // an empty filter value counts as no filter
+        let blank_system = ItemFilter {
+            system: Some(" ".into()),
+            ..text("brakt")
+        };
+        assert_eq!(blank_system.text_only(), Some("brakt"));
+    }
 }
