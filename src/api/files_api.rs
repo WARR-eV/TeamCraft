@@ -69,10 +69,11 @@ pub(super) async fn file_mesh(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
     Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
 ) -> AppResult<Response> {
     let file = files::get(&st.db, &me, id).await?;
     let sha = file.sha256.clone();
-    web::mesh_response(&st, &me, &file, &sha).await
+    web::mesh_response(&st, &me, &file, &sha, web::accepts_gzip(&headers)).await
 }
 
 /// 3D preview mesh of a file version.
@@ -80,10 +81,18 @@ pub(super) async fn version_mesh(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
     Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
 ) -> AppResult<Response> {
     let (version, _) = files::get_version(&st.db, &me, id).await?;
     let file = files::get(&st.db, &me, version.file_id).await?;
-    web::mesh_response(&st, &me, &file, &version.sha256).await
+    web::mesh_response(
+        &st,
+        &me,
+        &file,
+        &version.sha256,
+        web::accepts_gzip(&headers),
+    )
+    .await
 }
 
 pub(super) async fn file_meta(

@@ -6,13 +6,13 @@ import { $, ICONS, api, append, badge, call, clear, dialog, enc, errorNotice, er
 import { fmtDate, label } from "/static/shared/js/format.js";
 import { canSeeLocks, openLockOverview } from "./lock-overview.js";
 import { openCadSetup } from "./cad-setup.js";
-import { CHECK_IN_ALL_TITLE, bomChoiceBox, canEdit, canEditProject, checkInAll, checkinFiles, fetchWorklist, refreshWorklistCount, reloadProjects, renderNotifications, rescanLocalChanges, rescanNewFiles, scanLocalChanges, scanNewFiles, sendLocalChanges, showWorklistCount, workingFolderScans } from "./shell.js";
+import { CHECK_IN_ALL_TITLE, bomChoiceBox, canEdit, canEditProject, checkInAll, checkinFiles, fetchWorklist, refreshWorklistCount, reloadProjects, renderNotifications, paintScanState, rescanLocalChanges, rescanNewFiles, scanLocalChanges, scanNewFiles, sendLocalChanges, showWorklistCount, workingFolderScans } from "./shell.js";
 import { assistantContextChanged } from "./assistant.js";
 import { agent, renderAgentView } from "./agent.js";
 import { openRevision } from "./revision.js";
 import { impactGroups, relationShort, relationText } from "./references.js";
 import { getting, lockAge, reportDownload } from "./workspace.js";
-import { DISCARD_TITLE, discardPrompt, localStateMark, localSummaryText, localVersionText, revisionCheckin, selectionActions } from "./local-changes.js";
+import { DISCARD_TITLE, LOCAL_PICKS, applyPick, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localStateMark, localSummaryText, localVersionText, pickCounts, revisionCheckin, selectionActions, toggleGroup, withoutRows } from "./local-changes.js";
 import { openChange } from "./change.js";
 import { openRequest } from "./requests.js";
 import { newItemDialog } from "./dialogs.js";
@@ -424,6 +424,10 @@ export function drawWorklist(w) {
       on: { click: function () { checkInAll(); } } }, [svgIcon(ICONS.checkin), " Check in all"]) : null,
     h("button.icon", { type: "button", title: "Refresh", "aria-label": "Refresh", on: { click: function () { selectView("worklist"); } } }, svgIcon(ICONS.refresh))
   ]));
+  // whether the working folder is still being checked (#572): the worklist
+  // is drawn before its scans are done; shell.js paintScanState fills it
+  nav.appendChild(h("p.small.dim.scan-state", { id: "worklist-scan", role: "status", "aria-live": "polite" }));
+  paintScanState();
   // why a viewer account has no editing buttons (#423)
   if (!canEdit()) nav.appendChild(h("p.small.dim.viewer-note", { text: t("empty.viewer_note") }));
   // #513 T10: the sections with something in them come first; an empty one
@@ -528,29 +532,92 @@ function localChangesSection(nav) {
     on: { click: function () { localCheckin(selectionActions(plan, ticked).checkin); } } }, "Check in selected");
   var discardBtn = h("button.small", { type: "button", title: "Put back the server version of the ticked modified files – your copies are kept in .teamcraft/recovered",
     on: { click: function () { localDiscard(selectionActions(plan, ticked).discard); } } }, "Discard changes");
+  // the item and revision boxes (#578): all / some / none of their rows ticked
+  var groups = [];
   function updateBar() {
     var sel = selectionActions(plan, ticked);
     checkoutBtn.disabled = !sel.checkout.length;
     getBtn.disabled = !sel.get.length;
     checkinBtn.disabled = !sel.checkin.changed.length;
     discardBtn.disabled = !sel.discard.length;
+    groups.forEach(function (g) {
+      var s = groupTickState(g.rows, ticked);
+      g.box.checked = s === "all";
+      g.box.indeterminate = s === "some";
+    });
   }
-  updateBar();
   nav.appendChild(h("div.row", null, [sectionTitle("Local changes", plan.count),
     plan.count ? h("span.row", null, [editor ? checkoutBtn : null, getBtn, editor ? checkinBtn : null, discardBtn]) : null]));
   if (!plan.count) {
+    updateBar();
     nav.appendChild(h("p.empty", { text: "No modified, outdated or missing files in your working folder." }));
   } else {
-    nav.appendChild(h("p.small.dim", { text: localSummaryText(plan) }));
-    nav.appendChild(h("ul.tree", null, plan.items.map(function (it) {
-      return h("li", null, [
-        h("div.node", { title: it.project ? it.project + " / " + it.item : it.item }, [
-          h("span.twisty"), h("span.ico", { text: "◇", "aria-hidden": "true" }),
-          h("span.label", null, [h("span.mono", { text: it.item }), it.project ? h("span.dim", { text: " " + it.project }) : null])
-        ]),
-        h("ul.tree", null, it.revisions.map(function (rev) { return localRevisionNode(rev, ticked, updateBar, editor); }))
-      ]);
-    })));
+    // #576: everything saved without a check-out in one click – then Discard changes
+    var tickLoose = plan.withoutCheckout ? h("button.link.small", { type: "button",
+      title: "Tick every file changed without a check-out – Discard changes then puts the server version of all of them back",
+      on: { click: function () { pick("loose"); } } }, "Tick all changed without a check-out") : null;
+    nav.appendChild(h("p.small.dim", null, [localSummaryText(plan), tickLoose ? " · " : null, tickLoose]));
+    // #578: find by name, path, item or state; tick by kind
+    var search = h("input.local-search", { type: "search", placeholder: "Find in local changes…", "aria-label": "Find in local changes",
+      value: state.localQuery || "", on: { input: function () { state.localQuery = search.value; drawTree(); } } });
+    var picks = h("select.small.local-pick", { "aria-label": "Tick files by kind", title: "Tick files by kind – only among the files shown",
+      on: { change: function () { if (picks.value) pick(picks.value); picks.value = ""; } } });
+    var listBox = h("div.local-list");
+    nav.appendChild(h("div.row.local-tools", null, [search, picks]));
+    nav.appendChild(listBox);
+    drawTree();
+  }
+  /** The tree of the rows the search shows, and the menu of quick selections
+   *  with the counts among them. */
+  function drawTree() {
+    var view = filterLocalPlan(plan, state.localQuery);
+    var counts = pickCounts(view.items);
+    clear(picks);
+    picks.appendChild(h("option", { value: "", text: "Tick…" }));
+    LOCAL_PICKS.forEach(function (p) {
+      if (p.id !== "none" && !counts[p.id]) return;
+      picks.appendChild(h("option", { value: p.id, text: p.label + (p.id === "none" ? "" : " (" + counts[p.id] + ")") }));
+    });
+    clear(listBox);
+    groups = [];
+    if (!view.shown) listBox.appendChild(h("p.empty", { text: "No file matches “" + state.localQuery + "”." }));
+    else {
+      if (view.shown < plan.count) listBox.appendChild(h("p.small.dim", { text: view.shown + " of " + plan.count + " shown" }));
+      listBox.appendChild(h("ul.tree", null, view.items.map(function (it) {
+        var rows = [];
+        it.revisions.forEach(function (rev) { rows = rows.concat(rev.rows); });
+        return h("li", null, [
+          h("div.node", { title: it.project ? it.project + " / " + it.item : it.item }, [
+            groupBox(rows, "Tick every file of " + it.item),
+            h("span.ico", { text: "◇", "aria-hidden": "true" }),
+            h("span.label", null, [h("span.mono", { text: it.item }), it.project ? h("span.dim", { text: " " + it.project }) : null])
+          ]),
+          h("ul.tree", null, it.revisions.map(function (rev) {
+            return localRevisionNode(rev, ticked, updateBar, editor, groupBox(rev.rows, "Tick every file of " + rev.item + "/" + rev.code));
+          }))
+        ]);
+      })));
+    }
+    updateBar();
+  }
+  /** The box of an item or revision line: ticks or unticks all its rows shown. */
+  function groupBox(rows, text) {
+    var box = h("input", { type: "checkbox", "aria-label": text, title: text, on: {
+      click: function (ev) { ev.stopPropagation(); },
+      change: function () {
+        toggleGroup(rows, ticked);
+        listBox.querySelectorAll("input[data-key]").forEach(function (b) { b.checked = !!ticked[b.dataset.key]; });
+        updateBar();
+      } } });
+    groups.push({ box: box, rows: rows });
+    return box;
+  }
+  /** A quick selection: exactly the rows it names among the ones shown. */
+  function pick(id) {
+    var next = applyPick(filterLocalPlan(plan, state.localQuery).items, id);
+    Object.keys(ticked).forEach(function (k) { delete ticked[k]; });
+    Object.assign(ticked, next);
+    drawTree();
   }
   var notes = [];
   if (plan.truncated) notes.push("Only part of the working folder was compared – it holds very many files.");
@@ -563,18 +630,19 @@ function localChangesSection(nav) {
 }
 
 /** One revision of *Local changes*: its line (opens the Workspace tab) and its files. */
-function localRevisionNode(rev, ticked, updateBar, editor) {
-  // the revision label is a button: the keyboard reaches the Workspace tab too
+function localRevisionNode(rev, ticked, updateBar, editor, groupBox) {
+  // the revision label is a button: the keyboard reaches the Workspace tab too;
+  // its box ticks all its files (#578)
   var head = h("div.node", { "data-item": rev.item, "data-rev": rev.code }, [
-    h("span.twisty"), h("span.ico", null, rev.checked_out ? lockIcon(true) : null),
+    groupBox || h("span.twisty"), h("span.ico", null, rev.checked_out ? lockIcon(true) : null),
     h("span.label", null, [h("button.link.mono", { type: "button", title: "Open the Workspace tab of " + rev.item + "/" + rev.code,
       on: { click: function () { openRevision(rev.item, rev.code, "workspace"); } } }, rev.item + "/" + rev.code),
       rev.inaccessible ? h("span.dim", { text: " – no longer accessible" }) : null,
       !rev.compared ? h("span.dim", { text: " – not compared with the server" }) : null])
   ]);
   return h("li", null, [head, h("ul.tree", null, rev.rows.map(function (r) {
-    var box = h("input", { type: "checkbox", "aria-label": "Tick " + r.name, checked: !!ticked[r.key],
-      on: { click: function (ev) { ev.stopPropagation(); }, change: function () { ticked[r.key] = box.checked; updateBar(); } } });
+    var box = h("input", { type: "checkbox", "aria-label": "Tick " + r.name, checked: !!ticked[r.key], "data-key": r.key,
+      on: { click: function (ev) { ev.stopPropagation(); }, change: function () { if (box.checked) ticked[r.key] = true; else delete ticked[r.key]; updateBar(); } } });
     // Discard is the small ↶ beside the state (localStateNode), not a text button
     var buttons = r.actions.filter(function (a) { return a !== "discard" && (editor || (a !== "checkout" && a !== "checkin")); }).map(function (a) {
       return h("button.small", { type: "button", title: LOCAL_ACTION_TITLE[a], on: { click: function (ev) {
@@ -635,6 +703,13 @@ function localDiscard(rows) {
         setStatus("");
         toast(res.summary + (res.skipped.length ? ". Not changed: " + res.skipped.map(function (s) { return s.path.split("/").pop() + " (" + s.reason + ")"; }).join("; ") : "."),
           res.skipped.length && !res.restored.length ? "error" : null);
+        // the files put back leave the list at once; the scan that follows
+        // confirms it (#578)
+        if (state.localChanges) {
+          var back = res.restored.map(function (x) { return x.path; }).concat(res.unchanged || []);
+          state.localChanges.plan = withoutRows(state.localChanges.plan, discardedRows(back));
+          showWorklistCount();
+        }
         state.localTicked = {};
         refreshWorklistCount();
         rescanLocalChanges();

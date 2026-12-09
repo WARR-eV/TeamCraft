@@ -11,7 +11,7 @@
 | `teamcraft assistant check`                                         | test the [assistant](../admin/configuration.md#assistant-optional) setup: reachable, key, model, tool calls (no database needed, never prints the key)                                                                                 |
 | `teamcraft rescan-references [--format id]`                         | read the CAD file references of the stored files again (default: SOLIDWORKS assemblies and drawings), e.g. after an update that reads a format better                                                                                  |
 | `teamcraft access-log purge [--project CODE] [--older-than-days N]` | delete read log entries of restricted groups older than the group's retention (or than N days), audited                                                                                                                                |
-| `teamcraft vault signatures [--convert] [--jobs N]`                 | compute the missing shape signatures of the [similar part search](../guide/similar-parts.md) from the cached 3D previews (`--convert`: also files without a preview yet), N (1–2, default 2) at a time in the isolated preview process |
+| `teamcraft vault signatures [--convert] [--jobs N]`                 | compute the missing shape signatures of the [similar part search](../guide/similar-parts.md) from the cached 3D previews (`--convert`: also files without a preview yet), N (default and most: the conversions the server runs at a time, `TEAMCRAFT_PREVIEW_PARALLEL`) at a time in the isolated preview process |
 | `teamcraft backup <dir>`                                            | write database and vault backup (`pg_dump`)                                                                                                                                                                                            |
 | `teamcraft restore <dir> [--force]`                                 | verify and restore a backup (`pg_restore`)                                                                                                                                                                                             |
 | `teamcraft mcp --server URL`                                        | stdio bridge for AI assistants to `POST /api/v1/mcp` ([MCP](../reference/mcp.md))                                                                                                                                                      |
@@ -115,9 +115,13 @@ backs up through the database container instead – see
 
 * Pages run their database queries concurrently; the revision page needs one
   round trip per independent query group.
-* 3D conversions run in separate processes (at most two at a time) with a
-  time limit, so a pathological CAD file never blocks the server; results
-  and failures are cached.
+* 3D conversions run in separate processes (one per CPU core but one at a
+  time, `TEAMCRAFT_PREVIEW_PARALLEL`) with a time limit, so a pathological
+  CAD file never blocks the server; results and failures are cached.
+* Preview meshes are sent gzip-compressed to clients that accept it
+  (`Accept-Encoding: gzip`; the browser and the desktop app do), compressed
+  while they are sent – an assembly preview of a few hundred parts is over
+  100 MB uncompressed.
 * Uploads are streamed to disk and hashed on the fly; text extraction for the
   search runs on a blocking thread.
 

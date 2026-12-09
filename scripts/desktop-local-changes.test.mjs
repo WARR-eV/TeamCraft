@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/local-changes.js");
 const {
-  LOCAL_STATES, discardPrompt, localRevKey, localRowActions, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
+  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localMatches, pickCounts, pickKeys, toggleGroup, withoutRows, localRevKey, localRowActions, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
 let passed = 0;
@@ -214,6 +214,93 @@ test("Discard prompt for many files: counts, at most 8 names, the without-check-
   const mine = discardPrompt([{ name: "a.ipt", without_checkout: false }, { name: "b.ipt", without_checkout: false }]);
   assert.ok(!/had not checked/.test(mine.lines.join(" ")), "own check-outs: no Save All line");
   assert.match(mine.lines.join(" "), /your current copies move/);
+});
+
+// #578 / #576: finding, ticking by group or by kind, the list right after a check-in
+const mixed = () => planLocalChanges({ revisions: [
+  rev({ item: "PRT-1", files: [file({ name: "Bolzen.ipt", path: "ROVER/Design/Bolzen.ipt", without_checkout: true }),
+    file({ name: "Lager.ipt", path: "ROVER/Design/Lager.ipt", state: "outdated", server_version: 3, base_version: 2 })] }),
+  rev({ item: "ASM-2", checked_out: true, files: [file({ name: "Box.iam", path: "ROVER/Elektronik/Box.iam" }),
+    file({ name: "Box.stp", path: "ROVER/Elektronik/Box.stp", state: "new" })] }),
+  rev({ item: "PRT-3", files: [file({ name: "Deckel.ipt", path: "ROVER/Elektronik/Deckel.ipt", state: "conflict" }),
+    file({ name: "Platte.ipt", path: "ROVER/Elektronik/Platte.ipt", without_checkout: true })] })
+], truncated: false, compared: 3, tracked: 3 });
+const names = (items, keys) => {
+  const by = {};
+  items.forEach((it) => it.revisions.forEach((r) => r.rows.forEach((x) => { by[x.key] = x.name; })));
+  return keys.map((k) => by[k]).sort();
+};
+
+test("search: every word must match name, path, item or state", () => {
+  const plan = mixed();
+  const r0 = plan.items.find((i) => i.item === "PRT-1").revisions[0];
+  assert.equal(localMatches(r0, r0.rows[0], ""), true);
+  assert.equal(localMatches(r0, r0.rows[0], "bolzen"), true);
+  assert.equal(localMatches(r0, r0.rows[0], "PRT-1 design"), true);
+  assert.equal(localMatches(r0, r0.rows[0], "bolzen elektronik"), false);
+  assert.equal(localMatches(r0, r0.rows[0], "without check-out"), true);
+  const v = filterLocalPlan(plan, "elektronik");
+  assert.equal(v.shown, 4);
+  assert.deepEqual(v.items.map((i) => i.item).sort(), ["ASM-2", "PRT-3"]);
+  const outdated = filterLocalPlan(plan, "outdated");
+  assert.equal(outdated.shown, 1);
+  assert.equal(filterLocalPlan(plan, "nothing-like-this").items.length, 0);
+  assert.equal(filterLocalPlan(plan, "").shown, plan.count, "no query: everything");
+});
+
+test("quick selections: changed without a check-out (#576), ready to check in, outdated, conflicts, all, none", () => {
+  const plan = mixed();
+  assert.deepEqual(LOCAL_PICKS.map((p) => p.id), ["loose", "checkin", "get", "conflict", "all", "none"]);
+  assert.deepEqual(names(plan.items, pickKeys(plan.items, "loose")), ["Bolzen.ipt", "Platte.ipt"]);
+  assert.deepEqual(names(plan.items, pickKeys(plan.items, "checkin")), ["Box.iam", "Box.stp"]);
+  assert.deepEqual(names(plan.items, pickKeys(plan.items, "get")), ["Lager.ipt"]);
+  assert.deepEqual(names(plan.items, pickKeys(plan.items, "conflict")), ["Deckel.ipt"]);
+  assert.equal(pickKeys(plan.items, "all").length, 6);
+  assert.deepEqual(pickKeys(plan.items, "none"), []);
+  assert.deepEqual(pickCounts(plan.items), { loose: 2, checkin: 2, get: 1, conflict: 1, all: 6, none: 0 });
+  // the pick replaces the ticks; Discard then takes exactly the loose files
+  const ticked = applyPick(plan.items, "loose");
+  assert.deepEqual(selectionActions(plan, ticked).discard.map((r) => r.name).sort(), ["Bolzen.ipt", "Platte.ipt"]);
+  assert.deepEqual(applyPick(plan.items, "none"), {});
+  // a pick within the search only ticks what is shown
+  const shown = filterLocalPlan(plan, "elektronik").items;
+  assert.deepEqual(names(plan.items, pickKeys(shown, "loose")), ["Platte.ipt"]);
+});
+
+test("ticking an item or revision line ticks all its rows, again unticks them", () => {
+  const plan = mixed();
+  const rows = plan.items.find((i) => i.item === "PRT-3").revisions[0].rows;
+  const ticked = {};
+  assert.equal(groupTickState(rows, ticked), "none");
+  ticked[rows[0].key] = true;
+  assert.equal(groupTickState(rows, ticked), "some");
+  toggleGroup(rows, ticked);
+  assert.equal(groupTickState(rows, ticked), "all");
+  toggleGroup(rows, ticked);
+  assert.equal(groupTickState(rows, ticked), "none");
+  assert.deepEqual(ticked, {});
+});
+
+test("right after a check-in the checked-in files leave the list, counted again (#578)", () => {
+  const plan = mixed();
+  const after = withoutRows(plan, checkedInRows([{ project: "rover", item: "asm-2", code: "a" }]));
+  assert.equal(after.count, 4);
+  assert.equal(after.counts.new, 0);
+  assert.equal(after.counts.modified, 2);
+  assert.equal(after.withoutCheckout, 2);
+  assert.deepEqual(after.items.map((i) => i.item).sort(), ["PRT-1", "PRT-3"], "the revision without rows is gone");
+  assert.equal(plan.count, 6, "the plan itself is not changed");
+  // a check-in of another revision never drops rows that are not its own
+  assert.equal(withoutRows(plan, checkedInRows([{ project: "ROVER", item: "PRT-1", code: "A" }])).count, 6, "PRT-1 has nothing to check in");
+  assert.equal(withoutRows(plan, checkedInRows(null)).count, 6);
+});
+
+test("right after Discard changes the files put back leave the list", () => {
+  const plan = mixed();
+  const after = withoutRows(plan, discardedRows(["ROVER\\Design\\Bolzen.ipt", "rover/elektronik/platte.ipt"]));
+  assert.equal(after.count, 4);
+  assert.equal(after.withoutCheckout, 0);
+  assert.equal(withoutRows(plan, discardedRows([])).count, 6);
 });
 
 console.log(passed + " tests passed");

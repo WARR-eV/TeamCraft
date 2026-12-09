@@ -21,11 +21,11 @@ import { openSettings } from "./settings.js";
 import { formatKinds } from "./folder-import.js";
 import { markLock } from "./browser.js";
 import { lockMarks } from "./files-view.js";
-import { acceptSeq, dropPending, droppedAnswer, takeSeq } from "./lock-rules.js";
+import { acceptSeq, dropPending, droppedAnswer, staleLockTabs, takeSeq } from "./lock-rules.js";
 import { locksChanged } from "./lock-overview.js";
 import { folderGroups, planNewFiles, planNewFolders } from "./new-files.js";
-import { planLocalChanges } from "./local-changes.js";
-import { TICK_MS, initialWatch, looseNoticeText, newlyLoose, watchStep } from "./background-scan.js";
+import { checkedInRows, planLocalChanges, withoutRows } from "./local-changes.js";
+import { TICK_MS, initialWatch, looseNoticeText, newlyLoose, scanStateText, watchStep } from "./background-scan.js";
 import { maybeStartOnboarding } from "./onboarding.js";
 import { newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
 
@@ -729,6 +729,8 @@ export function sendLocalChanges(report, park, comment, opts) {
   // boms: the BOM step of each check-in with *Update the BOM* (#407), for the
   // notice about new files it did not find (#561)
   var out = { done: [], kept: [], failed: [], boms: [] };
+  // the revisions whose files went up: they leave *Local changes* at once (#578)
+  var sentRefs = [];
   // *Update the BOM from the CAD file* (#407): on unless the user unticked it,
   // never when parking; only for check-ins with an assembly file (bomCheckins)
   var withBom = !park && !(opts && opts.bom === false);
@@ -751,11 +753,34 @@ export function sendLocalChanges(report, park, comment, opts) {
                 out.boms.push({ ref: name, bom: r.bom, rev: { project_code: c.project, item_number: c.item, code: c.code } });
               }
               out.done.push(name + " (" + c.upload.join(", ") + ")" + (bomLine ? " – " + bomLine : ""));
+              sentRefs.push({ project: c.project, item: c.item, code: c.code });
             }, function (err) { out.failed.push(name + ": " + errorText(err)); });
         });
       }, Promise.resolve());
     });
-  }).then(function () { setStatus(""); return out; }, function (err) { setStatus(""); throw err; });
+  }).then(function () { setStatus(""); forgetSent(sentRefs); return out; }, function (err) { setStatus(""); forgetSent(sentRefs); throw err; });
+}
+
+/** The files of the revisions just checked in or parked leave *Local
+ *  changes* before the next scan of the working folder is done – that scan
+ *  takes a while in a large folder, and until then the list looked as if the
+ *  check-in had not worked (#578). The scan that follows confirms it. */
+function forgetSent(refs) {
+  if (refs.length) dropLocalRows(checkedInRows(refs));
+}
+
+/** Rows taken care of since a scan started (check-in, Discard changes): a
+ *  scan that began before them still saw the files and must not bring them
+ *  back. `{at, drop}`, pruned once a later scan began. */
+var localDrops = [];
+
+/** Takes the rows `drop(rev, row)` names out of *Local changes* now – and out
+ *  of every scan that is still on its way (local-changes.js withoutRows). */
+export function dropLocalRows(drop) {
+  localDrops.push({ at: Date.now(), drop: drop });
+  if (!state.localChanges) return;
+  state.localChanges.plan = withoutRows(state.localChanges.plan, drop);
+  showWorklistCount();
 }
 
 /** The *Update the BOM from the CAD file* box of *Check in all* and *Check in
@@ -928,6 +953,12 @@ export function fetchWorklist() {
     if (marks.length) {
       marks.forEach(function (m) { markLock(m.item, m.code, m.holder, m.holderId); });
       locksChanged();
+      // open revision tabs still showing the old lock load again (#579):
+      // the hidden ones when they come to the front, the one in front now
+      var front = activeTab();
+      var stale = staleLockTabs(state.tabs, marks);
+      stale.forEach(function (t) { t.data = null; });
+      if (front && stale.indexOf(front) >= 0) renderActive();
     }
     return w;
   });
@@ -945,6 +976,7 @@ export function forgetWorklist() {
   scanSession++;
   newFilesScan = null;
   localChangesScan = null;
+  localDrops = [];
   folderWatch.memo = initialWatch();
   state.worklist = null;
   state.newFiles = null;
@@ -999,11 +1031,14 @@ export function scanNewFiles(force) {
     state.newFiles = { at: Date.now(), scan: r[0], plan: planNewFiles(r[0].files, r[1], editable),
       folders: planNewFolders(r[0].folders, r[2], editable) };
     showWorklistCount();
+    paintScanState();
     return state.newFiles;
   }, function (err) {
     if (newFilesScan === mine) newFilesScan = null;
+    paintScanState();
     throw err;
   });
+  paintScanState();
   return mine;
 }
 
@@ -1039,22 +1074,45 @@ export function scanLocalChanges(force) {
   if (!state.me) { state.localChanges = null; return Promise.resolve(null); }
   if (!force && state.localChanges && Date.now() - state.localChanges.at < 15000) return Promise.resolve(state.localChanges);
   if (localChangesScan) return localChangesScan;
-  var session = scanSession, mine;
+  var session = scanSession, mine, started = Date.now();
   mine = localChangesScan = call("local_changes_scan").then(function (scan) {
     if (localChangesScan === mine) localChangesScan = null;
     if (session !== scanSession) return null; // signed out meanwhile
-    state.localChanges = { at: Date.now(), scan: scan, plan: planLocalChanges(scan) };
+    // what was checked in or put back while this scan ran stays out (#578)
+    var plan = planLocalChanges(scan);
+    localDrops.forEach(function (d) { if (d.at >= started) plan = withoutRows(plan, d.drop); });
+    localDrops = localDrops.filter(function (d) { return d.at >= started; });
+    state.localChanges = { at: Date.now(), scan: scan, plan: plan };
     // the worklist draws this error in place on every redraw (navigator.js):
     // kept for the report's recent messages here, once per scan
     var errors = state.localChanges.plan.errors || [];
     if (errors.length) rememberError("Comparing the working folder with the server: Could not compare with the server: " + errors.join("; "));
     showWorklistCount();
+    paintScanState();
     return state.localChanges;
   }, function (err) {
     if (localChangesScan === mine) localChangesScan = null;
+    paintScanState();
     throw err;
   });
+  paintScanState();
   return mine;
+}
+
+/** The line under the worklist's head (#572): "Checking the working folder
+ *  …" while a scan runs, else when it was last checked
+ *  (background-scan.js scanStateText). Painted in place – the worklist is
+ *  not drawn again for it. */
+export function paintScanState() {
+  var el = $("worklist-scan");
+  if (!el) return;
+  var s = scanStateText(workingFolderScans(), {
+    localChanges: state.localChanges ? state.localChanges.at : null,
+    newFiles: canEdit() && state.newFiles ? state.newFiles.at : null
+  }, Date.now());
+  el.textContent = s ? s.text : "";
+  el.classList.toggle("loading", !!(s && s.busy));
+  el.hidden = !s;
 }
 
 /** Which scans of the working folder are on their way: the worklist shows a
@@ -1074,7 +1132,9 @@ export function rescanLocalChanges() {
     return scanLocalChanges(true);
   }).then(function () {
     if (state.view === "worklist" && state.worklist) drawWorklist(state.worklist);
-  }, function () { localRescan = null; });
+  }, function () { localRescan = null; paintScanState(); });
+  // the list is about to change: say so while the running scan finishes (#572)
+  paintScanState();
   return localRescan;
 }
 
@@ -1093,6 +1153,8 @@ export function startFolderWatch() {
 }
 
 function folderWatchTick() {
+  // "checked 3 min ago" moves on with the clock (#572)
+  paintScanState();
   if (!state.me || !state.session || state.session.watch_folder === false) return;
   if (folderWatch.busy || (state.transfers || 0) > 0 || localChangesScan || localRescan || newFilesScan) return;
   folderWatch.busy = true;

@@ -228,3 +228,145 @@ export function discardPrompt(rows) {
     button: n === 1 ? "Discard changes" : "Discard changes to " + n + " files"
   };
 }
+
+// ------------------------------------------------ finding and ticking (#578, #576)
+
+/**
+ * Whether a row matches the search `query`: every word of it (case ignored)
+ * is somewhere in the file name, its path, the item number, the group or the
+ * state's label. An empty query matches every row.
+ */
+export function localMatches(rev, row, query) {
+  var words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  var hay = [row.name, row.path, rev.item, rev.code, rev.project, LOCAL_LABEL[row.state], row.without_checkout ? "without check-out" : ""]
+    .join(" ").toLowerCase();
+  return words.every(function (w) { return hay.indexOf(w) >= 0; });
+}
+
+/**
+ * The plan as the search shows it: the same shape as `plan.items`, with only
+ * the rows that match `query`; revisions and items without a match left out.
+ * `shown` counts the rows left.
+ */
+export function filterLocalPlan(plan, query) {
+  var shown = 0;
+  var items = [];
+  plan.items.forEach(function (it) {
+    var revisions = [];
+    it.revisions.forEach(function (rev) {
+      var rows = rev.rows.filter(function (r) { return localMatches(rev, r, query); });
+      if (!rows.length) return;
+      shown += rows.length;
+      revisions.push(Object.assign({}, rev, { rows: rows }));
+    });
+    if (revisions.length) items.push(Object.assign({}, it, { revisions: revisions }));
+  });
+  return { items: items, shown: shown };
+}
+
+/**
+ * The quick selections of *Local changes* – by what a row is, not one at a
+ * time (#578). `loose` is #576: every file changed without a check-out, so
+ * *Discard changes* can put all of them back at once.
+ */
+export var LOCAL_PICKS = [
+  { id: "loose", label: "Changed without a check-out" },
+  { id: "checkin", label: "Ready to check in" },
+  { id: "get", label: "Outdated or missing" },
+  { id: "conflict", label: "Conflicts" },
+  { id: "all", label: "All shown" },
+  { id: "none", label: "None" }
+];
+
+function picked(id, row) {
+  if (id === "loose") return row.state === "modified" && !!row.without_checkout;
+  if (id === "checkin") return row.actions.indexOf("checkin") >= 0;
+  if (id === "get") return row.actions.indexOf("get") >= 0;
+  if (id === "conflict") return row.state === "conflict";
+  return id === "all";
+}
+
+/** The keys of the rows of `items` (plan.items or a filtered view) that the
+ *  quick selection `id` ticks. */
+export function pickKeys(items, id) {
+  var out = [];
+  items.forEach(function (it) {
+    it.revisions.forEach(function (rev) {
+      rev.rows.forEach(function (r) { if (picked(id, r)) out.push(r.key); });
+    });
+  });
+  return out;
+}
+
+/** How many rows of `items` each quick selection ticks (`{id → n}`); the
+ *  menu names the count and leaves out the empty ones. */
+export function pickCounts(items) {
+  var out = {};
+  LOCAL_PICKS.forEach(function (p) { out[p.id] = p.id === "none" ? 0 : pickKeys(items, p.id).length; });
+  return out;
+}
+
+/** The ticks after a quick selection: exactly the picked rows (`none`
+ *  clears). Returns a new object. */
+export function applyPick(items, id) {
+  var out = {};
+  pickKeys(items, id).forEach(function (k) { out[k] = true; });
+  return out;
+}
+
+/** The box of an item or revision line: "all" its rows ticked, "some" or
+ *  "none" (the box is shown indeterminate for "some"). */
+export function groupTickState(rows, ticked) {
+  var n = rows.filter(function (r) { return ticked && ticked[r.key]; }).length;
+  return !n ? "none" : n === rows.length ? "all" : "some";
+}
+
+/** Ticking an item or revision line: all its rows on, or all off when they
+ *  were all on already. Changes `ticked` in place and returns it. */
+export function toggleGroup(rows, ticked) {
+  var on = groupTickState(rows, ticked) !== "all";
+  rows.forEach(function (r) { if (on) ticked[r.key] = true; else delete ticked[r.key]; });
+  return ticked;
+}
+
+/**
+ * The plan without the rows `drop(rev, row)` names, counted again – what the
+ * list shows right after a check-in or *Discard changes*, before the next
+ * scan of the working folder is done (#578: the list looked as if the
+ * check-in had not worked).
+ */
+export function withoutRows(plan, drop) {
+  var out = Object.assign({}, plan, { items: [], count: 0, counts: {}, withoutCheckout: 0 });
+  LOCAL_STATES.forEach(function (s) { out.counts[s] = 0; });
+  plan.items.forEach(function (it) {
+    var revisions = [];
+    it.revisions.forEach(function (rev) {
+      var rows = rev.rows.filter(function (r) { return !drop(rev, r); });
+      rows.forEach(function (r) {
+        out.count++;
+        out.counts[r.state]++;
+        if (r.without_checkout) out.withoutCheckout++;
+      });
+      if (rows.length) revisions.push(Object.assign({}, rev, { rows: rows }));
+    });
+    if (revisions.length) out.items.push(Object.assign({}, it, { revisions: revisions }));
+  });
+  return out;
+}
+
+/** The rows a successful check-in of the revisions `refs` (`{project, item,
+ *  code}`) took care of: their modified and new files (`checkin` action). */
+export function checkedInRows(refs) {
+  var done = {};
+  (refs || []).forEach(function (r) { done[localRevKey(r)] = true; });
+  return function (rev, row) { return !!done[localRevKey(rev)] && row.actions.indexOf("checkin") >= 0; };
+}
+
+/** The rows *Discard changes* put back: the paths of its `restored` and
+ *  `unchanged` (case ignored, `\` read as `/`). */
+export function discardedRows(paths) {
+  var done = {};
+  (paths || []).forEach(function (p) { done[String(p).replace(/\\/g, "/").toLowerCase()] = true; });
+  return function (rev, row) { return !!done[String(row.path || "").replace(/\\/g, "/").toLowerCase()]; };
+}

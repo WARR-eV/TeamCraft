@@ -17,9 +17,13 @@ see the notices in the README.
 
 - **This server, desktop app 0.2.15 still installed:** works as before. The
   group size line and the *CAD setup* dialog come only with the new app.
+  The old app asks for the preview meshes without `Accept-Encoding: gzip`
+  and gets them uncompressed, as before.
 - **New desktop app, server still 0.2.15:** works. *Get project groups*
   shows no size line (no `GET /projects/{code}/size`). *CAD setup* says that
   the server is too old to list it (no `GET /projects/{code}/cad-setup`).
+  The app asks for gzip-compressed meshes; the older server sends them
+  uncompressed, which the app reads as before.
 
 ### Added
 
@@ -60,6 +64,17 @@ see the notices in the README.
   `GET /api/v1/projects/{code}/cad-setup` (`default_cad`,
   `default_cad_version`, `project_files`, `more`).
 
+- Desktop worklist, **Local changes** (#578, #576): **Find in local
+  changes** filters by file name, folder, item number or state; a box on
+  every item and revision line ticks all its files; **Tick…** ticks the
+  files of one kind among the ones shown (*Changed without a check-out*,
+  *Ready to check in*, *Outdated or missing*, *Conflicts*, *All shown*,
+  *None*); **Tick all changed without a check-out** next to the summary, so
+  *Discard changes* puts every file saved without a check-out back at once.
+- Desktop worklist: a line under the heading says whether the working
+  folder is **still being checked** (*Checking the working folder – the
+  lists below may still change*) or when it was checked last (#572).
+
 ### Changed
 
 - Release checklist: every release says what happens with **mixed
@@ -67,6 +82,43 @@ see the notices in the README.
   who have not updated yet) and the new desktop app with the previous server.
   The note goes in the changelog, the GitHub Release notes and the upgrade
   guide. Added after the fact for 0.2.14 and 0.2.15.
+- 3D previews (#574): the server converts **one file per CPU core but one**
+  at a time (at least 1, at most 8) instead of two – the first preview of a
+  large assembly, where every part is converted once, no longer leaves most
+  cores idle. New variable `TEAMCRAFT_PREVIEW_PARALLEL` (`0` = this default,
+  up to 64); `teamcraft vault signatures --jobs` follows it.
+- 3D previews (#574): preview meshes (`/files/{id}/mesh`,
+  `/file-versions/{id}/mesh`, web and API) are sent **gzip-compressed** to
+  clients that send `Accept-Encoding: gzip` – the browser, and the desktop
+  app from this version on. Compressed while sent (fast level), no extra
+  cache files; other clients get the mesh as before.
+- Desktop worklist: after a check-in, park or *Discard changes* the files
+  it took care of **leave *Local changes* at once** – in a large working
+  folder the scan that follows took long enough to look as if the check-in
+  had not worked (#578).
+
+### Fixed
+
+- Desktop: an **item tab that was open** kept showing *Checked out by you*
+  after the revision was checked in from the worklist or with *Check in all*;
+  it now loads again – the one in front at once, the others when they come
+  to the front (#579).
+
+### Security
+
+- `serde_json` 1.0.154 → 1.0.157 in the server, the desktop app and the
+  SolidCraft plugin (RUSTSEC-2026-0649: a `RawValue` read from a map could
+  hold more than one JSON value; RUSTSEC-2026-0650: nested `RawValue`
+  input could overflow the stack past the depth limit; RUSTSEC-2026-0659:
+  a non-UTF-8 error message for a `bool` map key). TeamCraft reads no
+  `RawValue`, but the advisories turned `cargo deny` red.
+- `calamine` 0.38 → 0.40 for the BOM import from spreadsheets
+  (RUSTSEC-2026-0628: crafted `.xls`, `.xlsb` and `.ods` files could panic
+  the reader or make it allocate without bound). The server already reads
+  spreadsheets only in the isolated `text-extract` child with memory and time
+  limits, so such a file failed the import without affecting the server.
+  0.40 rejects these files outright, and it reads ODS error cells
+  (`#DIV/0!`) as errors; their text in the import stays the same.
 
 ## [0.2.15] - 2026-11-29
 

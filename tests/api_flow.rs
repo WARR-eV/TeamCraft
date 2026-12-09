@@ -3817,6 +3817,36 @@ async fn rhino_models_get_a_3d_preview_and_a_rendered_thumbnail() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
     let mesh = teamcraft::mesh::Mesh::decode(&r.body).unwrap();
     assert_eq!(mesh.triangle_count(), 3_072);
+    assert_eq!(
+        r.header("content-encoding"),
+        None,
+        "plain without Accept-Encoding"
+    );
+    assert_eq!(r.header("content-length"), Some(r.body.len().to_string()));
+
+    // #574: a client that takes gzip gets the same mesh, compressed
+    let gz = app
+        .send(
+            axum::http::Request::builder()
+                .method(Method::GET)
+                .uri(format!("/api/v1/files/{id}/mesh"))
+                .header(axum::http::header::AUTHORIZATION, format!("Bearer {eng}"))
+                .header(axum::http::header::ACCEPT_ENCODING, "gzip, deflate, br")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(gz.status, StatusCode::OK, "{}", gz.text());
+    assert_eq!(gz.header("content-encoding").as_deref(), Some("gzip"));
+    assert_eq!(gz.header("vary").as_deref(), Some("accept-encoding"));
+    let mut unpacked = Vec::new();
+    {
+        use std::io::Read;
+        flate2::read::GzDecoder::new(&gz.body[..])
+            .read_to_end(&mut unpacked)
+            .unwrap();
+    }
+    assert_eq!(unpacked, r.body, "the same TCMESH01 bytes");
 
     let thumb = app
         .api(

@@ -128,7 +128,7 @@ version*, so the defaults change nothing for existing installations. See
 ### 3D preview limits
 
 The 3D preview converts a file in a separate `teamcraft preview-mesh` process
-with a time limit (at most two at a time). A file above the size cap of its
+with a time limit (one per CPU core but one at a time, `TEAMCRAFT_PREVIEW_PARALLEL`). A file above the size cap of its
 kind is **never opened**: no conversion starts, the page says it is too large
 for a 3D preview, and the refusal is cached (raising the cap takes effect at
 once). The process also runs with a memory limit; a file that needs more
@@ -142,11 +142,17 @@ results are stored as they are, never parsed fully – see
 | `TEAMCRAFT_PREVIEW_MAX_MESH_MB`   | `256`   | largest mesh or point cloud (STL, OBJ, PLY, 3MF, glTF, LAS, …)        |
 | `TEAMCRAFT_PREVIEW_MAX_STEP_MB`   | `256`   | largest STEP file (tessellation needs a multiple of the file size)    |
 | `TEAMCRAFT_PREVIEW_MAX_MEMORY_MB` | `1024`  | address space of the preview process, `0` = unlimited                 |
+| `TEAMCRAFT_PREVIEW_PARALLEL`      | `0`     | conversions at the same time; `0` = one per CPU core but one (at least 1, at most 8), up to `64` |
 
 E57 laser scans (`.e57`) count as point clouds under `TEAMCRAFT_PREVIEW_MAX_MESH_MB`; real scans are often larger than
 256 MB and are then not previewed. When you raise the cap for them, keep `TEAMCRAFT_PREVIEW_MAX_MEMORY_MB` at least about
 the largest file size plus 100 MB: the E57 reader holds the whole file in memory to check the checksum of every page
 before the cloud is thinned to 3 million points.
+
+Every conversion is a single-threaded process that may take up to `TEAMCRAFT_PREVIEW_MAX_MEMORY_MB`, so the first
+preview of a large assembly (every part converted once) is as fast as the number of conversions running side by side.
+The default keeps one core for the web server and the database. Set `TEAMCRAFT_PREVIEW_PARALLEL` higher on a host with
+cores to spare, lower when memory is short: the processes together may take that many times the memory limit.
 
 The same process limits protect the text extraction of PDF and HTML reports (`teamcraft text-extract`: at most 32 MB per
 PDF and 100 pages, the first 16 MB

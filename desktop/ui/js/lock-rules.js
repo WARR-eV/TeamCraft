@@ -64,3 +64,22 @@ export function locksDiffer(a, b) {
 export function forgetHiddenLocks(tabs, active) {
   (tabs || []).forEach(function (t) { if (t.kind === "locks" && t !== active) t.data = null; });
 }
+
+/**
+ * The own check-outs changed (`marks` of files-view.js lockMarks): the open
+ * revision tabs of those revisions whose loaded data still shows the old
+ * lock (#579). A tab checked in from the Worklist kept "Checked out by me"
+ * because it showed what it had loaded before. Tabs that loaded the new
+ * state already (their own check-in reloads them) are left alone, so
+ * nothing paints twice; tabs without data load anyway.
+ */
+export function staleLockTabs(tabs, marks) {
+  var want = {};
+  (marks || []).forEach(function (m) { want[m.item + "/" + m.code] = m.holderId || null; });
+  return (tabs || []).filter(function (t) {
+    if (t.kind !== "revision" || !t.data || !t.data.rev) return false;
+    var k = t.data.rev.item_number + "/" + t.data.rev.code;
+    if (!Object.prototype.hasOwnProperty.call(want, k)) return false;
+    return (t.data.rev.checked_out_by || null) !== want[k];
+  });
+}

@@ -9,7 +9,7 @@
 //!
 //! The conversion never blocks the web server: it runs in a separate
 //! `teamcraft preview-mesh` process with a time limit (in tests, where there is
-//! no such binary, on a blocking thread), at most [`MAX_PARALLEL`] at a time,
+//! no such binary, on a blocking thread), at most [`PreviewLimits::parallel`] at a time,
 //! and concurrent requests for the same file share one conversion. Failures
 //! are cached as well, so a broken file is not converted again and again.
 
@@ -38,8 +38,30 @@ use crate::{
 /// millimetres (inch parts were 25.4 times too small), turned Creo parts.
 pub const CACHE_VERSION: u32 = 4;
 
-/// Conversions that run at the same time.
-pub const MAX_PARALLEL: usize = 2;
+/// The most conversions `TEAMCRAFT_PREVIEW_PARALLEL` may run at the same time.
+pub const MAX_PARALLEL: usize = 64;
+
+/// The most conversions the automatic default runs at the same time: each
+/// process may take up to `TEAMCRAFT_PREVIEW_MAX_MEMORY_MB`.
+pub const MAX_AUTO_PARALLEL: usize = 8;
+
+/// Conversions at the same time when `TEAMCRAFT_PREVIEW_PARALLEL` is not set
+/// (#574): one per CPU core but one – the web server and the database keep a
+/// core – at least 1, at most [`MAX_AUTO_PARALLEL`]. Every conversion is a
+/// single-threaded process; the old fixed two left most cores of a larger
+/// server idle while a big assembly was converted for the first time.
+pub fn auto_parallel() -> usize {
+    auto_parallel_for(
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2),
+    )
+}
+
+/// [`auto_parallel`] for a machine with `cores` CPU cores.
+pub fn auto_parallel_for(cores: usize) -> usize {
+    cores.saturating_sub(1).clamp(1, MAX_AUTO_PARALLEL)
+}
 
 /// Thumbnails drawn and assembly previews composed at the same time
 /// ([`Previews::render`]): each keeps one CPU busy and holds its meshes in
@@ -62,6 +84,9 @@ pub struct PreviewLimits {
     pub max_step_bytes: u64,
     /// Address space of the preview process (0 = unlimited; Linux/macOS).
     pub max_memory_bytes: u64,
+    /// Conversions at the same time (`TEAMCRAFT_PREVIEW_PARALLEL`, default
+    /// [`auto_parallel`]), 1 to [`MAX_PARALLEL`].
+    pub parallel: usize,
 }
 
 const MIB: u64 = 1024 * 1024;
@@ -73,6 +98,7 @@ impl Default for PreviewLimits {
             max_mesh_bytes: 256 * MIB,
             max_step_bytes: crate::mesh::MAX_STEP_BYTES as u64,
             max_memory_bytes: 1024 * MIB,
+            parallel: auto_parallel(),
         }
     }
 }
@@ -591,10 +617,16 @@ impl Previews {
         // Only the real server binary understands `preview-mesh`; test
         // binaries convert in-process.
         let worker = worker_exe();
+        // never no slot (every preview would wait for good), never more than
+        // the variable allows
+        let limits = PreviewLimits {
+            parallel: limits.parallel.clamp(1, MAX_PARALLEL),
+            ..limits
+        };
         Previews {
             dir: vault.root().join("previews"),
             worker,
-            slots: Semaphore::new(MAX_PARALLEL),
+            slots: Semaphore::new(limits.parallel),
             waiting: AtomicUsize::new(0),
             limits,
             running: Mutex::new(HashMap::new()),
@@ -645,10 +677,18 @@ impl Previews {
         &self.dir
     }
 
+    /// Conversions that run at the same time ([`PreviewLimits::parallel`]).
+    pub fn parallel(&self) -> usize {
+        self.limits.parallel
+    }
+
     /// The preview queue: conversions running now and conversions waiting
-    /// for a free slot (at most [`MAX_PARALLEL`] run at a time).
+    /// for a free slot (at most [`Previews::parallel`] run at a time).
     pub fn queue(&self) -> (usize, usize) {
-        let running = MAX_PARALLEL.saturating_sub(self.slots.available_permits());
+        let running = self
+            .limits
+            .parallel
+            .saturating_sub(self.slots.available_permits());
         (running, self.waiting.load(Ordering::Relaxed))
     }
 
@@ -1482,6 +1522,36 @@ mod tests {
     }
 
     #[test]
+    fn conversions_follow_the_cores_but_one() {
+        // #574: a 4-core server converts three parts at a time, not two
+        assert_eq!(auto_parallel_for(4), 3);
+        assert_eq!(auto_parallel_for(0), 1);
+        assert_eq!(auto_parallel_for(1), 1);
+        assert_eq!(auto_parallel_for(2), 1);
+        assert_eq!(auto_parallel_for(64), MAX_AUTO_PARALLEL);
+        assert!((1..=MAX_AUTO_PARALLEL).contains(&auto_parallel()));
+        assert_eq!(PreviewLimits::default().parallel, auto_parallel());
+    }
+
+    #[tokio::test]
+    async fn the_slots_follow_the_setting_within_bounds() {
+        let root = std::env::temp_dir().join(format!("teamcraft-preview-{}", uuid::Uuid::new_v4()));
+        let vault = Vault::open(&root).await.unwrap();
+        for (set, want) in [(0, 1), (3, 3), (MAX_PARALLEL + 10, MAX_PARALLEL)] {
+            let previews = Previews::new(
+                &vault,
+                PreviewLimits {
+                    parallel: set,
+                    ..PreviewLimits::default()
+                },
+            );
+            assert_eq!(previews.parallel(), want, "{set}");
+            assert_eq!(previews.slots.available_permits(), want, "{set}");
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn cache_names_are_classified() {
         let sha = "ab".repeat(32);
         let previews = Previews {
@@ -1543,7 +1613,7 @@ mod tests {
         let previews = Arc::new(Previews::new(&vault, PreviewLimits::default()));
         assert_eq!(previews.queue(), (0, 0));
         let held: Vec<_> = take_every_slot(&previews).await;
-        assert_eq!(previews.queue(), (MAX_PARALLEL, 0));
+        assert_eq!(previews.queue(), (previews.parallel(), 0));
         let waiter = {
             let previews = previews.clone();
             tokio::spawn(async move {
@@ -1553,11 +1623,11 @@ mod tests {
         while previews.queue().1 == 0 {
             tokio::task::yield_now().await;
         }
-        assert_eq!(previews.queue(), (MAX_PARALLEL, 1));
+        assert_eq!(previews.queue(), (previews.parallel(), 1));
         // a dropped waiter leaves the queue as well
         waiter.abort();
         let _ = waiter.await;
-        assert_eq!(previews.queue(), (MAX_PARALLEL, 0));
+        assert_eq!(previews.queue(), (previews.parallel(), 0));
         drop(held);
         assert_eq!(previews.queue(), (0, 0));
         std::fs::remove_dir_all(&root).ok();
@@ -1658,7 +1728,7 @@ mod tests {
 
     async fn take_every_slot(previews: &Previews) -> Vec<SemaphorePermit<'_>> {
         let mut held = Vec::new();
-        for _ in 0..MAX_PARALLEL {
+        for _ in 0..previews.parallel() {
             held.push(previews.slot().await.unwrap());
         }
         held

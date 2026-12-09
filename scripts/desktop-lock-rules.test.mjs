@@ -90,4 +90,23 @@ test("own check-outs changed: hidden Check-outs tabs forget their data, the one 
   R.forgetHiddenLocks(null, null);
 });
 
+test("a check-in elsewhere: open revision tabs that still show the old lock load again (#579)", () => {
+  const rev = (item, code, by) => ({ kind: "revision", data: { rev: { item_number: item, code: code, checked_out_by: by } } });
+  const stale = rev("PRT-1", "A", "u-1");      // checked in from the Worklist, the tab still says mine
+  const fresh = rev("PRT-2", "A", null);       // reloaded by its own check-in already
+  const other = rev("PRT-3", "A", "u-1");      // not among the changes
+  const taken = rev("PRT-4", "B", null);       // checked out elsewhere, the tab still says free
+  const loading = { kind: "revision", data: null };
+  const locks = { kind: "locks", data: { rev: { item_number: "PRT-1", code: "A" } } };
+  const marks = [
+    { item: "PRT-1", code: "A", holder: null, holderId: null },
+    { item: "PRT-2", code: "A", holder: null, holderId: null },
+    { item: "PRT-4", code: "B", holder: "Erika", holderId: "u-1" }
+  ];
+  assert.deepEqual(R.staleLockTabs([stale, fresh, other, taken, loading, locks], marks), [stale, taken]);
+  assert.deepEqual(R.staleLockTabs([stale], []), []);
+  assert.deepEqual(R.staleLockTabs(null, marks), []);
+  assert.deepEqual(R.staleLockTabs([stale], null), []);
+});
+
 console.log(n + " tests passed");

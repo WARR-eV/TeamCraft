@@ -87,3 +87,23 @@ export function looseNoticeText(paths) {
     "Nothing was sent to the server. In the worklist you can put back the server version (↶) or check out to keep your " +
     (n === 1 ? "file." : "files.");
 }
+
+/**
+ * The line under the worklist's head that says whether the working folder is
+ * being checked (#572: the worklist is drawn before the scans are done, so
+ * it must say that the lists may still change). `scanning` is shell.js
+ * workingFolderScans(), `at` the times (ms) the last scans finished (null:
+ * none yet), `now` the clock. `{busy, text}`, or null before anything ran.
+ * When both lists were scanned, the older time counts: everything was
+ * checked by then.
+ */
+export function scanStateText(scanning, at, now) {
+  if (scanning && (scanning.localChanges || scanning.newFiles)) {
+    return { busy: true, text: "Checking the working folder – the lists below may still change" };
+  }
+  var times = [at && at.localChanges, at && at.newFiles].filter(function (t) { return typeof t === "number"; });
+  if (!times.length) return null;
+  var mins = Math.floor(Math.max(0, now - Math.min.apply(null, times)) / 60000);
+  var ago = mins < 1 ? "just now" : mins < 60 ? mins + " min ago" : Math.floor(mins / 60) + " h ago";
+  return { busy: false, text: "Working folder checked " + ago };
+}

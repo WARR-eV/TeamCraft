@@ -258,7 +258,13 @@ check-outs and reviews, and a **local working folder**:
   soon as the server answers; *Local changes* and *New on this computer* say
   *Comparing the working folder with the server …* and *Looking for new
   files …* until their scan is done, and a later scan keeps showing the last
-  result until the new one is there (#555);
+  result until the new one is there (#555). A line under the heading says
+  whether the folder is still being checked – *Checking the working folder –
+  the lists below may still change …* – or when it was checked last
+  (*Working folder checked 3 min ago*, #572). An item tab that is open follows
+  a check-in or check-out made elsewhere – in the worklist, with *Check in
+  all* or in another tab: it shows the new state as soon as it comes to the
+  front, instead of *Checked out by you* from before (#579);
 * **Local changes** (worklist, #416) lists every file of the working folder
   that is not the same as on the server, across all project groups and
   grouped by item: **modified**, **outdated** (somebody checked in a newer
@@ -286,7 +292,17 @@ check-outs and reviews, and a **local working folder**:
   **Merge…** opens the Workspace tab of a conflict; **Folder** opens the
   folder. A row has two lines – the file name and its state, then the
   versions and the buttons under the name – so the name always shows in the
-  narrow navigator (#556). **Discard my changes** – the small ↶ beside the wrench, or
+  narrow navigator (#556). To work through a long list (#578): **Find in
+  local changes** filters by file name, folder, item number or state (every
+  word must match); the box in front of an item or revision ticks all its
+  files (half filled when only some are ticked); **Tick…** ticks the files of
+  one kind among the ones shown – *Changed without a check-out*, *Ready to
+  check in*, *Outdated or missing*, *Conflicts*, *All shown* or *None*. When
+  files were saved without a check-out, **Tick all changed without a
+  check-out** next to the summary ticks them in one click, so *Discard
+  changes* puts all of them back at once (#576). After a check-in, park or
+  *Discard changes* the files it took care of leave the list at once; the
+  scan of the folder that follows confirms it (#578). **Discard my changes** – the small ↶ beside the wrench, or
   *Discard changes* above the list for the ticked rows (#559) – puts back
   exactly the version you got from the server. It first looks in your CAD
   program's backup folder (Inventor's *OldVersions*): a copy there that

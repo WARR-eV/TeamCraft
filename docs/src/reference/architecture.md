@@ -142,7 +142,7 @@ PostgreSQL.
   most once a minute per
   token.
 * **Assembly previews** (`services::assemblies`): the distinct parts are
-  converted as many at a time as the preview queue runs (`preview::MAX_PARALLEL`), each instance is placed straight into
+  converted as many at a time as the preview queue runs (`PreviewLimits::parallel`, `TEAMCRAFT_PREVIEW_PARALLEL`: one per CPU core but one), each instance is placed straight into
   the
   assembly mesh (`Mesh::append_placed`, no copy of the part per instance) and
   a part's mesh is given up after its last placement.
