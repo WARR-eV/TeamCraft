@@ -104,6 +104,15 @@ see the notices in the README.
   it now loads again – the one in front at once, the others when they come
   to the front (#579).
 
+### Security
+
+- `serde_json` 1.0.154 → 1.0.157 in the server, the desktop app and the
+  SolidCraft plugin (RUSTSEC-2026-0649: a `RawValue` read from a map could
+  hold more than one JSON value; RUSTSEC-2026-0650: nested `RawValue`
+  input could overflow the stack past the depth limit; RUSTSEC-2026-0659:
+  a non-UTF-8 error message for a `bool` map key). TeamCraft reads no
+  `RawValue`, but the advisories turned `cargo deny` red.
+
 ## [0.2.15] - 2026-11-29
 
 ### Mixed versions
