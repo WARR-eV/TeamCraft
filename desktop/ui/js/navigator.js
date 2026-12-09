@@ -1178,7 +1178,16 @@ export function renderSearch() {
     assistantContextChanged();
     nav.appendChild(navHead("Search"));
     nav.appendChild(h("p.small.muted", { text: r.total + " result" + (r.total === 1 ? "" : "s") + " for “" + q + "”" }));
-    nav.appendChild(r.items.length ? h("ul.tree", null, r.items.map(function (it) { return itemNode(it); })) : h("p.empty", { text: "Nothing found." }));
+    if (r.items.length) {
+      nav.appendChild(h("ul.tree", null, r.items.map(function (it) { return itemNode(it); })));
+    } else if (r.similar && r.similar.length) {
+      // nothing found: items with a similar number or name – a typing error (#583)
+      nav.appendChild(h("p.empty", { text: "Nothing found. Did you mean one of these?" }));
+      nav.appendChild(h("ul.tree", { "aria-label": "Items with a similar number or name" },
+        r.similar.map(function (it) { return itemNode(it); })));
+    } else {
+      nav.appendChild(h("p.empty", { text: "Nothing found." }));
+    }
   });
 }
 

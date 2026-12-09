@@ -105,6 +105,13 @@ pub async fn list(
         Err(e) if is_user_error(&e) => (Vec::new(), 0, Some(e.public_message())),
         Err(e) => return Err(e),
     };
+    // nothing found for a plain text: items with a similar number or name (#583)
+    let similar = match filter.text_only() {
+        Some(text) if total == 0 && page_no == 1 && filter_error.is_none() => {
+            items::similar(&st.db, &ctx.me, text, items::SIMILAR_MAX).await?
+        }
+        _ => Vec::new(),
+    };
     let (projects, saved_searches, attribute_defs) = tokio::try_join!(
         projects::list(&st.db, &ctx.me, false),
         crate::services::personal::saved_searches(&st.db, ctx.me.id),
@@ -136,6 +143,7 @@ pub async fn list(
         "items/list.html",
         json!({
             "items": rows,
+            "similar": similar,
             "pagination": pagination(page_no, total, PER_PAGE),
             "base_query": base_query,
             "filter": {

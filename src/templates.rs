@@ -1029,6 +1029,26 @@ mod tests {
             html.contains(&format!("src=\"/files/{ROCKET}/thumbnail?v=ab12\"")),
             "the item list shows the main thumbnail (#420)"
         );
+        // nothing found: the items with a similar number or name (#583)
+        let html = render(
+            &env,
+            "items/list.html",
+            with_common(json!({
+                "items": [], "pagination": page(), "base_query": "q=brackt",
+                "similar": [{ "id": ME, "number": "PRT-000001", "item_type": "part", "unit": "each",
+                              "name": "Bracket", "latest_code": "B", "latest_state": "released",
+                              "project_code": "ROCKET", "matched_file": null, "similar": true,
+                              "thumbnail_file_id": ROCKET, "thumbnail_sha256": "ab12" }],
+                "filter": { "q": "brackt", "type": "", "project": "", "state": "", "system": "",
+                            "class": "", "attr": "", "value": "" },
+                "filter_error": null, "projects": [], "types": [], "states": [], "systems": [],
+                "classifications": [], "attribute_defs": [],
+            })),
+        );
+        assert!(html.contains("No item matches “brackt”. Did you mean one of these?"));
+        assert!(html.contains(&format!("href=\"/items/{ME}\">PRT-000001/B</a>")));
+        assert!(html.contains(&format!("src=\"/files/{ROCKET}/thumbnail?v=ab12\"")));
+        assert!(!html.contains("No items match the filter."));
 
         let html = render(
             &env,

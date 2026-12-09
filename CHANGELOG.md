@@ -13,6 +13,33 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Added
+
+- **Live suggestions in the search field (#583).** As you type in the search
+  field at the top – web header and desktop title bar – a list opens under it
+  with the matching items and their preview pictures, like the search of an
+  operating system: the exact item number first, then numbers and names that
+  start with the text, then other matches (description, attributes, file
+  name). A click or ↑/↓ and Enter opens the item; Enter without a chosen row
+  runs the full search as before (the desktop list ends with *Search
+  everything for …*). Esc closes the list.
+- **Search forgives typing errors (#583).** A text of 4 or more characters
+  also finds items whose number or name is *similar* – a letter missing, added
+  or swapped (`brackt` finds *Bracket*): in the suggestions after the matches
+  when fewer than 10 matched, marked *Similar number or name*, and in the
+  item search as *Did you mean one of these?* when it found nothing (web
+  item list, desktop Search view, `similar` in `GET /api/v1/items`). Only
+  items you may read; pg_trgm word similarity over the existing trigram
+  indexes, no new migration.
+
+### Changed
+
+- **Suggestions are ranked (#583).** `GET /items/suggest` (also the BOM
+  component picker) orders its rows by the exact number, a number or a word of
+  the name that starts with the text, then the rest – no longer by text rank
+  alone – and each row says whether it is `similar` and gives
+  `thumbnail_sha256`.
+
 ## [0.2.16] - 2026-12-09
 
 ### Mixed versions

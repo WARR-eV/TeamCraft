@@ -1,8 +1,10 @@
-//! The component picker of the BOM (#419): `GET /items/suggest` (web, session
-//! cookie) and `GET /api/v1/items/suggest` (REST) find items by part of the
-//! number, name or file name, with the user's read rights – items of a
-//! restricted group the user does not belong to never appear – and adding a
-//! line still needs the user's own check-out, through the web form and the API.
+//! The component picker of the BOM (#419) and the search field's suggestions
+//! (#583): `GET /items/suggest` (web, session cookie) and
+//! `GET /api/v1/items/suggest` (REST) find items by part of the number, name or
+//! file name (ranked; similar items for a typing error) with the user's read
+//! rights – items of a restricted group the user does not belong to never
+//! appear – and adding a line still needs the user's own check-out, through
+//! the web form and the API.
 
 mod common;
 
@@ -130,6 +132,101 @@ async fn suggestions_match_part_of_the_name_and_of_the_file_name() {
     app.teardown().await;
 }
 
+/// The search field's suggestions (#583): the exact number comes first even
+/// when a name that mentions it ranks higher in the text search, and a
+/// typing error still finds the item – marked `similar`, after the matches –
+/// in the suggestions and, when nothing matched, in the item search.
+#[tokio::test]
+async fn suggestions_rank_the_exact_number_first_and_forgive_a_typing_error() {
+    let app = app_or_skip!();
+    let (_, eng) = app.user_in("eng", Role::Editor, &["ROCKET"]).await;
+    let adapter = app
+        .create_item(
+            &eng,
+            json!({ "item_type": "part", "name": "Adapter for XYZ-7", "project": "ROCKET" }),
+        )
+        .await;
+    let bracket = app
+        .create_item(
+            &eng,
+            json!({ "item_type": "part", "number": "XYZ-7", "name": "Gegenrolle bracket", "project": "ROCKET" }),
+        )
+        .await;
+    assert_eq!(bracket, "XYZ-7");
+    let belt = app
+        .create_item(
+            &eng,
+            json!({ "item_type": "part", "name": "Belt", "project": "ROCKET" }),
+        )
+        .await;
+    let cookie = app.login("eng").await;
+
+    // the exact number before the name that mentions it
+    for found in [
+        web_suggest(&app, &cookie, "xyz-7").await,
+        api_suggest(&app, &eng, "XYZ-7").await,
+    ] {
+        assert_eq!(
+            numbers(&found),
+            vec![bracket.clone(), adapter.clone()],
+            "{found}"
+        );
+        assert_eq!(found["items"][0]["similar"], false, "{found}");
+    }
+
+    // a letter missing: no match, the similar item instead
+    for q in ["brackt", "gegenrole"] {
+        let found = web_suggest(&app, &cookie, q).await;
+        assert_eq!(numbers(&found), vec![bracket.clone()], "{q}: {found}");
+        assert_eq!(found["items"][0]["similar"], true, "{q}: {found}");
+        assert_eq!(found["items"][0]["name"], "Gegenrolle bracket");
+        let found = api_suggest(&app, &eng, q).await;
+        assert_eq!(numbers(&found), vec![bracket.clone()], "{q}: {found}");
+    }
+    // a match is listed first, similar items fill up the list after it
+    let found = web_suggest(&app, &cookie, "belt").await;
+    assert_eq!(numbers(&found)[0], belt, "{found}");
+    assert!(found["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .all(|i| i["similar"] == true));
+    // too far off, or too short for a similar item: nothing
+    assert!(numbers(&web_suggest(&app, &cookie, "bolt").await).is_empty());
+    assert!(numbers(&web_suggest(&app, &cookie, "brk").await).is_empty());
+
+    // the item search: nothing found → similar items (REST and web page)
+    let r = app
+        .api(Method::GET, "/api/v1/items?q=brackt", &eng, None)
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let body = r.json();
+    assert_eq!(body["total"], 0, "{body}");
+    assert_eq!(body["similar"][0]["number"], bracket.as_str(), "{body}");
+    assert_eq!(body["similar"][0]["similar"], true, "{body}");
+    // a match, or a filter besides the text: no similar items
+    let r = app
+        .api(Method::GET, "/api/v1/items?q=bracket", &eng, None)
+        .await;
+    assert!(r.json().get("similar").is_none(), "{}", r.text());
+    let r = app
+        .api(
+            Method::GET,
+            "/api/v1/items?q=brackt&state=released",
+            &eng,
+            None,
+        )
+        .await;
+    assert!(r.json().get("similar").is_none(), "{}", r.text());
+    let page = app.get_page("/items?q=brackt", Some(&cookie)).await;
+    assert_eq!(page.status, StatusCode::OK);
+    let html = page.text();
+    assert!(html.contains("Did you mean one of these?"), "{html}");
+    assert!(html.contains("XYZ-7"), "{html}");
+    app.teardown().await;
+}
+
 #[tokio::test]
 async fn items_of_a_restricted_group_never_appear_for_outsiders() {
     let app = app_or_skip!();
@@ -169,16 +266,34 @@ async fn items_of_a_restricted_group_never_appear_for_outsiders() {
     // the member finds it
     let erika_cookie = app.login("erika").await;
     assert!(numbers(&web_suggest(&app, &erika_cookie, "secret").await).contains(&secret));
+    // … also with a typing error (a similar item, #583)
+    assert!(numbers(&web_suggest(&app, &erika_cookie, "secrett").await).contains(&secret));
 
-    // the outsider does not – neither by name, file name nor number
+    // the outsider does not – neither by name, file name nor number, nor as a
+    // similar item for a typing error (#583)
     let cookie = app.login("vera").await;
-    for q in ["bracket", "secret", "secret-bracket.txt", secret.as_str()] {
+    for q in [
+        "bracket",
+        "secret",
+        "secret-bracket.txt",
+        secret.as_str(),
+        "secrett",
+        "brackt",
+    ] {
         let web = web_suggest(&app, &cookie, q).await;
         assert!(!numbers(&web).contains(&secret), "web {q}: {web}");
         assert!(!web.to_string().contains("Secret"), "web {q}: {web}");
         let api = api_suggest(&app, &vera, q).await;
         assert!(!numbers(&api).contains(&secret), "api {q}: {api}");
     }
+    // nor in the item search's similar items when nothing matched
+    let r = app
+        .api(Method::GET, "/api/v1/items?q=secrett", &vera, None)
+        .await;
+    assert!(!r.text().contains(&secret), "{}", r.text());
+    let page = app.get_page("/items?q=secrett", Some(&cookie)).await;
+    assert!(!page.text().contains(&secret));
+    assert!(!page.text().contains("Secret bracket"));
     assert_eq!(
         numbers(&web_suggest(&app, &cookie, "bracket").await),
         vec![open]
