@@ -821,7 +821,10 @@ needs an issue with a reason first (see *Direction*).
   *Check out parts…*), #416 *Local changes* over the whole working folder, #418 files dropped from the file
   manager, #419 BOM components picked by search (number, name, file name) in web and desktop with Add line /
   quantity / remove in the desktop *Structure* tab, #420 thumbnails in the item list, search, vault explorer and
-  the desktop Home views, #407 *Update the BOM from the CAD file* at check-in – and onboarding: #422 the first-start
+  the desktop Home views, #583 live suggestions with pictures under the search field (web header, desktop
+  title bar; ranked: exact number, then starts with, then the rest) and similar items for a typing error (pg_trgm
+  word similarity, in the suggestions and as *Did you mean* when the search found nothing – left: similar items
+  for a search with filters, and the attributes, descriptions and file names in the similarity), #407 *Update the BOM from the CAD file* at check-in – and onboarding: #422 the first-start
   wizard *Getting started*, #423 empty states that name the next step (web and desktop, by role, i18n catalogs),
   #424 the desktop screenshots retaken (`scripts/screenshots.sh`), #559 *Discard my changes* in *Local changes* (the
   base version back from Inventor's `OldVersions` or the server, the user's copy kept; the notice right after a CAD

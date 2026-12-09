@@ -82,8 +82,11 @@
     </details>
     {% endif %}
     <form class="quicksearch" action="/items" method="get" role="search">
-      <input type="search" name="q" placeholder="{{ t("nav.search") }}" aria-label="{{ t("nav.search") }}" aria-keyshortcuts="/">
+      <input type="search" name="q" placeholder="{{ t("nav.search") }}" aria-label="{{ t("nav.search") }}" aria-keyshortcuts="/"
+        autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="quicksearch-suggestions"
+        data-suggest="/items/suggest" data-suggest-open data-suggest-empty="No item matches yet – Enter searches everything, also inside files.">
       <kbd aria-hidden="true">/</kbd>
+      <ul id="quicksearch-suggestions" class="picker-list hidden" role="listbox" aria-label="Matching items"></ul>
     </form>
     {% if assistant_enabled %}
     <button class="bell assistant-toggle" type="button" id="assistant-toggle" aria-controls="assistant-drawer" aria-expanded="false" aria-label="Ask TeamCraft" title="Ask TeamCraft – the assistant knows the page you are on">

@@ -487,6 +487,18 @@ and under the word *Server*, the version of the server you are connected to
 (#554; the tooltip names its address) – the desktop app should match the
 server's version.
 
+**Suggestions while you type** (#583). The search field in the title bar opens
+a list under it from the second character: the matching items with their
+picture, number/revision, state and group – the exact number first, then
+numbers and names that start with the text, then the rest; items with a
+*similar* number or name (a typing error, from 4 characters) follow under
+*Similar numbers or names*. Click a row, or ↑/↓ and Enter, to open the item in
+a tab; the last row, *Search everything for …*, or Enter without a chosen row
+shows all results in the Search view (also the text inside files); Esc closes
+the list. When the full search finds nothing, the Search view offers the
+similar items under *Did you mean one of these?* (see
+[Full-text search](files.md#full-text-search)).
+
 **Moving tabs:** drag an object tab to a new place (a bar shows where it
 lands; the tab keeps its state, and a plain click still just selects it).
 Without a mouse: `Ctrl+Shift+PageUp` / `PageDown` move the active tab left or

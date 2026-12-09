@@ -273,6 +273,31 @@ SolidCraft designs (see below). PDFs and HTML files are read in an
 isolated child process with size, time and memory limits; scanned PDFs have no
 text layer (there is no OCR).
 
+### Suggestions while you type
+
+The search field at the top (`/`, `Ctrl+K` or `⌘K` in the browser, `Ctrl+F` or
+`⌘F` in the desktop app) suggests items as you type, from 2 characters: up to
+10 items you may read, each with its preview picture, revision, state and
+group. The exact item number comes first, then numbers and names that start
+with the text (or a word of the name that does), then the other matches (the
+description, an attribute or a file name – the file is named). Click a row,
+or choose it with ↑/↓ and Enter, to open the item; Enter without a chosen row
+runs the full search, as before; Esc closes the list. The *Add component*
+picker of the BOM uses the same suggestions.
+
+### Typing errors
+
+From 4 characters on, the search also finds items whose number or name is
+*similar* to the text – a letter missing, added or swapped: `brackt` finds
+*Bracket*, `gegenrole` finds *Gegenrolle*, but `bolt` does not find *Belt*.
+They fill up the suggestions after the matches, marked *Similar number or
+name*, and when the item search finds nothing for a text without other
+filters, the list offers them as *Did you mean one of these?* (up to 25). The
+measure is the trigram word similarity of PostgreSQL's `pg_trgm`: at least
+half of the three-letter pieces of the text must appear in one place of the
+number or name. Descriptions, attributes and file names are not compared this
+way.
+
 ## Design properties of SolidCraft designs
 
 SolidCraft keeps *design properties* in every design: project, part number,

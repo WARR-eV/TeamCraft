@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MPL-2.0
+// TeamCraft Desktop – rules of the live suggestions under the search field of
+// the title bar (#583): pure functions, no DOM, no server; tested by
+// scripts/desktop-quick-search.test.mjs. js/quick-search.js draws them.
+//
+// As the user types, the items whose number, name or file name match are
+// listed with their picture, best first (the server ranks them: the exact
+// number, a number or a word of the name that starts with the text, …), then
+// items with a similar number or name (a typing error), then one row that runs
+// the full search – as Enter without a chosen row does.
+
+/** Shortest text that is looked up (the server answers nothing shorter). */
+export var QUICK_MIN_CHARS = 2;
+
+/** Pause after the last key before the text is looked up (ms). */
+export var QUICK_DEBOUNCE_MS = 150;
+
+/** The text to look up, or "" when it is too short. */
+export function quickQuery(text) {
+  var q = String(text == null ? "" : text).trim();
+  return q.length >= QUICK_MIN_CHARS ? q : "";
+}
+
+/**
+ * The rows of the list for the suggestions `items` of the text `q`: the
+ * matches, the similar items (marked `similar` by the server) after them with
+ * a heading before the first, and last the row *Search everything*.
+ * Each row: `{ kind: "item", item, first_similar }` or `{ kind: "all", query }`.
+ */
+export function quickRows(items, q) {
+  var list = Array.isArray(items) ? items : [];
+  var matches = list.filter(function (it) { return it && !it.similar; });
+  var similar = list.filter(function (it) { return it && it.similar; });
+  var rows = matches.concat(similar).map(function (it, i) {
+    return { kind: "item", item: it, first_similar: !!it.similar && i === matches.length };
+  });
+  rows.push({ kind: "all", query: q });
+  return rows;
+}
+
+/** The highlighted row after ↑ or ↓ among `count` rows; -1 = none. Wraps around. */
+export function quickMove(active, count, key) {
+  if (count <= 0) return -1;
+  if (key === "ArrowDown") return active < count - 1 ? active + 1 : 0;
+  if (key === "ArrowUp") return active > 0 ? active - 1 : count - 1;
+  return active;
+}
+
+/**
+ * What Enter does: `{ open: item }` for a highlighted item, otherwise
+ * `{ search: true }` – the full search of the typed text, as before.
+ */
+export function quickEnter(rows, active) {
+  var row = Array.isArray(rows) ? rows[active] : null;
+  return row && row.kind === "item" ? { open: row.item } : { search: true };
+}
+
+/** The small line under the name: why the item is listed when not by number or name. */
+export function quickHint(item) {
+  if (!item) return "";
+  if (item.similar) return "Similar number or name";
+  if (item.matched_file) return "Found in " + item.matched_file;
+  return "";
+}
+
+/** The status line for screen readers and under an empty list. */
+export function quickStatus(items, q) {
+  var list = Array.isArray(items) ? items : [];
+  var matches = list.filter(function (it) { return it && !it.similar; }).length;
+  var similar = list.length - matches;
+  if (!list.length) return "No item matches “" + q + "” – Enter searches everything, also inside files.";
+  var parts = [];
+  if (matches) parts.push(matches + " match" + (matches === 1 ? "" : "es"));
+  if (similar) parts.push(similar + " similar");
+  return parts.join(", ") + " – ↑/↓ and Enter open one";
+}

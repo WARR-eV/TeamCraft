@@ -871,6 +871,10 @@
   // 10 rows, the user's read rights) and lists the matches in the listbox
   // named by aria-controls; choosing one fills the item number. Without
   // JavaScript the field takes the exact item number as before.
+  // With data-suggest-open (the search field in the top bar, #583) choosing
+  // a row opens the item instead; Enter without a chosen row still submits
+  // the search. Rows marked `similar` are close to the text (a typing
+  // error), not a match, and say so.
   document.querySelectorAll("input[data-suggest]").forEach(function (input) {
     var list = document.getElementById(input.getAttribute("aria-controls") || "");
     if (!list) return;
@@ -899,6 +903,11 @@
     function choose(index) {
       var row = rows[index];
       if (!row) return;
+      if (input.hasAttribute("data-suggest-open")) {
+        close();
+        window.location.href = "/items/" + encodeURIComponent(row.item.id);
+        return;
+      }
       input.value = row.item.number;
       lastQuery = row.item.number;
       close();
@@ -915,7 +924,7 @@
       rows = [];
       active = -1;
       if (!items.length) {
-        var empty = text("li", "picker-empty", "No readable item matches.");
+        var empty = text("li", "picker-empty", input.getAttribute("data-suggest-empty") || "No readable item matches.");
         empty.setAttribute("role", "presentation");
         list.appendChild(empty);
       }
@@ -949,6 +958,7 @@
         main.appendChild(head);
         main.appendChild(text("span", "picker-name", item.name));
         if (item.matched_file) main.appendChild(text("span", "small muted mono", item.matched_file));
+        if (item.similar) main.appendChild(text("span", "small muted", "Similar number or name"));
         li.appendChild(main);
         // mousedown, not click: the input must not lose focus (and close) first
         li.addEventListener("mousedown", function (event) { event.preventDefault(); choose(i); });

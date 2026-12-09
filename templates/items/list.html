@@ -126,7 +126,22 @@
   </div>
   {{ m.pager(pagination, base_query) }}
   {% else %}
+  {% if similar %}
+  <p class="empty">No item matches “{{ filter.q }}”. Did you mean one of these?</p>
+  <ul class="close-matches" aria-label="Items with a similar number or name">
+    {% for s in similar %}
+    <li>
+      {% if s.thumbnail_file_id %}<img class="list-thumb" src="/files/{{ s.thumbnail_file_id }}/thumbnail?v={{ s.thumbnail_sha256 }}" alt="" loading="lazy" decoding="async" width="40" height="40" data-hide-broken>{% else %}<span class="list-thumb close-matches-none" aria-hidden="true"></span>{% endif %}
+      <a class="mono" href="/items/{{ s.id }}">{{ s.number }}/{{ s.latest_code }}</a>
+      <span>{{ s.name }}</span>
+      {{ m.badge(s.latest_state) }}
+      {% if s.project_code %}<span class="small muted">{{ s.project_code }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
   <p class="empty">No items match the filter.{% if me.can_edit %} <a href="/items/new">Create the first one.</a>{% else %} {{ t("empty.items.viewer") }}{% endif %}</p>
+  {% endif %}
   {% endif %}
 </div>
 {% endblock %}
