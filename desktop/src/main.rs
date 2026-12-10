@@ -23,6 +23,7 @@ mod crash;
 mod discard;
 mod folderimport;
 mod folderwatch;
+mod follow;
 mod layout;
 mod localchanges;
 mod localserver;
@@ -294,6 +295,7 @@ fn main() {
             commands::workspace_cancel,
             commands::workspace_migration_plan,
             commands::workspace_migrate,
+            commands::workspace_follow_moves,
             commands::workspace_status,
             commands::workspace_checkin,
             commands::workspace_park,

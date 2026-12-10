@@ -1214,6 +1214,21 @@ pub async fn workspace_migrate(
     workspace::migrate(&api, &workspace_root(&app, &state)).await
 }
 
+/// Moves the local copies of files the server just moved to other folders
+/// (*Move to…*): renames, never overwrites, keeps a copy that is open in a
+/// CAD program (`follow.rs`). No server call.
+#[tauri::command]
+pub async fn workspace_follow_moves(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    moved: Vec<crate::follow::Moved>,
+) -> CmdResult<Vec<crate::follow::Outcome>> {
+    let root = workspace_root(&app, &state);
+    tokio::task::spawn_blocking(move || crate::follow::follow(&root, &moved))
+        .await
+        .map_err(|e| ApiError::local(format!("Moving the local copies failed: {e}")))
+}
+
 /// Opens a page of the web UI in the default browser (e.g. `/revisions/<id>`).
 #[tauri::command]
 pub fn open_web(app: AppHandle, state: State<'_, AppState>, path: String) -> CmdResult<()> {

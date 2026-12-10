@@ -75,9 +75,13 @@ results, reports; CAD model, drawing, STEP). The desktop app has *Add files…*
   working folder, so assemblies find their parts. The folder import sets it
   from the scanned tree, uploads and check-ins may send it (`folder`,
   `folders` in the API), new versions keep it, and while the revision is
-  checked out the *Folder* column of the revision page moves a file. Folders
-  are relative: `..`, drive letters and names that are invalid on Windows
-  are refused.
+  checked out the *Folder* column of the revision page moves a file. Without
+  a check-out, TeamCraft Desktop's **Move to…** moves one or many files
+  after a preview, with *Undo* ([Desktop app](desktop.md), `POST
+  /api/v1/files/move`): the revision must be in work and not checked out by
+  somebody else, and no other file of that name may be in the new folder.
+  Folders are relative: `..`, drive letters and names that are invalid on
+  Windows are refused.
 * An **item has a folder** as well, chosen when it is created: the *Folder*
   field of the *New item* form (*More → New item in this folder…* on a
   revision page fills it in with the folder of that revision's first file, or

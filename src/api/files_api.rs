@@ -141,6 +141,31 @@ pub(super) async fn update_file(
     Ok(Json(json!(file)))
 }
 
+#[derive(Deserialize)]
+pub(super) struct MoveFiles {
+    /// `[{file, folder}]`: each file and the folder it gets in its group.
+    files: Vec<crate::services::moves::Wanted>,
+    /// `true`: only the preview – nothing moves.
+    #[serde(default)]
+    dry_run: bool,
+}
+
+/// `POST /api/v1/files/move` – moves files to other folders of their group,
+/// all or none (`services::moves`); with `dry_run` the preview of the same
+/// request. No check-out needed: a revision the caller could check out.
+pub(super) async fn move_files(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    ApiJson(body): ApiJson<MoveFiles>,
+) -> AppResult<Json<Value>> {
+    let plan = if body.dry_run {
+        crate::services::moves::preview(&st.db, &me, &body.files).await?
+    } else {
+        crate::services::moves::apply(&st.db, &me, &body.files).await?
+    };
+    Ok(Json(json!(plan)))
+}
+
 pub(super) async fn download(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,

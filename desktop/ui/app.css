@@ -583,6 +583,24 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
 .node .meta.folder-actions > .small { margin-right: 2px; }
 .node button.icon.row-icon { width: 22px; height: 22px; min-height: 0; flex: none; }
 .node button.icon.row-icon svg { width: 14px; height: 14px; }
+/* Move to… (move-dialog.js): the icon of a file row (on hover and focus,
+   like New item here), the picked rows (Ctrl/Cmd+click), the bar above the
+   list while files are picked and the preview of the dialog. */
+.node.file.picked { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+@media (hover: hover) {
+  .node .meta button.icon.row-move { opacity: 0; }
+  .node:hover .meta button.icon.row-move, .node .meta button.icon.row-move:focus-visible,
+  .node.picked .meta button.icon.row-move { opacity: 1; }
+}
+.pick-bar { display: flex; align-items: center; gap: 6px; margin: 0 8px 6px; padding: 4px 8px;
+  border: 1px solid var(--accent); border-radius: 6px; background: var(--accent-soft); }
+.pick-bar .pick-count { flex: 1; min-width: 0; }
+.move-preview { max-height: 40vh; overflow: auto; margin-top: 8px; }
+.move-lines { list-style: none; margin: 0; padding: 0; }
+.move-line { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.move-line.unchanged { color: var(--text-dim); }
+.move-line.refused { box-shadow: inset 3px 0 0 var(--st-danger-fg); }
+.move-line .move-reason { color: var(--st-danger-fg); }
 /* "New item here" on a folder row of the Files view: shown on hover and focus. */
 .node .meta button.icon.folder-new { width: 20px; height: 20px; }
 .node .meta button.icon.folder-new svg { width: 12px; height: 12px; }

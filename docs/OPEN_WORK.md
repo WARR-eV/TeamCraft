@@ -813,6 +813,12 @@ needs an issue with a reason first (see *Direction*).
 
 #### Core data, CAD and vault
 
+- [ ] Move files to other folders without a check-out. Done: desktop *Move to…* (file row icon, `Ctrl/Cmd+click` picks
+  several, right-click menu) with the preview of exactly the folder typed, all or nothing, *Undo*, the own working
+  folder follows (`desktop/src/follow.rs`), the item folder follows its files (`POST /api/v1/files/move`,
+  `services::moves`). Left: the copies on **other** computers follow too (*Local changes* shows a moved file as
+  missing at the new place and keeps the old copy – it should offer *Move here too*), moving a **whole folder**
+  (rename), and *Move to…* in the web UI (vault explorer; the revision page still needs a check-out).
 - [ ] Modern, quieter UI: fewer clicks, modal dialogs and legacy patterns on the common paths – the CAD-user
   review is #408. Done: the quick wins (#409 check-in icon, #410 one vocabulary + glossary, #411 web check-out
   wording and *Get TeamCraft Desktop*, #412 preview at the top of the revision page, #413 no hash column, #414

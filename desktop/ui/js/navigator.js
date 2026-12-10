@@ -245,7 +245,7 @@ export function drawHome() {
   // cannot list them yet gets the items instead
   if (navMode() === "files") {
     renderFiles(p, list, {
-      sort: homeSort(), count: count, olderServer: items, bar: bar,
+      sort: homeSort(), count: count, olderServer: items, bar: bar, reload: function () { drawHome(); },
       favourite: favouriteFolder(p), atTop: !!showGroupTop[p.code], declined: suggestionDeclined(p),
       actions: {
         favour: function (path) { setFavouriteFolder(p, path); drawHome(); },

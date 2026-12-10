@@ -487,7 +487,11 @@ pub fn with_parents(leaves: Vec<String>, max: usize) -> Vec<String> {
 /// Whether `path` is a folder of the group already: created, of a file, of
 /// an item, or above one of them (visibility does not matter here: a folder
 /// is never created twice).
-async fn exists_tx(conn: &mut sqlx::PgConnection, project_id: Uuid, path: &str) -> AppResult<bool> {
+pub(crate) async fn exists_tx(
+    conn: &mut sqlx::PgConnection,
+    project_id: Uuid,
+    path: &str,
+) -> AppResult<bool> {
     Ok(sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM project_folders pf WHERE pf.project_id = $1
                           AND (pf.path = $2 OR left(pf.path, length($2) + 1) = $2 || '/'))

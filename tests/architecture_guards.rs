@@ -610,6 +610,12 @@ const NOT_GUARDED: &[(&str, &str)] = &[
         "notifications::notify filters the watchers with access::user_sees_project",
     ),
     (
+        "moves::follow_items",
+        "reads only the items of the files the actor just moved – plan_in checked each of them \
+         with access::ensure_visible and revisions::ensure_checkout_possible in the same \
+         transaction; it returns the numbers of those items only",
+    ),
+    (
         "notifications::is_watching",
         "yes/no from the caller's own watch list (keyed by the signed-in user's id): it tells \
          only what the user marked themself",

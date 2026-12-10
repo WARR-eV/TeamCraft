@@ -10,7 +10,8 @@ var NO_CAD_FILE = "This revision has no native CAD file (part, assembly or drawi
 /**
  * The menu of one revision. `input`: `number` (item number), `can` / `why`
  * (revisionAbilities / revisionReasons), `mine` (checked out by me),
- * `cadFile` (the file name *Check out and open* would open, or null).
+ * `cadFile` (the file name *Check out and open* would open, or null),
+ * `canMove` / `whyMove` (*Move to…* for its files, and why not).
  * Returns entries `{ id, text, off, title }`; `null` is a separator.
  */
 export function itemMenuEntries(input) {
@@ -31,6 +32,11 @@ export function itemMenuEntries(input) {
     title: "Copy the item with everything it consists of into your workspace (read-only)" });
   entries.push(null);
   entries.push({ id: "folder", text: "Show in folder", off: false, title: "Open the item's folder in the working folder" });
+  // Move to… (move-dialog.js): the files of the revision; the same rule as
+  // a check-out (in work, not locked by somebody else, a CAD editor of the
+  // group) – no check-out is taken
+  entries.push({ id: "move", text: "Move to…", off: !input.canMove,
+    title: input.canMove ? "Move the files of " + input.number + " to another folder of its group" : (input.whyMove || why.checkout || "These files cannot move") });
   entries.push({ id: "copy", text: "Copy number", off: false, title: "Copy " + input.number + " to the clipboard" });
   entries.push(null);
   entries.push({ id: "whereused", text: "Where used", off: false, title: "The assemblies that use " + input.number });

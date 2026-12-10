@@ -125,6 +125,8 @@ export var ICONS = {
   // an empty folder of this computer: create it in TeamCraft (a folder with a
   // plus) or delete it here (a bin)
   folderAdd: "M3 7h6l2 2h10v10H3z|M12 11.5v5|M9.5 14h5",
+  // Move to… (a folder with an arrow into it)
+  folderMove: "M3 7h6l2 2h10v10H3z|M8.5 14h7|M13 11.5l2.5 2.5-2.5 2.5",
   trash: "M4 7h16|M9 7V4h6v3|M6 7l1 13h10l1-13|M10 11v5|M14 11v5",
   revise: "M4 12a8 8 0 0 1 14-5.3L20 9|M20 4v5h-5|M20 12a8 8 0 0 1-14 5.3L4 15|M4 20v-5h5",
   folder: "M3 7h6l2 2h10v10H3z",
@@ -385,6 +387,27 @@ export function toast(text, kind, action, inputs) {
     el.classList.add("leaving"); // app.css fades it out in 150 ms
     setTimeout(function () { el.remove(); }, 160);
   }, kind === "error" ? 9000 : 4500);
+}
+
+/**
+ * A toast with one action – *Undo* after a move: the button runs `onAction`
+ * once and closes the toast; it goes by itself after `ms` (default 12 s).
+ */
+export function actionToast(text, label, onAction, ms) {
+  var done = false;
+  var el = h("div.toast", { role: "status" }, [h("span", { text: text })]);
+  el.appendChild(h("button.link.small", { type: "button", on: { click: function () {
+    if (done) return;
+    done = true;
+    el.remove();
+    onAction();
+  } } }, label));
+  $("toasts").appendChild(el);
+  setTimeout(function () {
+    done = true;
+    el.classList.add("leaving");
+    setTimeout(function () { el.remove(); }, 160);
+  }, ms || 12000);
 }
 
 /** Calls a Rust command; a 401 sends the user back to the sign-in. */

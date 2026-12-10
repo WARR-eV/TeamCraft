@@ -168,6 +168,10 @@ jobs:
       # the live suggestions under the search field (#583): rows, keys, texts
       - name: Test the search suggestion rules
         run: node scripts/desktop-quick-search.test.mjs
+      # Move to…: the request, the preview texts, the button that only moves
+      # what the preview showed, Undo, the local copies that follow
+      - name: Test the move rules
+        run: node scripts/desktop-move-rules.test.mjs
       # the CAD archive: the red trash button (what it does and says per
       # role), the archived items still on this computer, Delete locally
       - name: Test the CAD archive rules

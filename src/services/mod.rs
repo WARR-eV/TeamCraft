@@ -39,6 +39,7 @@ pub mod manager_gaps;
 pub mod mass_geometry;
 pub mod mass_properties;
 pub mod membership_conditions;
+pub mod moves;
 pub mod notifications;
 pub mod offboarding;
 pub mod ownership;
