@@ -80,6 +80,23 @@
           <button class="danger" type="submit">Mark obsolete</button>
         </form>
         {% endif %}
+        {% if archive and not archive.archived_at and not archive.request and archive.trash_action != "refuse" %}
+        <div class="menu-sep" role="separator"></div>
+        {#- Send to trash: managers archive at once, other CAD editors ask a manager. -#}
+        <form class="stack" method="post" action="/items/{{ item.id }}/trash"
+              data-confirm="{% if archive.trash_action == "archive" %}Move {{ rev.item_number }} to the archive now? It is left out of lists, search and Get until it is restored.{% else %}Ask the managers of the group to move {{ rev.item_number }} to the archive?{% endif %}">
+          <input type="hidden" name="back" value="{{ back }}">
+          <label>Why should {{ rev.item_number }} go? (optional)
+            <input type="text" name="reason" maxlength="2000">
+          </label>
+          {% if archive.trash_action == "archive" and archive.used_in_total %}
+          <label class="check"><input type="checkbox" name="confirm_used" value="1"> Still used by {{ archive.used_in_total }} item{% if archive.used_in_total != 1 %}s{% endif %}{% if archive.used_in %} ({{ archive.used_in|join(", ") }}){% endif %} – archive anyway</label>
+          {% endif %}
+          {% for b in archive.blockers %}<p class="small">{{ b }}</p>{% endfor %}
+          <button class="danger trash-button" type="submit"{% if archive.trash_action == "archive" and archive.blockers %} disabled{% endif %}
+                  title="{% if archive.trash_action == "archive" %}Send to trash: moves {{ rev.item_number }} to the archive at once (you manage the group){% else %}Send to trash: a manager of the group decides whether {{ rev.item_number }} goes to the archive{% endif %}">{{ m.trash() }} Send to trash</button>
+        </form>
+        {% endif %}
         {% if can.delete %}
         <form method="post" action="/items/{{ item.id }}/delete"
               data-confirm="Delete {{ rev.item_number }} permanently? Only possible because it was never released.">
@@ -108,6 +125,43 @@
 </a>
 {%- endif %}
 </div>
+
+{#- The CAD archive: archived, or a trash request waiting for a manager. -#}
+{% if archive and archive.archived_at %}
+<div class="notice archived" id="archive-state" role="note">
+  <p><span class="badge badge-archived">archived</span> <strong>{{ rev.item_number }} is in the archive</strong> since {{ m.time(archive.archived_at) }}{% if archive.archived_by_name %} ({{ archive.archived_by_name }}){% endif %}{% if archive.reason %}: {{ archive.reason }}{% endif %}.
+    It is left out of lists, the search and <em>Get</em>, and nothing of it can be changed until it is restored.</p>
+  {% if archive.can_decide %}
+  <form class="archive-decision" method="post" action="/items/{{ item.id }}/restore">
+    <input type="hidden" name="back" value="{{ back }}">
+    <button class="small" type="submit" title="Take {{ rev.item_number }} out of the archive: it is listed and copied by Get again">Restore from the archive</button>
+  </form>
+  {% endif %}
+</div>
+{% elif archive and archive.request %}
+{% set req = archive.request %}
+<div class="notice state-danger" id="archive-state" role="note">
+  <p>{{ m.trash() }} <strong>Trash request:</strong> {{ req.requested_by_name }}{% if not req.requester_active %} <span class="muted">(deactivated)</span>{% endif %} asked {{ m.time(req.requested_at) }} to move {{ rev.item_number }} to the archive{% if req.reason %}: “{{ req.reason }}”{% endif %}.
+    {% if archive.can_decide %}You decide as a manager of the group.{% else %}A manager of the project group decides.{% endif %}</p>
+  {% if archive.used_in_total %}<p class="small">Still used by {{ archive.used_in_total }} item{% if archive.used_in_total != 1 %}s{% endif %} that {% if archive.used_in_total != 1 %}are{% else %}is{% endif %} not archived{% if archive.used_in %}: {{ archive.used_in|join(", ") }}{% if archive.used_in|length < archive.used_in_total %} and {{ archive.used_in_total - archive.used_in|length }} more{% endif %}{% endif %}.</p>{% endif %}
+  {% for b in archive.blockers %}<p class="small">{{ b }}</p>{% endfor %}
+  {% if archive.can_decide %}
+  <form class="archive-decision" method="post" action="/items/{{ item.id }}/archive/decide">
+    <input type="hidden" name="back" value="{{ back }}">
+    <input type="text" name="note" maxlength="2000" placeholder="Note to {{ req.requested_by_name }} (optional)" aria-label="Note to {{ req.requested_by_name }}">
+    {% if archive.used_in_total %}<label class="check"><input type="checkbox" name="confirm_used" value="1"> Archive although it is still used</label>{% endif %}
+    <button class="danger small" type="submit" name="decision" value="archive" title="Move {{ rev.item_number }} to the archive: left out of lists, search and Get, read-only"{% if archive.blockers %} disabled{% endif %}>Archive</button>
+    <button class="small" type="submit" name="decision" value="keep" title="Keep {{ rev.item_number }} in the group – {{ req.requested_by_name }} is told">Keep</button>
+  </form>
+  {% endif %}
+  {% if archive.can_withdraw %}
+  <form class="archive-decision" method="post" action="/items/{{ item.id }}/archive/withdraw">
+    <input type="hidden" name="back" value="{{ back }}">
+    <button class="small" type="submit" title="Take your trash request back">Withdraw my request</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
 
 {% if not is_latest %}
 <div class="notice">You are looking at an older revision. <a href="/revisions/{{ latest_id }}">Go to the latest revision.</a></div>

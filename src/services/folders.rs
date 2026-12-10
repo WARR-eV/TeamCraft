@@ -116,7 +116,8 @@ pub async fn level(
         Some(project_id),
         AppError::not_found("Project group not found."),
     )?;
-    let visible = access::item_visible("i", 2);
+    // archived items are not part of the group's daily files
+    let visible = format!("{} AND i.archived_at IS NULL", access::item_visible("i", 2));
     // $3 = the folder; a file is below it when its folder starts with
     // "<folder>/" (every folder is below the top). The comparison is on the
     // prefix itself, not a LIKE pattern: folder names may contain % and _.
@@ -236,7 +237,7 @@ pub async fn level(
 }
 
 /// What a whole-group *Get* copies (#422), counted before it starts: the
-/// visible items of the group and the files of their latest revision and of
+/// visible, not archived items of the group and the files of their latest revision and of
 /// their latest released revision (the two rules of the desktop's *Get
 /// project groups*). Files already up to date on a computer are skipped
 /// there, so these are the most a *Get* downloads.
@@ -262,7 +263,8 @@ pub async fn group_size(pool: &PgPool, actor: &Actor, project_id: Uuid) -> AppRe
         Some(project_id),
         AppError::not_found("Project group not found."),
     )?;
-    let visible = access::item_visible("i", 2);
+    // archived items are not part of the group's daily files
+    let visible = format!("{} AND i.archived_at IS NULL", access::item_visible("i", 2));
     Ok(sqlx::query_as::<_, GroupSize>(&format!(
         "WITH g AS (
              SELECT (SELECT r.id FROM revisions r WHERE r.item_id = i.id
@@ -319,7 +321,8 @@ pub async fn project_files(
         Some(project_id),
         AppError::not_found("Project group not found."),
     )?;
-    let visible = access::item_visible("i", 2);
+    // archived items are not part of the group's daily files
+    let visible = format!("{} AND i.archived_at IS NULL", access::item_visible("i", 2));
     Ok(sqlx::query_as::<_, ProjectFile>(&format!(
         "SELECT f.filename, f.folder, i.number AS item_number, lr.code, lr.state
          FROM items i {LATEST}

@@ -103,6 +103,11 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
   are stored once (SHA-256).
 - **160+ file formats** – native CAD, BIM and DCC files plus STEP, IGES, JT,
   IFC, glTF, USD, E57, LAS and more are recognised.
+- **CAD archive** – *Send to trash* moves old parts out of lists, search and
+  *Get* without deleting them; CAD editors send a trash request that a
+  manager of the group decides in the worklist, and managers restore. The
+  desktop app offers to delete the local copies of archived items, never a
+  changed file.
 
 <table>
   <tr>

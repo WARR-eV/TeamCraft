@@ -972,6 +972,18 @@ needs an issue with a reason first (see *Direction*).
 
 ## Done
 
+- [x] **CAD archive with trash requests:** *Send to trash* (red bin icon: desktop toolbar *Lifecycle*, web *More*)
+  archives an item at once for managers of its group and administrators; other CAD editors of the group send a
+  trash request that the managers decide in their worklist (red rows with the requester, *Archive* / *Keep*), the
+  requester withdraws; *Restore* takes an item back. Archived items keep everything but leave lists, search,
+  suggestions, file browser, group size and a group *Get*, and are read-only (409). Blockers: check-outs and open
+  change orders; used items only with `confirm_used`. The desktop worklist lists archived items still in the
+  working folder and deletes their unchanged files (changed files only moved to `.teamcraft/recovered`, after a
+  fresh server check). `services/archive.rs`, migration `0080`, `desktop/src/archived.rs`, `desktop/ui/js/archive.js`;
+  tests: `tests/archive.rs`, `scripts/desktop-archive-rules.test.mjs`, the module tests of `archived.rs`. Left:
+  webhook events for archive steps, an own notification kind (now `item_update`), MCP tools to read the archive
+  state, an archive view in the desktop app (now the web item list's *Only archived items*), archiving several
+  items at once.
 - [x] **New items from files on this computer (#359):** *New* takes group and folder from where a file is in the
   working folder (every file keeps its folder, files from elsewhere are copied into the item's folder), refuses
   duplicates before anything is created (tracked or added files, the same place – `POST /projects/{code}/file-check`

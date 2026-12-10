@@ -9,6 +9,7 @@
 
 mod account;
 mod admin;
+mod archive;
 // the audit log export is shared with the REST API
 pub(crate) use admin::{audit_download, audit_filter};
 mod as_built;
@@ -128,6 +129,12 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/items/{id}/master", post(items::update_master))
         .route("/items/{id}/owner", post(items::set_owner))
         .route("/items/{id}/delete", post(items::delete))
+        // the CAD archive: Send to trash, decide, withdraw, restore
+        .route("/items/{id}/trash", post(archive::trash))
+        .route("/items/{id}/archive/decide", post(archive::decide))
+        .route("/items/{id}/archive/withdraw", post(archive::withdraw))
+        .route("/items/{id}/restore", post(archive::restore))
+        .route("/archive", get(archive::page))
         // alternates, supersession, multi-level where-used, replace in assemblies
         .route("/items/{id}/where-used", get(interchange::where_used))
         .route("/items/{id}/replace", post(interchange::replace))

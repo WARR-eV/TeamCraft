@@ -64,7 +64,7 @@ pub async fn folders(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Folder>> {
              GROUP BY i.project_id
          )
          SELECT p.id, p.code, p.name,
-                (SELECT COUNT(*) FROM items i WHERE i.project_id = p.id) AS items,
+                (SELECT COUNT(*) FROM items i WHERE i.project_id = p.id AND i.archived_at IS NULL) AS items,
                 COALESCE(l.locked, 0) AS locked
          FROM projects p LEFT JOIN locked l ON l.project_id = p.id
          WHERE p.active AND {} ORDER BY p.code",
@@ -129,15 +129,15 @@ pub async fn list(
                                 ORDER BY r.seq DESC LIMIT 1) r ON true";
     let (sql, id) = match listing {
         Listing::Project(id) => (
-            format!("{SELECT} {latest} LEFT JOIN users u ON u.id = r.checked_out_by WHERE i.project_id = $1"),
+            format!("{SELECT} {latest} LEFT JOIN users u ON u.id = r.checked_out_by WHERE i.project_id = $1 AND i.archived_at IS NULL"),
             Some(id),
         ),
         Listing::Unassigned => (
-            format!("{SELECT} {latest} LEFT JOIN users u ON u.id = r.checked_out_by WHERE i.project_id IS NULL AND $1::uuid IS NULL"),
+            format!("{SELECT} {latest} LEFT JOIN users u ON u.id = r.checked_out_by WHERE i.project_id IS NULL AND $1::uuid IS NULL AND i.archived_at IS NULL"),
             None,
         ),
         Listing::Search(_) => (
-            format!("{SELECT} {latest} LEFT JOIN users u ON u.id = r.checked_out_by WHERE $1::uuid IS NULL"),
+            format!("{SELECT} {latest} LEFT JOIN users u ON u.id = r.checked_out_by WHERE $1::uuid IS NULL AND i.archived_at IS NULL"),
             None,
         ),
         Listing::CheckedOutBy(user) => (

@@ -114,6 +114,8 @@ src/services/      business logic – the only code that writes to the database
                     attributes.rs: custom attribute definitions (admins), values per revision in revisions.attributes;
                     mass_properties.rs: material library, mass settings of revisions/files, mass/CG/inertia roll-up;
                     usage.rs: usage statistics – desktop reports, admin overview, sharing with the developers (#383);
+                    archive.rs: the CAD archive – Send to trash, trash requests (decide, withdraw), restore, the desktop lookup;
+                    archived items are left out of lists by domain::ArchivedFilter and read-only via revisions::ensure_not_archived;
                     offboarding (#173): offboarding.rs = holdings report per user + idle SSO users, checkouts.rs =
                     check in all / release_held, deactivation.rs = *Offboard and deactivate* (hand-over, token
                     revocation, releases), ownership.rs = item owner + hand_over, manager_gaps.rs = groups without an
@@ -226,6 +228,8 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    crash.js = crash reports; desktop/src/workspace.rs + layout.rs = working folder, park, local changes;
                    new-files.js + desktop/src/newfiles.rs = new items from local files, worklist *New on this computer* (#359);
                    local-changes.js + desktop/src/localchanges.rs = worklist *Local changes* over the whole working folder (#416);
+                   archive.js + archive-rules.js + desktop/src/archived.rs = the CAD archive: trash button, worklist sections
+                   *Trash requests to decide*, *My trash requests*, *Archived, still on this computer* (Delete locally);
                    drop.js + drop-rules.js = files dropped from the file manager → *New* / *Add files…* (#418, dragDropEnabled);
                    desktop/src/localserver.rs = *Try TeamCraft on this computer* (starts the bundled teamcraft-server local);
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);

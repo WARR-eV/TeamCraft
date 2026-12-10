@@ -168,6 +168,10 @@ jobs:
       # the live suggestions under the search field (#583): rows, keys, texts
       - name: Test the search suggestion rules
         run: node scripts/desktop-quick-search.test.mjs
+      # the CAD archive: the red trash button (what it does and says per
+      # role), the archived items still on this computer, Delete locally
+      - name: Test the CAD archive rules
+        run: node scripts/desktop-archive-rules.test.mjs
       # the mesh check of the shared 3D viewer: empty, cut-off or invalid
       # models end in a message, not in an empty canvas (#290)
       - name: Test the 3D viewer's mesh check

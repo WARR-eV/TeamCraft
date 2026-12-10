@@ -39,7 +39,8 @@ export function validRecent(e) {
  * The worklist as one line of counts for Home: [{text, n}] in the order of
  * the Worklist navigator's sections that need something from this person
  * (own check-outs first, the CAD loop; then reviews, dependents, assigned
- * requests). Empty sections are left out; an empty list means nothing waits.
+ * requests, trash requests to decide – the CAD archive). Empty sections are
+ * left out; an empty list means nothing waits.
  */
 export function worklistSummary(wl) {
   if (!wl) return [];
@@ -48,7 +49,8 @@ export function worklistSummary(wl) {
     { n: count(wl.checkouts), one: "check-out", many: "check-outs" },
     { n: count(wl.reviews), one: "review waiting", many: "reviews waiting" },
     { n: count(wl.impact_groups), one: "dependent to check", many: "dependents to check" },
-    { n: count(wl.requests_assigned), one: "request assigned to you", many: "requests assigned to you" }
+    { n: count(wl.requests_assigned), one: "request assigned to you", many: "requests assigned to you" },
+    { n: count(wl.archive_requests_to_decide), one: "trash request to decide", many: "trash requests to decide" }
   ];
   return parts.filter(function (p) { return p.n > 0; }).map(function (p) {
     return { n: p.n, text: p.n + " " + (p.n === 1 ? p.one : p.many) };

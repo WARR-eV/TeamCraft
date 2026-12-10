@@ -13,6 +13,51 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Mixed versions
+
+- **This server, an older desktop app:** archived items are left out of its
+  lists, its search and a *Get* of a whole group, because the server's item
+  list leaves them out by default. A check-out of an archived item is refused
+  with the reason. The old app has no trash button and no archive sections in
+  its worklist; its users send items to the trash in the web UI.
+- **New desktop app, an older server:** no trash button and no archive
+  sections (the server has no archive routes); everything else works as
+  before.
+
+### Added
+
+- **CAD archive with trash requests.** Old parts and abandoned variants
+  leave the daily work without being deleted:
+  - The red **trash** button (*Send to trash*: desktop toolbar, *Lifecycle*
+    group after *Revise*; web *More* menu of a revision) archives an item at
+    once for the managers of its project group and administrators. Other CAD
+    editors of the group send a **trash request** instead; the tooltip says
+    which, or why it is greyed out.
+  - Trash requests wait in the worklist of the group's managers (without
+    one: of the administrators), who are notified: red rows with **who pressed
+    the button**, when and why, and the icon buttons *Archive* and *Keep*.
+    The requester sees *My trash requests* with *Withdraw* and is told the
+    decision. The web UI has the same on `/archive` and on the revision page.
+  - An archived item keeps its revisions, files and history, but lists, the
+    search, the suggestions, the file browser, the group size and a *Get* of a
+    whole group leave it out (`GET /items?archived=only|include` finds it on
+    purpose), and nothing of it changes until a manager restores it (409).
+  - Not while a revision is checked out or in an open change order; an item
+    that non-archived assemblies still use only with a confirmation that
+    names them.
+  - Desktop worklist **Archived, still on this computer**: archived items
+    whose files are still in the working folder, with *Delete locally*. It
+    deletes only files unchanged since they were copied, asks the server
+    again first, and moves changed files to `.teamcraft/recovered/` only when
+    you tick it – never deletes them.
+  - REST: `GET /items/{number}/archive`, `POST /items/{number}/trash`,
+    `POST /items/{number}/restore`, `GET /archive/requests`,
+    `POST /archive/requests/{id}/decide`, `…/withdraw`,
+    `POST /archive/lookup`; `GET /worklist` gains
+    `archive_requests_to_decide` and `my_archive_requests`. Migration 0080.
+    Audited as `item.archive_request`, `item.archive`, `item.archive_keep`,
+    `item.archive_withdraw` and `item.restore`.
+
 ## [0.2.17] - 2026-12-09
 
 ### Mixed versions
