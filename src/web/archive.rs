@@ -62,7 +62,9 @@ pub async fn trash(
 
 #[derive(Deserialize)]
 pub struct DecideForm {
-    /// `archive` or `keep` (the button pressed).
+    /// `archive` or `keep` (the button pressed); missing or anything else
+    /// decides nothing and says so.
+    #[serde(default)]
     decision: String,
     #[serde(default)]
     note: String,
