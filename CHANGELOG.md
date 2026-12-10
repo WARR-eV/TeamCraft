@@ -66,6 +66,13 @@ see the notices in the README.
   are reliable again; on a Mac, build the app from source
   ([platforms/macos.md](platforms/macos.md)).
 
+### Fixed
+
+- **Release build on Windows on ARM.** The `windows-11-arm` runner image lost
+  `unzip`, so installing the Tauri CLI through `cargo-binstall` failed and
+  would have kept this release from being published. That runner now builds
+  the Tauri CLI with `cargo install` (cached).
+
 ## [0.2.16] - 2026-12-09
 
 ### Mixed versions

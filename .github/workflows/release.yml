@@ -260,9 +260,19 @@ jobs:
       # a prebuilt cargo-tauri (cargo-binstall fallback of install-action);
       # building it from source took 9 minutes on Windows without a cache
       - name: Tauri CLI
+        if: ${{ !(runner.os == 'Windows' && runner.arch == 'ARM64') }}
         uses: taiki-e/install-action@v2
         with:
           tool: tauri-cli@2
+      # Windows on ARM: install-action has no prebuilt cargo-tauri there, and
+      # its cargo-binstall fallback needs `unzip`, which the windows-11-arm
+      # image lacks (since 2026-12-09: "unzip: command not found"). Built from
+      # source instead; rust-cache keeps ~/.cargo/bin, so `cargo install` skips
+      # it while the cached version is current.
+      - name: Tauri CLI (Windows on ARM)
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        shell: bash
+        run: cargo install tauri-cli --version "^2" --locked
       - name: Build the installers
         working-directory: desktop
         shell: bash

@@ -328,7 +328,9 @@ theseus-rs/postgresql-binaries, checksum-checked, for Windows x64, macOS
 Apple silicon and Linux x86_64; each smoke-tested with its bundled server –
 it takes the server binaries of the `server` job, for macOS an unreleased
 `sidecar-macos-aarch64` artifact; the Tauri CLI comes prebuilt through
-`taiki-e/install-action`). The artifacts are kept for 14 days. The workflow
+`taiki-e/install-action` – on Windows on ARM, where it has no prebuilt one and its
+`cargo-binstall` fallback needs the `unzip` the runner lacks, `cargo install`
+builds it, cached in `~/.cargo/bin` by rust-cache, since 0.2.17). The artifacts are kept for 14 days. The workflow
 builds `main` every night (01:07 UTC) when `main` has changed outside the
 documentation since its last successful build – not on every push, where
 each push cancelled the build of the one before. *Run workflow* builds any
