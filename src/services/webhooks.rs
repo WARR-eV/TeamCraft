@@ -1001,6 +1001,7 @@ mod tests {
             project_id: None,
             project_code: Some("ROVER".into()),
             item_folder: String::new(),
+            item_archived_at: None,
             seq: 1,
             code: "A".into(),
             state: "in_review".into(),

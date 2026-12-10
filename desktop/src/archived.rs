@@ -490,9 +490,12 @@ mod tests {
         }
     }
 
-    /// A working folder with `files`: (rel, item, base content, local
-    /// content or None for a missing file, checked out).
-    fn workspace(files: &[(&str, &str, &[u8], Option<&[u8]>, bool)]) -> tempfile::TempDir {
+    /// A tracked file: (rel, item, base content, local content or None for
+    /// a missing file, checked out).
+    type FileSpec<'a> = (&'a str, &'a str, &'a [u8], Option<&'a [u8]>, bool);
+
+    /// A working folder with `files`.
+    fn workspace(files: &[FileSpec<'_>]) -> tempfile::TempDir {
         let ws = tempfile::tempdir().unwrap();
         let mut entries = Vec::new();
         for (rel, item, base, local, checked_out) in files {
