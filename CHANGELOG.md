@@ -13,6 +13,27 @@ see the notices in the README.
 
 ## [Unreleased]
 
+## [0.2.17] - 2026-12-09
+
+### Mixed versions
+
+- **This server, desktop app 0.2.16 or 0.2.15 still installed:** works as
+  before. The old app's search field has no live suggestions, and its Search
+  view shows *Nothing found.* where the new one offers similar items. Its
+  *Add line…* picker gets the new ranking and, with fewer than 10 matches,
+  similar items at the end – without the *Similar* hint.
+- **New desktop app on a 0.2.13–0.2.16 server:** the live suggestions work
+  with the old `GET /items/suggest` – ordered by text rank, no similar items –
+  and the Search view offers no *Did you mean*. Before 0.2.13 the suggestions
+  come from the item search (`GET /items?q=`).
+- **No macOS installer:** 0.2.17 has no `.dmg` or `.app.zip` (see *Changed*).
+  A Mac app is told about 0.2.17; its update window shows the notes and the
+  release page, but no *Update now*.
+- **0.2.16 has no GitHub Release:** its tag and its image
+  (`ghcr.io/warr-ev/teamcraft:0.2.16`) exist, but its release was not
+  published (no macOS runner). Apps of 0.2.15 are offered 0.2.17 directly; the
+  notes of 0.2.16 are below.
+
 ### Added
 
 - **Live suggestions in the search field (#583).** As you type in the search
@@ -39,6 +60,18 @@ see the notices in the README.
   the name that starts with the text, then the rest – no longer by text rank
   alone – and each row says whether it is `similar` and gives
   `thumbnail_sha256`.
+- **The macOS desktop installer is paused.** GitHub had no macOS arm64 runner
+  for the release of 0.2.16, so its GitHub Release was never published.
+  `release.yml` no longer builds the `.dmg` and `.app.zip` until macOS runners
+  are reliable again; on a Mac, build the app from source
+  ([platforms/macos.md](platforms/macos.md)).
+
+### Fixed
+
+- **Release build on Windows on ARM.** The `windows-11-arm` runner image lost
+  `unzip`, so installing the Tauri CLI through `cargo-binstall` failed and
+  would have kept this release from being published. That runner now builds
+  the Tauri CLI with `cargo install` (cached).
 
 ## [0.2.16] - 2026-12-09
 
@@ -2474,7 +2507,8 @@ Changes since the `v0.2.0` tag.
   app keeps the private file and shows a warning. Server addresses with plain
   `http://` to another computer get a warning.
 
-[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.16...HEAD
+[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.17...HEAD
+[0.2.17]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.13...v0.2.14

@@ -20,6 +20,12 @@
 # local-server to the `needs` of publish again (docs/src/dev/release-checklist.md,
 # "How releases are built").
 #
+# PAUSED (2026-12-09, release 0.2.17): the macOS desktop installer (`.dmg` and
+# `.app.zip`, job desktop) – no macOS arm64 runner was available for the
+# release of 0.2.16, whose GitHub Release then failed. To bring it back:
+# uncomment the macos-latest row of the desktop matrix (docs/src/dev/release-checklist.md,
+# "How releases are built").
+#
 # A push to main does not run this workflow. It used to, with a newer push
 # cancelling the running build: on a day with several merges about half of
 # the commits on main carried a red ✗ from cancelled release jobs, which hid
@@ -234,7 +240,9 @@ jobs:
         include:
           - { os: ubuntu-24.04, bundles: "deb,rpm,appimage" }
           - { os: ubuntu-24.04-arm, bundles: "deb,rpm" }
-          - { os: macos-latest, bundles: "app,dmg" }
+          # Paused since 0.2.17 (see the top of this file): no macOS arm64 runner
+          # was available for 0.2.16, which failed its GitHub Release.
+          # - { os: macos-latest, bundles: "app,dmg" }
           - { os: windows-latest, bundles: "msi,nsis", arch: x64 }
           - { os: windows-11-arm, bundles: "msi,nsis", arch: arm64 }
     steps:
@@ -252,9 +260,19 @@ jobs:
       # a prebuilt cargo-tauri (cargo-binstall fallback of install-action);
       # building it from source took 9 minutes on Windows without a cache
       - name: Tauri CLI
+        if: ${{ !(runner.os == 'Windows' && runner.arch == 'ARM64') }}
         uses: taiki-e/install-action@v2
         with:
           tool: tauri-cli@2
+      # Windows on ARM: install-action has no prebuilt cargo-tauri there, and
+      # its cargo-binstall fallback needs `unzip`, which the windows-11-arm
+      # image lacks (since 2026-12-09: "unzip: command not found"). Built from
+      # source instead; rust-cache keeps ~/.cargo/bin, so `cargo install` skips
+      # it while the cached version is current.
+      - name: Tauri CLI (Windows on ARM)
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        shell: bash
+        run: cargo install tauri-cli --version "^2" --locked
       - name: Build the installers
         working-directory: desktop
         shell: bash

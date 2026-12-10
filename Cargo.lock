@@ -3556,7 +3556,7 @@ dependencies = [
 
 [[package]]
 name = "teamcraft"
-version = "0.2.16"
+version = "0.2.17"
 dependencies = [
  "anyhow",
  "argon2",

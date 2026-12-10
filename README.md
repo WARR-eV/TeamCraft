@@ -488,10 +488,14 @@ versions are pre-releases (see the warning at the top). Which one you need:
 > app, server and database in one installer) is paused for the next releases
 > (since 2026-11-22, to make releases faster). What it does is described under
 > *More about the downloads* below.
+>
+> The macOS installer (`.dmg`, `.app.zip`) is paused since 0.2.17: GitHub had no
+> macOS runner for the release of 0.2.16. On a Mac, keep an installed app or
+> build it from source ([platforms/macos.md](platforms/macos.md)).
 
 |                                            | Linux x86_64                            | Linux ARM64                | macOS (Apple silicon) | Windows x64                                   | Windows ARM64                                     |
 |--------------------------------------------|-----------------------------------------|----------------------------|-----------------------|-----------------------------------------------|---------------------------------------------------|
-| **Desktop app**                            | `.AppImage`, `.deb`, `.rpm`, `.flatpak` | `.deb`, `.rpm`, `.flatpak` | `.dmg`, `.app.zip`    | `.msi`, `_x64-setup.exe`, `_x64_portable.zip` | `.msi`, `_arm64-setup.exe`, `_arm64_portable.zip` |
+| **Desktop app**                            | `.AppImage`, `.deb`, `.rpm`, `.flatpak` | `.deb`, `.rpm`, `.flatpak` | – (paused, 0.2.17)    | `.msi`, `_x64-setup.exe`, `_x64_portable.zip` | `.msi`, `_arm64-setup.exe`, `_arm64_portable.zip` |
 | **Server** (`teamcraft`)                   | `.tar.gz`                               | `.tar.gz`                  | –                     | – (paused; build from source)                 | –                                                 |
 | **Desktop app with local server** (paused) | –                                       | –                          | –                     | –                                             | –                                                 |
 

@@ -8,6 +8,11 @@ or run the Docker image.
 **Paused for the next releases** (since 2026-11-22): the installer *with local server* is not
 built.
 
+**Paused since 0.2.17:** the macOS desktop installer itself (`.dmg`, `.app.zip`) – GitHub
+had no macOS runner for the release of 0.2.16. Releases from 0.2.17 on have no Mac download; an
+installed app stays as it is (the *Mixed versions* notes of each release in the CHANGELOG say
+what it lacks with a newer server), and the app builds from source as below.
+
 **Just try it** (when the installer is back): `TeamCraft-with-local-server_<version>_aarch64.dmg` from the
 [Releases page](https://github.com/WARR-eV/TeamCraft/releases) (Apple
 silicon) installs *TeamCraft Local*, an app of its own next to the desktop

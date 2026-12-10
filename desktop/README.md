@@ -94,7 +94,7 @@ rules against `shared/test-vectors/`. Nothing is packaged or published.
 The installers of every tagged version (0.x pre-releases) are on the
 [Releases page](https://github.com/WARR-eV/TeamCraft/releases): Linux
 AppImage/`.deb`/`.rpm` and a Flatpak bundle for x86_64 and aarch64, macOS
-`.dmg`, Windows x64 and ARM64 `.msi`/`-setup.exe` plus a portable `.zip` with
+`.dmg` (paused since 0.2.17: no macOS runner was available), Windows x64 and ARM64 `.msi`/`-setup.exe` plus a portable `.zip` with
 `TeamCraft.exe`, which needs the WebView2 runtime of Windows 10/11 – see
 *Download* in the [main README](../README.md#download).
 

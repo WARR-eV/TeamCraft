@@ -1138,7 +1138,8 @@ The texts follow *Settings → Language*.
 
 The installers of every version are on the
 [Releases page](https://github.com/WARR-eV/TeamCraft/releases) (see *Download* in the README for the file of each
-system). From source:
+system). The macOS installer is paused since 0.2.17 (no macOS runner was available for
+0.2.16): on a Mac, build the app from source. From source:
 
 ```sh
 cd desktop
