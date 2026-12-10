@@ -150,7 +150,7 @@ pub struct ArchiveInfo {
     /// order); empty when nothing stands in the way.
     pub blockers: Vec<String>,
     /// Numbers of the non-archived items whose latest revision uses this
-    /// one (the first [`MAX_USERS_NAMED`] the user may see) …
+    /// one (the first `MAX_USERS_NAMED` the user may see) …
     pub used_in: Vec<String>,
     /// … and how many there are in all (also those the user may not see).
     pub used_in_total: i64,

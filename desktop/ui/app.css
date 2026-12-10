@@ -1345,7 +1345,6 @@ button.icon.danger, .notice-icon { color: var(--st-danger-fg); }
 .notice.archived { box-shadow: inset 3px 0 0 var(--text-dim); background: var(--surface); border: 1px solid var(--border); }
 .notice.trash-request p, .notice.archived p { margin: 0 0 6px; }
 .notice.trash-request .row, .notice.archived .row { gap: 6px; }
-.badge-archived { color: var(--text-muted); background: transparent; border: 1px dashed var(--border-strong); }
 
 /* Preview images stored in CAD files (Inventor, Solid Edge, SolidWorks):
    drawings on paper, white in both schemes */

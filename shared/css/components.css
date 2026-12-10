@@ -111,3 +111,8 @@
 @media (forced-colors: active) {
   .viewer-up[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
+
+/* The CAD archive: the "archived" badge of an item in both apps – muted,
+   with a dashed outline. Written as .badge-archived.badge so that it wins
+   over each app's own .badge rule, whichever stylesheet loads last. */
+.badge-archived.badge { color: var(--text-muted); background: transparent; border: 1px dashed var(--border-strong); }
