@@ -122,6 +122,10 @@ export var ICONS = {
   // park: up to the server, the lock stays
   upload: "M12 20V8|M7 13l5-5 5 5|M5 3h14",
   cancel: "M6 6l12 12|M18 6L6 18",
+  // an empty folder of this computer: create it in TeamCraft (a folder with a
+  // plus) or delete it here (a bin)
+  folderAdd: "M3 7h6l2 2h10v10H3z|M12 11.5v5|M9.5 14h5",
+  trash: "M4 7h16|M9 7V4h6v3|M6 7l1 13h10l1-13|M10 11v5|M14 11v5",
   revise: "M4 12a8 8 0 0 1 14-5.3L20 9|M20 4v5h-5|M20 12a8 8 0 0 1-14 5.3L4 15|M4 20v-5h5",
   folder: "M3 7h6l2 2h10v10H3z",
   download: "M12 4v11|M7 10l5 5 5-5|M5 20h14",
@@ -144,9 +148,8 @@ export var ICONS = {
   eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z|M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6",
   request: "M4 4h16v12H9l-5 4z|M12 7v4|M12 13.5v.5",
   agent: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z|M19 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z",
-  // the CAD archive: Send to trash (a bin with a lid) and the archive itself
-  // (a box with a lid and a handle) – never the same picture
-  trash: "M4 7h16|M9 7V4.5h6V7|M6 7l1 13h10l1-13|M10 11v6|M14 11v6",
+  // the CAD archive itself (a box with a lid and a handle); *Send to trash*
+  // and *Delete locally* use the bin `trash` above – never the same picture
   archive: "M3 4h18v4H3z|M5 8v12h14V8|M10 12h4"
 };
 

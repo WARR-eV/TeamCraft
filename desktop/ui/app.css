@@ -577,6 +577,12 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
 .node .meta { margin-left: auto; padding-left: 6px; display: flex; gap: 4px; align-items: center; flex: none; }
 .node.group > .label { color: var(--text-muted); }
 .node .count { color: var(--text-dim); font-size: 12px; }
+/* small icon buttons inside a tree row (rowIcon: an empty folder of New on
+   this computer – create, delete, ignore): as high as the row, never wrapping */
+.node .meta.folder-actions { gap: 2px; }
+.node .meta.folder-actions > .small { margin-right: 2px; }
+.node button.icon.row-icon { width: 22px; height: 22px; min-height: 0; flex: none; }
+.node button.icon.row-icon svg { width: 14px; height: 14px; }
 /* "New item here" on a folder row of the Files view: shown on hover and focus. */
 .node .meta button.icon.folder-new { width: 20px; height: 20px; }
 .node .meta button.icon.folder-new svg { width: 12px; height: 12px; }
@@ -1326,8 +1332,8 @@ button.local-discard:hover, button.local-discard:focus-visible {
 }
 .trash-sub .trash-who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trash-sub .row { margin-left: auto; flex: none; flex-wrap: nowrap; gap: 2px; align-items: center; }
-.trash-sub button.icon { width: 22px; height: 22px; min-height: 0; }
-.trash-sub button.icon svg, .trash-mark svg, .notice-icon svg { width: 14px; height: 14px; }
+/* the icon buttons are the worklist's .row-icon (22 px, as high as the row) */
+.trash-mark svg, .notice-icon svg { width: 14px; height: 14px; }
 .trash-mark, .notice-icon { display: inline-flex; vertical-align: -2px; color: var(--text-muted); }
 .trash-mark svg, .notice-icon svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .node.trash-request { box-shadow: inset 2px 0 0 var(--st-danger-fg); }

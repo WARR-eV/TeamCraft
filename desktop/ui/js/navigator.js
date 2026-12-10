@@ -846,9 +846,11 @@ function newFilesSection(nav) {
   var createBtn = h("button.small", { type: "button", title: "Create one item for each ticked file, in its folder",
     on: { click: function () { createSuggested(chosen()); } } }, "Create items…");
   createBtn.disabled = !chosen().length;
-  var head = h("div.row", { id: "worklist-new-files" }, [sectionTitle("New on this computer", list.length), list.length ? createBtn : null]);
+  // the count is the rail's: suggestions, supplier downloads and empty folders
+  var count = list.length + (nf.plan.additions || []).length + (nf.folders || []).length;
+  var head = h("div.row", { id: "worklist-new-files" }, [sectionTitle("New on this computer", count), list.length ? createBtn : null]);
   nav.appendChild(head);
-  if (!list.length && !(nf.folders || []).length) {
+  if (!count) {
     // Get… starts with the active group (#423)
     var active = activeProject();
     nav.appendChild(emptyHint(noNewFilesHint(), { project: active ? active.code : null }));
@@ -885,14 +887,17 @@ function newFilesSection(nav) {
       return h("li", null, h("div.node.new-file", { title: t.title }, [
         h("span.twisty"), h("span.ico", null, svgIcon(ICONS.folder)),
         h("span.label", null, [h("span.fname", { text: t.name }), h("span.dim", { text: " " + t.where })]),
-        h("span.meta.small.dim", { text: ageText(f.modified_ms) }),
-        h("span.row", null, [
-          h("button.small", { type: "button", title: "Create " + f.folder + " in " + f.project + " – everyone in the group sees it, also while it is empty",
-            on: { click: function (ev) { ev.stopPropagation(); createFolderOnServer(f); } } }, "Create in TeamCraft"),
-          h("button.small.ghost", { type: "button", title: "Delete this empty folder from your working folder",
-            on: { click: function (ev) { ev.stopPropagation(); deleteLocalFolder(f); } } }, "Delete"),
-          h("button.icon.small", { type: "button", title: "Ignore " + f.folder + " – not suggested again", "aria-label": "Ignore " + f.folder,
-            on: { click: function (ev) { ev.stopPropagation(); ignoreFiles([f]); } } }, "×")
+        // the age and three icon buttons at the row's right edge, on one line:
+        // text buttons wrapped inside the fixed row height and covered the
+        // rows below in the narrow navigator
+        h("span.meta.folder-actions", null, [
+          h("span.small.dim", { text: ageText(f.modified_ms) }),
+          rowIcon(ICONS.folderAdd, "Create in TeamCraft – everyone in " + f.project + " sees " + f.folder + ", also while it is empty",
+            "Create " + f.folder + " in TeamCraft", function () { createFolderOnServer(f); }),
+          rowIcon(ICONS.trash, "Delete – removes the empty folder " + f.folder + " from your working folder",
+            "Delete " + f.folder, function () { deleteLocalFolder(f); }),
+          rowIcon(ICONS.cancel, "Ignore " + f.folder + " – not suggested again", "Ignore " + f.folder,
+            function () { ignoreFiles([f]); })
         ])
       ]));
     })));
@@ -1000,6 +1005,12 @@ function createFolderOnServer(f) {
     rescanNewFiles();
     refreshWorklistCount();
   }, function (err) { toast("Could not create the folder " + f.folder + ": " + errorText(err), "error"); });
+}
+
+/** A small icon button of a worklist row; its click does not open the row. */
+export function rowIcon(path, title, label, act) {
+  return h("button.icon.row-icon", { type: "button", title: title, "aria-label": label,
+    on: { click: function (ev) { ev.stopPropagation(); act(); } } }, svgIcon(path));
 }
 
 /** *Delete*: removes the empty folder from the working folder (only while it

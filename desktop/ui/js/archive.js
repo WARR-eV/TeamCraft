@@ -11,7 +11,7 @@ import { fmtDate } from "/static/shared/js/format.js";
 import { refreshWorklistCount, rescanLocalChanges, showWorklistCount } from "./shell.js";
 import { activeTab, renderActive } from "./tabs.js";
 import { openRevision } from "./revision.js";
-import { drawWorklist, sectionTitle } from "./navigator.js";
+import { drawWorklist, rowIcon, sectionTitle } from "./navigator.js";
 import { archiveCounts, decidesRequests, decision, deletePlan, latestCode, localSummary, requesterName, suggestDelete, trashButton, usedText } from "./archive-rules.js";
 
 /** The archive state of an item for the signed-in user (`GET
@@ -20,14 +20,16 @@ export function fetchArchive(number) {
   return api("GET", "/items/" + enc(number) + "/archive").catch(function () { return null; });
 }
 
-/** An icon-only button for tight places (worklist rows): the icon, the
- *  tooltip saying what it does, the same words as its accessible name. */
+/** An icon-only button for tight places (worklist rows): the worklist's
+ *  `rowIcon` – the icon, the tooltip saying what it does, a short accessible
+ *  name – red for a step that removes something, greyed out when it cannot
+ *  be done now (the tooltip then says why). */
 function archiveIconButton(icon, name, title, onClick, opts) {
   opts = opts || {};
-  return h("button.icon.small" + (opts.danger ? ".danger" : ""), {
-    type: "button", title: title, "aria-label": name, disabled: !!opts.disabled,
-    on: { click: function (ev) { ev.stopPropagation(); onClick(); } }
-  }, svgIcon(ICONS[icon]));
+  var b = rowIcon(ICONS[icon], title, name, onClick);
+  if (opts.danger) b.classList.add("danger");
+  b.disabled = !!opts.disabled;
+  return b;
 }
 
 /** A small button with icon and text (the notices of a revision tab). */
