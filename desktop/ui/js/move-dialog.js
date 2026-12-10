@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MPL-2.0
+// TeamCraft Desktop – *Move to…*: moves files of a project group to another
+// folder of it (POST /files/move). Nothing moves by accident: the dialog
+// shows the preview of exactly the folder typed (what moves, what stays and
+// why, which assemblies use a file), the button names how many files move
+// and works only for that preview, and the toast afterwards has *Undo*. The
+// copies on this computer follow (workspace_follow_moves). The rules are in
+// move-rules.js.
+// Part of the desktop UI (ES modules, no build step; js/main.js starts it).
+
+import { actionToast, api, call, clear, dialog, enc, errorText, h, toast } from "./core.js";
+import { moveButton, moveCount, moveDoneText, moveFolderClean, moveFolderKnown, moveFolderMatches, moveFollowList, moveFollowText, moveLineText, moveMovable, moveRequest, moveUndo } from "./move-rules.js";
+
+var moveListSeq = 0;
+
+/**
+ * Opens *Move to…* for `files` (`[{file_id, filename, folder}]`) of the
+ * project group `code`. `opts.folder` fills the target in (default: the
+ * folder the files share); `opts.done()` runs after the move and after its
+ * Undo (to draw the list again).
+ */
+export function openMoveDialog(code, files, opts) {
+  opts = opts || {};
+  var listId = "move-folders-" + (++moveListSeq);
+  var shared = files.every(function (f) { return f.folder === files[0].folder; }) ? files[0].folder : "";
+  var input = h("input.mono", {
+    type: "text", list: listId, autocomplete: "off", spellcheck: "false", maxlength: "400",
+    placeholder: "(top of the group)", value: opts.folder !== undefined ? opts.folder : shared
+  });
+  var options = h("datalist", { id: listId });
+  var newNote = h("p.hint.hidden");
+  var preview = h("div.move-preview", { "aria-live": "polite" });
+  var note = h("p.hint");
+  var known = [];
+  var plan = null, previewedFor = null, seq = 0, timer = null, busy = false;
+
+  function suggest() {
+    clear(options);
+    moveFolderMatches(known, input.value, 50).forEach(function (f) { options.appendChild(h("option", { value: f })); });
+    var to = moveFolderClean(input.value);
+    newNote.textContent = to && known.length && !moveFolderKnown(known, to)
+      ? "New folder " + code + "/" + to + " – it appears with the move." : "";
+    newNote.classList.toggle("hidden", !newNote.textContent);
+  }
+  function refresh() {
+    var b = moveButton(plan, input.value, previewedFor);
+    btn.disabled = busy || !b.enabled;
+    btn.textContent = b.label;
+    note.textContent = b.note;
+  }
+  function drawPreview() {
+    clear(preview);
+    preview.appendChild(h("ul.move-lines", null, plan.lines.map(function (l) {
+      var t = moveLineText(l);
+      return h("li.move-line." + t.kind, null, [
+        h("span", { text: t.text }),
+        t.reason ? h("span.small.move-reason", { text: t.reason }) : null,
+        t.usedBy ? h("span.small.dim", { text: t.usedBy }) : null
+      ]);
+    })));
+  }
+  function runPreview() {
+    var to = moveFolderClean(input.value);
+    var mine = ++seq;
+    plan = null;
+    previewedFor = null;
+    refresh();
+    clear(preview);
+    preview.appendChild(h("p.dim", { text: "Checking …" }));
+    api("POST", "/files/move", moveRequest(files, to, true)).then(function (p) {
+      if (mine !== seq) return;
+      plan = p;
+      previewedFor = to;
+      drawPreview();
+      refresh();
+    }, function (err) {
+      if (mine !== seq) return;
+      clear(preview);
+      preview.appendChild(h("p.error-text", { text: errorText(err) }));
+    });
+  }
+  // every change of the folder: the button goes off at once, the preview
+  // of the new folder follows a moment later
+  input.addEventListener("input", function () {
+    suggest();
+    clearTimeout(timer);
+    seq++;
+    plan = null;
+    previewedFor = null;
+    refresh();
+    timer = setTimeout(runPreview, 300);
+  });
+
+  var body = h("div", null, [
+    h("p", { text: (files.length === 1 ? files[0].filename : moveCount(files.length)) + " of " + code +
+      ": only the place in the working folder changes – for everybody in the group, the content stays the same." }),
+    h("label", null, ["Move to folder", h("span.hint", { text: " inside " + code + " – empty = the top of the group" }), input]),
+    options, newNote, preview, note
+  ]);
+  var d = dialog("Move to…", body, [
+    { label: "Cancel", onClick: function (dd) { dd.close(); } },
+    { label: "Move", primary: true, submit: true, onClick: function (dd) {
+      // Enter before the preview of this folder arrived: nothing happens
+      if (busy || !moveButton(plan, input.value, previewedFor).enabled) return;
+      busy = true;
+      refresh();
+      dd.clear();
+      api("POST", "/files/move", moveMovable(plan)).then(function (done) {
+        dd.close();
+        moveFinish(done, opts, false);
+      }, function (err) {
+        busy = false;
+        dd.fail(err);
+        runPreview();
+      });
+    } }
+  ], { wide: true, inputs: [["group", code], ["files", String(files.length)]] });
+  var btn = d.form.querySelector("button.primary");
+  refresh();
+  input.select();
+  api("GET", "/projects/" + enc(code) + "/folders").then(function (r) {
+    known = (r && r.folders) || [];
+    suggest();
+  }, function () { /* no suggestions; typing still works */ });
+  runPreview();
+}
+
+/** After a move (or its Undo): the local copies follow, the list is drawn
+ *  again, a toast says what happened – with *Undo* after a move. */
+function moveFinish(done, opts, undoing) {
+  return call("workspace_follow_moves", { moved: moveFollowList(done) })
+    .catch(function () { return []; })
+    .then(function (outcomes) {
+      var local = moveFollowText(outcomes);
+      if (opts.done) opts.done();
+      if (undoing) {
+        toast("Moved back." + (local ? " " + local : ""));
+        return;
+      }
+      actionToast(moveDoneText(done) + (local ? " " + local : ""), "Undo", function () {
+        api("POST", "/files/move", moveUndo(done)).then(function (back) {
+          moveFinish(back, opts, true);
+        }, function (err) { toast(errorText(err), "error", "Undo the move"); });
+      });
+    });
+}

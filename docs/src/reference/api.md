@@ -358,6 +358,28 @@ multipart field `folder` (one folder for all files of the request) or
 sent without one keep their folder (new files: the item's folder, see below). Folders are
 normalised (`\` → `/`, no leading or trailing `/`) and refused with 400 if
 they contain `..`, a drive letter or names invalid on Windows.
+`POST /files/move` moves **several files without a check-out**:
+`{"files": [{"file": "<id>", "folder": "Design/Brake"}], "dry_run": true}`
+(1–500 files, each listed once; folders normalised as above, 400 otherwise;
+a file the caller may not see is a 404). The answer is the plan, the same
+for the preview (`dry_run`) and the move: `lines` (per file `file_id`,
+`filename`, `item_number`, `code`, `project_code`, `from`, `to`, `status`
+`move` | `unchanged` | `refused`, `reason` of a refusal, `used_by` – up to 10
+current files of the group that reference the file's name, as
+`ASM-000012/B Frame.iam`), `moving`, `refused`, `new_folders` (`CODE/folder`
+the group does not have yet), `items_following` (items whose folder followed
+their files) and `applied`. A file is refused when its revision is not the
+latest of its item, is not in work, is checked out by somebody else or the
+caller is no CAD editor of its group, or when another current file of the
+group already has that folder and name (case-insensitive; also another file
+of the same request). Without `dry_run` the move is **all or nothing**: one
+refused line answers 409 and nothing moves – send the lines the preview
+showed as `move`. Each moved file is recorded as `file.folder` in its
+revision's history; *Undo* is the same call with the `from` folders. An
+item whose latest revision has all its files in one folder afterwards, and
+whose own folder was a folder one of them left, gets that folder too
+(`item.update`).
+
 `PATCH /files/{id}` with `{"folder": "chassis/brackets"}` moves a file while
 you hold the check-out (no new version; recorded in the history);
 `{"retention": "latest"}` (or `"all"`) lets the housekeeping remove superseded

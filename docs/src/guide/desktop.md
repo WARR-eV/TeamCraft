@@ -664,7 +664,8 @@ group is kept on this computer.
   The number next to the order is the rows of the whole group. A click on a
   file opens its item. The **+** on a folder row (shown when the pointer is on
   it) is **New item here**: the *New* dialog opens with the group and that
-  folder filled in;
+  folder filled in. The folder with an arrow on a file row is
+  **Move to…** (see below);
 * *All items*: every item in one list, the name first (the first 500 by
   number);
 * *Structure*: the assemblies with their parts.
@@ -677,6 +678,43 @@ part before the drawing, as at the top of the revision page). The server
 names the picture in the list, and the app fetches it only when the row
 scrolls into view, once per file content; rows without a picture keep the
 type icon.
+
+**Move files to another folder.** Point at a file in *Files* and click the
+folder with an arrow (*Move to…*). To move several files at once,
+`Ctrl+click` (`Cmd+click` on a Mac) picks them – picked rows are marked, a
+bar above the list counts them and has *Move to…* and *Clear*. You need no
+check-out: a file can move when you are a CAD editor of its group, its
+revision is in work and nobody else has it checked out.
+
+The dialog starts with the folder the files are in. Type the new folder
+(`Design/Brake`, empty = the top of the group) – the group's folders are
+suggested as you type, and a folder that does not exist yet is named
+(*New folder … – it appears with the move*). Below, the **preview** of
+exactly that folder lists every file: *from → to*, files that are there
+already, and in red the files that **cannot move** and why – released or in
+review, checked out by somebody else, not your group, another file of that
+name already in that folder (two files of one name in one folder would
+overwrite each other in the working folders). A file that assemblies or
+drawings use names them: CAD programs find a part by its name and place, so
+open them once after the move and save if the program asks for the new
+place.
+
+Nothing moves by accident: the button says how many files move
+(*Move 2 files*) and only works for the preview on screen – while you type,
+it is off until the preview of the new folder has arrived. Files that cannot
+move stay where they are. Afterwards a message says what moved, with
+**Undo** for a few seconds. The move is the same for everybody in the group
+(it is recorded in each revision's history); an item whose files all moved
+gets the new folder too, so its next new files go there.
+
+**Your copies follow.** The files in your working folder move with it at
+once – renamed, the content (also your unsaved changes in a checked-out
+file) stays. A copy stays at its old place when it is open in a CAD program
+(close it there; *Get latest* then puts the server's version at the new
+place) or when something is at the new place already – nothing is
+overwritten. Emptied old folders are removed. On **other computers** the
+copy does not follow yet: there the file shows as *missing* at its new place
+in *Local changes* until *Get latest*, and the old copy stays.
 
 **Favourite folder.** When your work is several folders down, make that
 folder the group's favourite: point at the folder in *Files* and click its

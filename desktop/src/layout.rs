@@ -325,6 +325,10 @@ pub struct Entry {
     pub modified_ms: u64,
 }
 
+/// The lock of the process around every read-modify-write of `state.json`
+/// ([`State::store`], [`State::update`]).
+static STATE_LOCK: Mutex<()> = Mutex::new(());
+
 /// `<workspace>/.teamcraft/state.json`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
@@ -392,12 +396,22 @@ impl State {
     /// entries – a lost entry would turn a file into a clash with "a local
     /// file that did not come from TeamCraft" that no Get repairs.
     pub fn store<I: IntoIterator<Item = Entry>>(root: &Path, entries: I) -> std::io::Result<()> {
-        static LOCK: Mutex<()> = Mutex::new(());
-        let _guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        State::update(root, |state| {
+            for entry in entries {
+                state.insert(entry);
+            }
+        })
+    }
+
+    /// Reads the state on disk under the same lock as [`State::store`],
+    /// lets `change` edit it and writes it back – for changes that also
+    /// remove entries (a file moved to another folder, `follow.rs`).
+    pub fn update(root: &Path, change: impl FnOnce(&mut State)) -> std::io::Result<()> {
+        let _guard = STATE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut state = State::load(root);
-        for entry in entries {
-            state.insert(entry);
-        }
+        change(&mut state);
         state.save(root)
     }
 

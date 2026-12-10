@@ -13,6 +13,26 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Added
+
+- **Move files to another folder** without a check-out. In the desktop
+  *Files* view every file row has a *Move to…* icon (shown when the pointer
+  is on the row); `Ctrl/Cmd+click` picks several files and a bar above the
+  list offers *Move to…* for all of them. The dialog suggests the group's
+  folders as you type and shows the preview of exactly that folder: per
+  file from → to, the files that cannot move and why (released, checked out
+  by somebody else, no CAD editor of the group, another file of that name
+  already there), and the assemblies that use a file. Its button names how
+  many files move and works only for the preview shown – nothing moves by
+  accident; the toast afterwards has *Undo*. Your copies in the working
+  folder follow at once (renamed, never overwritten; a file open in a CAD
+  program stays and says so), and an item whose files all moved gets the
+  new folder too. Server: `POST /api/v1/files/move` (`{files: [{file,
+  folder}], dry_run}`, all or nothing, `services::moves`). On the other
+  computers of the group the copy does not follow yet: there the file shows
+  as missing at its new place until *Get latest*, and the old copy stays
+  (`docs/OPEN_WORK.md`).
+
 ### Fixed
 
 - Desktop worklist, *New on this computer*: the rows of **new empty

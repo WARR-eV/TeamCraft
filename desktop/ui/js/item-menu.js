@@ -13,6 +13,8 @@ import { checkinDialog, doCheckout, getStructureDialog, openWorkspaceFolder } fr
 import { requestChangeDialog } from "./requests.js";
 import { groupDefault, mainCadFile } from "./cad-open.js";
 import { itemMenuEntries } from "./item-menu-rules.js";
+import { openMoveDialog } from "./move-dialog.js";
+import { drawHome } from "./navigator.js";
 
 var menuState = null;
 var pending = 0;
@@ -38,7 +40,9 @@ function openItemMenu(number, code, x, y, anchor) {
     var cad = mainCadFile(d.files, groupDefault(d.rev).family);
     var entries = itemMenuEntries({
       number: number, can: revisionAbilities(d), why: revisionReasons(d),
-      mine: d.rev.checked_out_by === state.me.id, cadFile: cad ? cad.filename : null
+      mine: d.rev.checked_out_by === state.me.id, cadFile: cad ? cad.filename : null,
+      canMove: movableFiles(d).length > 0 && (d.rev.checked_out_by === state.me.id || !!revisionAbilities(d).checkout),
+      whyMove: !movableFiles(d).length ? "This revision has no files" : revisionReasons(d).checkout
     });
     showMenu(number + "/" + code, entries, x, y, anchor, function (id) { runEntry(id, d, cad); });
   }, function (err) {
@@ -65,6 +69,7 @@ function runEntry(id, d, cad) {
   else if (id === "checkin") checkinDialog(revisionTab(d));
   else if (id === "get") getStructureDialog(d.rev);
   else if (id === "folder") openWorkspaceFolder({ data: d });
+  else if (id === "move") openMoveDialog(d.rev.project_code, movableFiles(d), { done: function () { drawHome(); } });
   else if (id === "copy") {
     var copy = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(number) : Promise.reject(new Error("The clipboard is not available."));
     copy.then(function () { toast("Copied " + number); }, function (e) { toast(errorText(e), "error"); });
@@ -126,4 +131,9 @@ function showMenu(label, entries, x, y, anchor, onRun) {
   // the arrow keys, so their reason (tooltip) can be read
   var first = buttons.filter(function (b) { return b.getAttribute("aria-disabled") !== "true"; })[0] || buttons[0];
   if (first) first.focus();
+}
+
+/** The files of a revision for *Move to…* (`{file_id, filename, folder}`). */
+function movableFiles(d) {
+  return (d.files || []).map(function (f) { return { file_id: f.id, filename: f.filename, folder: f.folder || "" }; });
 }

@@ -1144,7 +1144,7 @@ fn validate_comment(comment: &str) -> AppResult<String> {
 
 /// Stores a new folder for a file inside the caller's transaction (the
 /// revision is locked and checked as editable) and records it.
-async fn move_to_folder(
+pub(crate) async fn move_to_folder(
     conn: &mut PgConnection,
     actor: &Actor,
     rev: &Revision,

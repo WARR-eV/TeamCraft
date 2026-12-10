@@ -5,6 +5,7 @@
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
 import { ICONS, api, badge, clear, enc, errorNotice, errorText, h, lockIcon, state, svgIcon, toast } from "./core.js";
+import { openMoveDialog } from "./move-dialog.js";
 import { label } from "/static/shared/js/format.js";
 import { emptyHint, typeIcon } from "./navigator.js";
 import { emptyGroupHint } from "./empty-rules.js";
@@ -58,6 +59,10 @@ function fetchLevel(p, path, offset) {
  */
 export function renderFiles(p, ul, opts) {
   var root = opts.favourite && !opts.atTop ? opts.favourite : "";
+  // the files picked for *Move to…* belong to one group
+  if (picked.code !== p.code) picked = { code: p.code, files: {} };
+  opts.topList = ul;
+  drawPickBar(p, opts);
   clear(ul);
   ul.appendChild(h("li.loading", { text: "Loading" }));
   // the banner is up before the list: a folder that cannot be listed can
@@ -168,10 +173,10 @@ function drawLevel(p, path, ul, level, opts, emptyText) {
     folders.forEach(function (f) { ul.appendChild(folderNode(p, f, opts)); });
     var files = entries.filter(function (e) { return e.filename; });
     var loose = entries.filter(function (e) { return !e.filename; });
-    files.forEach(function (e) { ul.appendChild(entryNode(p, path, e)); });
+    files.forEach(function (e) { ul.appendChild(entryNode(p, path, e, opts)); });
     if (loose.length) {
       ul.appendChild(h("li.tree-sep", { text: "Items without files" }));
-      loose.forEach(function (e) { ul.appendChild(entryNode(p, path, e)); });
+      loose.forEach(function (e) { ul.appendChild(entryNode(p, path, e, opts)); });
     }
     var rest = remaining(total, loaded.length);
     if (rest) {
@@ -230,21 +235,94 @@ function folderNode(p, f, opts) {
 /** A file (or an item without files) of the folder `path`: the name first,
  *  the revision dimmed after it – like the rows of All items (navigator.js
  *  itemNode). */
-function entryNode(p, path, e) {
+function entryNode(p, path, e, opts) {
   var key = "rev:" + e.item_number + ":" + e.code;
+  var movable = !!e.file_id && canEdit() && p.active && canEditProject(p.id);
+  var file = movable ? { file_id: e.file_id, filename: e.filename, folder: path } : null;
   var meta = [];
   if (e.state) meta.push(badge(e.state));
   if (e.checked_out_by_name) meta.push(lockOwner(e.checked_out_by_name, isMineLock(e, state.me)));
-  var node = row("div.node.file" + checkedOutClass(e) + (state.active === key ? ".selected" : ""), {
-    title: entryTitle(e, label), "data-item": e.item_number, "data-rev": e.code
+  // Move to…: this file, or all picked files when it is one of them
+  if (movable) {
+    meta.push(h("button.icon.row-icon.row-move", {
+      type: "button", title: "Move to… – " + e.filename + " (Ctrl/Cmd+click picks several files)",
+      "aria-label": "Move " + e.filename + " to another folder",
+      on: { click: function (ev) {
+        ev.stopPropagation();
+        moveFiles(p, picked.files[e.file_id] ? pickedFiles() : [file], opts);
+      } }
+    }, svgIcon(ICONS.folderMove)));
+  }
+  var node = row("div.node.file" + checkedOutClass(e) + (state.active === key ? ".selected" : "") +
+    (movable && picked.files[e.file_id] ? ".picked" : ""), {
+    title: entryTitle(e, label), "data-item": e.item_number, "data-rev": e.code, "data-file": e.file_id || ""
   }, [
     h("span.twisty"), thumbIco(typeIcon(entryIconType(e)), e),
     h("span.label", null, [h("span.fname", { text: entryName(e) }), h("span.dim.mono", { text: " " + entryRevision(e) })]),
     h("span.meta", null, meta)
-  ], function () { remember(p, path); openRevision(e.item_number, e.code); });
+  ], function (ev) {
+    // Ctrl/Cmd+click picks the file for Move to… instead of opening it
+    if (movable && ev && (ev.ctrlKey || ev.metaKey)) {
+      if (picked.files[e.file_id]) delete picked.files[e.file_id];
+      else picked.files[e.file_id] = file;
+      node.classList.toggle("picked", !!picked.files[e.file_id]);
+      node.setAttribute("aria-selected", String(!!picked.files[e.file_id]));
+      drawPickBar(p, opts);
+      return;
+    }
+    remember(p, path);
+    openRevision(e.item_number, e.code);
+  });
   // markLock rebuilds the tooltip from it when the lock changes in place
   node._entry = e;
   return h("li", null, node);
+}
+
+/** The files picked for *Move to…* (Ctrl/Cmd+click), of the group `code`:
+ *  file id → `{file_id, filename, folder}`. */
+var picked = { code: "", files: {} };
+
+function pickedFiles() {
+  return Object.keys(picked.files).map(function (k) { return picked.files[k]; });
+}
+
+/** The bar above the list while files are picked: how many, *Move to…*,
+ *  *Clear*. */
+function drawPickBar(p, opts) {
+  var ul = opts.topList;
+  if (!ul || !ul.parentNode) return;
+  var bar = ul.previousElementSibling;
+  if (!bar || !bar.classList.contains("pick-bar")) {
+    bar = h("div.pick-bar", { role: "toolbar", "aria-label": "Picked files" });
+    ul.parentNode.insertBefore(bar, ul);
+  }
+  clear(bar);
+  var list = pickedFiles();
+  bar.classList.toggle("hidden", !list.length);
+  if (!list.length) return;
+  bar.appendChild(h("span.pick-count", { text: countText(list.length, "file", "files") + " picked" }));
+  bar.appendChild(h("button.small", {
+    type: "button", title: "Move the picked files to another folder of " + p.code,
+    on: { click: function () { moveFiles(p, pickedFiles(), opts); } }
+  }, [svgIcon(ICONS.folderMove), "Move to…"]));
+  bar.appendChild(h("button.small.ghost", { type: "button", on: { click: function () {
+    picked.files = {};
+    Array.prototype.forEach.call(document.querySelectorAll("#navigator .node.file.picked"), function (n) {
+      n.classList.remove("picked");
+      n.removeAttribute("aria-selected");
+    });
+    drawPickBar(p, opts);
+  } } }, "Clear"));
+}
+
+/** Opens *Move to…*; after the move (and after Undo) the picks are cleared
+ *  and Home is drawn again. */
+function moveFiles(p, files, opts) {
+  openMoveDialog(p.code, files, { done: function () {
+    picked.files = {};
+    if (opts.reload) opts.reload();
+    else if (opts.topList) renderFiles(p, opts.topList, opts);
+  } });
 }
 
 /** The lock marker of a row, held by `name` (a display name); `mine`: by the user. */

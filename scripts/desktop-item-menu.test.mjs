@@ -26,7 +26,7 @@ const why = { checkout: "Checked out by Mia", checkin: "Check out first" };
 
 test("a free revision in work: check out and open first, then check out", () => {
   const e = itemMenuEntries({ number: "PRT-000001", can: free, why, mine: false, cadFile: "Bracket.ipt" });
-  assert.equal(ids(e), "checkout-open checkout get | folder copy | whereused request browser");
+  assert.equal(ids(e), "checkout-open checkout get | folder move copy | whereused request browser");
   const m = byId(e);
   assert.equal(m["checkout-open"].off, false);
   assert.match(m["checkout-open"].title, /Bracket\.ipt/);
@@ -55,7 +55,7 @@ test("no native CAD file: check out and open is off and says so, plain check out
 
 test("my own check-out: open in CAD and check in instead of the check-out entries", () => {
   const e = itemMenuEntries({ number: "ASM-000002", can: { checkout: false, checkin: true }, why, mine: true, cadFile: "Frame.iam" });
-  assert.equal(ids(e), "open-cad checkin get | folder copy | whereused request browser");
+  assert.equal(ids(e), "open-cad checkin get | folder move copy | whereused request browser");
   const m = byId(e);
   assert.equal(m["open-cad"].off, false);
   assert.match(m["open-cad"].title, /Frame\.iam/);
@@ -70,6 +70,17 @@ test("every entry has a text and a tooltip", () => {
       assert.ok(e.text && e.title, JSON.stringify(e));
     }
   }
+});
+
+test("Move to… follows the check-out rule and says why not", () => {
+  const on = byId(itemMenuEntries({ number: "PRT-000001", can: free, why, mine: false, cadFile: null, canMove: true }));
+  assert.equal(on.move.off, false);
+  assert.match(on.move.title, /Move the files of PRT-000001/);
+  const off = byId(itemMenuEntries({ number: "PRT-000001", can: { checkout: false }, why, mine: false, canMove: false }));
+  assert.equal(off.move.off, true);
+  assert.equal(off.move.title, "Checked out by Mia", "the check-out's reason");
+  const none = byId(itemMenuEntries({ number: "PRT-000001", can: free, why, mine: false, canMove: false, whyMove: "This revision has no files" }));
+  assert.equal(none.move.title, "This revision has no files");
 });
 
 console.log(n + " tests passed");

@@ -253,6 +253,9 @@ backups are described under [Enterprise management](#enterprise-management).
     - ***Files* view** of each project group, with *New item here* on every
       folder; it can start in a favourite folder, e.g. the one with the
       Inventor project file.
+    - ***Move to…*** – files to another folder without a check-out, one or many,
+      after a preview of exactly that folder (what moves, what cannot and
+      why); *Undo* afterwards, and your working folder follows.
     - ***Graph*** of every revision – BOM children, references and where-used,
       coloured by state, with quantities and preview images.
     - **New items from local files** – straight from the files saved in the
