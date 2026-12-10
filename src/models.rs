@@ -110,6 +110,10 @@ pub struct ItemSummary {
     pub classification: String,
     /// Custom attribute values of the latest revision.
     pub attributes: serde_json::Value,
+    /// When the item went to the archive (lists show archived items only on
+    /// request: `ArchivedFilter`).
+    #[sqlx(default)]
+    pub archived_at: Option<DateTime<Utc>>,
     /// Main thumbnail of the latest revision (`services::thumbnails`, #420):
     /// its file and the content hash (image URL `?v=`); filled by `items::search`.
     #[sqlx(skip)]
@@ -138,6 +142,14 @@ pub struct Item {
     /// where the file browser lists the item while it has no file, and the
     /// folder of new files whose upload names none.
     pub folder: String,
+    /// The item is in the archive since (`services::archive`): hidden from
+    /// lists, search and *Get*, read-only until a manager restores it.
+    #[sqlx(default)]
+    pub archived_at: Option<DateTime<Utc>>,
+    #[sqlx(default)]
+    pub archived_by_name: Option<String>,
+    #[sqlx(default)]
+    pub archive_reason: String,
 }
 
 /// Definition of a custom attribute (maintained by administrators).
@@ -169,6 +181,10 @@ pub struct Revision {
     pub project_code: Option<String>,
     /// Folder of the item inside its group (see [`Item::folder`]).
     pub item_folder: String,
+    /// The item is archived (`services::archive`): nothing of it may be
+    /// changed (`revisions::ensure_project_access`).
+    #[sqlx(default)]
+    pub item_archived_at: Option<DateTime<Utc>>,
     pub seq: i32,
     pub code: String,
     pub state: String,

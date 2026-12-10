@@ -9,6 +9,7 @@
 - [Concepts](guide/concepts.md)
 - [Glossary](guide/glossary.md)
 - [Vault, check-out and check-in](guide/vault.md)
+- [CAD archive and trash requests](guide/archive.md)
 - [Files, versions and 3D preview](guide/files.md)
 - [BOM, references and change propagation](guide/structure.md)
 - [Finding similar parts](guide/similar-parts.md)

@@ -5,6 +5,7 @@
 //! The rules are split by area; everything is re-exported here, so callers
 //! keep using `crate::domain::Name`.
 
+mod archive;
 mod as_built;
 mod attributes;
 mod changes;
@@ -21,6 +22,7 @@ mod skins;
 mod tokens;
 mod validation;
 
+pub use archive::*;
 pub use as_built::*;
 pub use attributes::*;
 pub use changes::*;

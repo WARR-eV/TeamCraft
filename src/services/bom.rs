@@ -194,6 +194,20 @@ pub(crate) async fn add_tx(
 ) -> AppResult<Uuid> {
     let tx = conn;
     revisions::ensure_editable(parent, actor)?;
+    // An archived item is not built into anything new. The share lock waits
+    // for an archive under way (and holds one off until this commits, so its
+    // check of the item's users sees the new line).
+    let archived = sqlx::query_scalar::<_, bool>(
+        "SELECT archived_at IS NOT NULL FROM items WHERE id = $1 FOR SHARE",
+    )
+    .bind(child_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if archived {
+        return Err(AppError::Conflict(format!(
+            "{child_number} is archived: restore it first (a manager of its project group can) or use another item."
+        )));
+    }
     if creates_cycle(tx, parent.item_id, child_id).await? {
         return Err(AppError::Conflict(format!(
             "Adding {} to {} would create a circular BOM structure.",

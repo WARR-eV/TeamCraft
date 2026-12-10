@@ -147,7 +147,10 @@ export var ICONS = {
   release: "M5 21V4|M5 4h12l-2.5 4 2.5 4H5",
   eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z|M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6",
   request: "M4 4h16v12H9l-5 4z|M12 7v4|M12 13.5v.5",
-  agent: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z|M19 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"
+  agent: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z|M19 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z",
+  // the CAD archive itself (a box with a lid and a handle); *Send to trash*
+  // and *Delete locally* use the bin `trash` above – never the same picture
+  archive: "M3 4h18v4H3z|M5 8v12h14V8|M10 12h4"
 };
 
 // Keep in sync with RequestReason in src/domain.rs.

@@ -1317,6 +1317,35 @@ button.local-discard:hover, button.local-discard:focus-visible {
   fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
 }
 
+/* The CAD archive (js/archive.js): worklist rows of two lines like Local
+   changes – the item on top, who and when below with the icon buttons
+   (their tooltips say what they do); a trash request to decide is red. */
+.node.trash-row {
+  flex-wrap: wrap; height: auto; min-height: var(--tree-row-h);
+  row-gap: 0; padding-top: 2px; padding-bottom: 2px;
+}
+.node.trash-row > .label { flex: 1 1 0; }
+.node.trash-row > .trash-sub {
+  flex: 1 0 100%; min-width: 0;
+  display: flex; align-items: center; gap: 6px;
+  padding-left: 22px; /* under the label: the icon and its gap */
+}
+.trash-sub .trash-who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trash-sub .row { margin-left: auto; flex: none; flex-wrap: nowrap; gap: 2px; align-items: center; }
+/* the icon buttons are the worklist's .row-icon (22 px, as high as the row) */
+.trash-mark svg, .notice-icon svg { width: 14px; height: 14px; }
+.trash-mark, .notice-icon { display: inline-flex; vertical-align: -2px; color: var(--text-muted); }
+.trash-mark svg, .notice-icon svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.node.trash-request { box-shadow: inset 2px 0 0 var(--st-danger-fg); }
+.node.trash-request > .ico, .node.trash-request > .label .mono { color: var(--st-danger-fg); }
+button.icon.danger, .notice-icon { color: var(--st-danger-fg); }
+.archived-tools { margin: 0 8px 6px; }
+/* the archive notice of a revision tab: a request in red, archived muted */
+.notice.trash-request { box-shadow: inset 3px 0 0 var(--st-danger-fg); background: var(--surface); border: 1px solid var(--border); }
+.notice.archived { box-shadow: inset 3px 0 0 var(--text-dim); background: var(--surface); border: 1px solid var(--border); }
+.notice.trash-request p, .notice.archived p { margin: 0 0 6px; }
+.notice.trash-request .row, .notice.archived .row { gap: 6px; }
+
 /* Preview images stored in CAD files (Inventor, Solid Edge, SolidWorks):
    drawings on paper, white in both schemes */
 .file-cell { display: inline-flex; align-items: center; gap: 8px; }
@@ -1412,6 +1441,7 @@ button.local-discard:hover, button.local-discard:focus-visible {
   table.grid tbody tr.selected > td:first-child, .node.selected { border-left: 3px solid Highlight; }
   .skin-card.selected { outline: 2px solid Highlight; }
   .notice { border-left: 3px solid CanvasText; }
+  .node.trash-request { border-left: 3px solid CanvasText; }
   .home-root.on { border: 1px solid Highlight; border-left-width: 4px; }
 }
 

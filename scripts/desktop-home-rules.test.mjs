@@ -64,6 +64,8 @@ test("the worklist summary: own check-outs first, empty sections left out", () =
   assert.deepEqual(worklistSummary({ checkouts: [], reviews: [] }), []);
   assert.deepEqual(worklistSummary(null), []);
   assert.deepEqual(worklistSummary({ impact_groups: [{}, {}] }).map((p) => p.text), ["2 dependents to check"]);
+  // the CAD archive: trash requests a manager decides (older servers: none)
+  assert.deepEqual(worklistSummary({ archive_requests_to_decide: [{}] }).map((p) => p.text), ["1 trash request to decide"]);
 });
 
 console.log(`${n} tests passed`);

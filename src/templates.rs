@@ -63,6 +63,7 @@ pub const TEMPLATES: &[(&str, &str)] = embed![
     "notifications.html",
     "account.html",
     "assistant.html",
+    "archive.html",
 ];
 
 /// `t(id, name=value, …)` in the templates (#379): the message in the
@@ -355,6 +356,17 @@ mod tests {
             "decided_by_name": "Max Muster", "decided_at": TS, "due_date": "2026-12-01", "created_at": TS,
             "updated_at": TS, "closed_at": null, "item_count": 1
         })
+    }
+
+    /// An open trash request (`services::archive::ArchiveRequest`).
+    fn archive_request() -> Value {
+        json!({ "id": OTHER, "item_id": "44444444-4444-4444-8444-444444444444", "item_number": "PRT-000001",
+                "item_type": "part", "name": "Bracket <b>", "latest_code": "B", "latest_state": "in_work",
+                "project_id": ROCKET, "project_code": "ROCKET", "requested_by": OTHER,
+                "requested_by_name": "Erika <e>", "requester_active": false, "requested_at": TS,
+                "reason": "Replaced <by> PRT-000002", "status": "pending", "decided_by": null,
+                "decided_by_name": null, "decided_at": null, "decision_note": "",
+                "checked_out": null, "used_in": 2 })
     }
 
     fn audit_entry() -> Value {
@@ -1219,8 +1231,50 @@ mod tests {
                     "attribute_rows": [{ "key": "length", "label": "Length", "unit": "mm", "value": "12.5", "active": true },
                                        { "key": "old", "label": "Old <code>", "unit": "", "value": "x", "active": false }],
                     "classifications": [{ "value": "make", "label": "In-house" }, { "value": "purchased", "label": "Purchased" }],
+                    // the CAD archive: archived (released), a trash request a
+                    // manager decides (checked out), Send to trash (in work)
+                    "archive": if state == "released" {
+                        json!({ "archived_at": TS, "archived_by_name": "Erika", "reason": "Old <design>",
+                                "request": null, "trash_action": "archive", "can_decide": true,
+                                "can_withdraw": false, "blockers": [], "used_in": [], "used_in_total": 0 })
+                    } else {
+                        json!({ "archived_at": null, "archived_by_name": null, "reason": "",
+                                "request": if checked_out { archive_request() } else { Value::Null },
+                                "trash_action": if checked_out { "archive" } else { "request" },
+                                "can_decide": checked_out, "can_withdraw": false,
+                                "blockers": if checked_out { json!(["PRT-000001/B is checked out by Erika <e>."]) } else { json!([]) },
+                                "used_in": ["ASM-000001"], "used_in_total": 3 })
+                    },
                 })),
             );
+            if state == "released" {
+                assert!(html.contains("is in the archive") && html.contains("Old &lt;design&gt;"));
+                assert!(html.contains("Restore from the archive"));
+                assert!(!html.contains("Send to trash"), "archived: nothing to send");
+            } else if checked_out {
+                assert!(html.contains("Trash request:") && html.contains("Erika &lt;e&gt;"));
+                assert!(
+                    html.contains("(deactivated)"),
+                    "an offboarded requester is marked"
+                );
+                assert!(
+                    html.contains("ASM-000001 and 2 more"),
+                    "named users and the rest counted"
+                );
+                assert!(
+                    html.contains("checked out by Erika &lt;e&gt;."),
+                    "the blocker is told"
+                );
+                assert!(html.contains("name=\"decision\" value=\"keep\""));
+                assert!(!html.contains("Send to trash"), "a request is open already");
+            } else {
+                assert!(
+                    html.contains("Send to trash")
+                        && html.contains("class=\"danger trash-button\"")
+                );
+                assert!(html.contains("a manager of the group decides"));
+                assert!(!html.contains("Trash request:"));
+            }
             // preferred CAD program: the other program's file in a <details>
             let (open, rest) = html
                 .split_once("<details class=\"other-formats\"")
@@ -2915,6 +2969,42 @@ mod tests {
         assert!(
             html.contains("Type a question first.") && html.contains("What needs my attention")
         );
+
+        // the CAD archive: trash requests to decide and the user's own
+        let mut used = archive_request();
+        used["checked_out"] = json!("B by Erika");
+        let mut mine = archive_request();
+        mine["requester_active"] = json!(true);
+        mine["used_in"] = json!(0);
+        let html = render(
+            &env,
+            "archive.html",
+            with_common(json!({ "to_decide": [archive_request(), used], "mine": [mine] })),
+        );
+        for expected in [
+            "Trash requests to decide",
+            "My open trash requests",
+            "Bracket &lt;b&gt;",
+            "Replaced &lt;by&gt; PRT-000002",
+            "Erika &lt;e&gt;",
+            "(deactivated)",
+            "name=\"decision\" value=\"archive\"",
+            "name=\"decision\" value=\"keep\"",
+            "B by Erika",
+            "Withdraw",
+            "/items?archived=only",
+            // the confirmation of a used item is on the Archive form (static/app.js asks on forms)
+            "not archived. Their BOM lines stay. Archive it anyway?",
+            "Not now: B by Erika is checked out",
+        ] {
+            assert!(html.contains(expected), "archive page shows {expected}");
+        }
+        let html = render(
+            &env,
+            "archive.html",
+            with_common(json!({ "to_decide": [], "mine": [] })),
+        );
+        assert!(html.contains("No trash requests wait for you"), "{html}");
     }
 
     fn units() -> Value {

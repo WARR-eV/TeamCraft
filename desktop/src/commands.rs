@@ -898,6 +898,40 @@ pub async fn workspace_discard(
     crate::discard::discard(&api, &workspace_root(&app, &state), &paths).await
 }
 
+/// The CAD archive: the archived items that still have files in the working
+/// folder, each file unchanged, modified, missing or unknown
+/// (`src/archived.rs`; writes nothing). `supported` is false against a
+/// server without the archive.
+#[tauri::command]
+pub async fn archived_local_scan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<crate::archived::ArchivedScan> {
+    let api = signed_in_api(&state)?;
+    crate::archived::scan(&api, &workspace_root(&app, &state)).await
+}
+
+/// *Delete locally* of archived items: the server is asked again which of
+/// `items` are archived; their unchanged files are deleted, changed ones are
+/// kept – or, with `include_modified` (`includeModified` in JS), moved to
+/// `.teamcraft/recovered/<date>`, never deleted (`src/archived.rs`).
+#[tauri::command]
+pub async fn archived_local_delete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    items: Vec<String>,
+    include_modified: bool,
+) -> CmdResult<crate::archived::Deleted> {
+    let api = signed_in_api(&state)?;
+    crate::archived::delete(
+        &api,
+        &workspace_root(&app, &state),
+        &items,
+        include_modified,
+    )
+    .await
+}
+
 /// "Get": a revision with its structure (BOM under the revision rule
 /// `latest` or `released`) and the CAD files it references – only missing
 /// and outdated files are downloaded, with progress events and cancel.

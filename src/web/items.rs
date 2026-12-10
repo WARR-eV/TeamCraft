@@ -52,6 +52,8 @@ pub struct ListQuery {
     result: Option<String>,
     /// Name of a result value (contains).
     result_name: Option<String>,
+    /// Archived items: `exclude` (default), `only` or `include`.
+    archived: Option<String>,
     page: Option<i64>,
 }
 
@@ -89,6 +91,7 @@ pub async fn list(
         attribute_value: q.value.clone(),
         result: q.result.as_deref().and_then(domain::ResultFilter::parse),
         result_name: q.result_name.clone(),
+        archived: domain::ArchivedFilter::parse_opt(q.archived.as_deref()),
     };
     let page_no = q.page.unwrap_or(1).max(1);
     // A search value that does not fit the attribute (e.g. "abc" for a
@@ -129,6 +132,7 @@ pub async fn list(
         ("value", q.value.as_deref()),
         ("result", q.result.as_deref()),
         ("result_name", q.result_name.as_deref()),
+        ("archived", q.archived.as_deref()),
     ]
     .iter()
     .filter_map(|(k, v)| {
@@ -157,6 +161,7 @@ pub async fn list(
                 "value": q.value.unwrap_or_default(),
                 "result": q.result.unwrap_or_default(),
                 "result_name": q.result_name.unwrap_or_default(),
+                "archived": filter.archived.as_str(),
             },
             "filter_error": filter_error,
             "systems": crate::cadformat::SYSTEMS,

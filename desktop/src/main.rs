@@ -10,6 +10,7 @@ mod abortable;
 mod acp;
 mod addfiles;
 mod api;
+mod archived;
 mod autoallow;
 mod bomimport;
 mod cadexport;
@@ -287,6 +288,8 @@ fn main() {
             commands::workspace_checkout_many,
             commands::workspace_download,
             commands::workspace_discard,
+            commands::archived_local_scan,
+            commands::archived_local_delete,
             commands::workspace_get,
             commands::workspace_cancel,
             commands::workspace_migration_plan,

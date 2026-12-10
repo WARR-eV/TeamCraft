@@ -29,6 +29,7 @@ import { TICK_MS, initialWatch, looseNoticeText, newlyLoose, scanStateText, watc
 import { maybeStartOnboarding } from "./onboarding.js";
 import { newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
 import { initQuickSearch } from "./quick-search.js";
+import { archiveCounts } from "./archive-rules.js";
 
 // ======================================================================
 // Shell
@@ -983,18 +984,21 @@ export function forgetWorklist() {
   state.worklist = null;
   state.newFiles = null;
   state.localChanges = null;
+  state.archivedLocal = null;
 }
 
 /** The count on the rail: the open worklist entries, the files on this
- *  computer suggested as new items (from the last scan, #359) and the files
- *  with local changes (#416). */
+ *  computer suggested as new items (from the last scan, #359), the files
+ *  with local changes (#416), the trash requests to decide and the archived
+ *  items still on this computer (archive-rules.js archiveCounts). */
 export function showWorklistCount() {
   var w = state.worklist;
   if (!w) return;
+  var archive = archiveCounts(w, state.archivedLocal ? state.archivedLocal.scan : null);
   // dependents count once, however many changes they have to be checked against
   var n = w.checkouts.length + w.reviews.length + impactGroups(w).length + (w.requests_assigned || []).length +
     (state.newFiles ? state.newFiles.plan.suggestions.length + (state.newFiles.plan.additions || []).length + (state.newFiles.folders || []).length : 0) +
-    (state.localChanges ? state.localChanges.plan.count : 0);
+    (state.localChanges ? state.localChanges.plan.count : 0) + archive.decide + archive.suggested;
   var el = $("worklist-count");
   el.textContent = String(n);
   el.classList.toggle("hidden", n === 0);
@@ -1003,7 +1007,7 @@ export function showWorklistCount() {
     rail.setAttribute("aria-label", n ? "Worklist, " + n + " open" : "Worklist");
     // what the number counts (#513 T21): work to do, unlike the bell's dot
     rail.setAttribute("title", "My worklist (Ctrl+2)" + (n ? " – " + n + " to do: check-outs, reviews, dependents to check, " +
-      "requests assigned to you and files on this computer" : " – nothing to do"));
+      "requests assigned to you, trash requests to decide and files on this computer" : " – nothing to do"));
   }
 }
 
