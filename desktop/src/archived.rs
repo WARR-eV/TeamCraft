@@ -62,7 +62,23 @@ pub struct ArchivedLocal {
     pub project: Option<String>,
     pub archived_at: Option<String>,
     pub archived_by_name: Option<String>,
+    /// Items that are not archived and still use it (a structure Get still
+    /// copies it for them): the worklist lists it but does not suggest
+    /// *Delete locally*.
+    pub used_in: i64,
     pub files: Vec<LocalFile>,
+}
+
+/// One archived item of a `/archive/lookup` answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ArchivedRef {
+    pub number: String,
+    pub project: Option<String>,
+    pub archived_at: Option<String>,
+    pub archived_by_name: Option<String>,
+    /// Items that are not archived and still use it (0 when the server
+    /// does not say).
+    pub used_in: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -115,21 +131,22 @@ pub fn tracked_items(state: &State, limit: usize) -> (Vec<String>, usize) {
     (seen.into_values().take(limit).collect(), total)
 }
 
-/// The archived items of a `/archive/lookup` answer: `(number, project,
-/// archived_at, archived_by_name)`.
-pub fn parse_lookup(v: &Value) -> Vec<(String, Option<String>, Option<String>, Option<String>)> {
+/// The archived items of a `/archive/lookup` answer; a row without a number
+/// is skipped.
+pub fn parse_lookup(v: &Value) -> Vec<ArchivedRef> {
     let text = |r: &Value, k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
     v.get("archived")
         .and_then(Value::as_array)
         .map(|list| {
             list.iter()
                 .filter_map(|r| {
-                    Some((
-                        text(r, "number")?,
-                        text(r, "project_code"),
-                        text(r, "archived_at"),
-                        text(r, "archived_by_name"),
-                    ))
+                    Some(ArchivedRef {
+                        number: text(r, "number")?,
+                        project: text(r, "project_code"),
+                        archived_at: text(r, "archived_at"),
+                        archived_by_name: text(r, "archived_by_name"),
+                        used_in: r.get("used_in").and_then(Value::as_i64).unwrap_or(0),
+                    })
                 })
                 .collect()
         })
@@ -190,10 +207,7 @@ async fn file_state(root: &Path, e: &Entry, budget: &mut u64) -> (String, u64) {
 
 /// Asks the server which of `items` are archived. `None`: the server has no
 /// archive (404 – older than this app).
-async fn lookup(
-    api: &Api,
-    items: &[String],
-) -> Result<Option<Vec<(String, Option<String>, Option<String>, Option<String>)>>, ApiError> {
+async fn lookup(api: &Api, items: &[String]) -> Result<Option<Vec<ArchivedRef>>, ApiError> {
     if items.is_empty() {
         return Ok(Some(Vec::new()));
     }
@@ -232,16 +246,12 @@ pub async fn scan(api: &Api, root: &Path) -> Result<ArchivedScan, ApiError> {
 
 /// The tracked files of the archived items compared with the disk; items
 /// without any tracked file are left out.
-pub async fn compare(
-    root: &Path,
-    state: &State,
-    archived: Vec<(String, Option<String>, Option<String>, Option<String>)>,
-) -> Vec<ArchivedLocal> {
+pub async fn compare(root: &Path, state: &State, archived: Vec<ArchivedRef>) -> Vec<ArchivedLocal> {
     let mut budget = MAX_HASH_BYTES;
     let mut out = Vec::new();
-    for (number, project, archived_at, archived_by_name) in archived {
+    for a in archived {
         let mut files = Vec::new();
-        for e in entries_of(state, &number) {
+        for e in entries_of(state, &a.number) {
             let (st, size) = file_state(root, e, &mut budget).await;
             files.push(LocalFile {
                 path: e.path.clone(),
@@ -255,10 +265,11 @@ pub async fn compare(
             continue;
         }
         out.push(ArchivedLocal {
-            item: number,
-            project,
-            archived_at,
-            archived_by_name,
+            item: a.number,
+            project: a.project,
+            archived_at: a.archived_at,
+            archived_by_name: a.archived_by_name,
+            used_in: a.used_in,
             files,
         });
     }
@@ -400,7 +411,7 @@ pub async fn delete(
             "This server has no archive (it is older than this app) – nothing was deleted.",
         ));
     };
-    let confirmed: Vec<String> = archived.into_iter().map(|a| a.0).collect();
+    let confirmed: Vec<String> = archived.into_iter().map(|a| a.number).collect();
     delete_confirmed(root, items, &confirmed, include_modified).await
 }
 
@@ -520,14 +531,16 @@ mod tests {
     #[test]
     fn the_lookup_answer_is_read_leniently() {
         let v = json!({ "archived": [
-            { "number": "PRT-1", "project_code": "ROVER", "archived_at": "2026-12-01T10:00:00Z", "archived_by_name": "Erika" },
+            { "number": "PRT-1", "project_code": "ROVER", "archived_at": "2026-12-01T10:00:00Z", "archived_by_name": "Erika", "used_in": 2 },
             { "project_code": "X" },
             { "number": "PRT-2", "project_code": null }
         ] });
         let list = parse_lookup(&v);
         assert_eq!(list.len(), 2, "a row without a number is skipped");
-        assert_eq!(list[0].0, "PRT-1");
-        assert_eq!(list[1].1, None);
+        assert_eq!(list[0].number, "PRT-1");
+        assert_eq!(list[0].used_in, 2);
+        assert_eq!(list[1].project, None);
+        assert_eq!(list[1].used_in, 0, "an older server sends no count");
         assert!(parse_lookup(&json!({})).is_empty());
     }
 
@@ -556,12 +569,21 @@ mod tests {
             ws.path(),
             &state,
             vec![
-                ("PRT-1".into(), Some("ROVER".into()), None, None),
-                ("PRT-9".into(), None, None, None),
+                ArchivedRef {
+                    number: "PRT-1".into(),
+                    project: Some("ROVER".into()),
+                    used_in: 1,
+                    ..ArchivedRef::default()
+                },
+                ArchivedRef {
+                    number: "PRT-9".into(),
+                    ..ArchivedRef::default()
+                },
             ],
         )
         .await;
         assert_eq!(found.len(), 1, "an item without tracked files is left out");
+        assert_eq!(found[0].used_in, 1, "the server's count is passed on");
         let states: Vec<(&str, &str)> = found[0]
             .files
             .iter()
