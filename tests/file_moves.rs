@@ -19,7 +19,7 @@ macro_rules! app_or_skip {
     };
 }
 
-/// Creates an item of `item_type` in ROVER with one file `name` in `folder`
+/// Creates an item of `item_type` in ROVER, in `folder`, with one file `name` there
 /// and checks it in (no lock left). Returns the item number and file id.
 async fn item_with_file(
     app: &common::TestApp,
@@ -33,7 +33,7 @@ async fn item_with_file(
             Method::POST,
             "/api/v1/items",
             token,
-            Some(json!({ "item_type": item_type, "name": name, "project": "ROVER" })),
+            Some(json!({ "item_type": item_type, "name": name, "project": "ROVER", "folder": folder })),
         )
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
@@ -318,7 +318,7 @@ async fn released_files_stay_where_they_are() {
     let (_, max) = app.user_in("max", Role::Editor, &["ROVER"]).await;
     let (_, rita) = app.user_in("rita", Role::Editor, &["ROVER"]).await;
     let (number, file) = item_with_file(&app, &max, "part", "Frame.ipt", "Design").await;
-    app.release("max", ("rita", &rita), &[&number]).await;
+    app.release(&max, ("rita", &rita), &[&number]).await;
     let r = mv(
         &app,
         &max,
