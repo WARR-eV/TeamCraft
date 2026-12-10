@@ -13,6 +13,17 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Fixed
+
+- Desktop worklist, *New on this computer*: the rows of **new empty
+  folders** no longer break in the narrow navigator. Their text buttons
+  *Create in TeamCraft* and *Delete* wrapped inside the row and covered the
+  rows below; now each folder is one line with three small icons – a folder
+  with a plus (*Create in TeamCraft*), a bin (*Delete*) and × (ignore), each
+  with its name as tooltip and for screen readers. The section's count now
+  counts the empty folders and the supplier downloads too, as the rail does
+  – it said 0 above a list of folders.
+
 ## [0.2.17] - 2026-12-09
 
 ### Mixed versions

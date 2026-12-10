@@ -122,6 +122,10 @@ export var ICONS = {
   // park: up to the server, the lock stays
   upload: "M12 20V8|M7 13l5-5 5 5|M5 3h14",
   cancel: "M6 6l12 12|M18 6L6 18",
+  // an empty folder of this computer: create it in TeamCraft (a folder with a
+  // plus) or delete it here (a bin)
+  folderAdd: "M3 7h6l2 2h10v10H3z|M12 11.5v5|M9.5 14h5",
+  trash: "M4 7h16|M9 7V4h6v3|M6 7l1 13h10l1-13|M10 11v5|M14 11v5",
   revise: "M4 12a8 8 0 0 1 14-5.3L20 9|M20 4v5h-5|M20 12a8 8 0 0 1-14 5.3L4 15|M4 20v-5h5",
   folder: "M3 7h6l2 2h10v10H3z",
   download: "M12 4v11|M7 10l5 5 5-5|M5 20h14",
