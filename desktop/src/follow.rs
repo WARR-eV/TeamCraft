@@ -68,9 +68,10 @@ pub struct Outcome {
 }
 
 /// The planned step of one file: where its copy is and where it goes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Step {
-    pub key_entry: Option<layout::Entry>,
+    /// The copy's entry in `state.json`; none when this computer has no copy.
+    pub entry: Option<layout::Entry>,
     pub from: String,
     pub to: String,
 }
@@ -89,11 +90,7 @@ pub fn plan(state: &State, m: &Moved) -> Step {
         || layout::local_rel(m.project_code.as_deref(), &m.from, &m.filename),
         |e| e.path.clone(),
     );
-    Step {
-        key_entry: entry,
-        from,
-        to,
-    }
+    Step { entry, from, to }
 }
 
 /// Moves the local copies of `moved` in the working folder `root`.
@@ -111,7 +108,7 @@ pub fn follow(root: &Path, moved: &[Moved]) -> Vec<Outcome> {
             to: step.to.clone(),
             message,
         };
-        let Some(entry) = step.key_entry.clone() else {
+        let Some(entry) = step.entry.clone() else {
             out.push(outcome(Fate::NotHere, None));
             continue;
         };
@@ -242,9 +239,9 @@ mod tests {
         let step = plan(&state, &moved("f1", "Plate.ipt", "Design", "Design/Brake"));
         assert_eq!(step.from, "ROVER/Somewhere/Plate.ipt", "where it really is");
         assert_eq!(step.to, "ROVER/Design/Brake/Plate.ipt");
-        assert!(step.key_entry.is_some());
+        assert!(step.entry.is_some());
         let step = plan(&state, &moved("f2", "Other.ipt", "Design", "Top"));
-        assert!(step.key_entry.is_none());
+        assert!(step.entry.is_none());
         assert_eq!(step.from, "ROVER/Design/Other.ipt");
     }
 

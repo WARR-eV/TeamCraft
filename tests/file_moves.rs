@@ -37,7 +37,7 @@ async fn item_with_file(
         )
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
-    let number = r.json()["number"].as_str().unwrap().to_string();
+    let number = r.json()["item_number"].as_str().unwrap().to_string();
     let rev = format!("/api/v1/items/{number}/revisions/A");
     let r = app
         .api_multipart(
@@ -69,7 +69,7 @@ async fn item_folder(app: &common::TestApp, token: &str, number: &str) -> String
         .api(Method::GET, &format!("/api/v1/items/{number}"), token, None)
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
-    r.json()["folder"].as_str().unwrap().to_string()
+    r.json()["item"]["folder"].as_str().unwrap().to_string()
 }
 
 async fn mv(app: &common::TestApp, token: &str, files: Value, dry_run: bool) -> common::Response {
@@ -139,8 +139,12 @@ async fn files_move_with_a_preview_and_can_be_moved_back() {
             None,
         )
         .await;
-    assert!(r.json()["checked_out_by"].is_null(), "{}", r.text());
-    let rev_id = r.json()["id"].as_str().unwrap().to_string();
+    assert!(
+        r.json()["revision"]["checked_out_by"].is_null(),
+        "{}",
+        r.text()
+    );
+    let rev_id = r.json()["revision"]["id"].as_str().unwrap().to_string();
     let actions = app
         .audit_actions(uuid::Uuid::parse_str(&rev_id).unwrap())
         .await;
