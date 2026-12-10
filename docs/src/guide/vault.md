@@ -207,8 +207,9 @@ metadata, not a folder level.
 
 A folder usually exists because files are in it. To prepare a folder before
 anything is in it – a sub-folder for a team member's sub-assembly – create
-it in your working folder and use *Create in TeamCraft* under *New on this
-computer* in the desktop worklist (or `POST /api/v1/projects/{code}/folders`).
+it in your working folder and use *Create in TeamCraft* (the folder with a
+plus in its row) under *New on this computer* in the desktop worklist (or
+`POST /api/v1/projects/{code}/folders`).
 Everyone in the group then sees it in the vault explorer and in the desktop
 *Files*, also while it is empty.
 

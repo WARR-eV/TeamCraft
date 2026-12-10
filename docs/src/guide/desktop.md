@@ -232,10 +232,11 @@ check-outs and reviews, and a **local working folder**:
   already is offered the same way.
   **Empty folders**: a folder you make in the working folder and leave empty
   – say, a sub-folder for a team member's sub-assembly – is listed under
-  *New empty folders* as long as TeamCraft does not know it. **Create in
-  TeamCraft** makes it a folder of the group that everyone sees in *Files*
-  and the web vault, also while it is empty; **Delete** removes it from
-  your working folder (only while it is still empty); *×* ignores it. A
+  *New empty folders* as long as TeamCraft does not know it, one line per
+  folder with three icons at its right. **Create in TeamCraft** (a folder
+  with a plus) makes it a folder of the group that everyone sees in *Files*
+  and the web vault, also while it is empty; **Delete** (a bin) removes it
+  from your working folder (only while it is still empty); *×* ignores it. A
   folder only counts as empty when it holds nothing but lock or system
   files and the CAD program's backup folder.
   A line above the list says the order that keeps a BOM complete: create
