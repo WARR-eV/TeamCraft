@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/move-rules.js");
 const src = fs.readFileSync(file, "utf8");
 const {
-  moveButton, moveCount, moveDoneText, moveFolderClean, moveFolderKnown, moveFolderMatches, moveFollowList,
+  moveButton, moveCount, moveDoneText, moveErrorText, moveFolderClean, moveFolderKnown, moveFolderMatches, moveFollowList,
   moveFollowText, moveLineText, moveMovable, movePlaceText, moveRequest, moveUndo
 } = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
@@ -113,6 +113,13 @@ test("folder suggestions: starting with the text first, then containing it", () 
   assert.equal(moveFolderKnown(all, "design/brake"), true);
   assert.equal(moveFolderKnown(all, "Design/New"), false);
   assert.equal(moveFolderKnown(all, ""), true, "the top always exists");
+});
+
+test("an older server without the move route says so", () => {
+  assert.match(moveErrorText({ status: 405, message: "Method Not Allowed" }), /cannot move files yet – it needs TeamCraft 0\.2\.18/);
+  assert.equal(moveErrorText({ status: 409, message: "Nothing was moved." }), "Nothing was moved.");
+  assert.equal(moveErrorText("plain"), "plain");
+  assert.equal(moveErrorText(null), "Unknown error");
 });
 
 console.log(`${n} tests passed`);

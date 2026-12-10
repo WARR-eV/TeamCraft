@@ -8,8 +8,8 @@
 // move-rules.js.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { actionToast, api, call, clear, dialog, enc, errorText, h, toast } from "./core.js";
-import { moveButton, moveCount, moveDoneText, moveFolderClean, moveFolderKnown, moveFolderMatches, moveFollowList, moveFollowText, moveLineText, moveMovable, moveRequest, moveUndo } from "./move-rules.js";
+import { actionToast, api, call, clear, dialog, enc, h, toast } from "./core.js";
+import { moveButton, moveCount, moveDoneText, moveErrorText, moveFolderClean, moveFolderKnown, moveFolderMatches, moveFollowList, moveFollowText, moveLineText, moveMovable, moveRequest, moveUndo } from "./move-rules.js";
 
 var moveListSeq = 0;
 
@@ -76,7 +76,7 @@ export function openMoveDialog(code, files, opts) {
     }, function (err) {
       if (mine !== seq) return;
       clear(preview);
-      preview.appendChild(h("p.error-text", { text: errorText(err) }));
+      preview.appendChild(h("p.error-text", { text: moveErrorText(err) }));
     });
   }
   // every change of the folder: the button goes off at once, the preview
@@ -140,7 +140,7 @@ function moveFinish(done, opts, undoing) {
       actionToast(moveDoneText(done) + (local ? " " + local : ""), "Undo", function () {
         api("POST", "/files/move", moveUndo(done)).then(function (back) {
           moveFinish(back, opts, true);
-        }, function (err) { toast(errorText(err), "error", "Undo the move"); });
+        }, function (err) { toast(moveErrorText(err), "error", "Undo the move"); });
       });
     });
 }

@@ -393,6 +393,35 @@ cancel it, or take it over (it becomes theirs; audited as
 `change.handover`). A change without items, or with an item outside any
 group, has no such manager.
 
+## CAD archive
+
+Who may do what with the [CAD archive](../guide/archive.md):
+
+| Action | Who | Otherwise |
+|---|---|---|
+| *Send to trash* → archive at once | managers of the item's group, administrators (items without a group: administrators) | – |
+| *Send to trash* → trash request | other CAD editors who may edit the item (members of its group; items without a group: every CAD editor) | viewers and non-members: 403 |
+| *Archive* / *Keep* a request | managers of the item's group, administrators | 403 |
+| *Withdraw* a request | the requester, while they can read the item | others: 403 |
+| *Restore* | managers of the item's group, administrators | 403 |
+| See the archive state, the history and archived items (`?archived=only`) | everybody who can read the item | – |
+
+* A hidden item (restricted group, not a member) answers 404 everywhere, also
+  for a trash request id; `GET /archive/requests`, the worklist and
+  `POST /archive/lookup` list only items the caller can read.
+* An archived item is read-only for everybody, administrators included,
+  until it is restored: check-out, check-in, new revisions, BOM lines that use
+  it, change orders, master data (409).
+* The check that an item is still used counts every non-archived item whose
+  latest revision uses it, also in groups the caller cannot see; the answer
+  names only the visible ones and counts the rest.
+* The trash request notification goes to the group's active managers; a
+  group without one (and items without a group) notify the active
+  administrators. A requester who leaves a restricted group can no longer
+  withdraw; a manager decides the request.
+* Every step is audited: `item.archive_request`, `item.archive`,
+  `item.archive_keep`, `item.archive_withdraw`, `item.restore`.
+
 ## Notifications, e-mail, chat, webhooks, assistant
 
 * Notifications are created only for recipients who may read their

@@ -156,3 +156,13 @@ export function moveFolderKnown(all, folder) {
   if (!t) return true;
   return (all || []).some(function (f) { return f.toLowerCase() === t; });
 }
+
+/** The text of a failed preview or move. An older server has no
+ *  `POST /files/move`: the path then matches `/files/{id}`, which takes no
+ *  POST (405). */
+export function moveErrorText(err) {
+  if (err && err.status === 405) return "This server cannot move files yet – it needs TeamCraft 0.2.18 or later. Ask your administrator to update it.";
+  if (!err) return "Unknown error";
+  if (typeof err === "string") return err;
+  return err.message || JSON.stringify(err);
+}

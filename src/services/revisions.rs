@@ -19,6 +19,7 @@ use crate::{
 pub(crate) const REVISION_SELECT: &str = "
     SELECT r.id, r.item_id, i.number AS item_number, i.item_type, i.unit,
            i.project_id, rp.code AS project_code, i.folder AS item_folder,
+           i.archived_at AS item_archived_at,
            r.seq, r.code, r.state, r.name, r.description, r.material,
            r.mass_kg, r.unit_cost, r.attributes, i.classification,
            r.checked_out_by, co.display_name AS checked_out_by_name, r.checked_out_at,
@@ -63,14 +64,27 @@ pub(crate) async fn get_by_code_unchecked(
 }
 
 /// Loads a revision and locks its row until the transaction ends.
+///
+/// The archive state of the item is read again after the lock is taken, in
+/// a statement of its own: archiving locks every revision of the item first
+/// (`services::archive`), so a check-out (or any other change) that waited
+/// for this lock sees an archive committed meanwhile – the item row joined
+/// by the locking statement may be the older one.
 pub(crate) async fn lock(conn: &mut PgConnection, id: Uuid) -> AppResult<Revision> {
-    sqlx::query_as::<_, Revision>(&format!(
+    let mut rev = sqlx::query_as::<_, Revision>(&format!(
         "{REVISION_SELECT} WHERE r.id = $1 FOR UPDATE OF r"
     ))
     .bind(id)
     .fetch_optional(&mut *conn)
     .await?
-    .ok_or_else(|| AppError::not_found("Revision not found."))
+    .ok_or_else(|| AppError::not_found("Revision not found."))?;
+    rev.item_archived_at = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+        "SELECT archived_at FROM items WHERE id = $1",
+    )
+    .bind(rev.item_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(rev)
 }
 
 /// A revision the actor may read; hidden ones answer like missing ones.
@@ -131,15 +145,27 @@ pub async fn has_checked_in(pool: &PgPool, actor: &Actor) -> AppResult<bool> {
 pub fn ensure_project_access(rev: &Revision, actor: &Actor) -> AppResult<()> {
     access::ensure_visible(actor, rev.project_id, access::not_found_revision())?;
     actor.require(Role::Editor)?;
-    if actor.can_edit_project(rev.project_id) {
-        Ok(())
-    } else {
-        Err(AppError::Forbidden(format!(
+    if !actor.can_edit_project(rev.project_id) {
+        return Err(AppError::Forbidden(format!(
             "Only members of the project group {} can modify {}.",
             rev.project_code.as_deref().unwrap_or("?"),
             label(rev)
-        )))
+        )));
     }
+    ensure_not_archived(rev)
+}
+
+/// Fails while the item is archived: an archived item is read-only until a
+/// manager of its project group (or an administrator) restores it
+/// (`services::archive::restore`).
+pub fn ensure_not_archived(rev: &Revision) -> AppResult<()> {
+    if rev.item_archived_at.is_some() {
+        return Err(AppError::Conflict(format!(
+            "{} is archived and cannot be changed. A manager of its project group can restore it from the archive.",
+            rev.item_number
+        )));
+    }
+    Ok(())
 }
 
 /// Fails unless `actor` could work on `rev`: project access, revision in work

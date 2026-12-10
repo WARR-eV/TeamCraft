@@ -233,5 +233,8 @@ Everyone in the group then sees it in the vault explorer and in the desktop
   outdated file or one somebody else has checked out asks first.
 * *Check in all* in the worklist checks in every check-out without local
   changes and lists the ones that still have changes.
+* Items in the [CAD archive](archive.md) are not copied by a *Get* of a
+  whole group; the worklist section *Archived, still on this computer*
+  offers to delete their unchanged local files.
 
 See [How files appear on your computer](desktop.md#how-files-appear-on-your-computer).

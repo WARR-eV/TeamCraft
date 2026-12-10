@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Archive{% endblock %}
+{% block nav_items %}active{% endblock %}
+{% block tc_context %}data-tc-kind="archive"{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <div>
+    <p class="crumbs"><a href="/items">Items</a><span>Archive</span></p>
+    <h1>Archive</h1>
+    <p class="muted">Archived items keep their revisions, files and history but are left out of lists, the search and <em>Get</em>, and cannot be changed until a manager of their group restores them.</p>
+  </div>
+  <div class="actions"><a class="button" href="/items?archived=only" title="Every archived item you may see, with the filters of the item list">Archived items</a></div>
+</div>
+
+<section class="card" id="to-decide">
+  <h2>Trash requests to decide <span class="badge badge-count">{{ to_decide|length }}</span></h2>
+  {% if to_decide %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Item</th><th scope="col">Name</th><th scope="col">Asked by</th><th scope="col">Reason</th><th scope="col">Notes</th><th scope="col"><span class="visually-hidden">Decision</span></th></tr></thead>
+    <tbody>
+    {% for r in to_decide %}
+      <tr>
+        <td class="nowrap mono">{{ m.trash() }} <a href="/items/{{ r.item_id }}">{{ r.item_number }}</a>{% if r.project_code %} <span class="small muted">{{ r.project_code }}</span>{% endif %}</td>
+        <td>{{ r.name }} {{ m.badge(r.latest_state) }}</td>
+        <td class="nowrap">{{ r.requested_by_name }}{% if not r.requester_active %} <span class="muted">(deactivated)</span>{% endif %}<br><span class="small muted">{{ m.time(r.requested_at) }}</span></td>
+        <td>{{ r.reason }}</td>
+        <td class="small">{% if r.checked_out %}Checked out: {{ r.checked_out }}. {% endif %}{% if r.used_in %}Still used by {{ r.used_in }} item{% if r.used_in != 1 %}s{% endif %}.{% endif %}</td>
+        <td class="right nowrap">
+          {#- Archive and Keep are two forms: the confirmation of a used item belongs to Archive only. -#}
+          <form class="inline" method="post" action="/items/{{ r.item_id }}/archive/decide"
+                {% if r.used_in %}data-confirm="{{ r.item_number }} is still used by {{ r.used_in }} item{% if r.used_in != 1 %}s{% endif %} that {% if r.used_in != 1 %}are{% else %}is{% endif %} not archived. Their BOM lines stay. Archive it anyway?"{% endif %}>
+            <input type="hidden" name="back" value="/archive">
+            <input type="hidden" name="decision" value="archive">
+            {% if r.used_in %}<input type="hidden" name="confirm_used" value="1">{% endif %}
+            <button class="danger small" type="submit"{% if r.checked_out %} disabled{% endif %}
+                    title="{% if r.checked_out %}Not now: {{ r.checked_out }} is checked out{% else %}Move {{ r.item_number }} to the archive{% if r.used_in %} although {{ r.used_in }} item(s) still use it{% endif %}{% endif %}">Archive</button>
+          </form>
+          <form class="inline" method="post" action="/items/{{ r.item_id }}/archive/decide">
+            <input type="hidden" name="back" value="/archive">
+            <input type="hidden" name="decision" value="keep">
+            <button class="small" type="submit" title="Keep {{ r.item_number }} – {{ r.requested_by_name }} is told">Keep</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="empty">No trash requests wait for you. Managers of a project group (and administrators) decide the requests of its members here and in the desktop worklist.</p>{% endif %}
+</section>
+
+<section class="card" id="mine">
+  <h2>My open trash requests <span class="badge badge-count">{{ mine|length }}</span></h2>
+  {% if mine %}
+  <ul class="plain-list">
+    {% for r in mine %}
+    <li>
+      <a class="mono" href="/items/{{ r.item_id }}">{{ r.item_number }}</a> {{ r.name }} · <span class="small muted">{{ m.time(r.requested_at) }}</span>{% if r.reason %} · “{{ r.reason }}”{% endif %}
+      <form class="inline" method="post" action="/items/{{ r.item_id }}/archive/withdraw">
+        <input type="hidden" name="back" value="/archive">
+        <button class="small" type="submit" title="Take your trash request for {{ r.item_number }} back">Withdraw</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="empty">You have no open trash requests. <em>Send to trash</em> is in the <em>More</em> menu of a revision.</p>{% endif %}
+</section>
+{% endblock %}

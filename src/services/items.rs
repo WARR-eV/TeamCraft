@@ -19,11 +19,13 @@ use crate::{
 pub(crate) const ITEM_SELECT: &str = "
     SELECT i.id, i.number, i.item_type, i.unit, i.project_id, p.code AS project_code,
            i.created_by, u.display_name AS created_by_name, i.created_at, i.classification,
-           i.owner_id, ou.display_name AS owner_name, i.folder
+           i.owner_id, ou.display_name AS owner_name, i.folder,
+           i.archived_at, au.display_name AS archived_by_name, i.archive_reason
     FROM items i
     LEFT JOIN projects p ON p.id = i.project_id
     JOIN users u ON u.id = i.created_by
-    JOIN users ou ON ou.id = i.owner_id";
+    JOIN users ou ON ou.id = i.owner_id
+    LEFT JOIN users au ON au.id = i.archived_by";
 
 #[derive(Clone, Debug, Default)]
 pub struct ItemFilter {
@@ -46,6 +48,8 @@ pub struct ItemFilter {
     /// contains `result_name`.
     pub result: Option<domain::ResultFilter>,
     pub result_name: Option<String>,
+    /// Archived items: left out by default (`domain::ArchivedFilter`).
+    pub archived: domain::ArchivedFilter,
 }
 
 impl ItemFilter {
@@ -68,8 +72,9 @@ impl ItemFilter {
             && self.classification.is_none()
             && blank(&self.attribute)
             && self.result.is_none()
-            && blank(&self.result_name))
-        .then_some(query)
+            && blank(&self.result_name)
+            && self.archived == domain::ArchivedFilter::Exclude)
+            .then_some(query)
     }
 }
 
@@ -166,11 +171,13 @@ pub async fn search(
                OR ($17 = 'below_limit' AND sr.lower_limit IS NOT NULL AND sr.value < sr.lower_limit))";
     let result_match = RESULT_MATCH.replace("RESULT_FAILED", simulations::RESULT_FAILED_SQL);
     let visible = access::item_visible("i", 10);
+    let archived = filter.archived.sql("i");
     // conditions on the item itself (also applied to the page of items)
     let item_conditions = format!(
         "($2::text IS NULL OR i.item_type = $2)
           AND ($3::uuid IS NULL OR i.project_id = $3)
           AND ($11::text IS NULL OR i.classification = $11)
+          AND {archived}
           AND {visible}"
     );
     // A query that names a file format ("solidworks", "step") matches most
@@ -209,7 +216,7 @@ pub async fn search(
          (SELECT rr.code FROM revisions rr WHERE rr.item_id = i.id AND rr.state = 'released'
           ORDER BY rr.seq DESC LIMIT 1) AS released_code,
          (SELECT f.filename {FILE_MATCH} ORDER BY f.filename LIMIT 1) AS matched_file,
-         i.classification, lr.attributes"
+         i.classification, lr.attributes, i.archived_at"
     );
     const ORDER: &str = "ORDER BY CASE WHEN $5::text IS NULL THEN 0
                        ELSE ts_rank(lr.search_vector, to_tsquery('simple', $5)) END DESC,
@@ -349,8 +356,9 @@ pub async fn search(
                 "SELECT COUNT(*) FROM items i
                  WHERE ($1::text IS NULL OR i.item_type = $1) AND ($2::uuid IS NULL OR i.project_id = $2)
                    AND ($4::text IS NULL OR i.classification = $4)
-                   AND {}",
-                access::item_visible("i", 3)
+                   AND {} AND {}",
+                access::item_visible("i", 3),
+                filter.archived.sql("i")
             ))
             .bind(item_type)
             .bind(filter.project_id)
@@ -602,6 +610,7 @@ async fn similar_except(
                         SELECT cr.item_id FROM revisions cr WHERE $1 <% cr.name)
            AND ($1 <% i.number OR $1 <% lr.name)
            AND NOT (i.id = ANY($4))
+           AND i.archived_at IS NULL
            AND {}
          ORDER BY GREATEST(word_similarity($1, i.number), word_similarity($1, lr.name)) DESC,
                   i.number
@@ -1154,8 +1163,8 @@ pub(crate) async fn create_tx(
 /// * **Locks:** the item row (`FOR UPDATE`).
 /// * **Audit:** `item.update`.
 /// * **Notifications / webhooks:** none.
-/// * **Data:** the unit cannot change once a revision is in review, released
-///   or obsolete (409). `folder` (`None` keeps it) is the item's folder in
+/// * **Data:** an archived item is refused (409). The unit cannot change once
+///   a revision is in review, released or obsolete (409). `folder` (`None` keeps it) is the item's folder in
 ///   its group, normalised (`domain::normalize_folder`, 400); the folders of
 ///   its files do not change.
 /// * **Atomic:** one transaction.
@@ -1184,6 +1193,13 @@ pub async fn update_master(
         return Err(AppError::Forbidden(format!(
             "Only members of the project group {} can change {}.",
             current.project_code.as_deref().unwrap_or("?"),
+            current.number
+        )));
+    }
+    // an archived item is read-only until it is restored (services::archive)
+    if current.archived_at.is_some() {
+        return Err(AppError::Conflict(format!(
+            "{} is archived and cannot be changed. A manager of its project group can restore it from the archive.",
             current.number
         )));
     }

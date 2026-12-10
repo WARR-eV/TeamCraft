@@ -27,6 +27,7 @@ import { cutLevel, describeNode, normalizeMode, pathKey, quantityText, rootNodes
 import { thumbIco } from "./list-thumbs.js";
 import { emptyActionLabel, emptyGroupHint, noGroupsHint, noNewFilesHint, worklistHint } from "./empty-rules.js";
 import { t } from "/static/shared/js/i18n.js";
+import { addArchiveSections, scanArchivedLocal } from "./archive.js";
 
 // ======================================================================
 // Navigator views
@@ -399,7 +400,9 @@ export function renderWorklist() {
   // revisions – fill in their sections when they are done, so "Loading" is
   // never held up by a large working folder
   var scans = Promise.all([scanNewFiles(true).catch(function () { return null; }),
-    scanLocalChanges(false).catch(function () { return null; })]);
+    scanLocalChanges(false).catch(function () { return null; }),
+    // archived items with files still on this computer (the CAD archive)
+    scanArchivedLocal(false).catch(function () { return null; })]);
   return fetchWorklist().then(function (w) {
     showWorklistCount();
     // null: the answer came after a sign-out (shell.js fetchWorklist); and
@@ -456,6 +459,9 @@ export function drawWorklist(w) {
     box.appendChild(sectionTitle("Waiting for my review", w.reviews.length));
     box.appendChild(w.reviews.length ? h("ul.tree", null, w.reviews.map(changeNode)) : emptyHint(worklistHint("reviews", canEdit())));
   });
+  // the CAD archive: trash requests to decide (red), my trash requests,
+  // archived items still on this computer (older servers: none)
+  addArchiveSections(w, add);
   var groups = impactGroups(w);
   add("Dependents to check", groups.length, function (box) {
     box.appendChild(sectionTitle("Dependents to check", groups.length));
@@ -1001,14 +1007,14 @@ function createFolderOnServer(f) {
   }, function (err) { toast("Could not create the folder " + f.folder + ": " + errorText(err), "error"); });
 }
 
-/** *Delete*: removes the empty folder from the working folder (only while it
- *  is empty – a folder that got files meanwhile stays). */
 /** A small icon button of a worklist row; its click does not open the row. */
-function rowIcon(path, title, label, act) {
+export function rowIcon(path, title, label, act) {
   return h("button.icon.row-icon", { type: "button", title: title, "aria-label": label,
     on: { click: function (ev) { ev.stopPropagation(); act(); } } }, svgIcon(path));
 }
 
+/** *Delete*: removes the empty folder from the working folder (only while it
+ *  is empty – a folder that got files meanwhile stays). */
 function deleteLocalFolder(f) {
   call("new_folder_remove", { rel: f.rel }).then(function () {
     toast("Deleted the empty folder " + f.folder + " from your working folder.");

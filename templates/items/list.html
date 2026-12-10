@@ -9,9 +9,10 @@
     {{ m.vault_views("list") }}
     <h1>Items</h1>
   </div>
-  {% if me.can_edit %}
-  <div class="actions"><a class="button" href="/import" title="New assembly with items and BOM from a CAD export (CSV, Excel)">Import BOM</a>{{ m.new_button("/items/new", "New item") }}</div>
-  {% endif %}
+  <div class="actions">
+    <a class="button" href="/archive" title="Archived items and the trash requests waiting for a decision">{{ m.trash() }} Archive</a>
+    {% if me.can_edit %}<a class="button" href="/import" title="New assembly with items and BOM from a CAD export (CSV, Excel)">Import BOM</a>{{ m.new_button("/items/new", "New item") }}{% endif %}
+  </div>
 </div>
 
 <form class="card form-row" method="get" action="/items">
@@ -55,6 +56,13 @@
     <select name="class">
       <option value="">Any</option>
       {% for c in classifications %}<option value="{{ c.value }}" {% if filter.class == c.value %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Archive <span class="hint" title="Archived items are left out of lists, search and Get until a manager restores them">?</span>
+    <select name="archived">
+      <option value="exclude" {% if filter.archived == "exclude" %}selected{% endif %}>Leave archived items out</option>
+      <option value="only" {% if filter.archived == "only" %}selected{% endif %}>Only archived items</option>
+      <option value="include" {% if filter.archived == "include" %}selected{% endif %}>Also archived items</option>
     </select>
   </label>
   {% if attribute_defs %}
@@ -111,7 +119,7 @@
     {% for i in items %}
       <tr data-tc-row="{{ i.number }}">
         <td class="thumb-col">{% if i.thumbnail_file_id %}<a class="thumb-link" href="/revisions/{{ i.latest_revision_id }}" tabindex="-1" aria-hidden="true" aria-label="{{ i.number }}"><img class="list-thumb" src="/files/{{ i.thumbnail_file_id }}/thumbnail?v={{ i.thumbnail_sha256 }}" alt="" loading="lazy" decoding="async" width="40" height="40" data-hide-broken></a>{% endif %}</td>
-        <td class="nowrap mono"><a href="/revisions/{{ i.latest_revision_id }}">{{ i.number }}</a>
+        <td class="nowrap mono"><a href="/revisions/{{ i.latest_revision_id }}">{{ i.number }}</a>{% if i.archived_at %} <span class="badge badge-archived" title="In the archive: left out of lists, search and Get, read-only until a manager restores it">archived</span>{% endif %}
           <button type="button" class="small copy-number" data-copy-text="{{ i.number }}" title="Copy {{ i.number }}" aria-label="Copy the item number {{ i.number }}">⧉</button></td>
         <td>{{ i.name }}{% if i.matched_file %} <span class="small muted" title="The search term was found in this file">· found in {{ i.matched_file }}</span>{% endif %}</td>
         <td>{{ i.item_type|label }}{% if i.classification != "make" %} <span class="badge badge-member" title="Classification">{% for c in classifications %}{% if c.value == i.classification %}{{ c.label|lower }}{% endif %}{% endfor %}</span>{% endif %}</td>

@@ -5,6 +5,7 @@
 //! `GET /api/v1/items/PRT-000042/revisions/B`. The code `latest` selects the
 //! newest revision.
 
+mod archive_api;
 mod as_built;
 mod change_requests;
 mod interchange_api;
@@ -155,6 +156,19 @@ pub fn router(state: &AppState) -> Router<AppState> {
             get(interchange_api::plan_replace).post(interchange_api::replace),
         )
         .route("/items/{number}/history", get(item_history))
+        .route("/items/{number}/archive", get(archive_api::item_archive))
+        .route("/items/{number}/trash", post(archive_api::item_trash))
+        .route("/items/{number}/restore", post(archive_api::item_restore))
+        .route("/archive/requests", get(archive_api::archive_requests))
+        .route(
+            "/archive/requests/{id}/decide",
+            post(archive_api::archive_decide),
+        )
+        .route(
+            "/archive/requests/{id}/withdraw",
+            post(archive_api::archive_withdraw),
+        )
+        .route("/archive/lookup", post(archive_api::archive_lookup))
         .route("/items/{number}/impacts", get(item_impacts))
         .route(
             "/items/{number}/revisions/{code}/references",
@@ -528,7 +542,7 @@ async fn index() -> Json<Value> {
             "GET    /api/v1/audit?entity_type=&username=&action=&format=json|csv   audit log export (admins)",
             "POST   /api/v1/me/password                            {current_password, new_password} – change own password (throttled; ends web sessions)",
             "GET    /api/v1/activity?limit=                           recent activity I may see (audit entries, newest first, 1–50, default 15; exclude_self=true, include=/exclude= comma-separated user ids) – the desktop Home tab",
-            "GET    /api/v1/worklist                                  my check-outs, has_checked_in (a file version of mine stored before), reviews waiting for me, my open changes, change requests assigned to me and raised by me, dependents to check (impacts, and grouped by dependent revision as impact_groups), statistics",
+            "GET    /api/v1/worklist                                  my check-outs, has_checked_in (a file version of mine stored before), reviews waiting for me, my open changes, change requests assigned to me and raised by me, dependents to check (impacts, and grouped by dependent revision as impact_groups), statistics, archive_requests_to_decide (trash requests of the groups I manage) and my_archive_requests",
             "POST   /api/v1/desktop/token                             {code, verifier} – desktop sign-in, no token needed",
             "GET    /api/v1/tokens                                    your personal access tokens (name, prefix, scope, expiry; never the value)",
             "POST   /api/v1/tokens                                    {name, expires_in_days?: 1..3650 (absent = never), scope?: full|write|read_only|mcp_only} – the value is answered once",
@@ -563,13 +577,20 @@ async fn index() -> Json<Value> {
             "PUT    /api/v1/branding/name                             (admin) rename the header: {display_name, subtitle}; empty display_name = configured default; never renames the software",
             "GET    /api/v1/branding/{wide|square}                   the replaced logo (image); 404 = the built-in logo",
             "GET    /api/v1/formats                                   the CAD programs and file formats TeamCraft recognises",
-            "GET    /api/v1/items?q=&type=&project=&state=&system=&class=&attr=&value=&limit=&offset=   system = CAD program, e.g. solidworks, nx, creo; class = make|purchased|standard; attr + value = custom attribute (value: text contains, yes/no, 12, >=10, <=20, 10..20, empty = has a value)",
+            "GET    /api/v1/items?q=&type=&project=&state=&system=&class=&attr=&value=&archived=&limit=&offset=   system = CAD program, e.g. solidworks, nx, creo; class = make|purchased|standard; attr + value = custom attribute (value: text contains, yes/no, 12, >=10, <=20, 10..20, empty = has a value); archived = exclude (default: archived items left out)|only|include",
             "POST   /api/v1/items                                     {item_type, name, number?, unit?, project?, description?, material?, mass_kg?, unit_cost?, classification?, attributes?, folder?}",
             "GET    /api/v1/items/duplicates?name=&type=&limit=        readable items with a similar name (check before creating one)",
             "GET    /api/v1/items/suggest?q=&limit=                 component picker: readable items matching number, name or file name (at most 10, q of 2+ characters), latest revision, group, thumbnail_file_id",
             "POST   /api/v1/items/bulk                                {action: revise|obsolete, items: [number]} – the latest revision of each item, one by one (at most 200)",
             "GET    /api/v1/items/{number}",
             "PATCH  /api/v1/items/{number}                            {project?, unit?, classification?: make|purchased|standard, folder?} – master data",
+            "GET    /api/v1/items/{number}/archive                    archive state for the caller: archived_at, request (open trash request), trash_action (archive|request|refuse), can_decide, blockers, used_in, history",
+            "POST   /api/v1/items/{number}/trash                      {reason?, confirm_used?} – Send to trash: managers and admins archive at once, other CAD editors of the group send a request",
+            "POST   /api/v1/items/{number}/restore                    take the item out of the archive (managers of the group, admins)",
+            "GET    /api/v1/archive/requests                          open trash requests: to_decide (groups I manage; admins: all) and mine",
+            "POST   /api/v1/archive/requests/{id}/decide              {decision: archive|keep, note?, confirm_used?} – managers of the group, admins",
+            "POST   /api/v1/archive/requests/{id}/withdraw            the requester takes an open request back",
+            "POST   /api/v1/archive/lookup                            {numbers: [item number]} – which of them are archived items I may read (at most 5000)",
             "GET    /api/v1/attributes?all=                           custom attribute definitions (all=true: also deactivated ones)",
             "POST   /api/v1/attributes                                {key, data_type: text|number|boolean|choice, label, unit?, choices?, item_types?, position?} – admins",
             "PATCH  /api/v1/attributes/{key}                          {label?, unit?, choices?, item_types?, position?, active?} – admins",
@@ -936,6 +957,11 @@ async fn worklist(State(st): State<AppState>, ApiUser(me): ApiUser) -> AppResult
             requests::open_by(&st.db, &me),
             stats::load(&st.db, &me),
         )?;
+    // the CAD archive: trash requests I decide and my own open ones
+    let (archive_to_decide, my_archive_requests) = tokio::try_join!(
+        crate::services::archive::to_decide(&st.db, &me),
+        crate::services::archive::open_by(&st.db, &me),
+    )?;
     Ok(Json(json!({
         "checkouts": checkouts,
         // the caller has stored a file version here before (#422)
@@ -947,6 +973,8 @@ async fn worklist(State(st): State<AppState>, ApiUser(me): ApiUser) -> AppResult
         "my_changes": my_changes,
         "requests_assigned": assigned,
         "my_requests": my_requests,
+        "archive_requests_to_decide": archive_to_decide,
+        "my_archive_requests": my_archive_requests,
         "stats": stats,
     })))
 }

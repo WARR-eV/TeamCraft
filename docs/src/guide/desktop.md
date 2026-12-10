@@ -359,6 +359,32 @@ check-outs and reviews, and a **local working folder**:
   Workspace tabs) raise a [change request](changes.md) with the item,
   revision and file name filled in and an optional screenshot or PDF; the
   worklist lists the requests assigned to you and your open ones;
+* the red **trash** icon (*Lifecycle*, after *Revise*) sends the item to the
+  [CAD archive](archive.md): a manager of its group (or an administrator)
+  archives it at once, another CAD editor of the group sends a **trash
+  request**. Its tooltip says which, or why it is greyed out (checked out, in
+  an open change order, already requested, not your group). An archived item
+  shows an *archived* badge and a notice with *Restore* (managers); an item
+  with an open request shows a red notice with the requester, *Archive* and
+  *Keep* (managers) or *Withdraw* (the requester). Archived items are
+  read-only: *Check out*, *Edit attributes* and the other changes are greyed
+  out;
+* worklist, three archive sections, each row one line with icon buttons
+  whose tooltips say what they do: **Trash requests to decide** (managers and
+  administrators – red rows with the requester, the date and the reason; the
+  archive box archives, the arrow back keeps; a warning triangle when items
+  that are not archived still use it), **My trash requests** (the arrow back
+  withdraws) and **Archived, still on this computer** – archived items whose
+  files are still in your working folder, with the number of changed files,
+  a folder icon and the trash icon *Delete locally*. It deletes only files
+  that are unchanged since you got them; changed files stay unless you tick
+  *Also move my changed files to .teamcraft/recovered* (moved, never
+  deleted). The app asks the server again before it deletes anything. Items
+  that a non-archived assembly still uses are listed but not suggested; the
+  rail badge counts the requests to decide and the suggested items;
+* *Get…* of a whole project group leaves archived items out (the server's
+  item list does); a structure *Get* of an assembly still copies archived
+  parts it uses, so the assembly opens in CAD;
 * on Windows with Inventor or Solid Edge installed, *STEP* (workspace) and
   the check-in option (off by default) create STEP exports for the 3D preview with that
   program; the Files tab shows the preview image stored in native files. At
@@ -547,7 +573,8 @@ The revision toolbar fits in one row at 1440 px (#513):
   that will open the file (*Opens with Inventor 2025*) and leads to the
   group's default CAD program – see [Check out and open](#check-out-and-open)
   · **Work** (*Edit attributes*, *Get…*, *Show in folder*) · **Lifecycle**
-  (*Release…*, *Revise*) · **More ▾**, starting with *Request change…*,
+  (*Release…*, *Revise*, the red trash icon *Send to trash* – see
+  [CAD archive](archive.md)) · **More ▾**, starting with *Request change…*,
   *Watch* and *Agent*;
 * change tab: **Review** (*Approve change* highlighted, *Reject*) while your
   review is pending – the same two buttons are under the comment in *Your

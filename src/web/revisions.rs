@@ -374,6 +374,7 @@ pub async fn show(
         Vec::new()
     };
     let release = revisions::release_rule(&st.db, me, &rev).await?;
+    let archive_info = crate::services::archive::info(&st.db, me, item.id).await?;
     let can = json!({
         "edit": editable,
         "checkout": can_work && rev.checked_out_by.is_none(),
@@ -559,6 +560,7 @@ pub async fn show(
             "open_change": open_change,
             "drafts": drafts,
             "history": history,
+            "archive": archive_info,
             "owner_candidates": owner_candidates,
             "projects": projects,
             "units": COMMON_UNITS,

@@ -325,8 +325,8 @@ pub struct Entry {
     pub modified_ms: u64,
 }
 
-/// The lock of the process around every read-modify-write of `state.json`
-/// ([`State::store`], [`State::update`]).
+/// The process lock of every read-modify-write of `state.json`
+/// ([`State::store`], [`State::update`], [`State::forget`]).
 static STATE_LOCK: Mutex<()> = Mutex::new(());
 
 /// `<workspace>/.teamcraft/state.json`.
@@ -412,6 +412,28 @@ impl State {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut state = State::load(root);
         change(&mut state);
+        state.save(root)
+    }
+
+    /// Removes the entries of `rels` (workspace-relative paths) from the
+    /// state on disk, under the same lock as [`State::store`] – the files
+    /// are gone (*Delete locally* of an archived item, src/archived.rs).
+    /// Nothing is written when none of them is tracked.
+    pub fn forget(root: &Path, rels: &[String]) -> std::io::Result<()> {
+        if rels.is_empty() {
+            return Ok(());
+        }
+        let _guard = STATE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut state = State::load(root);
+        let before = state.files.len();
+        for rel in rels {
+            state.files.remove(&key_of(rel));
+        }
+        if state.files.len() == before {
+            return Ok(());
+        }
         state.save(root)
     }
 

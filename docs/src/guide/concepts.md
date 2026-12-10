@@ -54,6 +54,12 @@ also available as SVG (`/items/{id}/qr.svg`) for label printers.
 Only WIP revisions change, and only while they are checked out. Released
 data never changes – further work happens in a new revision (*Revise*).
 
+Independent of the lifecycle, a whole item can go to the **CAD archive**
+(*Send to trash*): it keeps its revisions in their states but leaves lists,
+the search and *Get*, and is read-only until a manager restores it. CAD
+editors send a trash request that a manager of the group decides; see
+[CAD archive and trash requests](archive.md).
+
 ## Project groups and roles
 
 | Role       | May                                                                                                                                      |

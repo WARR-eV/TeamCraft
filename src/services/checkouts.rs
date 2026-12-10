@@ -402,6 +402,8 @@ pub enum CheckoutRefusal {
     Locked,
     /// Not a member of the item's project group.
     Forbidden,
+    /// The item is archived (`services::archive`): a manager restores it first.
+    Archived,
 }
 
 /// The result of [`checkout_many`] for one requested revision.
@@ -471,6 +473,7 @@ fn refusal(rev: &Revision, actor: &Actor) -> Option<(CheckoutRefusal, String)> {
     let state = revisions::state_of(rev);
     Some(match err {
         AppError::NotFound(m) => (CheckoutRefusal::NotFound, m),
+        AppError::Conflict(m) if rev.item_archived_at.is_some() => (CheckoutRefusal::Archived, m),
         AppError::Conflict(_) if state == domain::LifecycleState::InReview => (
             CheckoutRefusal::InReview,
             format!(

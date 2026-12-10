@@ -21,6 +21,8 @@ import { revisionInputs } from "./report-inputs.js";
 import { revisionNextStep } from "./next-step.js";
 import { LOOP_TIP_KEY, loopTip, loopTipAfter } from "./onboarding-rules.js";
 import { t } from "/static/shared/js/i18n.js";
+import { archiveNotice, fetchArchive, trashTool } from "./archive.js";
+import { archivedBlock } from "./archive-rules.js";
 
 function storedLoopTip() {
   try { return localStorage.getItem(LOOP_TIP_KEY); } catch (e) { return null; }
@@ -53,7 +55,10 @@ export function fetchRevision(number, code, onData) {
     api("GET", base + "/revisions/" + enc(code)),
     api("GET", base),
     // references, referrers, CAD file references and impacts (older servers: none)
-    api("GET", base + "/revisions/" + enc(code) + "/references").catch(function () { return null; })
+    api("GET", base + "/revisions/" + enc(code) + "/references").catch(function () { return null; }),
+    // the CAD archive: archived, an open trash request, what Send to trash
+    // does for this user (older servers: null – no trash button)
+    fetchArchive(number)
   ]).then(function (r) {
     var data = {
       rev: r[0].revision, files: r[0].files, bom: r[0].bom, changes: r[0].changes, item: r[1].item, revisions: r[1].revisions,
@@ -62,6 +67,7 @@ export function fetchRevision(number, code, onData) {
       propertyMismatches: r[0].property_mismatches || [],
       watching: !!r[1].watching,
       refs: r[2] || { outgoing: [], incoming: [], files: [], file_referrers: [], impacts: [] },
+      archive: r[3],
       // my check-out: are there local changes? (decides the primary action)
       localChanges: null
     };
@@ -111,7 +117,9 @@ export function formatChip(f) {
 
 export function revisionAbilities(d) {
   var rev = d.rev, me = state.me;
-  var inProject = canEditProject(rev.project_id);
+  // an archived item is read-only until a manager restores it (the server
+  // refuses the same actions)
+  var inProject = canEditProject(rev.project_id) && !archivedBlock(d.item);
   var mine = rev.checked_out_by === me.id;
   var openRevisionExists = d.revisions.some(function (r) { return r.state === "in_work" || r.state === "in_review"; });
   return {
@@ -130,7 +138,7 @@ export function revisionAbilities(d) {
 export function revisionReasons(d) {
   var rev = d.rev, me = state.me;
   var group = rev.project_code ? "project group " + rev.project_code : "the project group";
-  var notEditor = canEditProject(rev.project_id) ? null : "Only CAD editors of " + group + " can do this";
+  var notEditor = archivedBlock(d.item) || (canEditProject(rev.project_id) ? null : "Only CAD editors of " + group + " can do this");
   var stateName = label(rev.state);
   var other = rev.checked_out_by && rev.checked_out_by !== me.id ? rev.checked_out_by_name : null;
   var openChange = d.changes.filter(function (c) { return ["draft", "in_review", "rejected"].indexOf(c.status) !== -1; })[0];
@@ -254,7 +262,9 @@ export function renderRevision(tab, body, toolbar) {
     ]),
     toolGroup("Lifecycle", [
       releaseButton,
-      act("revise", "Revise", "revise", function () { doRevise(tab); }, "Create the next revision")
+      act("revise", "Revise", "revise", function () { doRevise(tab); }, "Create the next revision"),
+      // the red trash icon (its tooltip starts with "Send to trash")
+      trashTool(tab)
     ]),
     // one row at 1440 px (#513 T8): Request change, Watch and Agent are the
     // first entries of More ▾
@@ -281,11 +291,15 @@ export function renderRevision(tab, body, toolbar) {
       h("h1", null, [h("span.mono", { text: rev.item_number + "/" + rev.code }), " · " + rev.name]),
       h("div.meta", null, [
         badge(rev.state),
+        d.item && d.item.archived_at ? h("span.badge.badge-archived", { text: "archived", title: "In the archive: left out of lists, the search and Get, read-only until a manager of the group restores it" }) : null,
         rev.checked_out_by_name ? lockBadge(rev.checked_out_by_name, rev.checked_out_by === state.me.id) : null,
         h("span", { text: "created " + fmtDate(rev.created_at) + " by " + rev.created_by_name })
       ])
     ])
   ]));
+  // the CAD archive: archived, or a trash request waiting for a manager
+  var archived = archiveNotice(tab);
+  if (archived) body.appendChild(archived);
   // the daily loop, taught where it happens (Getting started, #422): a
   // one-time tip until the first check-in or cancelled check-out
   var tip = loopTip(storedLoopTip(), next);
