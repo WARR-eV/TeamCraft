@@ -128,5 +128,8 @@ No commercial PDM or PLM client was studied.
 
 ## Status
 
-Decided; not implemented yet. Not verified with a real SEE Electrical file –
-see *Manual test*.
+Implemented as decided (#558): `src/cadformat.rs` – system `see-electrical`,
+formats `see-electrical-project` (`.sep`) and `see-electrical-symbols`
+(`.ses`), the content check `is_access_database`, test
+`see_electrical_files_are_access_databases`. Not verified with a real SEE
+Electrical file – see *Manual test*.

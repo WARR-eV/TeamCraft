@@ -580,4 +580,15 @@ the mechanisms the sources above document.
   the script structure by unit tests, the Windows-only code by `cargo clippy
   --target x86_64-pc-windows-gnu` (type check, not run). **Nothing has been run on a Windows machine with Inventor**; the
   *Manual test* above lists what must be confirmed there.
-* **SOLIDWORKS (#557):** decided in section 8, not implemented yet.
+* **SOLIDWORKS (#557):** implemented as decided in section 8
+  (`desktop/src/cadlaunch.rs`: `RUNNERS`, `SOLIDWORKS_OPEN_SCRIPT`; the notes
+  name the program; tests `the_solidworks_script_says_only_what_is_read`,
+  `every_question_to_solidworks_is_asked_again_and_answered`,
+  `runners_match_the_install_layouts`, `notes_name_solidworks_and_its_folder`).
+  A loaded document is activated with `ActivateDoc3` (a failure is reported);
+  one opened with `OpenDoc7` is activated too, and a failure there is ignored
+  because it is in front already. `OpenDoc7` returning nothing is reported
+  with `spec.Error` (`swFileLoadError_e`). SOLIDWORKS 2014 and older, without
+  `StartupProcessCompleted`, count as started. **Nothing has been run on a
+  Windows machine with SOLIDWORKS**; step 8 of the *Manual test* and the
+  release checklist list what must be confirmed there.

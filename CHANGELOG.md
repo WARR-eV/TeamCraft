@@ -78,8 +78,26 @@ see the notices in the README.
   computers of the group the copy does not follow yet: there the file shows
   as missing at its new place until *Get latest*, and the old copy stays
   (`docs/OPEN_WORK.md`).
+- **SEE Electrical files are recognised** (#558): workspaces (projects,
+  `.sep`) and symbol databases (`.ses`) of SEE Electrical (IGE+XAO) get their
+  format, the program family *SEE Electrical* and the kind *Electronics*;
+  searching for "SEE Electrical" or "IGE+XAO" finds them. Both are Microsoft
+  Access databases, and only files with Access' header count – a TIFF `.sep`
+  or a Specctra `.ses` session file of a PCB autorouter stays unknown. No
+  preview or thumbnail; the desktop app opens them with the system's default
+  application. Files uploaded before are classified when the server starts.
 
 ### Fixed
+
+- **SOLIDWORKS no longer starts a second time** for every *Check out and
+  open* (#557). The desktop app started `SLDWORKS.exe <file>` each time,
+  which always opens a new SOLIDWORKS session – SOLIDWORKS then complained
+  about its log file. On Windows a running SOLIDWORKS is now asked to open
+  the file, as a running Inventor already was (#350): the installation the
+  group asks for, or any one when the group's default names no version; a
+  file that is already open, or loaded with an open assembly, comes to the
+  front. When SOLIDWORKS cannot be asked (started as administrator, still
+  starting, a dialog open) a new instance starts and the message says why.
 
 - Desktop worklist, *New on this computer*: the rows of **new empty
   folders** no longer break in the narrow navigator. Their text buttons

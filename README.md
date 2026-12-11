@@ -101,8 +101,9 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
   one-click check-out / check-in.
 - **Large uploads** – chunked, resumable uploads in the web UI; identical files
   are stored once (SHA-256).
-- **160+ file formats** – native CAD, BIM and DCC files plus STEP, IGES, JT,
-  IFC, glTF, USD, E57, LAS and more are recognised.
+- **160+ file formats** – native CAD, BIM and DCC files, electronics and
+  electrical projects (KiCad, Altium, Eagle, SEE Electrical) plus STEP, IGES,
+  JT, IFC, glTF, USD, E57, LAS and more are recognised.
 - **CAD archive** – *Send to trash* moves old parts out of lists, search and
   *Get* without deleting them; CAD editors send a trash request that a
   manager of the group decides in the worklist, and managers restore. The
@@ -220,8 +221,9 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
   SolidWorks 2025: the desktop app's *Check out and open* opens the group's
   CAD files with it (without one: the newest installed program that fits the
   file type), on Windows in the Inventor that already runs with the working
-  folder's project, if there is one. *Import CAD folder* detects the program
-  and offers to set it.
+  folder's project, or in the SOLIDWORKS that already runs, if there is one
+  – no second instance. *Import CAD folder* detects the program and offers
+  to set it.
 - **Custom attributes** – vendor, supplier part number, RoHS … as text,
   number, yes/no or choice list per item type, versioned with each revision;
   search by attribute value.
