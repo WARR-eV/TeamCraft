@@ -98,6 +98,13 @@ see the notices in the README.
   file that is already open, or loaded with an open assembly, comes to the
   front. When SOLIDWORKS cannot be asked (started as administrator, still
   starting, a dialog open) a new instance starts and the message says why.
+- **SketchUp 2019 and 2020 files whose tags have line styles** get their 3D
+  preview (#577) – before, the preview said *This SketchUp 2019 file cannot
+  be read: legacy .skp parse failed*. The vendored SketchUp reader OpenSKP is
+  updated from 1.5.0 to 1.8.0 (MIT, unchanged copy, `vendor/README.md`),
+  which also reads SketchUp 3 files and more of the classic format.
+  OpenSKP's colours are linear since 1.7.0; TeamCraft's preview uses none,
+  so nothing else changes.
 
 - Desktop worklist, *New on this computer*: the rows of **new empty
   folders** no longer break in the narrow navigator. Their text buttons

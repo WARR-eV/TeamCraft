@@ -106,11 +106,39 @@ saved by SketchUp 2013, 2017, 2020 and 2021.
 The crates.io package of the same name (`openskp` 0.5.0, `hew3d/openskp`) is
 a different project under GPL-3.0 and is not used.
 
+## Addendum 2026-12-11: OpenSKP 1.8.0 (#577)
+
+OpenSKP's maintainer pointed out the reader fixes since 1.5.0 (#577). The
+vendored crate is now 1.8.0 (tag `v1.8.0`, commit `fe47a09`, released
+2026-12-04), again unchanged; `src/` is replaced as a whole because files
+were removed between the releases. What matters for the preview:
+
+* **Tags with line styles** (SketchUp 2019 and 2020): 1.5.0 lost its place
+  in the file at the styles and read no model (OpenSKP #514, fixed in 1.7.0;
+  with 1.5.0 TeamCraft said *This SketchUp 2019 file cannot be read: legacy
+  .skp parse failed | stage=legacy_walk*). Two of OpenSKP's test files
+  (`sdk_saved_tag_line_styles_2019.skp`, `_2020.skp`) are now TeamCraft
+  fixtures with their own test.
+* **SketchUp 3 files**, scenes of SketchUp 2018 files, and more of the
+  styles of classic files are read (1.8.0).
+* **Colours:** since 1.7.0 `baseColorFactor` in OpenSKP's glTF output is
+  linear, and scenes leave out faces with SketchUp's Hide flag. TeamCraft's
+  preview reads neither glTF nor scenes, and no colours at all: it walks the
+  model's definitions and skips hidden faces and instances itself, so there
+  is no sRGB conversion of its own to remove.
+* **API:** every member `src/mesh/sketchup.rs` uses (`parse_skp`,
+  `ParseOptions`, the model's layers, definitions, faces, loops, edges,
+  vertices and instances) is unchanged.
+
 ## Sources
 
 * OpenSKP, MIT licence, © 2024–2026 Ahsan Mehmood, commit `e7b4674`:
   `docs/BINARY_FORMAT.md`, `packages/python/src/openskp/{_core,legacy,scene}.py`,
   `packages/rust/src/` (vendored unchanged in `vendor/openskp` for the classic
   container; Python modules run unchanged in the prototype for comparison).
+* OpenSKP 1.8.0, tag `v1.8.0`, commit `fe47a09`: `CHANGELOG.md` (1.6.0 to
+  1.8.0), `packages/rust/src/model.rs`,
+  `packages/rust/tests/legacy_tag_line_styles_test.rs` and its fixtures;
+  issue #577 of TeamCraft by OpenSKP's maintainer.
 * earcut, mapbox, ISC licence (algorithm ported).
 * No SketchUp installation, no SketchUp SDK; nothing decompiled.

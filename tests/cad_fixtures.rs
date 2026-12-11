@@ -50,7 +50,7 @@ fn manifest() -> Vec<Entry> {
 #[tokio::test]
 async fn files_are_unchanged_and_recognised() {
     let entries = manifest();
-    assert_eq!(entries.len(), 36 + 39, "every fixture is listed");
+    assert_eq!(entries.len(), 36 + 41, "every fixture is listed");
     for e in &entries {
         let shown = e.path.display();
         let data = std::fs::read(&e.path).unwrap_or_else(|err| panic!("{shown}: {err}"));
@@ -1248,6 +1248,29 @@ fn classic_sketchup_files_get_a_3d_preview() {
             err.to_string().contains("no visible faces"),
             "{name}: {err}"
         );
+    }
+}
+
+/// SketchUp 2019 and 2020 files whose tags carry line styles (Dash, Dot):
+/// OpenSKP before 1.7 lost its place in the file at the styles and read no
+/// model (OpenSKP #514, TeamCraft #577). Each of the six faces sits on its own
+/// visible tag, so the preview has at least six triangles.
+#[test]
+fn sketchup_files_with_tag_line_styles_get_a_3d_preview() {
+    for name in [
+        "sdk_saved_tag_line_styles_2019.skp",
+        "sdk_saved_tag_line_styles_2020.skp",
+    ] {
+        let mesh = preview::convert(preview::PreviewFormat::SketchUp, &openskp(name))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        mesh.check().unwrap();
+        assert!(
+            mesh.triangle_count() >= 6,
+            "{name}: {}",
+            mesh.triangle_count()
+        );
+        let b = mesh.bounds();
+        assert!((0..3).any(|i| b[i + 3] > b[i]), "{name}: {b:?}");
     }
 }
 
