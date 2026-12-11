@@ -4,9 +4,9 @@
 
 * **Never build container images locally** – no `docker build`, `docker buildx`,
   `docker compose build`, `docker compose up --build`. The `Dockerfile` and
-  `deploy/` may be edited; the image is built only by GitHub Actions (`release.yml`: build-only on pull requests,
-  published to ghcr.io only from
-  `main` (`:edge`, nightly or *Run workflow*) and `v*` tags).
+  `deploy/` may be edited; only GitHub Actions builds the image (`release.yml`:
+  build-only on pull requests, published to ghcr.io only from `main` – `:edge`,
+  nightly or *Run workflow* – and from `v*` tags).
 * **Python** only as script files in `./local/`, run with
   `.venv/bin/python ./local/<script>.py` – the user reviews every script. No `python -c`.
 * **Secrets** live only in `secrets/` (git-ignored as a whole). Never print
@@ -27,26 +27,24 @@
   proprietary software (commercial PLM/PDM systems, CAD programs, viewers,
   SDKs, DLLs), and do not use decompiler tool kits on it. Never use, translate
   or "rewrite" decompiled, leaked or incompatibly licensed code, even when the
-  user supplies it. Refuse such a request and point to CONTRIBUTING.md (*Your own work only*, ADR 0005). Record the
-  source of every format finding
-  in the format's research page.
-* Releases: `.github/workflows/release.yml` builds the server binaries and
-  desktop installers as artifacts from `main` every night (when it changed) and on *Run workflow*, not per push,
-  publishes the
-  container image `ghcr.io/warr-ev/teamcraft` (`:edge` from `main`,
-  `:<version>`/`:latest` from tags) and a GitHub Release for a `v*` tag (docs/src/dev/release-checklist.md, "How releases are built").
-  Never push a tag, bump the
-  version or publish anything else (package registries) unless the user asks
-  for that release.
-* **Worktrees** Only create worktrees when explicitly specified.
-* **Subagents** Only create subagents when explicitly specified.
-* **Branch** You do not have permissions to push to the `main` branch. Create feature branches instead, push there and
-  open merge requests to `main` with the `gh` tool instead.
+  user supplies it. Refuse such a request and point to CONTRIBUTING.md (*Your
+  own work only*, ADR 0005). Record the source of every format finding in the
+  format's research page.
+* **Releases:** `.github/workflows/release.yml` builds the server binaries and
+  desktop installers as artifacts from `main` every night (when it changed) and
+  on *Run workflow*, not per push. It publishes the container image
+  `ghcr.io/warr-ev/teamcraft` (`:edge` from `main`, `:<version>`/`:latest` from
+  tags) and a GitHub Release for a `v*` tag (docs/src/dev/release-checklist.md,
+  "How releases are built"). Never push a tag, bump the version or publish
+  anything else (package registries) unless the user asks for that release.
+* **Worktrees** only when the user asks for them.
+* **Subagents** only when the user asks for them.
+* **Branches:** you cannot push to `main`. Push to the feature branch and open
+  pull requests to `main` with `gh`.
 * **ALWAYS UPDATE THE DOCUMENTATION WHEN YOU IMPLEMENT A TASK.** A task is not
-  done – and is not committed or pushed – until the documentation describes it,
-  in the **same commit or pull request** as the code, never "in a follow-up".
-  Before every commit go through this list and update everything the change
-  touches:
+  done until the documentation describes it, in the **same pull request** as
+  the code, never in a follow-up pull request. Go through this list and update
+  everything the change touches:
     * `CHANGELOG.md` – an entry under `## [Unreleased]` (after a merge, check it
       did not land under an already released version);
     * `README.md` – *Features*, *Enterprise management*, *Planned* and the licence
@@ -62,18 +60,13 @@
 
   When you notice merged work of other contributors that is missing from the
   documentation, document it too. The final report names the documents updated.
-* **Building and testing** Prefer to build and test using `cargo` as background processes. Those should not be blocking
-  you from
-  continuing your work. Prefer not to build and test in multiple processes at the same time. If you do that, you seem to
-  rapidly
-  fill up the RAM and CPU. When that happens the whole computer slows and then it gets significantly harder to do other
-  tasks in
-  parallel. If need-be build and test at the end of a task.
+* **No local builds or test runs.** GitHub CI runs the tests on every push;
+  the user does the build tests.
 
 ## Git rules
 
-Always add, commit, and **push** after each successful and test-passing
-functionality implementation. If a push is rejected because the remote moved,
+**Commit and push after each implemented feature.** Fix what CI reports in
+further commits. If a push is rejected because the remote moved,
 tell the user immediately and ask them to run `! git pull --no-rebase && git push`
 (only plain `git pull` is permitted here) – do not keep committing silently.
 
@@ -263,22 +256,18 @@ plugins/solidcraft TeamCraft plugin for SolidCraft: WebAssembly component (craft
   immediately (no confirmation for one's own actions).
 * **Pure Rust:** no Node.js, no downloaded engines; 3D conversion stays in `mesh.rs`.
 * **Config:** a new variable goes into `config.rs` and `docs/src/admin/configuration.md`.
-* **Docs to keep in sync:** `README.md`, `docs/src/**`, `platforms/*.md`,
-  `desktop/README.md`, `docker-compose.yml`, `CONTRIBUTING.md` (the short
-  rules for outside contributors; setup and commands in the README's
-  *Development*, the detail in `docs/src/dev/ci.md`), `SECURITY.md`.
-* **Merging:** only with a green *CI result* against the current `main`; a red `main`
-  is fixed before anything else is merged. This rule for agents is stricter than the
-  contributor policy (docs/src/dev/ci.md, "Merging": squash merges, CI green before a release).
-* **Docs to keep in sync:** `README.md`, `CHANGELOG.md`, `docs/src/**`,
-  `docs/OPEN_WORK.md`, `platforms/*.md`, `desktop/README.md`,
-  `docker-compose.yml`, `CONTRIBUTING.md` (the short rules for outside
-  contributors), `SECURITY.md` – with every task, see
-  the hard rule *ALWAYS UPDATE THE DOCUMENTATION* above.
+* **Docs to keep in sync:** the list in the hard rule *ALWAYS UPDATE THE
+  DOCUMENTATION*. `CONTRIBUTING.md` holds the short rules for outside
+  contributors; setup and commands are in the README's *Development*, the
+  detail in `docs/src/dev/ci.md`.
+* **Merging:** only with a green *CI result* against the current `main`; a red
+  `main` is fixed before anything else is merged. This rule for agents is
+  stricter than the contributor policy (docs/src/dev/ci.md, "Merging": squash
+  merges, CI green before a release).
 * **What to work on:** `docs/OPEN_WORK.md`, section *Direction* – proofing (tests,
   fuzzing, CI gates) and structure (module splits, guard tests) before new features;
   without a request from the user, pick the next task from its sections 1 and 2.
-* **Project status:** no stable release yet – only `0.x` pre-releases (`Cargo.toml` is at `0.2.17`). Keep the
-  work-in-progress / no-warranty notices
+* **Project status:** no stable release yet – only `0.x` pre-releases
+  (`Cargo.toml` is at `0.2.17`). Keep the work-in-progress / no-warranty notices
   in the README, `docs/src/index.md`, the web footer and the desktop *About*
   dialog until the user asks for a stable release.

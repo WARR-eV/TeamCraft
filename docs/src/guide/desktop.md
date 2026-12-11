@@ -903,6 +903,25 @@ setting in the web UI.
   if the running Inventor then cannot open the file (locked or broken file,
   Inventor busy), an error with the reason appears (#508). A part already
   loaded as a hidden reference of an open assembly opens in its own window.
+* **A running SOLIDWORKS is reused** (Windows, #557): before, every *Check
+  out and open* started another SOLIDWORKS, which then complained about its
+  log file. Now, when SOLIDWORKS is already running – the installation
+  chosen above, or any installed version when the group's default names no
+  version – the file opens there, and the app brings SOLIDWORKS' window to
+  the front. A file that is already open, or loaded as a part of an open
+  assembly, is brought to the front instead of being opened again.
+  SOLIDWORKS has no project files, so nothing else is compared. The same
+  rules as for Inventor apply: only a visible SOLIDWORKS in your own Windows
+  session counts, one that is still starting (add-ins loading) is waited for
+  up to about 14 seconds, and when it cannot be asked a new instance starts
+  with a message that says why – *SolidWorks is running as administrator*,
+  *TeamCraft runs as administrator*, *Constrained Language mode*, *still
+  starting*, *did not answer* (a dialog is open in SOLIDWORKS), or *SolidWorks
+  in C:\…\SOLIDWORKS is running, not SolidWorks 2025* (another installation,
+  and the group asks for 2025). If the running SOLIDWORKS then cannot open
+  the file, an error appears with its load error code (`swFileLoadError_e`,
+  for example 2 = file not found). SOLIDWORKS is asked through its API by a
+  short Windows PowerShell script, like Inventor.
 * **Only a complete Get opens:** if you press *Cancel* next to the progress
   bar while the files are copied, or files could not be copied, the file is
   not opened – an assembly would open without the parts that were still to

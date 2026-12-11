@@ -94,6 +94,18 @@ mismatch.
   open* right after starting Inventor by hand, while its splash screen still
   shows – the file opens in that Inventor once it is ready. Paste the toast
   of any step that differs into #483.
+- [ ] Desktop: a running SOLIDWORKS is reused (#557), on Windows with
+  SOLIDWORKS started by hand and a group whose default CAD program is
+  SolidWorks without a version: (1) *Check out and open* a `.SLDPRT` – it
+  opens in that SOLIDWORKS, no second `SLDWORKS.exe` appears in the Task
+  Manager, no error about the log, the toast ends with "(the instance that
+  was already running)"; (2) the same again for a second part – both are
+  open in the one SOLIDWORKS; (3) *Open in CAD* on the first part again – it
+  comes to the front, not a second copy; (4) an assembly `.SLDASM`, then one
+  of its parts – the part opens in its own window; (5) SOLIDWORKS started
+  *as administrator* – a new instance starts with the note that SolidWorks
+  runs as administrator; (6) SOLIDWORKS **minimized** – it is restored and
+  comes to the front. Paste the toast of any step that differs into #557.
 - [ ] Desktop CAD loop without the guide (#408), on Windows with Inventor and
   someone who has not used TeamCraft before. They get a CAD editor account in
   a group with an Inventor assembly (the screenshot seed data or a real

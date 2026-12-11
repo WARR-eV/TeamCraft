@@ -110,3 +110,4 @@
     - [The first start of the desktop app](research/first-start.md)
     - [PostgreSQL row-level security as a second layer](research/postgres-row-level-security.md)
     - [Opening a file in the running CAD program](research/open-in-running-cad.md)
+    - [SEE Electrical files](research/see-electrical-files.md)

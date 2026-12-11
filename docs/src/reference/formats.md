@@ -298,9 +298,20 @@ searchable and compared with the item – see
 ## Electronics, simulation, manufacturing, documents
 
 KiCad (`.kicad_pcb` `.kicad_sch` `.kicad_pro` `.kicad_sym` `.kicad_mod`,
-refs), Altium, Eagle, Gerber and Excellon; OpenRocket, RockSim, RASAero,
-motor curves (`.eng` `.rse`); ANSYS Workbench, Abaqus, COMSOL; G-code;
-PDF, office documents, CSV, images and archives.
+refs), Altium, Eagle, SEE Electrical, Gerber and Excellon; OpenRocket,
+RockSim, RASAero, motor curves (`.eng` `.rse`); ANSYS Workbench, Abaqus,
+COMSOL; G-code; PDF, office documents, CSV, images and archives.
+
+**SEE Electrical** (IGE+XAO, #558): the workspace (project) `.sep` and the
+symbol database `.ses` are Microsoft Access databases. With the content at
+hand they count only with Access' header (`00 01 00 00`, then
+`Standard Jet DB` or `Standard ACE DB`) – other programs use both extensions
+too (TIFF sub-files, Specctra session files of PCB autorouters); by name
+alone the extension decides. Recognised and versioned only: no preview, no
+thumbnail, no references, and the desktop app opens them with the
+operating system's default application (SEE Electrical, when installed).
+Page templates (`.tdw`) are not classified. Research page:
+[SEE Electrical files](../research/see-electrical-files.md).
 
 ## Simulation models and results (FEA, CFD)
 

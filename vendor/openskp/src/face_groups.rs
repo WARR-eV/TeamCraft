@@ -9,15 +9,18 @@
 //! node instead. One implementation keeps the two paths agreeing on
 //! triangulation, UV seams, normals and front/back handling.
 //!
-//! An unpainted face falls back to the caller's `fallback_color` for color,
-//! but its material (and so its texture tile size) comes from the face's OWN
-//! `material_id` / `back_material_id` only. The color key carries a 4th
+//! An unpainted face side inherits `fallback_material` (texture image, tile
+//! size and opacity included) from an enclosing painted component or group;
+//! when nothing up the instance path is painted, its color falls back to
+//! `fallback_color` / `fallback_back_color`. The color key carries a 4th
 //! (alpha) component.
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::errors::SkpParseError;
 use crate::internal::{Error, GeometryBuilder, RawMaterial, RawParsed};
 use crate::model::{ByteBuffer, CoEdge, EntityId, Vec3};
+use crate::observability::ParseStage;
 use crate::scene::SceneTexture;
 use crate::triangulator::triangulate_with;
 
@@ -25,14 +28,22 @@ use crate::triangulator::triangulate_with;
 pub type FaceColorKey = [i32; 4];
 
 /// A face group's identity. Ordered like the C++ `std::tie(color,
-/// double_sided, texture_index)` (an absent texture sorts first).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+/// double_sided, texture_index, unpainted_back, colorized, colorize_type,
+/// material_name)` (an absent texture sorts first).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct GroupKey {
     pub color: FaceColorKey,
     pub double_sided: bool,
     /// The texture is part of the identity, not just the color: two different
     /// images can average to the same RGB.
     pub texture_index: Option<usize>,
+    /// True for the reverse-wound back primitive of a face with no paint on
+    /// either side when front and back fallback colours differ.
+    pub unpainted_back: bool,
+    pub colorized: bool,
+    pub colorize_type: i32,
+    pub material_name: String,
+    pub avg_rgb: Option<[u8; 3]>,
 }
 
 /// A vertex is keyed by (source vertex id, u, v): UVs are per-face, so a
@@ -53,6 +64,7 @@ pub struct Group {
     pub verts: Vec<Vec3>,
     pub uvs: Vec<[f32; 2]>,
     pub tris: Vec<[usize; 3]>,
+    pub back_triangles: Vec<u32>,
     pub map: HashMap<FaceVKey, usize>,
     pub normals: Vec<Vec3>,
 }
@@ -98,6 +110,30 @@ pub fn default_color(parsed: &RawParsed, layer: &str) -> FaceColorKey {
     ]
 }
 
+/// Front and back face colours from the model's rendering options (`"style"`),
+/// or `None` when `"tag"` is requested or the file carries no face colours.
+pub fn unpainted_style_colors(
+    parsed: &RawParsed,
+    unpainted_faces: &str,
+) -> Result<Option<(FaceColorKey, FaceColorKey)>, SkpParseError> {
+    match unpainted_faces {
+        "tag" => Ok(None),
+        "style" => {
+            let Some((f, b)) = parsed.face_colors else {
+                return Ok(None);
+            };
+            Ok(Some((
+                [i32::from(f[0]), i32::from(f[1]), i32::from(f[2]), 255],
+                [i32::from(b[0]), i32::from(b[1]), i32::from(b[2]), 255],
+            )))
+        }
+        other => Err(SkpParseError::at_stage(
+            format!("unpainted_faces must be 'style' or 'tag', got {other:?}"),
+            ParseStage::BuildScene,
+        )),
+    }
+}
+
 /// An image's MIME type from its magic bytes; `None` for anything glTF cannot
 /// carry (glTF only allows PNG and JPEG).
 pub fn sniff_image_mime(data: &[u8]) -> Option<&'static str> {
@@ -110,32 +146,149 @@ pub fn sniff_image_mime(data: &[u8]) -> Option<&'static str> {
     None
 }
 
-/// The scene's texture table, deduplicated by bytes (the builders'
-/// `texture_index_for`): the same image routinely backs several materials.
+pub(crate) fn describe_image_format(data: &[u8], filename: &str) -> String {
+    if data.starts_with(b"II*\x00") || data.starts_with(b"MM\x00*") {
+        return "TIFF".to_owned();
+    }
+    if data.starts_with(b"BM") {
+        return "BMP".to_owned();
+    }
+    if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
+        return "GIF".to_owned();
+    }
+    if data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        return "WebP".to_owned();
+    }
+    if data.starts_with(b"8BPS") {
+        return "PSD".to_owned();
+    }
+    if data.starts_with(b"DDS ") {
+        return "DDS".to_owned();
+    }
+    if data.starts_with(b"\x00\x00\x00\x0cjP  ") {
+        return "JPEG 2000".to_owned();
+    }
+    let tail = &data[data.len().saturating_sub(26)..];
+    if tail.windows(16).any(|w| w == b"TRUEVISION-XFILE") {
+        return "TGA".to_owned();
+    }
+    let base = filename.rsplit(['/', '\\']).next().unwrap_or("");
+    if let Some((_, ext)) = base.rsplit_once('.') {
+        if !ext.is_empty() && ext.len() <= 5 {
+            return ext.to_ascii_uppercase();
+        }
+    }
+    "an unrecognized format".to_owned()
+}
+
+/// Real MIME type of a known non-PNG/JPEG texture format from its byte
+/// signature (or TGA footer), or `None` when unrecognized.
+pub(crate) fn original_image_mime(data: &[u8]) -> Option<&'static str> {
+    match describe_image_format(data, "").as_str() {
+        "TIFF" => Some("image/tiff"),
+        "GIF" => Some("image/gif"),
+        "BMP" => Some("image/bmp"),
+        "TGA" => Some("image/x-tga"),
+        "WebP" => Some("image/webp"),
+        "PSD" => Some("image/vnd.adobe.photoshop"),
+        "DDS" => Some("image/vnd.ms-dds"),
+        "JPEG 2000" => Some("image/jp2"),
+        _ => None,
+    }
+}
+
+/// The scene's texture table, deduplicated by full byte content (the builders'
+/// `texture_index_for`): the same image routinely backs several materials,
+/// while equal-size PNGs/TIFFs share their 16-byte header and must stay
+/// distinct. Checks `(ptr, len)` identity first so repeated face lookups stay
+/// O(1).
 #[derive(Debug, Clone, Default)]
 pub struct TextureRegistry {
     pub textures: Vec<SceneTexture>,
-    index_by_key: HashMap<String, usize>,
+    index_by_ptr: HashMap<(usize, usize), usize>,
+    buckets: HashMap<u64, Vec<usize>>,
+    options: crate::observability::ParseOptions,
+    warned: HashMap<(String, String), ()>,
 }
 
 impl TextureRegistry {
+    /// Creates a registry configured with the scene build's [`ParseOptions`].
+    pub fn from_options(options: &crate::observability::ParseOptions) -> Self {
+        Self {
+            options: options.clone(),
+            ..Self::default()
+        }
+    }
+
+    fn warn_skipped(&mut self, material: &RawMaterial, data: &[u8]) {
+        let Some(texture) = material.texture.as_ref() else {
+            return;
+        };
+        let fmt = describe_image_format(data, &texture.filename);
+        let warn_key = (material.name.clone(), fmt.clone());
+        if self.warned.insert(warn_key, ()).is_some() {
+            return;
+        }
+        let base = texture.filename.rsplit(['/', '\\']).next().unwrap_or("");
+        let keepable = original_image_mime(data).is_some();
+        let label = if material.name.is_empty() {
+            "(unnamed)"
+        } else {
+            &material.name
+        };
+        let suffix = if base.is_empty() {
+            String::new()
+        } else {
+            format!(" ({base})")
+        };
+        let hint = if keepable {
+            " (pass original_textures: true to keep it in its own format)"
+        } else {
+            ""
+        };
+        crate::observability::emit_log(
+            &self.options,
+            crate::observability::LogLevel::Warning,
+            &format!(
+                "Texture of material '{label}'{suffix} is {fmt}, which a scene cannot carry \
+                 (only PNG and JPEG): the material is built without its texture{hint}"
+            ),
+        );
+    }
+
     /// The texture index for a material's image, registering it on first use;
-    /// `None` when the material has no image glTF can carry.
+    /// `None` when the material has no image the scene can carry.
     pub fn index_for(&mut self, material: Option<&RawMaterial>) -> Option<usize> {
-        let texture = material?.texture.as_ref()?;
+        let material = material?;
+        let texture = material.texture.as_ref()?;
         let data: &ByteBuffer = texture.data.as_ref()?;
         if data.is_empty() {
             return None;
         }
-        let mime_type = sniff_image_mime(data)?;
-        // Length plus a short byte prefix (C++ `std::hex`, unpadded) tells
-        // real images apart without hashing megabytes on every face.
-        let mut key = format!("{}:", data.len());
-        for b in data.iter().take(16) {
-            key.push_str(&format!("{b:x}"));
-        }
-        if let Some(&found) = self.index_by_key.get(&key) {
+        let ptr_key = (data.as_ptr() as usize, data.len());
+        if let Some(&found) = self.index_by_ptr.get(&ptr_key) {
             return Some(found);
+        }
+        let mut mime_type = sniff_image_mime(data);
+        if mime_type.is_none() && self.options.original_textures {
+            mime_type = original_image_mime(data);
+        }
+        let Some(mime_type) = mime_type else {
+            self.warn_skipped(material, data);
+            return None;
+        };
+        let mut hash = 14_695_981_039_346_656_037u64;
+        for &b in data {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(1_099_511_628_211);
+        }
+        if let Some(bucket) = self.buckets.get(&hash) {
+            for &cand in bucket {
+                if self.textures[cand].data == *data {
+                    self.index_by_ptr.insert(ptr_key, cand);
+                    return Some(cand);
+                }
+            }
         }
         let idx = self.textures.len();
         self.textures.push(SceneTexture {
@@ -143,7 +296,8 @@ impl TextureRegistry {
             mime_type: mime_type.to_owned(),
             filename: texture.filename.clone(),
         });
-        self.index_by_key.insert(key, idx);
+        self.buckets.entry(hash).or_default().push(idx);
+        self.index_by_ptr.insert(ptr_key, idx);
         Some(idx)
     }
 }
@@ -151,9 +305,28 @@ impl TextureRegistry {
 /// What [`build_local_face_groups`] needs from its caller besides the builder.
 pub struct FaceGroupContext<'a> {
     pub texture_index_for: &'a mut dyn FnMut(Option<&RawMaterial>) -> Option<usize>,
-    /// Color an unpainted face falls back to (the instance's inherited paint
-    /// color, or the effective layer's color when nothing is inherited).
+    /// Color an unpainted face front falls back to (the instance's inherited
+    /// paint color, the model's front face color, or the effective layer's color).
     pub fallback_color: FaceColorKey,
+    /// Color an unpainted face back falls back to (`fallback_color` when `None`).
+    pub fallback_back_color: Option<FaceColorKey>,
+    /// Material painted on the enclosing group/component, inherited whole
+    /// (texture, tile size, transparency) by any unpainted face side.
+    pub fallback_material: Option<&'a RawMaterial>,
+    /// When `true`, an unpainted face side resolves its own tag's colour before
+    /// falling back to `fallback_color` / `fallback_back_color` (#697).
+    pub use_face_tag_colors: bool,
+    /// Whether faces carrying SketchUp's own "Hide" flag are emitted.
+    pub include_hidden: bool,
+}
+
+const IDENTITY_UV_TRANSFORM: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+
+fn uv_transforms_equal(a: &Option<[f64; 9]>, b: &Option<[f64; 9]>) -> bool {
+    if a.is_none() && b.is_none() {
+        return true;
+    }
+    a.unwrap_or(IDENTITY_UV_TRANSFORM) == b.unwrap_or(IDENTITY_UV_TRANSFORM)
 }
 
 fn tile_size(material: Option<&RawMaterial>) -> (f64, f64) {
@@ -267,10 +440,11 @@ fn loop_vertices(lp: &[CoEdge], b: &GeometryBuilder) -> Vec<EntityId> {
 
 /// Groups a definition's faces by resolved material identity, in local space.
 ///
-/// A face whose front and back resolve to the SAME color is emitted once with
-/// `double_sided` set; a face whose sides differ is emitted as two
-/// single-sided triangle sets (one normal-wound front, one reverse-wound back)
-/// so each side keeps its own color.
+/// A face whose front and back resolve to the same material, or are both
+/// unpainted with the same color, is emitted once with `double_sided` set;
+/// a face whose sides differ is emitted as two single-sided triangle sets
+/// (one normal-wound front, one reverse-wound back) so each side keeps its
+/// own material and color.
 ///
 /// Fails (`OutOfRange`, the C++ `map::at`) when a triangle references a
 /// vertex the builder does not have.
@@ -280,12 +454,30 @@ pub fn build_local_face_groups(
     ctx: &mut FaceGroupContext<'_>,
 ) -> Result<BTreeMap<GroupKey, Group>, Error> {
     let mut groups: BTreeMap<GroupKey, Group> = BTreeMap::new();
+    let fallback_back = ctx.fallback_back_color.unwrap_or(ctx.fallback_color);
 
     for f in b.faces.values() {
-        let front_mat = find_material(parsed, f.material_id);
-        let back_mat = find_material(parsed, f.back_material_id);
-        let front = material_color(front_mat).unwrap_or(ctx.fallback_color);
-        let back = material_color(back_mat).unwrap_or(ctx.fallback_color);
+        if !ctx.include_hidden && f.hidden {
+            continue;
+        }
+        let front_mat = find_material(parsed, f.material_id).or(ctx.fallback_material);
+        let back_mat = find_material(parsed, f.back_material_id).or(ctx.fallback_material);
+        let face_fallback =
+            if ctx.use_face_tag_colors && (front_mat.is_none() || back_mat.is_none()) {
+                f.layer_id
+                    .filter(|&id| id != 0)
+                    .and_then(|id| parsed.layer_id_to_name.get(&id))
+                    .filter(|name| !name.is_empty() && name.as_str() != "Layer0")
+                    .map(|name| default_color(parsed, name))
+            } else {
+                None
+            };
+        let front = material_color(front_mat)
+            .or(face_fallback)
+            .unwrap_or(ctx.fallback_color);
+        let back = material_color(back_mat)
+            .or(face_fallback)
+            .unwrap_or(fallback_back);
 
         let loops: Vec<Vec<EntityId>> = f
             .loops
@@ -330,35 +522,129 @@ pub fn build_local_face_groups(
                         *sum += if reverse { -axis } else { axis };
                     }
                 }
+                if reverse {
+                    let tri_idx = u32::try_from(group.tris.len()).map_err(|_| {
+                        Error::out_of_range("face group exceeds u32 triangle index limit")
+                    })?;
+                    group.back_triangles.push(tri_idx);
+                }
                 group.tris.push(indices);
             }
             Ok(())
         };
-        if front == back {
+        let front_raw_col = front_mat.is_some_and(|m| m.colorized);
+        let front_raw_ctype = if front_raw_col {
+            front_mat.map_or(0, |m| m.colorize_type)
+        } else {
+            0
+        };
+        let front_uv = f.uv_transform;
+        let back_uv = f.uv_transform_back;
+        let mut same_side = match (front_mat, back_mat) {
+            (None, None) => front == back,
+            (Some(fm), Some(bm)) => std::ptr::eq(fm, bm),
+            _ => false,
+        };
+        if same_side
+            && front_mat.is_some_and(|m| m.texture.is_some())
+            && !uv_transforms_equal(&front_uv, &back_uv)
+        {
+            same_side = false;
+        }
+        let avg_rgb_for = |m: Option<&RawMaterial>, is_col: bool| -> Option<[u8; 3]> {
+            if !is_col {
+                return None;
+            }
+            let ac = m?.texture.as_ref()?.avg_color?;
+            Some([ac[0], ac[1], ac[2]])
+        };
+        if same_side {
             let (tw, th) = tile_size(front_mat);
+            let tex = (ctx.texture_index_for)(front_mat);
+            let col = tex.is_some() && front_raw_col;
             let key = GroupKey {
                 color: front,
                 double_sided: true,
-                texture_index: (ctx.texture_index_for)(front_mat),
+                texture_index: tex,
+                unpainted_back: false,
+                colorized: col,
+                colorize_type: if col { front_raw_ctype } else { 0 },
+                material_name: front_mat.map(|m| m.name.clone()).unwrap_or_default(),
+                avg_rgb: avg_rgb_for(front_mat, col),
             };
-            add_side(key, false, &f.uv_transform, tw, th)?;
+            add_side(key, false, &front_uv, tw, th)?;
         } else {
             let (ftw, fth) = tile_size(front_mat);
+            let ftex = (ctx.texture_index_for)(front_mat);
+            let fcol = ftex.is_some() && front_raw_col;
             let key = GroupKey {
                 color: front,
                 double_sided: false,
-                texture_index: (ctx.texture_index_for)(front_mat),
+                texture_index: ftex,
+                unpainted_back: false,
+                colorized: fcol,
+                colorize_type: if fcol { front_raw_ctype } else { 0 },
+                material_name: front_mat.map(|m| m.name.clone()).unwrap_or_default(),
+                avg_rgb: avg_rgb_for(front_mat, fcol),
             };
-            add_side(key, false, &f.uv_transform, ftw, fth)?;
+            add_side(key, false, &front_uv, ftw, fth)?;
+            let back_raw_col = back_mat.is_some_and(|m| m.colorized);
+            let back_raw_ctype = if back_raw_col {
+                back_mat.map_or(0, |m| m.colorize_type)
+            } else {
+                0
+            };
             let (btw, bth) = tile_size(back_mat);
+            let btex = (ctx.texture_index_for)(back_mat);
+            let bcol = btex.is_some() && back_raw_col;
             let key = GroupKey {
                 color: back,
                 double_sided: false,
-                texture_index: (ctx.texture_index_for)(back_mat),
+                texture_index: btex,
+                unpainted_back: front_mat.is_none() && back_mat.is_none(),
+                colorized: bcol,
+                colorize_type: if bcol { back_raw_ctype } else { 0 },
+                material_name: back_mat.map(|m| m.name.clone()).unwrap_or_default(),
+                avg_rgb: avg_rgb_for(back_mat, bcol),
             };
-            add_side(key, true, &f.uv_transform_back, btw, bth)?;
+            add_side(key, true, &back_uv, btw, bth)?;
         }
     }
 
     Ok(groups)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::original_image_mime;
+
+    #[test]
+    fn sniffs_known_signatures_and_rejects_unknown_bytes() {
+        let mut tga = vec![0u8; 60];
+        tga[2] = 2;
+        tga[42..60].copy_from_slice(b"TRUEVISION-XFILE.\x00");
+        assert_eq!(original_image_mime(b"II*\x00"), Some("image/tiff"));
+        assert_eq!(original_image_mime(b"MM\x00*"), Some("image/tiff"));
+        assert_eq!(original_image_mime(b"GIF89a"), Some("image/gif"));
+        assert_eq!(original_image_mime(b"BM\x00\x00"), Some("image/bmp"));
+        assert_eq!(
+            original_image_mime(b"RIFF\x00\x00\x00\x00WEBP"),
+            Some("image/webp")
+        );
+        assert_eq!(
+            original_image_mime(b"8BPS\x00\x00\x00\x00"),
+            Some("image/vnd.adobe.photoshop")
+        );
+        assert_eq!(
+            original_image_mime(b"DDS \x00\x00\x00\x00"),
+            Some("image/vnd.ms-dds")
+        );
+        assert_eq!(
+            original_image_mime(b"\x00\x00\x00\x0cjP  "),
+            Some("image/jp2")
+        );
+        assert_eq!(original_image_mime(&tga), Some("image/x-tga"));
+        assert_eq!(original_image_mime(b"zzzzzzzzzzzzzzzz"), None);
+        assert_eq!(original_image_mime(b""), None);
+    }
 }

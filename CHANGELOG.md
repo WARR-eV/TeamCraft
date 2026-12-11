@@ -78,8 +78,33 @@ see the notices in the README.
   computers of the group the copy does not follow yet: there the file shows
   as missing at its new place until *Get latest*, and the old copy stays
   (`docs/OPEN_WORK.md`).
+- **SEE Electrical files are recognised** (#558): workspaces (projects,
+  `.sep`) and symbol databases (`.ses`) of SEE Electrical (IGE+XAO) get their
+  format, the program family *SEE Electrical* and the kind *Electronics*;
+  searching for "SEE Electrical" or "IGE+XAO" finds them. Both are Microsoft
+  Access databases, and only files with Access' header count – a TIFF `.sep`
+  or a Specctra `.ses` session file of a PCB autorouter stays unknown. No
+  preview or thumbnail; the desktop app opens them with the system's default
+  application. Files uploaded before are classified when the server starts.
 
 ### Fixed
+
+- **SOLIDWORKS no longer starts a second time** for every *Check out and
+  open* (#557). The desktop app started `SLDWORKS.exe <file>` each time,
+  which always opens a new SOLIDWORKS session – SOLIDWORKS then complained
+  about its log file. On Windows a running SOLIDWORKS is now asked to open
+  the file, as a running Inventor already was (#350): the installation the
+  group asks for, or any one when the group's default names no version; a
+  file that is already open, or loaded with an open assembly, comes to the
+  front. When SOLIDWORKS cannot be asked (started as administrator, still
+  starting, a dialog open) a new instance starts and the message says why.
+- **SketchUp 2019 and 2020 files whose tags have line styles** get their 3D
+  preview (#577) – before, the preview said *This SketchUp 2019 file cannot
+  be read: legacy .skp parse failed*. The vendored SketchUp reader OpenSKP is
+  updated from 1.5.0 to 1.8.0 (MIT, unchanged copy, `vendor/README.md`),
+  which also reads SketchUp 3 files and more of the classic format.
+  OpenSKP's colours are linear since 1.7.0; TeamCraft's preview uses none,
+  so nothing else changes.
 
 - Desktop worklist, *New on this computer*: the rows of **new empty
   folders** no longer break in the narrow navigator. Their text buttons

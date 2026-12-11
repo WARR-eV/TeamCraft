@@ -16,7 +16,8 @@
 //!   `.prt` is Creo (text header `#UGC:`) or NX, `.asm` Creo or Solid Edge
 //!   (OLE compound document), `.sch` KiCad 5 (`EESchema`) or Eagle, `.sc` a
 //!   SolidCraft design (ZIP container or JSON) or a script, `.pdf` with an
-//!   embedded U3D/PRC model is a 3D PDF.
+//!   embedded U3D/PRC model is a 3D PDF, `.sep` and `.ses` are SEE Electrical
+//!   only as Microsoft Access databases.
 //! * simulation models and results (FEA/CFD) are recognised the same way.
 //!   `.sim`, `.fem` and `.afm` are NX when they start with the `SPLMSSTR`
 //!   container; a `.sim` that names STAR-CCM+ near its start is STAR-CCM+,
@@ -221,6 +222,7 @@ pub const SYSTEMS: &[CadSystem] = &[
     system!("kicad", "KiCad", "KiCad", "open source"),
     system!("altium", "Altium Designer", "Altium", "Altium"),
     system!("eagle", "Eagle", "Eagle", "Autodesk"),
+    system!("see-electrical", "SEE Electrical", "SEE Electrical", "IGE+XAO", "ige+xao"),
     system!("pcb-fab", "PCB manufacturing (Gerber, drill)", "PCB fab", "vendor independent", "gerber"),
     system!("rocketry", "Rocketry (OpenRocket, RockSim, RASAero)", "Rocketry", "various", "openrocket", "rocksim", "rasaero"),
     system!("cae", "Simulation (ANSYS, Abaqus, COMSOL, Nastran, CalculiX, LS-DYNA)", "Simulation", "various", "ansys", "abaqus", "comsol", "nastran", "calculix", "ls-dyna", "lsdyna", "fea", "optistruct", "simcenter"),
@@ -363,6 +365,8 @@ pub const FORMATS: &[CadFormat] = &[
     cad_format!("eagle-board", "Eagle board", "eagle", Electronics, ["brd"], OCTET),
     cad_format!("eagle-schematic", "Eagle schematic", "eagle", Electronics, ["sch"], OCTET),
     cad_format!("eagle-library", "Eagle library", "eagle", Electronics, ["lbr"], OCTET),
+    cad_format!("see-electrical-project", "SEE Electrical workspace (project)", "see-electrical", Electronics, ["sep"], OCTET),
+    cad_format!("see-electrical-symbols", "SEE Electrical symbol database", "see-electrical", Electronics, ["ses"], OCTET),
     cad_format!("gerber", "Gerber (PCB manufacturing)", "pcb-fab", Electronics, ["gbr", "gerber", "ger"], OCTET),
     cad_format!("excellon", "Excellon drill file", "pcb-fab", Electronics, ["drl", "xln"], OCTET),
     // Rocketry
@@ -495,6 +499,18 @@ fn is_ole(head: &[u8]) -> bool {
     head.starts_with(&OLE_MAGIC)
 }
 
+/// A Microsoft Access database: `00 01 00 00`, then "Standard Jet DB"
+/// (Access 97 to 2003, `.mdb`) or "Standard ACE DB" (Access 2007 and later,
+/// `.accdb`) – the header mdbtools and PRONOM document. SEE Electrical keeps
+/// its workspaces and symbol databases in such files
+/// (`docs/src/research/see-electrical-files.md`).
+fn is_access_database(head: &[u8]) -> bool {
+    let name = head.get(4..19);
+    head.starts_with(&[0x00, 0x01, 0x00, 0x00])
+        && (name == Some(b"Standard Jet DB".as_slice())
+            || name == Some(b"Standard ACE DB".as_slice()))
+}
+
 /// Mostly printable text without NUL bytes (assembler sources, ASCII files).
 fn looks_textual(head: &[u8]) -> bool {
     !head.is_empty()
@@ -604,6 +620,10 @@ pub fn detect(name: &str, head: &[u8]) -> Option<&'static CadFormat> {
             by_id("solidcraft-design")
         }
         "sc" => None,
+        // SEE Electrical workspaces (.sep) and symbol databases (.ses) are
+        // Access databases; other programs use both extensions too (TIFF
+        // sub-files, Specctra session files of PCB autorouters).
+        "sep" | "ses" if known && !is_access_database(head) => None,
         other => first_with_extension(other),
     }
 }
@@ -1496,6 +1516,8 @@ mod tests {
             "solid-edge",
             "autocad",
             "exchange",
+            // #558
+            "see-electrical",
         ] {
             assert!(system(system_id).is_some(), "{system_id}");
         }
@@ -1570,6 +1592,8 @@ mod tests {
             "las",
             "laz",
             "abc",
+            "sep",
+            "ses",
         ] {
             assert!(
                 detect(&format!("file.{ext}"), &[]).is_some()
@@ -1577,6 +1601,62 @@ mod tests {
                 ".{ext}"
             );
         }
+    }
+
+    /// SEE Electrical workspaces and symbol databases are Access databases
+    /// (#558, research page *SEE Electrical files*).
+    #[test]
+    fn see_electrical_files_are_access_databases() {
+        let jet = b"\x00\x01\x00\x00Standard Jet DB\x00\x01\x00\x00\x00";
+        let ace = b"\x00\x01\x00\x00Standard ACE DB\x00\x02\x00\x00\x00";
+        assert_eq!(id("Plant A.sep", jet), Some("see-electrical-project"));
+        assert_eq!(id("PLANT.SEP", ace), Some("see-electrical-project"));
+        assert_eq!(id("IEC symbols.ses", jet), Some("see-electrical-symbols"));
+        assert_eq!(id("Symbols.SES", ace), Some("see-electrical-symbols"));
+        // with the name only, the extension decides
+        assert_eq!(id("Plant A.sep", &[]), Some("see-electrical-project"));
+        assert_eq!(id("IEC symbols.ses", &[]), Some("see-electrical-symbols"));
+        // other programs' .sep and .ses files are not SEE Electrical
+        assert_eq!(id("page.sep", b"II*\x00\x08\x00\x00\x00"), None, "TIFF");
+        assert_eq!(
+            id(
+                "board.ses",
+                b"(session board.ses\n  (base_design board.dsn)"
+            ),
+            None,
+            "Specctra session"
+        );
+        assert_eq!(id("x.sep", b"\x00\x01\x00\x00Standard Foo DB\x00"), None);
+        assert_eq!(id("x.sep", b"\x01\x01\x00\x00Standard Jet DB\x00"), None);
+        assert_eq!(
+            id("x.sep", b"\x00\x01\x00\x00Standard Jet"),
+            None,
+            "cut short"
+        );
+        assert_eq!(id("x.sep", b"Standard Jet DB"), None);
+        // an Access database under its own extension stays unknown
+        assert_eq!(id("Northwind.mdb", jet), None);
+        // the program: search, family, kind
+        assert_eq!(
+            ids_named_by("SEE Electrical"),
+            vec!["see-electrical-project", "see-electrical-symbols"]
+        );
+        assert_eq!(ids_named_by("IGE+XAO").len(), 2);
+        assert_eq!(
+            ids_named_by("SEE Electrical workspace"),
+            vec!["see-electrical-project"]
+        );
+        assert!(ids_named_by("see").is_empty(), "not the word alone");
+        assert!(is_family("see-electrical"));
+        let info = info("see-electrical-project").unwrap();
+        assert_eq!(info.kind, FormatKind::Electronics);
+        assert_eq!(info.family, Some("see-electrical"));
+        assert_eq!(info.preview, None);
+        assert!(!info.thumbnail);
+        assert_eq!(
+            content_type(by_id("see-electrical-project"), "application/x-msaccess"),
+            OCTET
+        );
     }
 
     #[test]
@@ -2018,6 +2098,7 @@ mod tests {
         ("kicad", &["kicad-pcb", "kicad-schematic", "kicad-project", "kicad-library"]),
         ("altium", &["altium-pcb", "altium-schematic", "altium-project", "altium-library"]),
         ("eagle", &["eagle-board", "eagle-schematic", "eagle-library"]),
+        ("see-electrical", &["see-electrical-project", "see-electrical-symbols"]),
     ];
 
     fn expected_family(format_id: &str) -> Option<&'static str> {

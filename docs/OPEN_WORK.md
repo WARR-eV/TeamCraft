@@ -251,6 +251,14 @@ Requested by the user as the current top priority (before sections 1 and 2).
   the `failed` report after `opening` – the manual test in the release checklist (#483, #508). Open decisions from the
   research page: no second instance behind a busy or starting Inventor (R4), switching the project of an Inventor
   without open documents (R5), the shell association as a fallback (R7), direct COM from Rust (R8)
+- [x] Desktop: a running SOLIDWORKS opens the file instead of a second instance (#557): `cadlaunch::RUNNERS`, the
+  SOLIDWORKS script over its API (`StartupProcessCompleted`, `GetExecutablePath`, `Frame().GetHWndx64()`,
+  `GetOpenDocumentByName`, `GetOpenDocSpec` + `OpenDoc7`, `ActivateDoc3`) – research page *Opening a file in the
+  running CAD program*, section 8
+- [ ] Left: try the reuse of a running SOLIDWORKS (#557) with a real installation – the API members above, whether
+  `GetExecutablePath` names the folder or the `.exe` (both are taken), `ActivateDoc3` on a part loaded only as an
+  assembly component, and SOLIDWORKS 2014 and older without `StartupProcessCompleted` – the manual test in the
+  release checklist
 - [ ] Left: try it on Windows with real installations (Inventor 2025/2026 side by side, SOLIDWORKS – the registry
   keys, Solid Edge, NX, Creo, CATIA) and on macOS; the install folders and the SOLIDWORKS registry keys are the
   installers' usual defaults, untested here. Versions of other programs than Inventor are not read from the files
@@ -873,7 +881,9 @@ needs an issue with a reason first (see *Direction*).
   SolidWorks, Inventor, Solid Edge (occurrence semantics), Creo, CATIA, AutoCAD (xrefs) and Revit/BIM; NX comparable
   to a managed mode (Save As, revise, structure, numbering)
 - [ ] ECAD/EPLAN integration: electrical design files and their BOM connectivity as first-class data, not
-  attachments
+  attachments. SEE Electrical workspaces (`.sep`) and symbol databases (`.ses`) are recognised by their Access
+  header (#558); left: their content (pages, parts list) – they are Access databases without a public schema, see
+  the research page *SEE Electrical files*; a real file to check the header against
 - [ ] Derivatives generated on check-in or release – STEP, drawing PDF, DXF, Parasolid – through the CAD programs (the
   desktop app's Inventor/Solid Edge STEP export is a first step)
 - [ ] Restore drills: back up and restore the data of each release in CI, not only the current one

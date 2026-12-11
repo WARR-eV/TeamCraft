@@ -2594,8 +2594,9 @@ pub async fn cad_open_plan(wish: cadlaunch::Wish) -> cadlaunch::OpenPlan {
 /// Opens a workspace file of a revision with the CAD program chosen for it
 /// (the project group's default, else the newest installed program that
 /// fits the file, else the operating system's default application).
-/// An Inventor that already runs with the working folder's project opens it
-/// as a new window (#350). Returns how it was opened.
+/// An Inventor that already runs with the working folder's project (#350),
+/// or a SOLIDWORKS that already runs (#557), opens it as a new window.
+/// Returns how it was opened.
 #[tauri::command]
 pub async fn workspace_open_cad(
     app: AppHandle,
@@ -2624,7 +2625,8 @@ pub async fn workspace_open_cad(
             .map_err(|e| ApiError::local(format!("The program could not be chosen: {e}")))?;
     if let Some(program) = plan.program.clone() {
         // an Inventor that already runs with this working folder's project
-        // opens the file as a new window instead of a second instance (#350)
+        // (#350), or a running SOLIDWORKS (#557), opens the file as a new
+        // window instead of a second instance
         let (asked, file_path) = (program.clone(), path.clone());
         // the running instance answers before it opens the file: a failure
         // after that comes later, as an event the UI shows (#483)

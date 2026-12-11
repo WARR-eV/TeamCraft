@@ -5,7 +5,9 @@ an Inventor file in TeamCraft Desktop on Windows while Inventor already runs,
 how does the file get into that Inventor – reliably, with its window in
 front – instead of a second instance? What can fail on a real machine, and
 what should `desktop/src/cadlaunch.rs` change? Issues #350 and #483.
-Investigated on 2026-11-25.
+Investigated on 2026-11-25. The same question for **SOLIDWORKS** (issue
+#557: every *Check out and open* started another SOLIDWORKS) is section 8,
+investigated on 2026-12-11.
 
 Only public documentation was used: Microsoft's Windows, COM and PowerShell
 documentation, the Autodesk Inventor API help, Autodesk developer blogs and
@@ -55,6 +57,15 @@ must be checked on a Windows machine with Inventor (see *Manual test*).
   is P/Invoke to `CLSIDFromProgID` and `GetActiveObject` in `oleaut32`.
   Inventor 2025's move to .NET 8 concerns in-process add-ins, not
   out-of-process COM clients.
+
+* **SOLIDWORKS** (section 8): `SLDWORKS.exe <file>` – what TeamCraft ran –
+  starts a new instance every time; SOLIDWORKS' own help says only its
+  *Launcher* (`swShellFileLauncher.exe`) hands a file to the running
+  session. The documented API reaches a running SOLIDWORKS the same way as
+  Inventor (`GetActiveObject('SldWorks.Application')`), with the members
+  TeamCraft needs: `Visible`, `StartupProcessCompleted`, `GetExecutablePath`,
+  `Frame().GetHWndx64()`, `GetOpenDocumentByName`, `GetOpenDocSpec` +
+  `OpenDoc7`, `ActivateDoc3`.
 
 The ranked recommendations are in section 7.
 
@@ -357,6 +368,65 @@ its protocol (`teamcraft.cad` v1 in [CAD add-ins](cad-addins.md)) needs an
    becomes possible; shared with `cadexport.rs`. Where the Inventor add-in is
    installed, it opens the file instead.
 
+## 8. SOLIDWORKS (#557)
+
+**The problem.** On Windows `cadlaunch::launch` started the chosen
+installation's `SLDWORKS.exe` with the file; `open_in_running` asked only
+Inventor. SOLIDWORKS' help states the rule: a double-click opens a file "in
+either the same or a new instance, depending on the program associated with
+the extension" – with the *SOLIDWORKS Launcher* (`swShellFileLauncher.exe`)
+in the same instance, with a version's own program in a new instance every
+time [S1]. Resellers give the same explanation for "a new SOLIDWORKS opens
+with every file" [S10]. A second session then competes for the first one's
+log and backup files – the error the issue reports.
+
+**Two routes into the running session.**
+
+| Route | How | For | Against |
+|---|---|---|---|
+| **API through the ROT** | `GetActiveObject('SldWorks.Application')` [S2], then the documented `ISldWorks` members below | an answer (opened / why not), the version rule of the project group, the window to raise – the same route, protocol and notes as Inventor | same limits as Inventor: same user, integrity level and session, PowerShell policies |
+| **SOLIDWORKS Launcher** | start `swShellFileLauncher.exe <file>` or the shell association | what a double-click does | no answer, no version rule (the Launcher picks the version itself and may ask), its location is not documented here, depends on the association state |
+
+**The API members** (SOLIDWORKS API help):
+
+* `ISldWorks.Visible` – the user's session is visible; an automation run is
+  not [S11].
+* `ISldWorks.StartupProcessCompleted` – startup, the startup add-ins
+  included, has finished; out-of-process clients should check it first
+  (since SOLIDWORKS 2015) [S3]. Plays the part of Inventor's `Ready`.
+* `ISldWorks.GetExecutablePath()` – "the path to the SOLIDWORKS executable,
+  sldworks.exe", without a trailing backslash [S4]. Whether it names the
+  folder or the `.exe` is not clear from the excerpt *(verify)*: TeamCraft
+  compares the folder and accepts both. Plays the part of Inventor's
+  `InstallPath`.
+* `ISldWorks.Frame().GetHWndx64()` – the main frame window in 64-bit
+  SOLIDWORKS (since 2006 SP2) [S5]. Plays the part of `MainFrameHWND`.
+* `ISldWorks.GetOpenDocumentByName(<path, file name and extension>)` – an
+  already loaded document [S6].
+* `ISldWorks.GetOpenDocSpec(<file>)` then `ISldWorks.OpenDoc7(<spec>)` –
+  opens a document; `OpenDoc7` does not bring a document that is already
+  open as a component to the front and does not make it active [S7, S8].
+* `ISldWorks.ActivateDoc3(<name>, <use user preferences>, <rebuild option>,
+  <errors>)` – activates a loaded document by its name; with the extension,
+  a part and an assembly of the same base name are told apart [S9].
+
+**SOLIDWORKS has no project files** like Inventor's `.ipj`: there is nothing
+to compare besides the installation.
+
+**Decision.** The ROT route of sections 1–7, generalised: one script per
+program with the same answer lines (`none`, `opening`, `version`,
+`unreachable <reason>`, `window`, `failed`), the same deadline, retries of
+busy calls, session filter, elevation checks and notes (named after the
+program), the window raised by the desktop app. For SOLIDWORKS the script
+waits for `StartupProcessCompleted`, compares the folder of
+`GetExecutablePath()` with the chosen installation (another installation
+only when the project group pins no version, as for Inventor #483), answers
+`opening`, and then activates a document that is already loaded or opens it
+(`GetOpenDocSpec` + `OpenDoc7`) and activates it (`ActivateDoc3` with the
+file name). Any other answer starts `SLDWORKS.exe <file>` as before, with the
+note why. The Launcher is not used: it gives no answer and ignores the
+version rule (a later fallback, like R7 for Inventor).
+
 ## Manual test on a real Windows machine
 
 Facts only a machine with Inventor can confirm – recorded in the issue with
@@ -399,6 +469,23 @@ Inventor is reused*).
    and elevated (does it reuse the instance; which message appears).
 7. If available, a managed computer with AppLocker or WDAC and a Group Policy
    execution policy.
+8. **SOLIDWORKS** (#557), in a normal PowerShell 5.1 window while SOLIDWORKS
+   runs:
+
+   ```powershell
+   Get-Process SLDWORKS | Select-Object Id, SessionId, MainWindowHandle, Path
+   try {
+       $a = [Runtime.InteropServices.Marshal]::GetActiveObject('SldWorks.Application')
+       $a.Visible; $a.StartupProcessCompleted; $a.GetExecutablePath(); $a.RevisionNumber()
+       $a.Frame().GetHWndx64()
+   } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; '{0:X8} {1}' -f $e.HResult, $e.Message }
+   ```
+
+   Then *Check out and open* on a part, an assembly and a drawing with
+   SOLIDWORKS not running, running idle, with the file already open, with the
+   file loaded only as a component of an open assembly, minimized, and run
+   as administrator: one SOLIDWORKS session at the end, the file's window in
+   front, and the message of each case.
 
 ## Sources
 
@@ -452,6 +539,17 @@ re-read on the live pages before an implementation relies on a detail.
 | T1 | Tauri NSIS template – <https://github.com/tauri-apps/tauri/blob/dev/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi> | finish page and `/R` use `RunAsUser` |
 | T2 | nsis-tauri-utils, `run_as_user` – <https://github.com/tauri-apps/nsis-tauri-utils/blob/0e7fc3e4bb8abef88a58c2f8a0644c75bf4334ab/crates/nsis-process/src/lib.rs> | de-elevated start through the shell's token |
 | T3 | tauri-plugin-opener – <https://github.com/tauri-apps/plugins-workspace/blob/v2/plugins/opener/src/open.rs>, <https://github.com/tauri-apps/plugins-workspace/blob/v2/plugins/opener/Cargo.toml>; `open` crate – <https://github.com/Byron/open-rs/blob/main/src/windows.rs> | `ShellExecuteExW`, default verb, no flags |
+| S1 | SOLIDWORKS help, *SOLIDWORKS Documents in File Explorer* – <https://help.solidworks.com/2020/English/solidworks/sldworks/c_solidworks_documents_in_file_explorer.htm> | same instance only through the Launcher; a version's program opens a new instance |
+| S2 | SOLIDWORKS API help, *Get Document Information Example (VBA)* – <https://help.solidworks.com/2022/english/api/sldworksapi/Get_Document_Information_Example_VB.htm>; community C# sample with `Marshal.GetActiveObject("SldWorks.Application")` – <https://blog.csdn.net/hd51cc/article/details/121685393> | ProgID, attaching to a running session |
+| S3 | SOLIDWORKS API help, `ISldWorks.StartupProcessCompleted` – <https://help.solidworks.com/2020/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISldWorks~StartupProcessCompleted.html> | startup finished, since 2015 |
+| S4 | SOLIDWORKS API help, `ISldWorks.GetExecutablePath` – <https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISldWorks~GetExecutablePath.html> | the installation that runs |
+| S5 | SOLIDWORKS API help, `IFrame.GetHWndx64` – <https://help.solidworks.com/2019/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFrame~GetHWndx64.html> | main window handle |
+| S6 | SOLIDWORKS API help, `ISldWorks.GetOpenDocumentByName` – <https://help.solidworks.com/2015/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISldWorks~GetOpenDocumentByName.html> | a loaded document by its full path |
+| S7 | SOLIDWORKS API help, `ISldWorks.GetOpenDocSpec` – <https://help.solidworks.com/2024/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ISldWorks~GetOpenDocSpec.html>; *Open Assembly Document Example (C#)* – <https://help.solidworks.com/2024/English/api/sldworksapi/Open_Assembly_Document_Example_CSharp.htm> | the open specification |
+| S8 | SOLIDWORKS API help, `ISldWorks.OpenDoc7` – <https://help.solidworks.com/2022/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ISldWorks~OpenDoc7.html> | opening; no activation of a component already loaded |
+| S9 | SOLIDWORKS API help, `ISldWorks.ActivateDoc3` – <https://help.solidworks.com/2024/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.ISldWorks~ActivateDoc3.html> | activating by name, extensions |
+| S10 | GoEngineer, *Stop Multiple Instances of SOLIDWORKS* – <https://www.goengineer.com/en-us/blog/stop-multiple-instances-solidworks>; Hawk Ridge Systems, *How to restore SOLIDWORKS File Associations* – <https://support.hawkridgesys.com/hc/en-us/articles/205662907> | the Launcher as the association, a new instance otherwise |
+| S11 | SOLIDWORKS API help, `ISldWorks` members – <https://help.solidworks.com/2020/english/api/sldworksapi/solidworks.interop.sldworks~solidworks.interop.sldworks.isldworks_members.html> | `Visible`, `Frame`, `RevisionNumber` |
 
 No commercial PDM or PLM client was studied; the patterns in section 6 are
 the mechanisms the sources above document.
@@ -482,3 +580,15 @@ the mechanisms the sources above document.
   the script structure by unit tests, the Windows-only code by `cargo clippy
   --target x86_64-pc-windows-gnu` (type check, not run). **Nothing has been run on a Windows machine with Inventor**; the
   *Manual test* above lists what must be confirmed there.
+* **SOLIDWORKS (#557):** implemented as decided in section 8
+  (`desktop/src/cadlaunch.rs`: `RUNNERS`, `SOLIDWORKS_OPEN_SCRIPT`; the notes
+  name the program; tests `the_solidworks_script_says_only_what_is_read`,
+  `every_question_to_solidworks_is_asked_again_and_answered`,
+  `runners_match_the_install_layouts`, `notes_name_solidworks_and_its_folder`).
+  A loaded document is activated with `ActivateDoc3` (a failure is reported);
+  one opened with `OpenDoc7` is activated too, and a failure there is ignored
+  because it is in front already. `OpenDoc7` returning nothing is reported
+  with `spec.Error` (`swFileLoadError_e`). SOLIDWORKS 2014 and older, without
+  `StartupProcessCompleted`, count as started. **Nothing has been run on a
+  Windows machine with SOLIDWORKS**; step 8 of the *Manual test* and the
+  release checklist list what must be confirmed there.

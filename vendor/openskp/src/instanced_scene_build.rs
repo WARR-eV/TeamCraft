@@ -4,26 +4,27 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::curves::{chain_loose_edges, round6, solve_run_arc, INCHES_TO_M};
+use crate::curves::{prepare_def_curves, round6, solve_run_arc_indexed, INCHES_TO_M};
 use crate::errors::SkpParseError;
 use crate::face_groups::{
-    build_local_face_groups, default_color, find_material, material_color, FaceColorKey,
-    FaceGroupContext, GroupKey, TextureRegistry,
+    build_local_face_groups, default_color, find_material, material_color, unpainted_style_colors,
+    FaceColorKey, FaceGroupContext, GroupKey, TextureRegistry,
 };
 use crate::instanced_scene::{
     InstancedCurveResource, InstancedMeshResource, InstancedNode, InstancedScene, LocalCurve,
     LocalPrimitive, SceneBounds, IDENTITY_GLTF,
 };
 use crate::internal::{
-    emit_log, emit_progress, fold_scale, multiply_matrices, GeometryBuilder, RawParsed,
+    build_pages, emit_log, emit_progress, fold_scale, multiply_matrices, GeometryBuilder,
+    RawMaterial, RawParsed,
 };
-use crate::model::EntityId;
+use crate::model::{EntityId, Vec3};
 use crate::observability::{LogLevel, ParseOptions, ParseStage, PROGRESS_INTERVAL};
-use crate::scene::GltfMaterial;
+use crate::scene::{CurveArc, GltfMaterial};
 use crate::scene_build::{
-    build_error, curve_fallback_layer, definition_name, instance_layer, is_generic_definition_name,
-    max_depth_exceeded, max_instances_exceeded, name_override, recursive_definition, run_layer,
-    scene_dictionaries, IDENTITY, MAX_COMPONENT_DEPTH, MAX_EXPANDED_INSTANCES,
+    build_error, definition_name, instance_layer, is_generic_definition_name, max_depth_exceeded,
+    max_instances_exceeded, name_override, recursive_definition, scene_dictionaries,
+    summarize_face_layers, FaceLayerSummary, IDENTITY, MAX_COMPONENT_DEPTH, MAX_EXPANDED_INSTANCES,
 };
 
 const INCHES_TO_MM: f64 = 25.4;
@@ -84,74 +85,217 @@ fn mul4(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
     out
 }
 
-fn resource_key(defid: Option<EntityId>, color: &FaceColorKey) -> String {
-    format!(
+#[derive(Default)]
+struct ByteContentKeyer<'a> {
+    by_ptr: HashMap<(usize, usize), usize>,
+    buckets: HashMap<u64, Vec<usize>>,
+    seen: Vec<&'a [u8]>,
+}
+
+impl<'a> ByteContentKeyer<'a> {
+    fn key_for(&mut self, data: &'a [u8]) -> usize {
+        let ptr_key = (data.as_ptr() as usize, data.len());
+        if let Some(&hit) = self.by_ptr.get(&ptr_key) {
+            return hit;
+        }
+        let mut hash = 14_695_981_039_346_656_037u64;
+        for &b in data {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(1_099_511_628_211);
+        }
+        if let Some(bucket) = self.buckets.get(&hash) {
+            for &cand in bucket {
+                if self.seen[cand] == data {
+                    self.by_ptr.insert(ptr_key, cand);
+                    return cand;
+                }
+            }
+        }
+        let id = self.seen.len();
+        self.seen.push(data);
+        self.buckets.entry(hash).or_default().push(id);
+        self.by_ptr.insert(ptr_key, id);
+        id
+    }
+}
+
+fn f64_bits(v: f64) -> u64 {
+    if v == 0.0 {
+        0
+    } else {
+        v.to_bits()
+    }
+}
+
+fn resource_key<'a>(
+    defid: Option<EntityId>,
+    front: &FaceColorKey,
+    back: &FaceColorKey,
+    inherited_material: Option<&'a RawMaterial>,
+    byte_keyer: &mut ByteContentKeyer<'a>,
+) -> String {
+    let mut key = format!(
         "{}|{},{},{},{}",
         defid
             .map(|d| d.to_string())
             .unwrap_or_else(|| "ROOT".into()),
-        color[0],
-        color[1],
-        color[2],
-        color[3]
-    )
+        front[0],
+        front[1],
+        front[2],
+        front[3]
+    );
+    if back != front {
+        let [r, g, b, a] = *back;
+        key.push_str(&format!("/{r},{g},{b},{a}"));
+    }
+    if let Some(m) = inherited_material {
+        key.push('|');
+        key.push_str(&m.name);
+        if m.colorized {
+            key.push_str(&format!(":colorized:{}", m.colorize_type));
+        }
+        if let Some(tex) = m.texture.as_ref() {
+            let data_part = match tex.data.as_deref() {
+                Some(d) if !d.is_empty() => byte_keyer.key_for(d).to_string(),
+                _ => "-".to_owned(),
+            };
+            let tile_w = if tex.x_scale > 1e-9 { tex.x_scale } else { 1.0 };
+            let tile_h = if tex.y_scale > 1e-9 { tex.y_scale } else { 1.0 };
+            key.push_str(&format!(
+                ":tex:{data_part}:{}x{}",
+                f64_bits(tile_w),
+                f64_bits(tile_h)
+            ));
+            if let Some(ac) = tex.avg_color {
+                key.push_str(&format!(":{},{},{}", ac[0], ac[1], ac[2]));
+            } else {
+                key.push_str(":-");
+            }
+        }
+    }
+    key
 }
 
 type LocalBox = Option<([f64; 3], [f64; 3])>;
 
+type LocalCurveTemplate = (Vec<Vec3>, bool, Option<String>, Option<CurveArc>);
+
 struct Instancer<'a> {
     p: &'a RawParsed,
     o: &'a ParseOptions,
+    style_colors: Option<(FaceColorKey, FaceColorKey)>,
     textures: TextureRegistry,
+    byte_keyer: ByteContentKeyer<'a>,
     gltf_materials: Vec<GltfMaterial>,
     /// Materials deduped globally, by the same key that groups faces.
     material_index_by_key: BTreeMap<GroupKey, usize>,
     mesh_resources: Vec<InstancedMeshResource>,
     resource_index_by_key: HashMap<String, usize>,
     curve_resources: Vec<InstancedCurveResource>,
-    curve_resource_id_by_key: HashMap<String, String>,
+    curve_resource_id_by_key: HashMap<String, Option<String>>,
+    prepared_local_curves: HashMap<Option<EntityId>, Vec<LocalCurveTemplate>>,
+    face_layers: HashMap<Option<EntityId>, FaceLayerSummary>,
     instance_counter: u64,
     active: BTreeSet<EntityId>,
 }
 
 impl<'a> Instancer<'a> {
+    fn face_layer_summary(
+        &mut self,
+        defid: Option<EntityId>,
+        b: &GeometryBuilder,
+    ) -> &FaceLayerSummary {
+        let p = self.p;
+        self.face_layers
+            .entry(defid)
+            .or_insert_with(|| summarize_face_layers(p, b))
+    }
     fn material_index(&mut self, key: &GroupKey) -> usize {
-        if let Some(&found) = self.material_index_by_key.get(key) {
+        let mut mat_key = key.clone();
+        mat_key.unpainted_back = false;
+        if let Some(&found) = self.material_index_by_key.get(&mat_key) {
             return found;
         }
         let idx = self.gltf_materials.len();
-        let mut gm = GltfMaterial::default();
+        let mut gm = GltfMaterial {
+            name: mat_key.material_name.clone(),
+            ..GltfMaterial::default()
+        };
         gm.pbr_metallic_roughness.base_color_factor = [
-            f64::from(key.color[0]) / 255.0,
-            f64::from(key.color[1]) / 255.0,
-            f64::from(key.color[2]) / 255.0,
-            f64::from(key.color[3]) / 255.0,
+            f64::from(mat_key.color[0]) / 255.0,
+            f64::from(mat_key.color[1]) / 255.0,
+            f64::from(mat_key.color[2]) / 255.0,
+            f64::from(mat_key.color[3]) / 255.0,
         ];
-        gm.pbr_metallic_roughness.base_color_texture = key.texture_index;
-        gm.double_sided = key.double_sided;
+        gm.pbr_metallic_roughness.base_color_texture = mat_key.texture_index;
+        gm.double_sided = mat_key.double_sided;
+        gm.colorized = mat_key.colorized && mat_key.texture_index.is_some();
+        gm.colorize_type = if gm.colorized {
+            mat_key.colorize_type
+        } else {
+            0
+        };
+        gm.texture_avg_color = if gm.colorized { mat_key.avg_rgb } else { None };
         self.gltf_materials.push(gm);
-        self.material_index_by_key.insert(*key, idx);
+        self.material_index_by_key.insert(mat_key, idx);
         idx
     }
 
     /// The local-space mesh resource for a definition in one rendering
-    /// context, built once per (definition, effective fallback color): the
-    /// only inputs that change what the face grouping produces. `None` when
-    /// the definition has no faces.
+    /// context, built once per (definition, effective fallback color,
+    /// inherited material name): the only inputs that change what the face
+    /// grouping produces. `None` when the definition has no faces.
     fn mesh_resource_for_builder(
         &mut self,
         builder: &GeometryBuilder,
         defname: &str,
         defid: Option<EntityId>,
-        inherited: Option<FaceColorKey>,
+        inherited_material: Option<&'a RawMaterial>,
         layer: &str,
     ) -> Result<Option<String>, SkpParseError> {
         if builder.faces.is_empty() {
             return Ok(None);
         }
+        let mut use_face_tag_colors = false;
+        let (fallback, fallback_back, key) = match material_color(inherited_material) {
+            Some(c) => (
+                c,
+                c,
+                resource_key(defid, &c, &c, inherited_material, &mut self.byte_keyer),
+            ),
+            None => match self.style_colors {
+                Some((front, back)) => (
+                    front,
+                    back,
+                    resource_key(
+                        defid,
+                        &front,
+                        &back,
+                        inherited_material,
+                        &mut self.byte_keyer,
+                    ),
+                ),
+                None => {
+                    let summary = self.face_layer_summary(defid, builder).clone();
+                    let color_layer = summary.uniform_layer.as_deref().unwrap_or(layer);
+                    let c = default_color(self.p, color_layer);
+                    use_face_tag_colors = inherited_material.is_none();
+                    let key = if inherited_material.is_none()
+                        && !summary.has_untagged_face
+                        && summary.uniform_layer.is_none()
+                    {
+                        match defid {
+                            Some(id) => format!("{id}|tags"),
+                            None => "ROOT|tags".to_owned(),
+                        }
+                    } else {
+                        resource_key(defid, &c, &c, inherited_material, &mut self.byte_keyer)
+                    };
+                    (c, c, key)
+                }
+            },
+        };
         let p = self.p;
-        let fallback = inherited.unwrap_or_else(|| default_color(p, layer));
-        let key = resource_key(defid, &fallback);
         if let Some(&hit) = self.resource_index_by_key.get(&key) {
             return Ok(Some(self.mesh_resources[hit].id.clone()));
         }
@@ -162,6 +306,10 @@ impl<'a> Instancer<'a> {
             let mut ctx = FaceGroupContext {
                 texture_index_for: &mut texture_index_for,
                 fallback_color: fallback,
+                fallback_back_color: Some(fallback_back),
+                fallback_material: inherited_material,
+                use_face_tag_colors,
+                include_hidden: self.o.include_hidden,
             };
             build_local_face_groups(p, builder, &mut ctx).map_err(build_error)?
         };
@@ -176,6 +324,8 @@ impl<'a> Instancer<'a> {
                 positions: vec![0.0; count * 3],
                 normals: vec![0.0; count * 3],
                 uvs: vec![0.0; count * 2],
+                back_triangles: g.back_triangles.clone(),
+                unpainted_back: group_key.unpainted_back,
                 ..Default::default()
             };
             for i in 0..count {
@@ -235,51 +385,72 @@ impl<'a> Instancer<'a> {
         defid: Option<EntityId>,
         layer: &str,
     ) -> Option<String> {
-        let runs = chain_loose_edges(builder);
-        if runs.is_empty() {
+        if !self.o.include_curve_sets {
             return None;
         }
+        let uniform = self
+            .face_layer_summary(defid, builder)
+            .uniform_layer
+            .clone();
+        let effective_layer = if layer == "Layer0" {
+            uniform.as_deref().unwrap_or(layer)
+        } else {
+            layer
+        };
         let key = format!(
-            "{}|{layer}",
+            "{}|{effective_layer}",
             defid
                 .map(|d| d.to_string())
                 .unwrap_or_else(|| "ROOT".into())
         );
         if let Some(hit) = self.curve_resource_id_by_key.get(&key) {
-            return Some(hit.clone());
+            return hit.clone();
         }
         let p = self.p;
-        // The definition's own faces' layer takes priority over the
-        // inherited one, as in the baked path.
-        let effective_layer = curve_fallback_layer(p, builder, layer);
-        let mut curves = Vec::new();
-        for run in runs {
-            let mut pts = Vec::with_capacity(run.vertex_ids.len());
-            for vk in &run.vertex_ids {
-                let Some(&v) = builder.vertices.get(vk) else {
-                    break;
-                };
-                pts.push([
-                    round6(v[0] * INCHES_TO_M),
-                    round6(v[2] * INCHES_TO_M),
-                    round6(-v[1] * INCHES_TO_M),
-                ]);
-            }
-            if pts.len() != run.vertex_ids.len() || pts.len() < 2 {
-                continue;
-            }
-            let layer = run_layer(p, builder, &run.edge_ids, &effective_layer);
-            let arc = solve_run_arc(builder, &run.edge_ids, None, &pts, run.closed);
-            curves.push(LocalCurve {
-                points_m: pts,
-                closed: run.closed,
-                layer,
-                arc,
-            });
-        }
-        if curves.is_empty() {
+        let templates = self.prepared_local_curves.entry(defid).or_insert_with(|| {
+            let prepared = prepare_def_curves(p, builder);
+            prepared
+                .runs
+                .into_iter()
+                .map(|run| {
+                    let pts: Vec<Vec3> = run
+                        .local_verts
+                        .iter()
+                        .map(|&v| {
+                            [
+                                round6(v[0] * INCHES_TO_M),
+                                round6(v[2] * INCHES_TO_M),
+                                round6(-v[1] * INCHES_TO_M),
+                            ]
+                        })
+                        .collect();
+                    let arc = solve_run_arc_indexed(
+                        builder,
+                        &run.edge_ids,
+                        None,
+                        &pts,
+                        run.closed,
+                        Some(&prepared.curve_edge_counts),
+                    );
+                    (pts, run.closed, run.explicit_layer, arc)
+                })
+                .collect()
+        });
+        if templates.is_empty() {
+            self.curve_resource_id_by_key.insert(key, None);
             return None;
         }
+        let curves: Vec<LocalCurve> = templates
+            .iter()
+            .map(|(pts, closed, explicit_layer, arc)| LocalCurve {
+                points_m: pts.clone(),
+                closed: *closed,
+                layer: explicit_layer
+                    .clone()
+                    .unwrap_or_else(|| effective_layer.to_owned()),
+                arc: arc.clone(),
+            })
+            .collect();
         let id = format!("curve_{}", self.curve_resources.len());
         self.curve_resources.push(InstancedCurveResource {
             id: id.clone(),
@@ -287,7 +458,7 @@ impl<'a> Instancer<'a> {
             definition_name: defname.to_owned(),
             curves,
         });
-        self.curve_resource_id_by_key.insert(key, id.clone());
+        self.curve_resource_id_by_key.insert(key, Some(id.clone()));
         Some(id)
     }
 
@@ -299,14 +470,14 @@ impl<'a> Instancer<'a> {
         builder: &'a GeometryBuilder,
         current_matrix: &[f64],
         parent_layer: &str,
-        inherited: Option<FaceColorKey>,
+        inherited_material: Option<&'a RawMaterial>,
     ) -> Result<Vec<InstancedNode>, SkpParseError> {
         let p = self.p;
         let mut nodes = Vec::new();
         for i in &builder.instances {
             let new_matrix = multiply_matrices(current_matrix, &i.matrix);
             let l_name = instance_layer(p, self.o, i, parent_layer);
-            let inst_color = material_color(find_material(p, i.material_id)).or(inherited);
+            let inst_material = find_material(p, i.material_id).or(inherited_material);
 
             let def_name = definition_name(p, i);
             let def_name_is_real = !def_name.is_empty() && !is_generic_definition_name(&def_name);
@@ -346,6 +517,7 @@ impl<'a> Instancer<'a> {
                 ],
                 properties: i.properties.clone(),
                 attribute_dictionaries: scene_dictionaries(i),
+                hidden: Some(i.hidden),
                 ..Default::default()
             };
 
@@ -366,10 +538,16 @@ impl<'a> Instancer<'a> {
                         &d.builder,
                         &d.name,
                         Some(r),
-                        inst_color,
+                        inst_material,
                         &l_name,
                     )?;
-                    node.children = self.walk(&d.builder, &new_matrix, &l_name, inst_color)?;
+                    node.children = self.walk(&d.builder, &new_matrix, &l_name, inst_material)?;
+                    if l_name == "Layer0" && node.children.is_empty() {
+                        let summary = self.face_layer_summary(Some(r), &d.builder);
+                        if let Some(uniform) = &summary.uniform_layer {
+                            node.layer = uniform.clone();
+                        }
+                    }
                     // After the children, as in the Python reference, so curve
                     // resource ids number the same there and here.
                     node.curve_resource_id =
@@ -398,7 +576,9 @@ pub fn build_instanced_scene_raw(
     mut p: RawParsed,
     o: &ParseOptions,
 ) -> Result<InstancedScene, SkpParseError> {
+    let style_colors = unpainted_style_colors(&p, &o.unpainted_faces)?;
     let layer_hidden = std::mem::take(&mut p.layer_hidden);
+    let pages = build_pages(&p.pages, &p.layer_id_to_name);
     emit_log(
         o,
         LogLevel::Information,
@@ -407,17 +587,21 @@ pub fn build_instanced_scene_raw(
             p.definitions.len()
         ),
     );
-    crate::scene_build::validate_hierarchy(&p)?;
+    crate::scene_build::validate_hierarchy(&p, true)?;
     let mut inst = Instancer {
         p: &p,
         o,
-        textures: TextureRegistry::default(),
+        style_colors,
+        textures: TextureRegistry::from_options(o),
+        byte_keyer: ByteContentKeyer::default(),
         gltf_materials: Vec::new(),
         material_index_by_key: BTreeMap::new(),
         mesh_resources: Vec::new(),
         resource_index_by_key: HashMap::new(),
         curve_resources: Vec::new(),
         curve_resource_id_by_key: HashMap::new(),
+        prepared_local_curves: HashMap::new(),
+        face_layers: HashMap::new(),
         instance_counter: 0,
         active: BTreeSet::new(),
     };
@@ -435,6 +619,7 @@ pub fn build_instanced_scene_raw(
         definition_name: "ROOT_MODEL".into(),
         layer: "Layer0".into(),
         matrix: IDENTITY_GLTF,
+        hidden: Some(false),
         mesh_resource_id: root_mesh_resource_id,
         curve_resource_id: root_curve_resource_id,
         children: root_children,
@@ -449,6 +634,16 @@ pub fn build_instanced_scene_raw(
         instance_counter,
         ..
     } = inst;
+
+    let mut scene_textures = textures.textures;
+    let mut gltf_materials = gltf_materials;
+    crate::glb_textures::bake_scene_textures(
+        &mut scene_textures,
+        &mut gltf_materials,
+        o.log.as_ref(),
+        o.image_codec.as_ref(),
+        None,
+    );
 
     let bounds = scene_bounds(&scene_hierarchy, &mesh_resources);
 
@@ -466,9 +661,11 @@ pub fn build_instanced_scene_raw(
         scene_hierarchy,
         mesh_resources,
         gltf_materials,
-        textures: textures.textures,
+        textures: scene_textures,
         layer_hidden,
         curve_resources,
+        unread_root_entities: p.unread_root_entities,
+        pages,
     })
 }
 

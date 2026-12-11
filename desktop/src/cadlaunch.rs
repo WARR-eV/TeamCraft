@@ -51,6 +51,15 @@
 //! (another user) does not count. When the running instance fails to open
 //! the file after it answered, the app is told on the side.
 //!
+//! **A running SOLIDWORKS** (#557, Windows): the same route through its
+//! documented API ([`SOLIDWORKS_OPEN_SCRIPT`]: `GetActiveObject`,
+//! `StartupProcessCompleted`, `GetExecutablePath`, `Frame().GetHWndx64()`,
+//! `GetOpenDocumentByName`, `GetOpenDocSpec` + `OpenDoc7`, `ActivateDoc3`) –
+//! `SLDWORKS.exe <file>` starts a new session every time, which SOLIDWORKS
+//! answers with errors about its log. SOLIDWORKS has no project files, so
+//! only the installation is compared. [`RUNNERS`] lists the programs asked
+//! this way.
+//!
 //! Not tested against real installations in the development environment;
 //! the paths are the installers' defaults.
 
@@ -554,8 +563,63 @@ pub fn launch(program: &Installed, file: &Path) -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------------------
-// A running Inventor (#350)
+// A running Inventor (#350) or SOLIDWORKS (#557)
 // ---------------------------------------------------------------------------
+
+/// A CAD program whose running instance is asked to open a file (Windows):
+/// the process it runs as, the script that asks it, and where its install
+/// folder is.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Runner {
+    /// Format family (`inventor`, `solidworks`).
+    pub family: &'static str,
+    /// The program's image name as `tasklist` lists it.
+    pub image: &'static str,
+    /// The Windows PowerShell script that asks the running instance; it
+    /// answers as [`parse_answer`] reads.
+    pub script: &'static str,
+    /// Folders from the program up to the install folder the running
+    /// instance reports: `Bin\Inventor.exe` → 2, `SLDWORKS.exe` → 1.
+    pub install_depth: usize,
+    /// Whether the working folder's project file is compared (Inventor's
+    /// `.ipj`); SOLIDWORKS has none.
+    pub projects: bool,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Runner {
+    /// The install folder of the program at `program`, as the running
+    /// instance reports it (`…\Inventor 2026`, `…\SOLIDWORKS Corp\SOLIDWORKS`).
+    pub fn install_dir<'a>(&self, program: &'a Path) -> Option<&'a Path> {
+        program.ancestors().nth(self.install_depth)
+    }
+}
+
+/// The programs whose running instance opens a file instead of a second
+/// one; their image names and install depths match [`WINDOWS`].
+pub const RUNNERS: [Runner; 2] = [
+    Runner {
+        family: "inventor",
+        image: "Inventor.exe",
+        script: INVENTOR_OPEN_SCRIPT,
+        install_depth: 2,
+        projects: true,
+    },
+    Runner {
+        family: "solidworks",
+        image: "SLDWORKS.exe",
+        script: SOLIDWORKS_OPEN_SCRIPT,
+        install_depth: 1,
+        projects: false,
+    },
+];
+
+/// The [`Runner`] of a format family; `None` for programs that are always
+/// started anew.
+pub fn runner(family: &str) -> Option<&'static Runner> {
+    RUNNERS.iter().find(|r| r.family == family)
+}
 
 /// The extension of Inventor project files.
 const PROJECT_EXTENSION: &str = "ipj";
@@ -600,10 +664,10 @@ pub fn project_file(file: &Path, root: &Path) -> Option<PathBuf> {
     None
 }
 
-/// What a running Inventor answered when asked to open a file.
+/// What a running Inventor or SOLIDWORKS answered when asked to open a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Running {
-    /// No Inventor the user started runs.
+    /// No instance the user started runs.
     Nothing,
     /// It opens the file as a new document window. The install folder of
     /// the running instance when it is another installation than the one
@@ -664,32 +728,51 @@ fn last_part(path: &str) -> String {
     }
 }
 
-/// The note shown when a running Inventor was not used (`None` when none
-/// runs, or when it opened the file).
+/// How a note names a running installation by its install folder: the
+/// folder's name when it carries a version (`Inventor 2025`), otherwise the
+/// program and the folder (`SolidWorks in C:\…\SOLIDWORKS` – SOLIDWORKS'
+/// folder has no version in its name).
+fn running_name(dir: &str, wanted: &Installed) -> String {
+    let name = last_part(dir);
+    if numbers(&name).is_empty() {
+        format!(
+            "{} in {}",
+            short_name(&wanted.family),
+            dir.trim().trim_end_matches(['\\', '/'])
+        )
+    } else {
+        name
+    }
+}
+
+/// The note shown when a running Inventor or SOLIDWORKS was not used
+/// (`None` when none runs, or when it opened the file); it names the
+/// program of `wanted`.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn running_note(
     running: &Running,
     wanted: &Installed,
     project: Option<&Path>,
 ) -> Option<String> {
+    let program = short_name(&wanted.family);
     match running {
         Running::Nothing | Running::Opening(_) => None,
         Running::Unreachable(why) => Some(match why.as_str() {
-            "constrained" => "Inventor is running, but Windows PowerShell may only run in Constrained Language mode on this computer (a policy of your organization), so TeamCraft cannot ask it – opened in a new instance.".into(),
-            "self-elevated" => "Inventor is running, but TeamCraft runs as administrator and cannot reach an Inventor started normally – start TeamCraft without “Run as administrator”. Opened in a new instance.".into(),
-            "elevated" => "Inventor is running as administrator, so TeamCraft cannot reach it – start Inventor normally. Opened in a new instance.".into(),
-            "starting" => "Inventor is still starting – opened in a new instance.".into(),
-            _ => "Inventor is running but did not answer (busy with a dialog, or started as administrator) – opened in a new instance.".into(),
+            "constrained" => format!("{program} is running, but Windows PowerShell may only run in Constrained Language mode on this computer (a policy of your organization), so TeamCraft cannot ask it – opened in a new instance."),
+            "self-elevated" => format!("{program} is running, but TeamCraft runs as administrator and cannot reach a program started normally – start TeamCraft without “Run as administrator”. Opened in a new instance."),
+            "elevated" => format!("{program} is running as administrator, so TeamCraft cannot reach it – start {program} normally. Opened in a new instance."),
+            "starting" => format!("{program} is still starting – opened in a new instance."),
+            _ => format!("{program} is running but did not answer (busy with a dialog, or started as administrator) – opened in a new instance."),
         }),
-        Running::Failed(why) if why.is_empty() => Some(
-            "TeamCraft could not ask the running Inventor – opened in a new instance.".into(),
-        ),
+        Running::Failed(why) if why.is_empty() => Some(format!(
+            "TeamCraft could not ask the running {program} – opened in a new instance."
+        )),
         Running::Failed(why) => Some(format!(
-            "TeamCraft could not ask the running Inventor ({why}) – opened in a new instance."
+            "TeamCraft could not ask the running {program} ({why}) – opened in a new instance."
         )),
         Running::OtherVersion(dir) => Some(format!(
             "{} is running, not {} – opened in a new instance.",
-            last_part(dir),
+            running_name(dir, wanted),
             wanted.label
         )),
         Running::OtherProject(active) => {
@@ -858,6 +941,134 @@ try {
 }
 "#;
 
+/// [`INVENTOR_OPEN_SCRIPT`] for SOLIDWORKS (#557): the same answers, the
+/// same deadline, retries, session filter and elevation checks, through
+/// SOLIDWORKS' documented API (research page *Opening a file in the running
+/// CAD program*, section 8). Ready is `StartupProcessCompleted`, the
+/// installation the folder of `GetExecutablePath()` (compared with the
+/// folder of `SLDWORKS.exe`), the window `Frame().GetHWndx64()`; there is no
+/// project to compare. After `opening`, a document that is already loaded –
+/// open, or a component of an open assembly – is activated by its file name
+/// (`ActivateDoc3`), any other is opened first (`GetOpenDocSpec` +
+/// `OpenDoc7`).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const SOLIDWORKS_OPEN_SCRIPT: &str = r#"param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$InstallDir, [switch]$AnyVersion)
+# an organization's policy (AppLocker, WDAC) can run scripts in Constrained
+# Language mode: the COM object of SOLIDWORKS cannot be reached there and
+# nothing below would run - say so first, with a cmdlet that works in that mode
+if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Output 'unreachable constrained'; exit 0 }
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+function Say([string]$Line) { [Console]::Out.WriteLine($Line); [Console]::Out.Flush() }
+function Same([string]$A, [string]$B) {
+    if (-not $A -or -not $B) { return $false }
+    return [IO.Path]::GetFullPath($A).TrimEnd('\') -ieq [IO.Path]::GetFullPath($B).TrimEnd('\')
+}
+# SOLIDWORKS rejects calls while it is busy (RPC_E_CALL_REJECTED 0x80010001,
+# RPC_E_SERVERCALL_RETRYLATER 0x8001010A): ask again for up to 10 s, and not
+# after $Until. PowerShell wraps the COM error: the innermost one counts.
+function Ask([scriptblock]$Do, $Until = $null) {
+    for ($i = 0; ; $i++) {
+        try { return (& $Do) }
+        catch {
+            $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+            if ($i -ge 20 -or ($Until -and [DateTime]::UtcNow -ge $Until) -or ($e.HResult -ne -2147418111 -and $e.HResult -ne -2147417846)) { throw }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+}
+# the answer is due within the app's limit (ASK_LIMIT, PowerShell's start included)
+$deadline = [DateTime]::UtcNow.AddSeconds(14)
+# SOLIDWORKS enters the running object table once it has started: a visible
+# SOLIDWORKS of this session that is not there yet is asked again every 500 ms
+while ($true) {
+    try { $app = [Runtime.InteropServices.Marshal]::GetActiveObject('SldWorks.Application'); break }
+    catch {
+        # only a visible SOLIDWORKS in this user's own session counts: another
+        # session's, a hidden automation run or one shutting down is none
+        $seen = @()
+        try {
+            $own = (Get-Process -Id $PID).SessionId
+            $seen = @(Get-Process -Name SLDWORKS -ErrorAction SilentlyContinue |
+                Where-Object { $_.SessionId -eq $own -and $_.MainWindowHandle -ne [IntPtr]::Zero })
+        } catch { }
+        if ($seen.Count -eq 0) { Say 'none'; exit 0 }
+        # the running object table is kept apart per integrity level: an elevated
+        # TeamCraft cannot reach a SOLIDWORKS started normally, nor the reverse
+        $admin = $false
+        try { $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { }
+        if ($admin) { Say 'unreachable self-elevated'; exit 0 }
+        # the program path of an elevated process cannot be read from a normal one
+        if (@($seen | Where-Object { -not $_.Path }).Count -gt 0) { Say 'unreachable elevated'; exit 0 }
+        if ([DateTime]::UtcNow -ge $deadline) { Say 'unreachable starting'; exit 0 }
+        Start-Sleep -Milliseconds 500
+    }
+}
+try {
+    if (-not (Ask { $app.Visible } $deadline)) { Say 'none'; exit 0 }
+    # StartupProcessCompleted (SOLIDWORKS 2015 and later): the start and its
+    # add-ins are done; without the property (an error, or nothing read) it
+    # counts as done
+    while ($true) {
+        try {
+            $ready = Ask { $app.StartupProcessCompleted } $deadline
+            $ready = ($null -eq $ready) -or [bool]$ready
+        } catch { $ready = $true }
+        if ($ready) { break }
+        if ([DateTime]::UtcNow -ge $deadline) { Say 'unreachable starting'; exit 0 }
+        Start-Sleep -Milliseconds 500
+    }
+    # the folder of the running program: the help leaves open whether the
+    # path names SLDWORKS.exe or its folder, so both are taken
+    $dir = [string](Ask { $app.GetExecutablePath() } $deadline)
+    if ($dir -match '\.exe$') { $dir = Split-Path -Parent $dir }
+    # another installation only when the project group asks for no version
+    # (-AnyVersion, #483)
+    if (-not $AnyVersion -and -not (Same $dir $InstallDir)) { Say "version $dir"; exit 0 }
+    # its main window: the app raises it - the process the user just clicked
+    # in may bring a window to the front, a background script may not (#483)
+    $hwnd = 0
+    try {
+        $hwnd = [int64](Ask { $app.Frame().GetHWndx64() } $deadline)
+    } catch { }
+} catch { Say 'unreachable busy'; exit 0 }
+# the install folder is named only when it is another installation
+$where = ''
+if (-not (Same $dir $InstallDir)) { $where = " $dir" }
+Say "opening$where"
+if ($hwnd -ne 0) {
+    Say "window $hwnd"
+}
+# the app no longer waits: a failure is one more line. A loaded document -
+# open, or a component of an open assembly - is activated by its file name
+# with the extension (a part and an assembly may share the base name); any
+# other is opened first, which does not always make it the active one.
+try {
+    $loaded = Ask { $app.GetOpenDocumentByName($Path) }
+    if ($null -eq $loaded) {
+        $spec = Ask { $app.GetOpenDocSpec($Path) }
+        $doc = Ask { $app.OpenDoc7($spec) }
+        if ($null -eq $doc) {
+            $code = [string](Ask { $spec.Error })
+            Say "failed load error $code (swFileLoadError_e)"
+            exit 0
+        }
+    }
+    $name = [IO.Path]::GetFileName($Path)
+    $errors = 0
+    try {
+        [void](Ask { $app.ActivateDoc3($name, $true, 0, [ref]$errors) })
+    } catch {
+        # a document just opened is in front already; one that was loaded is not
+        if ($null -ne $loaded) { throw }
+    }
+} catch {
+    $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+    $why = $e.Message -replace '\s+', ' '
+    Say "failed $why"
+}
+"#;
+
 /// The line [`INVENTOR_OPEN_SCRIPT`] prints when the file could not be
 /// opened after it answered `opening`: `failed <reason>` → the reason (may
 /// be empty); `None` for any other line.
@@ -906,7 +1117,7 @@ pub enum Reuse {
 pub fn reuse_after(running: Running, wanted: &Installed, project: Option<&Path>) -> Reuse {
     match running {
         Running::Opening(dir) if dir.trim().is_empty() => Reuse::Opened(String::new()),
-        Running::Opening(dir) => Reuse::Opened(last_part(&dir)),
+        Running::Opening(dir) => Reuse::Opened(running_name(&dir, wanted)),
         other => Reuse::NewInstance(running_note(&other, wanted, project).unwrap_or_default()),
     }
 }
@@ -914,10 +1125,12 @@ pub fn reuse_after(running: Running, wanted: &Installed, project: Option<&Path>)
 /// Opens `file` in a running instance of `program` when that is the
 /// installation [`plan`] chose – or any installed version when
 /// `any_version` (the project group pins none, [`Wish::pins_version`]) –
-/// and has the working folder's project active (#350; Inventor on Windows –
-/// anywhere else nothing is asked and a new instance starts, as before).
-/// The answer comes before the file is open: when the running instance then
-/// fails to open it, `failed` gets the reason (on the side, later).
+/// and, for Inventor, has the working folder's project active (#350;
+/// Inventor and SOLIDWORKS (#557) on Windows, see [`RUNNERS`] – any other
+/// program, and anywhere else, nothing is asked and a new instance starts,
+/// as before). The answer comes before the file is open: when the running
+/// instance then fails to open it, `failed` gets the reason (on the side,
+/// later).
 pub fn open_in_running(
     program: &Installed,
     file: &Path,
@@ -925,18 +1138,29 @@ pub fn open_in_running(
     any_version: bool,
     failed: impl FnOnce(String) + Send + 'static,
 ) -> Reuse {
-    if program.family != "inventor" {
+    let Some(runner) = runner(&program.family) else {
         return Reuse::NewInstance(String::new());
-    }
+    };
     #[cfg(windows)]
     {
-        let project = project_file(file, root);
-        let answer = running::ask(program, file, project.as_deref(), any_version, failed);
+        let project = if runner.projects {
+            project_file(file, root)
+        } else {
+            None
+        };
+        let answer = running::ask(
+            runner,
+            program,
+            file,
+            project.as_deref(),
+            any_version,
+            failed,
+        );
         reuse_after(answer, program, project.as_deref())
     }
     #[cfg(not(windows))]
     {
-        let _ = (file, root, any_version, failed);
+        let _ = (runner, file, root, any_version, failed);
         Reuse::NewInstance(String::new())
     }
 }
@@ -958,7 +1182,8 @@ pub fn script_failure(errors: &str) -> Running {
     }
 }
 
-/// Bringing Inventor's window to the front (#483): Windows lets only the
+/// Bringing Inventor's or SOLIDWORKS' window to the front (#483, #557):
+/// Windows lets only the
 /// process the user works in – TeamCraft, at the click – set the foreground
 /// window, or a process it allowed; a background script cannot.
 #[cfg(windows)]
@@ -988,7 +1213,8 @@ mod foreground {
     }
 
     /// Restores (when minimized) and raises the window `handle` – only when
-    /// it belongs to one of `pids`, the Inventor processes seen running.
+    /// it belongs to one of `pids`, the processes of the program (Inventor,
+    /// SOLIDWORKS) seen running.
     pub fn raise(handle: isize, pids: &[u32]) {
         let window = handle as *mut c_void;
         // SAFETY: the calls take a window handle and plain values; the handle
@@ -1023,14 +1249,17 @@ mod running {
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    /// The ids of the running Inventor processes – `tasklist` starts much
-    /// faster than PowerShell, which is then only started when one runs.
-    fn inventor_pids() -> Vec<u32> {
+    /// The ids of the running processes of `image` (`Inventor.exe`,
+    /// `SLDWORKS.exe`) – `tasklist` starts much faster than PowerShell, which
+    /// is then only started when one runs.
+    fn running_pids(image: &str) -> Vec<u32> {
         Command::new("tasklist")
-            .args(["/FI", "IMAGENAME eq Inventor.exe", "/FO", "CSV", "/NH"])
+            .arg("/FI")
+            .arg(format!("IMAGENAME eq {image}"))
+            .args(["/FO", "CSV", "/NH"])
             .creation_flags(CREATE_NO_WINDOW)
             .output()
-            .map(|o| tasklist_pids(&String::from_utf8_lossy(&o.stdout), "Inventor.exe"))
+            .map(|o| tasklist_pids(&String::from_utf8_lossy(&o.stdout), image))
             .unwrap_or_default()
     }
 
@@ -1056,33 +1285,35 @@ mod running {
     }
 
     pub fn ask(
+        runner: &Runner,
         program: &Installed,
         file: &Path,
         project: Option<&Path>,
         any_version: bool,
         failed: impl FnOnce(String) + Send + 'static,
     ) -> Running {
-        // Bin\Inventor.exe → the install folder Inventor reports
-        let Some(install) = program.path.parent().and_then(Path::parent) else {
+        // Bin\Inventor.exe, SLDWORKS.exe → the install folder the program reports
+        let Some(install) = runner.install_dir(&program.path) else {
             return Running::Nothing;
         };
-        let pids = inventor_pids();
+        let pids = running_pids(runner.image);
         if pids.is_empty() {
             return Running::Nothing;
         }
-        // TeamCraft has the foreground (the user just clicked): Inventor may
-        // bring its windows and dialogs to the front while it opens the file
+        // TeamCraft has the foreground (the user just clicked): the program
+        // may bring its windows and dialogs to the front while it opens the file
         for pid in &pids {
             super::foreground::allow(*pid);
         }
         let script = std::env::temp_dir().join(format!(
-            "teamcraft-open-in-inventor-{}-{}.ps1",
+            "teamcraft-open-in-{}-{}-{}.ps1",
+            runner.family,
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_nanos())
         ));
-        if std::fs::write(&script, INVENTOR_OPEN_SCRIPT).is_err() {
+        if std::fs::write(&script, runner.script).is_err() {
             return Running::Nothing;
         }
         let mut command = Command::new("powershell.exe");
@@ -1139,7 +1370,7 @@ mod running {
                             report(why);
                         }
                     } else if let Some(window) = parse_window(&line) {
-                        // after `opening`: Inventor's main window to the front
+                        // after `opening`: the program's main window to the front
                         super::foreground::raise(window, &pids);
                     }
                 }
@@ -1515,17 +1746,7 @@ mod tests {
     #[test]
     fn the_script_says_only_what_is_read() {
         // every answer the script prints is one parse_answer knows
-        let says: Vec<&str> = INVENTOR_OPEN_SCRIPT
-            .lines()
-            .flat_map(|l| l.split("Say ").skip(1))
-            .map(|s| {
-                s.split(';')
-                    .next()
-                    .unwrap()
-                    .trim()
-                    .trim_matches(['\'', '"'])
-            })
-            .collect();
+        let says = said(INVENTOR_OPEN_SCRIPT);
         assert_eq!(
             says,
             vec![
@@ -1844,17 +2065,275 @@ mod tests {
     }
 
     #[test]
-    fn only_inventor_is_asked_and_only_on_windows() {
+    fn only_inventor_and_solidworks_are_asked_and_only_on_windows() {
+        assert!(runner("inventor").is_some());
+        assert!(runner("solidworks").is_some(), "#557");
+        for family in ["nx", "creo", "catia", "solid-edge", "freecad", ""] {
+            assert!(runner(family).is_none(), "{family}");
+        }
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("a.sldprt");
+        let file = dir.path().join("a.prt");
+        // any other program always starts anew
         assert_eq!(
-            open_in_running(&inst("solidworks", "2025"), &file, dir.path(), true, |_| {}),
+            open_in_running(&inst("nx", "2312"), &file, dir.path(), true, |_| {}),
             Reuse::NewInstance(String::new())
         );
-        #[cfg(not(windows))]
+        // elsewhere than on Windows nothing is asked
+        if cfg!(not(windows)) {
+            for family in ["inventor", "solidworks"] {
+                assert_eq!(
+                    open_in_running(&inst(family, "2026"), &file, dir.path(), true, |_| {}),
+                    Reuse::NewInstance(String::new()),
+                    "{family}"
+                );
+            }
+        }
+    }
+
+    /// The runners match the install layouts: the image is the layout's
+    /// program, the install depth its folders (`Bin/Inventor.exe` → 2).
+    #[test]
+    fn runners_match_the_install_layouts() {
+        for r in RUNNERS {
+            let layout = WINDOWS.iter().find(|l| l.family == r.family).unwrap();
+            let exe = layout.exe.rsplit('/').next().unwrap();
+            assert!(exe.eq_ignore_ascii_case(r.image), "{}", r.family);
+            assert_eq!(
+                layout.exe.split('/').count(),
+                r.install_depth,
+                "{}",
+                r.family
+            );
+        }
+        let inventor = runner("inventor").unwrap();
+        let path = PathBuf::from("C:/Program Files/Autodesk/Inventor 2026/Bin/Inventor.exe");
         assert_eq!(
-            open_in_running(&inst("inventor", "2026"), &file, dir.path(), true, |_| {}),
-            Reuse::NewInstance(String::new())
+            inventor.install_dir(&path),
+            Some(Path::new("C:/Program Files/Autodesk/Inventor 2026"))
+        );
+        assert!(inventor.projects);
+        let solidworks = runner("solidworks").unwrap();
+        let path = PathBuf::from("C:/Program Files/SOLIDWORKS Corp/SOLIDWORKS/SLDWORKS.exe");
+        assert_eq!(
+            solidworks.install_dir(&path),
+            Some(Path::new("C:/Program Files/SOLIDWORKS Corp/SOLIDWORKS"))
+        );
+        assert!(!solidworks.projects, "SOLIDWORKS has no project files");
+        assert_eq!(inventor.script, INVENTOR_OPEN_SCRIPT);
+        assert_eq!(solidworks.script, SOLIDWORKS_OPEN_SCRIPT);
+    }
+
+    /// What a script prints: the text after each `Say `, up to `;`, without
+    /// its quotes.
+    fn said(script: &str) -> Vec<&str> {
+        script
+            .lines()
+            .flat_map(|l| l.split("Say ").skip(1))
+            .map(|s| {
+                s.split(';')
+                    .next()
+                    .unwrap()
+                    .trim()
+                    .trim_matches(['\'', '"'])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_solidworks_script_says_only_what_is_read() {
+        let script = SOLIDWORKS_OPEN_SCRIPT;
+        let says = said(script);
+        assert_eq!(
+            says,
+            vec![
+                // not in the running object table: none in this session, or
+                // why a visible one of this session cannot be reached
+                "none",
+                "unreachable self-elevated",
+                "unreachable elevated",
+                "unreachable starting",
+                // asked: not visible, not started in time, another version,
+                // busy
+                "none",
+                "unreachable starting",
+                "version $dir",
+                "unreachable busy",
+                "opening$where",
+                // after the answer: the window to raise, a failure to open
+                "window $hwnd",
+                "failed load error $code (swFileLoadError_e)",
+                "failed $why"
+            ]
+        );
+        let (answers, after) = says.split_at(says.len() - 3);
+        for said in answers {
+            for place in ["", r" C:\x"] {
+                let line = said.replace("$dir", r"C:\x").replace("$where", place);
+                assert!(parse_answer(&line).is_some(), "{line}");
+            }
+        }
+        let window = after[0].replace("$hwnd", "132456");
+        assert_eq!(parse_answer(&window), None);
+        assert_eq!(parse_window(&window), Some(132456));
+        for failure in &after[1..] {
+            let line = failure.replace("$code", "2").replace("$why", "Locked.");
+            assert_eq!(parse_answer(&line), None, "{line}");
+            assert_eq!(parse_window(&line), None, "{line}");
+            assert!(
+                parse_failure(&line).is_some_and(|w| !w.is_empty()),
+                "{line}"
+            );
+        }
+        // Constrained Language mode is told first, with a cmdlet that works there
+        let constrained = script
+            .find("if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Output 'unreachable constrained'; exit 0 }")
+            .unwrap();
+        assert!(constrained < script.find("[Console]::").unwrap());
+        // SOLIDWORKS' own objects and process, never Inventor's
+        assert!(script.contains("GetActiveObject('SldWorks.Application')"));
+        assert!(script.contains("Get-Process -Name SLDWORKS "));
+        assert!(!script.contains("Inventor"));
+        assert!(!script.contains("New-Object -ComObject"));
+        // only the user's visible session counts, a starting one is waited for
+        assert!(script.contains("$_.SessionId -eq $own"));
+        assert!(script.contains("MainWindowHandle -ne [IntPtr]::Zero"));
+        assert!(script.contains("if (-not (Ask { $app.Visible } $deadline))"));
+        assert!(script.contains("Ask { $app.StartupProcessCompleted } $deadline"));
+        // the installation: another one only when the group pins no version
+        assert!(script.contains("Ask { $app.GetExecutablePath() } $deadline"));
+        assert!(script.contains("if ($dir -match '\\.exe$') { $dir = Split-Path -Parent $dir }"));
+        assert!(script.contains(
+            "if (-not $AnyVersion -and -not (Same $dir $InstallDir)) { Say \"version $dir\""
+        ));
+        // no project: SOLIDWORKS has none, the app passes none
+        assert!(!script.contains("$Project"));
+        // the window is raised by the app, not by the background script
+        assert!(script.contains("Ask { $app.Frame().GetHWndx64() } $deadline"));
+        assert!(!script.contains("AppActivate"));
+        // the answer comes before the file is opened or activated
+        let opening = script.find("Say \"opening$where\"").unwrap();
+        for call in [
+            "GetOpenDocumentByName($Path)",
+            "GetOpenDocSpec($Path)",
+            "OpenDoc7($spec)",
+            "ActivateDoc3($name, $true, 0, [ref]$errors)",
+        ] {
+            assert!(script.find(call).unwrap() > opening, "{call}");
+        }
+        // a loaded document is activated, not opened again; by its file name
+        assert!(script.contains("if ($null -eq $loaded) {"));
+        assert!(script.contains("$name = [IO.Path]::GetFileName($Path)"));
+        assert!(script.contains("if ($null -ne $loaded) { throw }"));
+        // busy calls are asked again, on the innermost error, at most 20 times
+        assert!(script.contains("-2147418111") && script.contains("-2147417846"));
+        assert!(script.contains("while ($e.InnerException)"));
+        assert!(script.contains("$i -ge 20"));
+        assert!(script.contains(&format!("AddSeconds({ASK_DEADLINE_SECS})")));
+        assert!(script.contains("($Until -and [DateTime]::UtcNow -ge $Until)"));
+    }
+
+    /// Every question to SOLIDWORKS goes through `Ask`, and every one before
+    /// the answer is inside the `try` that answers `unreachable busy`, with
+    /// the deadline. Its objects are held only in `$app`, `$loaded`, `$spec`
+    /// and `$doc`.
+    #[test]
+    fn every_question_to_solidworks_is_asked_again_and_answered() {
+        let script = SOLIDWORKS_OPEN_SCRIPT;
+        let rot = script.find("GetActiveObject").unwrap();
+        for line in script[rot..].lines() {
+            for object in ["$app.", "$loaded.", "$spec.", "$doc."] {
+                for (at, _) in line.match_indices(object) {
+                    let asked = line[..at].rfind("Ask {").is_some_and(|ask| {
+                        let inside = &line[ask..at];
+                        inside.matches('{').count() > inside.matches('}').count()
+                    });
+                    assert!(asked, "a question outside Ask: {line}");
+                }
+            }
+            let held = line.trim_start().split_once(" = ").map(|(v, _)| v);
+            if let Some(var) = held.filter(|_| line.contains("Ask {")) {
+                assert!(
+                    ["$dir", "$ready", "$hwnd", "$loaded", "$spec", "$doc", "$code"].contains(&var),
+                    "an object of SOLIDWORKS kept in {var}: {line}"
+                );
+            }
+        }
+        let opening = script.find("Say \"opening$where\"").unwrap();
+        let start = script
+            .find("try {\n    if (-not (Ask { $app.Visible }")
+            .unwrap();
+        let end = start
+            + script[start..]
+                .find("} catch { Say 'unreachable busy'")
+                .unwrap();
+        assert!(end < opening);
+        for (at, _) in script[rot..opening].match_indices("$app.") {
+            let at = rot + at;
+            assert!(at > start && at < end, "outside the try: {}", &script[at..]);
+        }
+        let asked: Vec<&str> = script[start..end]
+            .lines()
+            .filter(|l| l.contains("Ask {"))
+            .collect();
+        for line in &asked {
+            assert!(line.contains("} $deadline"), "no deadline: {line}");
+        }
+        // Visible, StartupProcessCompleted, GetExecutablePath, the main window
+        assert_eq!(asked.len(), 4);
+    }
+
+    #[test]
+    fn notes_name_solidworks_and_its_folder() {
+        let wanted = inst("solidworks", "2025");
+        let note =
+            |why: &str| running_note(&Running::Unreachable(why.into()), &wanted, None).unwrap();
+        assert!(note("busy").starts_with("SolidWorks is running but did not answer"));
+        assert_eq!(
+            note("elevated"),
+            "SolidWorks is running as administrator, so TeamCraft cannot reach it – start SolidWorks normally. Opened in a new instance."
+        );
+        assert!(note("starting").starts_with("SolidWorks is still starting"));
+        assert!(note("constrained").starts_with("SolidWorks is running, but Windows PowerShell"));
+        assert!(note("self-elevated").contains("TeamCraft runs as administrator"));
+        for why in [
+            "constrained",
+            "self-elevated",
+            "elevated",
+            "starting",
+            "busy",
+        ] {
+            assert!(!note(why).contains("Inventor"), "{why}");
+        }
+        assert_eq!(
+            running_note(&Running::Failed(String::new()), &wanted, None).unwrap(),
+            "TeamCraft could not ask the running SolidWorks – opened in a new instance."
+        );
+        // SOLIDWORKS' install folder carries no version: the folder is named
+        let other = Running::OtherVersion(r"C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\".into());
+        assert_eq!(
+            running_note(&other, &wanted, None).unwrap(),
+            r"SolidWorks in C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS is running, not SolidWorks 2025 – opened in a new instance."
+        );
+        assert_eq!(
+            reuse_after(
+                Running::Opening(r"D:\SW2024\SOLIDWORKS Corp\SOLIDWORKS".into()),
+                &wanted,
+                None
+            ),
+            Reuse::Opened(r"SolidWorks in D:\SW2024\SOLIDWORKS Corp\SOLIDWORKS".into())
+        );
+        // a folder with a version keeps its own name
+        assert_eq!(
+            reuse_after(
+                Running::Opening(r"C:\Program Files\SOLIDWORKS 2024".into()),
+                &wanted,
+                None
+            ),
+            Reuse::Opened("SOLIDWORKS 2024".into())
+        );
+        assert_eq!(
+            reuse_after(Running::Opening(String::new()), &wanted, None),
+            Reuse::Opened(String::new())
         );
     }
 
