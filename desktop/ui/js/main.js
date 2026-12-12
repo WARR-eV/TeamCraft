@@ -28,6 +28,7 @@ import { loadLanguage } from "/static/shared/js/i18n.js";
 import { reportDialog } from "./report.js";
 import { checkCrashReports, initCrashWatch } from "./crash.js";
 import { onSolidcraftRequest } from "./solidcraft-bridge.js";
+import { onCadRequest } from "./cad-addin.js";
 import { initItemMenu } from "./item-menu.js";
 import { initDrop } from "./drop.js";
 import { openOnboarding } from "./onboarding.js";
@@ -151,6 +152,9 @@ export function boot() {
   TAURI.event.listen("crash-reports", function () { checkCrashReports(); });
   // the SolidCraft plugin asks to open, check out or check in a revision (src/scbridge.rs)
   TAURI.event.listen("solidcraft-request", function (e) { onSolidcraftRequest(e.payload); });
+  // an add-in inside a CAD program (Inventor) asks to show, check out, check
+  // in or get a revision (src/cadlink.rs)
+  TAURI.event.listen("cad-request", function (e) { onCadRequest(e.payload); });
   // a running Inventor took the file but could not open it (#483): it
   // answered before opening, so the failure comes on its own
   TAURI.event.listen("cad-open-failed", function (e) {
