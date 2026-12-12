@@ -193,6 +193,50 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
+        public void A_notice_belongs_to_its_document_and_ends_with_the_request()
+        {
+            Connect();
+            session.Opened(P("free.ipt"));
+            session.Opened(P("other.ipt"));
+            State("not checked out", P("free.ipt"));
+            State("not checked out", P("other.ipt"));
+            session.Activated(P("free.ipt"));
+            Assert.True(session.CheckOut(P("free.ipt")));
+            var intent = desk.Take().Single(l => (string)l["t"]! == "intent");
+            desk.Receive(new JsonObject { ["t"] = "intent_ack", ["id"] = (long)intent["id"]!, ["ok"] = true, ["text"] = "Confirm the check-out in the TeamCraft window." });
+            host.Pump();
+            Assert.Equal("Confirm the check-out in the TeamCraft window.", session.Notice);
+            // another document: not its notice
+            session.Activated(P("other.ipt"));
+            Assert.Null(session.Notice);
+            session.Activated(P("free.ipt"));
+            Assert.NotNull(session.Notice);
+            // a state that changes nothing the user asked for keeps it
+            State("not checked out", P("free.ipt"), "modified");
+            Assert.NotNull(session.Notice);
+            // checked out: done
+            State("checked out by me, up to date", P("free.ipt"));
+            Assert.Null(session.Notice);
+            // an answer is forgotten with the link; a word about the link
+            // stays until the link is back
+            session.CheckIn(P("free.ipt"));
+            Assert.NotNull(session.Notice);
+            desk.Drop();
+            host.Pump();
+            Assert.Null(session.Notice);
+            Assert.False(session.CheckOut(P("free.ipt")));
+            Assert.Equal("TeamCraft is not running – start it first.", session.Notice);
+            session.Activated(P("other.ipt"));
+            Assert.Equal("TeamCraft is not running – start it first.", session.Notice);
+            host.Advance(TimeSpan.FromSeconds(1));
+            desk.Accept();
+            host.Pump();
+            desk.Receive(Messages.Welcome("Sam Example"));
+            host.Pump();
+            Assert.Null(session.Notice);
+        }
+
+        [Fact]
         public void Somebody_elses_check_out_warns_without_offering_one()
         {
             Connect();

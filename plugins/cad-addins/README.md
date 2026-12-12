@@ -78,19 +78,19 @@ assembly with many parts, and the desktop app signed in.
 
 | # | Step | Expected |
 |---|------|----------|
-| 1 | `install.ps1`, start Inventor, open any document | tab **TeamCraft** on the part, assembly and drawing ribbons (and without a document); panel **TeamCraft** docked right; log line *TeamCraft add-in … in Inventor …* |
+| 1 | `install.ps1`, start Inventor, open any document (Inventor 2027: in *Tools → Add-Ins* untick **Block** for TeamCraft, tick *Loaded/Unloaded*) | tab **TeamCraft** on the part, assembly and drawing ribbons (and without a document); panel **TeamCraft** docked right; log line *TeamCraft add-in … in Inventor …* |
 | 2 | Desktop app running and signed in | panel: *TeamCraft: signed in as …* |
 | 3 | Open the checked-out part | panel: item/revision, *WIP · Checked out by you*; buttons Save and check in, Get latest, Show enabled, Check out disabled; glyph ● |
 | 4 | Change it (e.g. a sketch dimension) | **no** warning |
 | 5 | Open the not-checked-out part, change it | **one** warning *… is not checked out …* with *Check out…*; a second change warns no more |
 | 6 | *Check out…* in that warning (or the ribbon button) | the TeamCraft window comes to the front and asks to confirm; after confirming the panel shows *Checked out by you* within seconds |
-| 7 | Ribbon *Save and check in* on the checked-out part | Inventor saves, the TeamCraft check-in dialog opens |
+| 7 | Ribbon *Save and check in* on the checked-out part | Inventor saves, the TeamCraft check-in dialog opens; after the check-in the panel shows *Not checked out* within seconds |
 | 8 | A part with a newer version on the server: *Get latest* | TeamCraft's Get dialog; after the Get, Inventor offers to load the part again; *Yes* reloads it |
 | 9 | *Save As* of a part to a new name in the working folder | panel follows the new name: *New file – not in TeamCraft yet* |
-| 10 | Save a changed part that is not checked out | the save guard asks: *Cancel* cancels the save, *Save anyway* goes on (record what Inventor does with a read-only file) |
+| 10 | Save a changed part that is not checked out | Inventor 2027: *Continue with edit?* before the change, *Save Copy As* on the save (read-only file). A part whose read-only flag you cleared: the save guard asks – *Cancel* cancels the save, *Save anyway* goes on |
 | 11 | Close the desktop app | panel: *TeamCraft is not running.* with *Start TeamCraft*; the states read *State unknown* |
 | 12 | Change a read-only (not checked-out) part now | warning *… is read-only … TeamCraft is not running* with *Start TeamCraft* |
-| 13 | *Start TeamCraft* | the desktop app starts, the panel connects and shows the states again |
+| 13 | *Start TeamCraft* | the desktop app starts (no console window, also for a debug build), the panel connects, shows the states again, and *Starting TeamCraft…* goes away |
 | 14 | Open an assembly with many parts | every part appears in the panel's list with a state; no delay in Inventor; the desktop app's watch list follows (`watch` lines of at most 64 paths) |
 | 15 | Edit a part in place in the assembly, change it | record whether the warning names the part (OnDocumentChange on the part) or the assembly – the log line *first change of …* says which |
 | 16 | Unload the add-in (Add-In Manager) and load it again | tab and panel disappear and come back, no error |

@@ -23,11 +23,12 @@ this page; the MVPs are follow-up issues.
   reusing a running Inventor (`desktop/src/cadlaunch.rs`, #350).
 - Files that are not checked out by the user are made **read-only** in the
   working folder (`desktop/src/layout.rs` `read_only_wanted`,
-  `desktop/src/workspace.rs` `set_read_only`). Inventor and NX are expected to
-  refuse to save over a read-only file *(verify: no official source found; the
-  manual test script in section 6 checks it in both programs)*, so the add-in's
-  warning comes *on top of* that protection. It is a **soft stop**: a user can
-  clear the read-only flag or use *Save As*.
+  `desktop/src/workspace.rs` `set_read_only`). **Inventor 2027 refuses** to
+  save over a read-only file: it asks *Continue with edit?* before the first
+  change and opens *Save Copy As* on a save (seen in the manual test, *Verified
+  on Inventor*; no official source found). NX is expected to refuse as well
+  *(verify)*. The add-in's warning comes *on top of* that protection. It is a
+  **soft stop**: a user can clear the read-only flag or use *Save As*.
 - The SolidCraft plugin talks to the desktop app through a bridge folder
   ([Talking to the desktop app from inside SolidCraft](solidcraft-bridge.md),
   `desktop/src/scbridge.rs`): the plugin holds **no token**, its requests are
@@ -383,4 +384,40 @@ licensed machine, newest first.
 
 | Date | Inventor, licence | What was checked | Result |
 |------|-------------------|------------------|--------|
+| 2026-12-12 | **Inventor Professional 2027.1**, education licence; the add-in built against the Inventor 2025 API (interop 29.3); desktop app debug build of the same branch; the brake actuation parts of a real project | the 13 steps of the test script | **passed**, with the notes below |
 | 2026-12-12 | – (before the Inventor run) | the add-in's Windows transport against the real desktop app (debug build, Windows 11): connect, pipe owner check, `hello`/`welcome`, `watch` of a managed and an outside file | works: signed in, server reachable, `PRT-…/A` *WIP · Not checked out* with warning and *Check out*, the outside file `unmanaged` |
+
+Notes of the run of 2026-12-12 (Inventor 2027.1):
+
+- **Unsigned add-ins are blocked.** The Add-In Manager listed *TeamCraft* with
+  *Publisher: Unknown*, *No signature was present in the file* and *Block*
+  ticked; nothing of the add-in ran. After unticking *Block* (and ticking
+  *Loaded/Unloaded* and *Load Automatically*) it loaded at once. Until the
+  add-in is signed, the install guide says so.
+- **A build against the 2025 API loads in 2027** (interop 29.3 in an Inventor
+  whose interop is 31.x): no rebuild needed; the code also compiles against
+  the 2027 API without a warning.
+- **Read-only files:** Inventor asks *Component … is read-only or in use.
+  Continue with edit?* before the add-in's warning; on *Yes* the add-in warns
+  once. *Save* (Ctrl+S) of such a file opens *Save Copy As* instead of
+  saving – `OnSaveDocument` did not fire, so the add-in's save guard is not
+  reached; it guards files that are writable but not checked out (read-only
+  flag cleared by hand, a check-out released by someone else).
+- **Edit in place:** `OnDocumentChange` names the **part** (`InternalName`
+  `CompositeChange`) while the assembly is the active document – the warning
+  names the part.
+- **Opening an assembly** that Inventor updates on open counts as its first
+  change (`InternalName` `UpdateAsssemblyComponent`, spelled so by Inventor):
+  the warning for a not checked-out assembly can come right after opening it.
+- **Unload / load** in the Add-In Manager: `DockableWindow.Delete` failed with
+  `E_FAIL` on unload (logged, nothing visible); after loading again,
+  `Activate` got `firstTime = true` and tab and panel were back.
+- *Get latest* on a checked-out, changed part keeps the local file (as the
+  Get dialog says) – Inventor's document stays as it is, no reload offered.
+- Found and fixed in the same branch: the panel showed a finished check-in
+  only after the next full refresh (up to a minute) – the desktop app now
+  tells the add-ins after check-out, check-in, Get and *Discard*; the panel
+  lagged while being resized (layout per label and step, no double
+  buffering); *Start TeamCraft* left a console window next to a debug build;
+  answers of TeamCraft stayed in the panel after the request was done and on
+  other documents.

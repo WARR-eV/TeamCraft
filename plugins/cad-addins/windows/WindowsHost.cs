@@ -116,6 +116,9 @@ namespace TeamCraft.Cad.Windows
                 using var started = Process.Start(new ProcessStartInfo(exe)
                 {
                     UseShellExecute = false,
+                    // a debug build of the desktop app is a console program:
+                    // no console window next to it (the release build has none)
+                    CreateNoWindow = true,
                     WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
                 });
                 return started != null;

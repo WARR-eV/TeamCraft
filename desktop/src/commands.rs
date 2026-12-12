@@ -821,7 +821,7 @@ pub async fn workspace_checkout(
     let root = workspace_root(&app, &state);
     // only the assembly is locked; its parts come read-only, as in Get
     if snapshot(&state).checkout_parts != Some(false) {
-        return workspace::checkout_with_structure(
+        let done = workspace::checkout_with_structure(
             &api,
             &root,
             &item,
@@ -831,8 +831,11 @@ pub async fn workspace_checkout(
             &mut progress,
         )
         .await;
+        // the CAD add-ins show the new states at once (src/cadlink.rs)
+        state.cad_link.files_changed();
+        return done;
     }
-    workspace::download_revision(
+    let done = workspace::download_revision(
         &api,
         &root,
         project.as_deref(),
@@ -841,7 +844,9 @@ pub async fn workspace_checkout(
         &cancel,
         &mut progress,
     )
-    .await
+    .await;
+    state.cad_link.revision_changed(&item, &code);
+    done
 }
 
 /// *Check out parts…* (issue #415): checks out the ticked revisions of an
@@ -857,7 +862,9 @@ pub async fn workspace_checkout_many(
     let api = signed_in_api(&state)?;
     let (cancel, mut progress) = progress_events(&app, &state);
     let root = workspace_root(&app, &state);
-    workspace::checkout_many(&api, &root, &revisions, &cancel, &mut progress).await
+    let done = workspace::checkout_many(&api, &root, &revisions, &cancel, &mut progress).await;
+    state.cad_link.files_changed();
+    done
 }
 
 /// Copies the current files of a revision into the working folder without
@@ -895,7 +902,9 @@ pub async fn workspace_discard(
     paths: Vec<String>,
 ) -> CmdResult<crate::discard::Discarded> {
     let api = signed_in_api(&state)?;
-    crate::discard::discard(&api, &workspace_root(&app, &state), &paths).await
+    let done = crate::discard::discard(&api, &workspace_root(&app, &state), &paths).await;
+    state.cad_link.files_changed();
+    done
 }
 
 /// The CAD archive: the archived items that still have files in the working
@@ -946,7 +955,7 @@ pub async fn workspace_get(
     usage(&state, |u| u.count("get_files"));
     let api = signed_in_api(&state)?;
     let (cancel, mut progress) = progress_events(&app, &state);
-    workspace::get_structure(
+    let done = workspace::get_structure(
         &api,
         &workspace_root(&app, &state),
         &item,
@@ -955,7 +964,9 @@ pub async fn workspace_get(
         &cancel,
         &mut progress,
     )
-    .await
+    .await;
+    state.cad_link.files_changed();
+    done
 }
 
 /// Stops the running Get after the current chunk; the files copied so far
@@ -1014,7 +1025,7 @@ pub async fn workspace_checkin(
         cancel: &cancel,
         progress: &progress,
     };
-    workspace::check_in(
+    let done = workspace::check_in(
         &api,
         &root,
         project.as_deref(),
@@ -1025,7 +1036,10 @@ pub async fn workspace_checkin(
         bom_from_references.unwrap_or(false),
         &transfer,
     )
-    .await
+    .await;
+    // the CAD add-ins show the released check-out at once (src/cadlink.rs)
+    state.cad_link.revision_changed(&item, &code);
+    done
 }
 
 /// Park the chosen files: new versions on the server, the lock stays (issue

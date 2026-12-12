@@ -61,13 +61,21 @@ warns you **once** for that document and says why:
   desktop app has no connection to the server.
 
 *Continue* lets you go on. Files outside your TeamCraft working folder and
-new files that are not in TeamCraft yet get no warning.
+new files that are not in TeamCraft yet get no warning. An edit in place
+(a part changed inside its assembly) names the part. Inventor's own update
+of an assembly when it opens counts as a change too, so the warning for an
+assembly you have not checked out can come right after opening it.
 
-**Saving** such a file asks again: *Cancel* (the default) cancels the save,
-*Save anyway* saves, *Check out…* cancels the save and asks for the
-check-out in the TeamCraft window. Files that are not checked out are also
-read-only in the working folder, so Inventor may refuse to save over them
-anyway.
+Files you have not checked out are **read-only** in the working folder, and
+Inventor itself watches that: before the first change it asks *Component …
+is read-only or in use. Continue with edit?* (the TeamCraft warning follows
+on *Yes*), and it does not save over such a file – *Save* opens *Save Copy
+As* instead (seen in Inventor 2027).
+
+**Saving** a file you cannot check in that is *not* read-only – you cleared
+the flag, or someone released your check-out – asks again: *Cancel* (the
+default) cancels the save, *Save anyway* saves, *Check out…* cancels the
+save and asks for the check-out in the TeamCraft window.
 
 ## The buttons
 
@@ -75,7 +83,7 @@ anyway.
 |--------|--------------|
 | *Check out* | The TeamCraft window comes to the front and asks *Check it out now?* – nothing is checked out without your click there. |
 | *Save and check in* | Inventor saves the document and the changed files it uses, then TeamCraft's usual check-in dialog opens for that revision. |
-| *Get latest* | TeamCraft's *Get* dialog of the revision opens. When the file was outdated and is up to date afterwards, Inventor offers to load it again. |
+| *Get latest* | TeamCraft's *Get* dialog of the revision opens. When the file was outdated and is up to date afterwards, Inventor offers to load it again. Your own changes to a checked-out file are kept – Inventor's document stays as it is. |
 | *Show in TeamCraft* | Opens the revision in the TeamCraft window. |
 
 After each action the panel shows the new state within a few seconds.
@@ -107,8 +115,16 @@ powershell -ExecutionPolicy Bypass -File plugins\cad-addins\inventor\install.ps1
 It builds the add-in against the Inventor installed on this computer and
 copies it to `%APPDATA%\Autodesk\ApplicationPlugins\TeamCraft\` – for your
 Windows user, for every Inventor version from 2025. Inventor loads it with
-the first document; the *Add-In Manager* lists it as **TeamCraft**, where you
-can unload it. To remove it:
+the first document; the *Add-In Manager* (*Tools → Add-Ins*) lists it as
+**TeamCraft**, where you can unload it.
+
+**Inventor 2027 blocks it at first**, because the add-in is not signed yet
+(*Publisher: Unknown*, *No signature was present in the file*): no TeamCraft
+tab appears. In the *Add-In Manager*, select **TeamCraft**, untick
+**Block**, tick **Loaded/Unloaded** and **Load Automatically**, and click
+*OK* – the tab and the panel appear at once, and Inventor remembers it.
+
+To remove it:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File plugins\cad-addins\inventor\install.ps1 -Uninstall

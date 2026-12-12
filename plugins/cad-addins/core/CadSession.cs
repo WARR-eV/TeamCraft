@@ -127,8 +127,30 @@ namespace TeamCraft.Cad
         /// <summary>The TeamCraft server answers the desktop app.</summary>
         public bool ServerReachable { get; private set; }
 
-        /// <summary>The last thing the panel should tell (the desktop app's answer to a request, a refusal).</summary>
-        public string? Notice { get; private set; }
+        /// <summary>
+        /// The last thing the panel should tell: the desktop app's answer to a
+        /// request or a refusal – shown while the document it is about, or the
+        /// one that was active when it came (an assembly while one of its parts
+        /// is edited in place), is active, until the check-out or the state
+        /// the request was about changes – or a word about the link (starting
+        /// TeamCraft), until the link is back.
+        /// </summary>
+        public string? Notice => notice != null && (noticePath == null || Same(active, noticePath) || SameOrNone(active, noticeFrom)) ? notice : null;
+
+        private string? notice;
+        private string? noticePath;
+        private string? noticeFrom;
+
+        private void Tell(string? text, string? path = null)
+        {
+            notice = text;
+            noticePath = path;
+            noticeFrom = active;
+        }
+
+        private bool Same(string? a, string? b) => a != null && b != null && paths.Equals(a, b);
+
+        private bool SameOrNone(string? a, string? b) => (a == null && b == null) || Same(a, b);
 
         /// <summary>The panel's first line: the link to the desktop app.</summary>
         public string LinkText => Link switch
@@ -222,19 +244,21 @@ namespace TeamCraft.Cad
                     OnState(m.State);
                     break;
                 case IntentAck ack:
+                    string? about = null;
                     if (intents.TryGetValue(ack.Id, out var pending))
                     {
                         intents.Remove(ack.Id);
+                        about = pending.Path;
                         if (!ack.Ok && pending.Action == "get_latest" && reloadOwner != null && paths.Equals(reloadOwner, pending.Path))
                         {
                             reloadOwner = null;
                         }
                     }
-                    Notice = ack.Text;
+                    Tell(ack.Text, about);
                     Raise();
                     break;
                 case ErrorMessage e:
-                    Notice = e.Text;
+                    Tell(e.Text);
                     if (e.Fatal)
                     {
                         // the desktop app ends the connection now
@@ -261,6 +285,11 @@ namespace TeamCraft.Cad
             Link = LinkState.Connected;
             failures = 0;
             problem = null;
+            // "Starting TeamCraft…", "not running": the link is back
+            if (noticePath == null)
+            {
+                Tell(null);
+            }
             SignedIn = w.SignedIn;
             User = w.User;
             ServerReachable = w.ServerReachable;
@@ -287,10 +316,15 @@ namespace TeamCraft.Cad
             SignedIn = false;
             User = null;
             ServerReachable = false;
-            // without the desktop app the states go stale: forget them
+            // without the desktop app the states go stale: forget them, and
+            // its answers to requests with them
             foreach (var d in order)
             {
                 d.State = null;
+            }
+            if (noticePath != null)
+            {
+                Tell(null);
             }
             intents.Clear();
             reloadOwner = null;
@@ -326,6 +360,12 @@ namespace TeamCraft.Cad
             }
             var before = doc.State;
             doc.State = s;
+            // the request the notice is about was done (checked out, checked
+            // in, got): the notice has had its say
+            if (noticePath != null && paths.Equals(noticePath, doc.Path) && before != null && Moved(before, s))
+            {
+                Tell(null);
+            }
             // changed before the state was known
             if (doc.Changed)
             {
@@ -347,6 +387,13 @@ namespace TeamCraft.Cad
         }
 
         private static bool IsStale(string? file) => file == "outdated" || file == "conflict" || file == "missing";
+
+        // a change the user asked for: the check-out, the lifecycle state, a stale file got
+        private static bool Moved(DocState before, DocState now) =>
+            before.LockMe != now.LockMe
+            || before.LockBy != now.LockBy
+            || before.Lifecycle != now.Lifecycle
+            || (IsStale(before.File) && !IsStale(now.File));
 
         // -------------------------------------------------------------------
         // Documents
@@ -681,7 +728,7 @@ namespace TeamCraft.Cad
             }
             if (!host.SaveDocument(path))
             {
-                Notice = $"{FileName(path)} was not saved – nothing was checked in.";
+                Tell($"{FileName(path)} was not saved – nothing was checked in.", path);
                 Raise();
                 return false;
             }
@@ -699,13 +746,13 @@ namespace TeamCraft.Cad
             var name = FileName(path);
             if (Link != LinkState.Connected)
             {
-                Notice = Link == LinkState.Refused && problem != null ? problem : "TeamCraft is not running – start it first.";
+                Tell(Link == LinkState.Refused && problem != null ? problem : "TeamCraft is not running – start it first.");
                 Raise();
                 return false;
             }
             if (!ButtonsFor(path).Allows(action))
             {
-                Notice = NotNow(action, path);
+                Tell(NotNow(action, path), path);
                 Raise();
                 return false;
             }
@@ -715,7 +762,7 @@ namespace TeamCraft.Cad
             if (!transport.Send(Protocol.Intent(id, action, path)))
             {
                 intents.Remove(id);
-                Notice = "TeamCraft did not take the request – try again.";
+                Tell("TeamCraft did not take the request – try again.", path);
                 Raise();
                 return false;
             }
@@ -723,13 +770,13 @@ namespace TeamCraft.Cad
             {
                 reloadOwner = docs[path].Path;
             }
-            Notice = action switch
+            Tell(action switch
             {
                 "check_out" => $"Asked TeamCraft to check out {name}…",
                 "check_in" => $"Asked TeamCraft to check in {name}…",
                 "get_latest" => $"Asked TeamCraft for the latest {name}…",
                 _ => $"Asked TeamCraft to show {name}…",
-            };
+            }, docs[path].Path);
             Raise();
             return true;
         }
@@ -757,17 +804,17 @@ namespace TeamCraft.Cad
             var exe = DesktopExe;
             if (exe == null)
             {
-                Notice = "TeamCraft was not found on this computer – start it from the Start menu once; then the add-in knows where it is.";
+                Tell("TeamCraft was not found on this computer – start it from the Start menu once; then the add-in knows where it is.");
                 Raise();
                 return;
             }
             if (!host.StartDesktop(exe))
             {
-                Notice = "TeamCraft could not be started.";
+                Tell("TeamCraft could not be started.");
                 Raise();
                 return;
             }
-            Notice = "Starting TeamCraft…";
+            Tell("Starting TeamCraft…");
             failures = 0;
             if (attempt == null)
             {

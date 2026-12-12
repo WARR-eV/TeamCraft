@@ -26,7 +26,7 @@ namespace TeamCraft.Cad.Windows
         private readonly Button getLatest = new Button { Text = "Get latest", AutoSize = true };
         private readonly Button show = new Button { Text = "Show in TeamCraft", AutoSize = true };
         private readonly Label notice = new Label { AutoSize = true, ForeColor = SystemColors.GrayText };
-        private readonly ListView list = new ListView
+        private readonly ListView list = new SmoothList
         {
             View = View.Details,
             FullRowSelect = true,
@@ -35,7 +35,16 @@ namespace TeamCraft.Cad.Windows
             HideSelection = false,
         };
         private readonly Timer redraw = new Timer { Interval = 150 };
+        private readonly FlowLayoutPanel top = new SmoothFlow
+        {
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            Dock = DockStyle.Top,
+        };
+        private readonly Font bold;
         private bool pending;
+        private int wrapWidth = -1;
 
         /// <summary>A panel for <paramref name="session"/>; create it on the user-interface thread.</summary>
         public StatusPanel(CadSession session)
@@ -45,17 +54,13 @@ namespace TeamCraft.Cad.Windows
             Font = SystemFonts.MessageBoxFont ?? Font;
             Padding = new Padding(6);
             MinimumSize = new Size(240, 200);
+            // resizing the docked window repaints once, not control by control
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+            bold = new Font(Font, FontStyle.Bold);
 
-            var top = new FlowLayoutPanel
-            {
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoSize = true,
-                Dock = DockStyle.Top,
-            };
-            var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 6, 0, 0) };
+            var actions = new SmoothFlow { AutoSize = true, WrapContents = true, Margin = new Padding(0, 6, 0, 0) };
             actions.Controls.AddRange(new Control[] { checkOut, checkIn, getLatest, show });
-            var listTitle = new Label { Text = "Open documents", AutoSize = true, Margin = new Padding(0, 10, 0, 2), Font = new Font(Font, FontStyle.Bold) };
+            var listTitle = new Label { Text = "Open documents", AutoSize = true, Margin = new Padding(0, 10, 0, 2), Font = bold };
             top.Controls.AddRange(new Control[] { link, start, title, item, summary, why, actions, notice, listTitle });
 
             list.Columns.Add("", 26);
@@ -112,13 +117,22 @@ namespace TeamCraft.Cad.Windows
             }
         }
 
+        // the labels wrap at the panel's width: laid out once per new width,
+        // not once per label and resize step
         private void Wrap()
         {
             var width = Math.Max(160, ClientSize.Width - Padding.Horizontal - 8);
+            if (width == wrapWidth)
+            {
+                return;
+            }
+            wrapWidth = width;
+            top.SuspendLayout();
             foreach (var l in new[] { link, title, item, summary, why, notice })
             {
                 l.MaximumSize = new Size(width, 0);
             }
+            top.ResumeLayout(true);
         }
 
         private void Draw()
@@ -165,7 +179,7 @@ namespace TeamCraft.Cad.Windows
                 }
                 if (active != null && string.Equals(d.Path, active.Path, StringComparison.OrdinalIgnoreCase))
                 {
-                    row.Font = new Font(list.Font, FontStyle.Bold);
+                    row.Font = bold;
                 }
                 list.Items.Add(row);
             }
@@ -182,6 +196,27 @@ namespace TeamCraft.Cad.Windows
                 redraw.Dispose();
             }
             base.Dispose(disposing);
+            if (disposing)
+            {
+                // after the controls that use it
+                bold.Dispose();
+            }
+        }
+
+        private sealed class SmoothList : ListView
+        {
+            public SmoothList()
+            {
+                DoubleBuffered = true;
+            }
+        }
+
+        private sealed class SmoothFlow : FlowLayoutPanel
+        {
+            public SmoothFlow()
+            {
+                DoubleBuffered = true;
+            }
         }
     }
 }

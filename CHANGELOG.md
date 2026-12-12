@@ -45,7 +45,9 @@ see the notices in the README.
   channel only your Windows user can open; the desktop app checks every
   request and asks in its own window (check-out) or opens its own dialog
   (check-in, Get). Installed by hand for now
-  (`plugins/cad-addins/inventor/install.ps1`); guide: *Inventor add-in*.
+  (`plugins/cad-addins/inventor/install.ps1`); Inventor 2027 blocks the
+  unsigned add-in until you untick *Block* in its Add-In Manager. Guide:
+  *Inventor add-in*.
   - Desktop app: the link (`desktop/src/cadlink.rs`, protocol
     `teamcraft.cad` v1 with shared test vectors) – a per-user named pipe on
     Windows, a socket in a private folder on Linux and macOS; it writes

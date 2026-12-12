@@ -705,6 +705,16 @@ impl Hub {
         self.lock().all = true;
     }
 
+    /// Looks again at every watched file soon (this app changed files of
+    /// several revisions: a Get with the structure, *Check out parts…*,
+    /// *Discard my changes*).
+    pub fn files_changed(&self) {
+        if self.connected() {
+            self.mark_all();
+            self.wake.notify_one();
+        }
+    }
+
     /// What one line of add-in `id` means; the hub keeps the watch list.
     pub fn step(&self, id: u64, line: &str) -> Step {
         let parsed = parse(line);
@@ -1630,7 +1640,18 @@ mod tests {
         hub.step(id, &watch.to_string());
         hub.take_work(&state, &root);
         hub.revision_changed("prt-000042", "a");
-        assert_eq!(hub.take_work(&state, &root), vec![tracked]);
+        assert_eq!(hub.take_work(&state, &root), vec![tracked.clone()]);
+        // a Get with the structure: every watched file again
+        hub.files_changed();
+        let mut all = hub.take_work(&state, &root);
+        all.sort();
+        let mut want = vec![tracked, other];
+        want.sort();
+        assert_eq!(all, want);
+        // nothing connected: nothing to do
+        hub.disconnect(id);
+        hub.files_changed();
+        assert!(hub.take_work(&state, &root).is_empty());
     }
 
     #[test]
