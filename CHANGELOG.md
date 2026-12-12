@@ -116,6 +116,12 @@ see the notices in the README.
   with its name as tooltip and for screen readers. The section's count now
   counts the empty folders and the supplier downloads too, as the rail does
   – it said 0 above a list of folders.
+- Development: `node scripts/check-desktop-modules.mjs` passes on a Windows
+  checkout. With CRLF line ends (`core.autocrlf`) it took no import line
+  for one and reported every desktop module as *not reachable from
+  main.js*; it now reads every file with LF line ends. CI on Linux was not
+  affected. New test `scripts/check-desktop-modules.test.mjs` runs the check
+  on a small tree with LF and with CRLF.
 
 ## [0.2.17] - 2026-12-09
 
