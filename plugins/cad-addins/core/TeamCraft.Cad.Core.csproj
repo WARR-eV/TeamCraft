@@ -1,0 +1,19 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- The CAD-independent core of the TeamCraft add-ins: protocol teamcraft.cad,
+     the state of the open documents and every decision the add-ins take.
+     netstandard2.0 for a .NET Framework 4.8 shell (NX, if it needs one),
+     net8.0 for Inventor 2025+. Builds and tests on any operating system. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <RootNamespace>TeamCraft.Cad</RootNamespace>
+    <AssemblyName>TeamCraft.Cad.Core</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TeamCraft.Cad.Core.Tests" />
+  </ItemGroup>
+</Project>
