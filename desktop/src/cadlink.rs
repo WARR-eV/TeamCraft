@@ -30,7 +30,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{
+    AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt,
+};
 use tokio::sync::{mpsc, Notify};
 
 use crate::layout::{self, Entry};
@@ -313,7 +315,9 @@ pub fn edit_rule(f: &Facts) -> Edit {
         return no(
             match &f.latest {
                 Some(latest) => {
-                    format!("{label} is {state} and cannot be changed – revision {latest} is newer.")
+                    format!(
+                        "{label} is {state} and cannot be changed – revision {latest} is newer."
+                    )
                 }
                 None => format!(
                     "{label} is {state} and cannot be changed – make a new revision in \
@@ -388,8 +392,8 @@ fn edit_json(e: &Edit) -> Value {
 /// `state` of a file of this working folder that came from TeamCraft.
 /// `path` is the add-in's own spelling, sent back unchanged.
 pub fn state_message(path: &str, f: &Facts) -> Value {
-    let lock = (f.lock_me || f.lock_by.is_some())
-        .then(|| json!({ "me": f.lock_me, "by": f.lock_by }));
+    let lock =
+        (f.lock_me || f.lock_by.is_some()).then(|| json!({ "me": f.lock_me, "by": f.lock_by }));
     json!({
         "t": "state",
         "path": path,
@@ -897,7 +901,11 @@ where
             Step::Nothing => continue,
             Step::Reply(v) => v,
             Step::Welcome => desk.welcome().await,
-            Step::Intent { id: n, action, path } => {
+            Step::Intent {
+                id: n,
+                action,
+                path,
+            } => {
                 let program = hub.program(id);
                 desk.intent(n, &action, &path, &program).await
             }
@@ -929,12 +937,7 @@ impl Desk for App {
         let Some(api) = api else {
             return welcome(None, false);
         };
-        match tokio::time::timeout(
-            SERVER_WAIT,
-            api.json(reqwest::Method::GET, "/me", None),
-        )
-        .await
-        {
+        match tokio::time::timeout(SERVER_WAIT, api.json(reqwest::Method::GET, "/me", None)).await {
             Ok(Ok(me)) => {
                 let name = me["display_name"]
                     .as_str()
@@ -979,7 +982,12 @@ impl Desk for App {
 
 /// The states of `paths` (watched files) now: one server round per
 /// revision, the working folder's memory when the server does not answer.
-async fn states(app: &AppHandle, root: &Path, state: &layout::State, paths: Vec<String>) -> Vec<(String, String)> {
+async fn states(
+    app: &AppHandle,
+    root: &Path,
+    state: &layout::State,
+    paths: Vec<String>,
+) -> Vec<(String, String)> {
     let api = {
         let s = app.state::<crate::AppState>();
         crate::commands::signed_in_api(&s).ok()
@@ -1120,11 +1128,21 @@ fn write_launch_info() {
 
 #[cfg(unix)]
 async fn serve(app: App, hub: Arc<Hub>) -> std::io::Result<()> {
-    let dir = unix::socket_dir().ok_or_else(|| std::io::Error::other("no folder for the socket"))?;
+    let dir =
+        unix::socket_dir().ok_or_else(|| std::io::Error::other("no folder for the socket"))?;
     let listener = unix::bind(&dir)?;
     loop {
-        let (stream, _) = listener.accept().await?;
-        tauri::async_runtime::spawn(connection(hub.clone(), app.clone(), stream));
+        match listener.accept().await {
+            Ok((stream, _)) => {
+                tauri::async_runtime::spawn(connection(hub.clone(), app.clone(), stream));
+            }
+            // one failed connection (too many open files, a client gone
+            // at once) does not end the link
+            Err(e) => {
+                eprintln!("CAD add-in not accepted: {e}");
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        }
     }
 }
 
@@ -1134,12 +1152,17 @@ async fn serve(app: App, hub: Arc<Hub>) -> std::io::Result<()> {
     let name = windows::pipe_name(&sid);
     let mut server = windows::create(&name, &sid, true)?;
     loop {
-        server.connect().await?;
-        let connected = server;
+        let connected = server.connect().await;
         // the next instance exists before this one is handed off, so the
         // pipe name never disappears while the app runs
-        server = windows::create(&name, &sid, false)?;
-        tauri::async_runtime::spawn(connection(hub.clone(), app.clone(), connected));
+        let current = std::mem::replace(&mut server, windows::create(&name, &sid, false)?);
+        match connected {
+            Ok(()) => {
+                tauri::async_runtime::spawn(connection(hub.clone(), app.clone(), current));
+            }
+            // a client that went at once does not end the link
+            Err(e) => eprintln!("CAD add-in not accepted: {e}"),
+        }
     }
 }
 
@@ -1330,11 +1353,14 @@ mod tests {
             };
             assert_eq!(kind, case["kind"], "{}", case["name"]);
         }
-        let saved_as = parse(
-            &vectors()["add_in_sends"][3]["line"].to_string(),
-        )
-        .unwrap();
-        assert!(matches!(saved_as, Incoming::Event { old_path: Some(_), .. }));
+        let saved_as = parse(&vectors()["add_in_sends"][3]["line"].to_string()).unwrap();
+        assert!(matches!(
+            saved_as,
+            Incoming::Event {
+                old_path: Some(_),
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -1348,7 +1374,12 @@ mod tests {
                 case["name"],
                 r.text
             );
-            assert_eq!(r.fatal, case["fatal"].as_bool().unwrap(), "{}", case["name"]);
+            assert_eq!(
+                r.fatal,
+                case["fatal"].as_bool().unwrap(),
+                "{}",
+                case["name"]
+            );
         }
         // the size caps
         assert!(parse(&"x".repeat(MAX_LINE + 1)).is_err());
@@ -1392,11 +1423,18 @@ mod tests {
         let sends = vectors()["desktop_sends"].clone();
         assert_eq!(welcome(Some("Sam Example"), true), sends[0]["line"]);
         assert_eq!(welcome(None, false), sends[1]["line"]);
-        assert_eq!(intent_ack(7, true, taken_text("check_out")), sends[2]["line"]);
+        assert_eq!(
+            intent_ack(7, true, taken_text("check_out")),
+            sends[2]["line"]
+        );
         let root = Path::new(if cfg!(windows) { "C:\\w" } else { "/w" });
-        let outside = if cfg!(windows) { "C:\\Temp\\sketch.ipt" } else { "/tmp/sketch.ipt" };
-        let why = check_intent(root, &layout::State::default(), "show", outside, "inventor")
-            .unwrap_err();
+        let outside = if cfg!(windows) {
+            "C:\\Temp\\sketch.ipt"
+        } else {
+            "/tmp/sketch.ipt"
+        };
+        let why =
+            check_intent(root, &layout::State::default(), "show", outside, "inventor").unwrap_err();
         assert_eq!(intent_ack(8, false, &why), sends[3]["line"]);
         let refused = parse(r#"{"t":"hello","schema":"teamcraft.cad","version":2}"#).unwrap_err();
         assert_eq!(error(&refused.text, refused.fatal), sends[4]["line"]);
@@ -1472,7 +1510,10 @@ mod tests {
         assert_eq!(locate(&root, &state, &hidden), Located::Outside);
         let up = abs(&root, "ROVER/../../etc/passwd");
         assert_eq!(locate(&root, &state, &up), Located::Outside);
-        assert_eq!(locate(&root, &state, "ROVER/chassis/bracket.ipt"), Located::Outside);
+        assert_eq!(
+            locate(&root, &state, "ROVER/chassis/bracket.ipt"),
+            Located::Outside
+        );
         assert!(check_intent(&root, &state, "delete", &tracked, "inventor").is_err());
     }
 
@@ -1505,7 +1546,11 @@ mod tests {
             {"code": "B", "state": "in_work", "name": "Bracket v2"}
         ]});
         let f = facts_from(&e, &status, Some(&item));
-        assert_eq!(f.file.as_deref(), Some("outdated"), "found despite the case");
+        assert_eq!(
+            f.file.as_deref(),
+            Some("outdated"),
+            "found despite the case"
+        );
         assert_eq!(f.lifecycle.as_deref(), Some("in_work"));
         assert_eq!(f.name.as_deref(), Some("Bracket"));
         assert_eq!(f.latest.as_deref(), Some("B"));
@@ -1560,7 +1605,10 @@ mod tests {
                 path: "/w/a.ipt".into()
             }
         );
-        assert_eq!(hub.step(id, r#"{"t":"ping"}"#), Step::Reply(json!({"t": "pong"})));
+        assert_eq!(
+            hub.step(id, r#"{"t":"ping"}"#),
+            Step::Reply(json!({"t": "pong"}))
+        );
         // a new hello clears the list
         assert_eq!(hub.step(id, hello), Step::Welcome);
         hub.mark_all();
@@ -1599,7 +1647,9 @@ mod tests {
         let id = 1;
         hub.step(id, r#"{"t":"hello","schema":"teamcraft.cad","version":1}"#);
         for batch in 0..MAX_WATCHED / MAX_BATCH {
-            let add: Vec<String> = (0..MAX_BATCH).map(|i| format!("/w/{batch}/{i}.ipt")).collect();
+            let add: Vec<String> = (0..MAX_BATCH)
+                .map(|i| format!("/w/{batch}/{i}.ipt"))
+                .collect();
             let line = json!({"t": "watch", "add": add, "remove": []}).to_string();
             assert_eq!(hub.step(id, &line), Step::Nothing);
         }
@@ -1630,7 +1680,8 @@ mod tests {
             .write_all(b"{\"t\":\"hello\",\"schema\":\"teamcraft.cad\",\"version\":1,\"cad\":\"inventor\"}\n")
             .await
             .unwrap();
-        let welcome: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        let welcome: Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
         assert_eq!(welcome["t"], "welcome");
         assert_eq!(welcome["user"], "Sam Example");
         write
@@ -1648,6 +1699,43 @@ mod tests {
         assert!(!hub.connected(), "the hub forgot the add-in");
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_pipe_admits_this_user_and_is_taken_once() {
+        use tokio::net::windows::named_pipe::ClientOptions;
+        let sid = windows::user_sid().expect("the user's SID");
+        assert!(sid.starts_with("S-1-"), "{sid}");
+        assert_eq!(
+            windows::sddl("S-1-5-21-1"),
+            "O:S-1-5-21-1D:P(A;;GA;;;S-1-5-21-1)"
+        );
+        assert_eq!(
+            windows::pipe_name("S-1-5-21-1"),
+            r"\\.\pipe\teamcraft-cad-S-1-5-21-1"
+        );
+        // a name of its own: a running TeamCraft keeps the real one
+        let name = format!(r"\\.\pipe\teamcraft-cad-test-{}-{sid}", std::process::id());
+        let server = windows::create(&name, &sid, true).expect("the first instance");
+        // a second window (or a squatter) cannot take the name
+        assert!(windows::create(&name, &sid, true).is_err());
+        // this user may connect and talk
+        let mut client = ClientOptions::new()
+            .open(&name)
+            .expect("this user connects");
+        server.connect().await.unwrap();
+        let (read, mut write) = tokio::io::split(server);
+        client.write_all(b"{\"t\":\"ping\"}\n").await.unwrap();
+        let mut lines = tokio::io::BufReader::new(read).lines();
+        assert_eq!(
+            lines.next_line().await.unwrap().unwrap(),
+            "{\"t\":\"ping\"}"
+        );
+        write.write_all(b"{\"t\":\"pong\"}\n").await.unwrap();
+        let mut answer = vec![0u8; 13];
+        client.read_exact(&mut answer).await.unwrap();
+        assert_eq!(answer, b"{\"t\":\"pong\"}\n");
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn the_socket_lives_in_a_private_folder() {
@@ -1657,7 +1745,10 @@ mod tests {
         let listener = unix::bind(&dir).unwrap();
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
-        let sock = std::fs::metadata(dir.join("cad.sock")).unwrap().permissions().mode();
+        let sock = std::fs::metadata(dir.join("cad.sock"))
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(sock & 0o777, 0o600);
         // a second window finds it taken
         assert!(unix::bind(&dir).is_err());
