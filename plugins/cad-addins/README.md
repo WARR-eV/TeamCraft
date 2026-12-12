@@ -62,8 +62,13 @@ powershell -ExecutionPolicy Bypass -File plugins\cad-addins\inventor\install.ps1
 
 It builds against the installed Inventor and copies the manifest and the
 add-in's DLLs to `%APPDATA%\Autodesk\ApplicationPlugins\TeamCraft\` (this
-user, every Inventor version from 2025). `-Uninstall` removes the folder.
-The add-in writes a log to `%LOCALAPPDATA%\TeamCraft\cad-addin.log`.
+user, every Inventor version from 2025). `-Uninstall` removes the folder,
+`-NoBuild` installs what `bin\Release` holds. The add-in writes a log to
+`%LOCALAPPDATA%\TeamCraft\cad-addin.log`. The add-in does not come with the
+desktop app yet; the step-by-step guide for users – what they need,
+unblocking it in Inventor 2027, updating, removing, passing the built folder
+on – is in
+[docs/src/guide/inventor-addin.md](../../docs/src/guide/inventor-addin.md#install).
 
 ## Manual test in Inventor
 

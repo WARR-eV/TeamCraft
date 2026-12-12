@@ -8,9 +8,9 @@ Inventor. The add-in warns you **before** you change or save a file that you
 cannot check in.
 
 It is a first version, for **Windows** and **Inventor 2025 and later**. For
-now you install it by hand from the source (see [Install](#install)); the
-desktop app does not install it yet. The design behind it, and the plans for
-other CAD programs, are in the research page
+now you build and install it yourself from the source (see
+[Install](#install)); the desktop app does not install it yet. The design
+behind it, and the plans for other CAD programs, are in the research page
 [CAD add-ins: Inventor and Siemens NX first](../research/cad-addins.md).
 
 The add-in needs the [desktop app](desktop.md), running and signed in, on
@@ -104,34 +104,93 @@ says which one to update.
 
 ## Install
 
-Needs the .NET 8 SDK (`winget install --id Microsoft.DotNet.SDK.8 -e`) and
-Inventor 2025 or later; close Inventor first. In a copy of the TeamCraft
-source:
+The add-in does **not** come with the desktop app yet: you build and install
+it yourself, once per Windows user, with a script from the TeamCraft source.
+It builds against the Inventor on your computer – Inventor's API assembly is
+never shipped with TeamCraft, so there is no ready-made download.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File plugins\cad-addins\inventor\install.ps1
-```
+### What you need
 
-It builds the add-in against the Inventor installed on this computer and
-copies it to `%APPDATA%\Autodesk\ApplicationPlugins\TeamCraft\` – for your
-Windows user, for every Inventor version from 2025. Inventor loads it with
-the first document; the *Add-In Manager* (*Tools → Add-Ins*) lists it as
-**TeamCraft**, where you can unload it.
+- Windows with **Inventor 2025 or later** (one installation is enough; the
+  add-in then works in every installed version from 2025).
+- The **TeamCraft desktop app** in a version that knows the add-in – the
+  first release after 0.2.17. With an older one the panel only says
+  *TeamCraft is not running*.
+- The **.NET 8 SDK**, to build the add-in:
 
-**Inventor 2027 blocks it at first**, because the add-in is not signed yet
-(*Publisher: Unknown*, *No signature was present in the file*): no TeamCraft
-tab appears. In the *Add-In Manager*, select **TeamCraft**, untick
-**Block**, tick **Loaded/Unloaded** and **Load Automatically**, and click
-*OK* – the tab and the panel appear at once, and Inventor remembers it.
+  ```powershell
+  winget install --id Microsoft.DotNet.SDK.8 -e --source winget
+  ```
 
-To remove it:
+- The **TeamCraft source**: with Git, `git clone
+  https://github.com/WARR-eV/TeamCraft.git`, or *Code → Download ZIP* on
+  GitHub and unpack it.
+
+### Install it
+
+1. Close Inventor – it keeps a loaded add-in's files open, and the script
+   refuses to run while Inventor is running.
+2. In PowerShell, in the folder of the TeamCraft source:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File plugins\cad-addins\inventor\install.ps1
+   ```
+
+   It builds the add-in and copies it to
+   `%APPDATA%\Autodesk\ApplicationPlugins\TeamCraft\`: the manifest
+   `TeamCraft.Inventor.addin` and the add-in's own DLLs, nothing else. It
+   ends with *Installed to …*.
+3. Start TeamCraft and sign in, then start Inventor and open any document.
+   The ribbon gets the tab **TeamCraft**, and the panel **TeamCraft** docks
+   on the right with *TeamCraft: signed in as …*.
+4. **Inventor 2027 blocks the add-in at first**, because it is not signed
+   yet: no TeamCraft tab appears. Open *Tools → Add-Ins* (the *Add-In
+   Manager*), select **TeamCraft** (*Publisher: Unknown*, *No signature was
+   present in the file*), untick **Block**, tick **Loaded/Unloaded** and
+   **Load Automatically**, and click *OK*. The tab and the panel appear at
+   once, and Inventor remembers the choice.
+
+The *Add-In Manager* lists the add-in as **TeamCraft**; there you can also
+unload it for a session or stop it from loading.
+
+### Update it
+
+Get the new source (`git pull`, or a new ZIP), close Inventor and run the
+same command again: it replaces the files. Use a desktop app of the same
+version – a different protocol version makes the panel say which one to
+update.
+
+### Remove it
+
+Close Inventor, then:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File plugins\cad-addins\inventor\install.ps1 -Uninstall
 ```
 
-The add-in writes a log to `%LOCALAPPDATA%\TeamCraft\cad-addin.log` (at most
-1 MiB, then it starts a new one). Attach it when you report a problem.
+It deletes `%APPDATA%\Autodesk\ApplicationPlugins\TeamCraft\`. The add-in
+writes no registry entries; what stays is its log in
+`%LOCALAPPDATA%\TeamCraft\` and Inventor's own memory of your *Add-In
+Manager* choices.
+
+### On a computer without the SDK
+
+The installed folder works on any computer with Inventor 2025 or later. Who
+has built it can give the folder
+`%APPDATA%\Autodesk\ApplicationPlugins\TeamCraft\` (all its files) to a
+colleague, who copies it to the same place under their own Windows user,
+with Inventor closed, and unblocks it in Inventor 2027 as in step 4. Take it
+only from someone you trust: an add-in runs inside Inventor with your
+rights.
+
+### When something does not work
+
+The add-in writes a log to `%LOCALAPPDATA%\TeamCraft\cad-addin.log` (at
+most 1 MiB, then it starts a new one) – the first line of each start reads
+*TeamCraft add-in … in Inventor …*. No log at all means Inventor did not
+start the add-in: check the *Add-In Manager* (blocked, not loaded) and that
+the folder above holds `TeamCraft.Inventor.addin`. Attach the log when you
+report a problem.
 
 ## Security and privacy
 
