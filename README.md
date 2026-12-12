@@ -291,6 +291,12 @@ backups are described under [Enterprise management](#enterprise-management).
   image, linked designs, BOM and properties; the desktop app exports them to
   STEP, and a TeamCraft plugin works inside SolidCraft – design, export and
   analysis in one revision ([more](https://warr-ev.github.io/TeamCraft/reference/interop.html)).
+- **Inventor add-in (first version, Windows)** – a *TeamCraft* tab and panel
+  inside Autodesk Inventor 2025 and later: the state of every open file,
+  *Check out*, *Save and check in*, *Get latest*, *Show in TeamCraft*, and a
+  warning before you change or save a file you cannot check in. It holds no
+  token and asks the desktop app, which confirms in its own window; installed
+  by hand for now ([more](https://warr-ev.github.io/TeamCraft/guide/inventor-addin.html)).
 
 <table>
   <tr>
@@ -690,6 +696,7 @@ Complete list with versions in `Cargo.lock` and `desktop/Cargo.lock`.
 | Montserrat, Oswald                                                           | fonts                                                                                | SIL OFL 1.1                                                  |
 | libfuzzer-sys (libFuzzer)                                                    | fuzz targets in `fuzz/` only, never shipped                                          | MIT / Apache-2.0 (libFuzzer: Apache-2.0 with LLVM exception) |
 | wit-bindgen; SolidCraft's plugin interface (`plugins/solidcraft/wit/plugin.wit`, unchanged) | the TeamCraft plugin for SolidCraft in `plugins/solidcraft` only, never in the server or desktop app | Apache-2.0 WITH LLVM-exception / MIT / Apache-2.0; WIT file: MIT |
+| System.Text.Json (NuGet, netstandard2.0 build only); xunit, Microsoft.NET.Test.Sdk (tests only) | the CAD add-ins in `plugins/cad-addins` only; the Inventor add-in references Inventor's own `Autodesk.Inventor.Interop.dll` where Inventor installed it – never copied or shipped | MIT; Apache-2.0 / MIT |
 
 </details>
 

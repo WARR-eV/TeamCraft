@@ -201,6 +201,27 @@ enial of service, **E**levation of privilege.
 | SolidCraft plugin bridge abused | T, I, E | the folder `.teamcraft/solidcraft` (`desktop/src/scbridge.rs`) holds display names and states only, no tokens or server data; created `0700`; requests are wishes, never commands: only a revision of this working folder, one of three actions, at most 10 minutes old, at most 4 KiB, a regular file (no links), name and content agreeing – each is removed after reading; *check out* asks the user, *check in* opens the usual dialog, *open* only shows the revision | `scbridge.rs` tests (refused requests, taken once, no secret in the state); plugin `logic.rs` and `tests/*.json` on SolidCraft | mitigated – a local program that can write the working folder can still ask (the user decides) |
 | *Delete locally* of archived items removes a user's unsaved work (CAD archive, desktop) | T | The desktop app asks the server again right before it deletes (`archived::delete` → `POST /archive/lookup`), so an item restored meanwhile is left alone; it removes only files whose SHA-256 equals the version it copied (`archived::delete_confirmed`), never a changed file or one of unknown origin – those stay, or move to `.teamcraft/recovered/<date>/` when the user ticks it; it touches only files the working-folder state lists, never `.teamcraft/` itself, and removes only empty folders below the group folder | `desktop/src/archived.rs` tests; `scripts/desktop-archive-rules.test.mjs` | mitigated |
 
+## CAD add-ins
+
+The add-ins inside CAD programs (`plugins/cad-addins`, Inventor first; user
+guide [Inventor add-in](../guide/inventor-addin.md), design
+[CAD add-ins: Inventor and Siemens NX first](../research/cad-addins.md))
+run in the CAD program's process with the user's rights. They talk only to
+the desktop app on the same computer (`desktop/src/cadlink.rs`, protocol
+`teamcraft.cad` v1, `plugins/cad-addins/protocol/README.md`). Boundary:
+**another local process ↔ the desktop app** – the add-in is treated like any
+other local program, its requests as untrusted intents.
+
+| Threat | STRIDE | Mitigation | Tests | Status |
+|--------|--------|------------|-------|--------|
+| Another user of the computer (remote desktop, fast user switching) or another computer connects | S, I, E | Windows: named pipe `\\.\pipe\teamcraft-cad-<SID>` with the DACL `D:P(A;;GA;;;<SID>)` – only the current user, owner the user, remote clients rejected (`PIPE_REJECT_REMOTE_CLIENTS`), first instance only so no other process can create the name first; the add-in connects with `CurrentUserOnly` and checks the pipe's owner. Unix: socket in `$XDG_RUNTIME_DIR/teamcraft` (else `<temp>/teamcraft-<uid>`), the folder `0700` and checked | `cadlink.rs` `the_pipe_admits_this_user_and_is_taken_once`, `the_socket_lives_in_a_private_folder` | mitigated |
+| A local program of the same user sends requests | S, T | same user = same rights: it could change the files directly anyway. It gains nothing more than the add-in: requests are **intents** – a known action on a file of this working folder that came from TeamCraft (`check_intent`), else refused with the reason; *check out* asks in the TeamCraft window, *check in* opens the usual dialog, *get latest* the Get dialog, *show* only shows. Events (open, change, save, close) only refresh states, never act | `only_files_of_the_working_folder_from_teamcraft_are_acted_on`, `bad_lines_are_refused_with_the_reason`; core `SessionTests` | mitigated – the user decides |
+| Add-in learns server data or the token | I | the add-in holds no token and never talks to the server; it receives display states only for the paths it names and that lie in the working folder: item, revision, name, project, lifecycle, lock holder's display name, file state; a path outside gets `unmanaged` and nothing else | `the_state_of_each_case_is_pinned`, `vectors.json` | mitigated |
+| Flood or oversized messages slow the desktop app | D | lines ≤ 16 KiB, paths ≤ 2048 bytes, ≤ 64 paths per `watch`, ≤ 4096 watched files, ≤ 8 add-ins at once – beyond that the connection is closed with the reason; a burst of events becomes one round, every round asks the server once per revision (at most 15 s each); while an add-in is connected all watched files are refreshed every 60 s | `too_many_add_ins_or_watched_files_are_refused`, `the_hub_keeps_the_watch_list_and_sends_only_changes` | mitigated |
+| A fake desktop app (a process that serves the pipe name first) misleads the add-in | S | the name is per user and the desktop app takes it as first instance; the add-in checks that the pipe's owner is the current user, so only a process of the same user can serve it – which could also change the files directly. It shows what such a process says, but every action still needs the real TeamCraft window | manual test (`PipeTransport` owner check) | accepted (same user) |
+| *Start TeamCraft* starts another program | E | the add-in starts only the `.exe` named in `%LOCALAPPDATA%\TeamCraft\cad-link.json`, written by the desktop app at start (≤ 64 KiB, a full path to an existing `.exe`) | core `VectorTests` (`LaunchInfo`) | mitigated – the file is in the user's own profile |
+| A crash in the add-in takes the CAD program down | D | every event handler and UI callback runs inside a guard that logs and swallows the exception; the pipe runs on its own threads and reports back on the UI thread | manual test | mitigated |
+
 ## Local test server (`teamcraft local`, desktop *with local server*)
 
 A test installation on one computer: a private PostgreSQL cluster and the
@@ -284,13 +305,3 @@ module, without WASI, network or file access, under fuel, memory and
 wall-time limits, reading data only with the acting user's rights and
 writing only through `services::*`. Nothing of it is built yet; this page
 gets the real entry when it is.
-
-## Planned: CAD add-ins (not built yet)
-
-Add-ins for Inventor and Siemens NX are designed in the research page
-[CAD add-ins: Inventor and Siemens NX first](../research/cad-addins.md)
-(#425): they talk only to the desktop app, over a per-user named pipe
-(Windows, ACL for the current user) or a `0600` Unix socket, hold no token
-and no server data beyond display state, and their requests are untrusted
-intents the desktop app checks and the user confirms – the rules of the
-SolidCraft plugin bridge above. The real entry comes with the first MVP.

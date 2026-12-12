@@ -712,8 +712,11 @@ real files and belong to section 3 once such files are at hand.
   inside the CAD program (the desktop app already asks before opening). Research page *CAD add-ins: Inventor and
   Siemens NX first* (#425): Inventor MVP (.NET 8, registry-free `.addin`), NX MVP after the author-licence check, both
   over per-user local IPC to the desktop app (protocol `teamcraft.cad` v1); SOLIDWORKS/Solid Edge after Inventor,
-  FreeCAD as the reference add-in for CI. Left: the follow-up issues *Inventor add-in MVP* and *NX add-in MVP* (desktop
-  listener, shared core with a fake host, *Settings → CAD add-ins*, `CadAddins` policy, threat-model entry)
+  FreeCAD as the reference add-in for CI. **Inventor add-in, first version, built** (`plugins/cad-addins`, desktop link
+  `desktop/src/cadlink.rs`, guide *Inventor add-in*, threat-model entry *CAD add-ins*). Left for Inventor: install and
+  update from the desktop app (*Settings → CAD add-ins*, the add-in files in the desktop installer), the `CadAddins`
+  policy, a machine-wide install, a self-hosted Windows runner with Inventor (the shell is checked by hand), the FreeCAD
+  reference add-in in CI; then the *NX add-in MVP* (licence check first)
 - [ ] Check-in takes dependent files along automatically (from the reference scan)
 - [ ] Create viewables (STEP) in the background without blocking the check-in
 - [ ] Sync file properties with item attributes: part number, name, material, mass – SolidCraft designs done
@@ -868,8 +871,9 @@ needs an issue with a reason first (see *Direction*).
 - [ ] Central conversion queue for previews and derivatives with retries and a failure view
 - [ ] 3D preview of more native formats; IFC geometry in the viewer
 - [ ] PMI in the 3D preview, also PMI authored on assemblies
-- [ ] Native CAD add-ins (research page *CAD add-ins: Inventor and Siemens NX first*, #425; Inventor and NX MVPs are
-  follow-up issues): check in/out, search, revise, BOM and references inside
+- [ ] Native CAD add-ins (research page *CAD add-ins: Inventor and Siemens NX first*, #425; a first Inventor add-in
+  with state, check out, save and check in, get latest and the change warning is built, see section 4; the NX MVP is a
+  follow-up issue): search, revise, BOM and references inside
   SolidWorks, Inventor, Solid Edge (occurrence semantics), Creo, CATIA, AutoCAD (xrefs) and Revit/BIM; NX comparable
   to a managed mode (Save As, revise, structure, numbering)
 - [ ] ECAD/EPLAN integration: electrical design files and their BOM connectivity as first-class data, not

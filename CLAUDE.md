@@ -235,10 +235,17 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    drop.js + drop-rules.js = files dropped from the file manager → *New* / *Add files…* (#418, dragDropEnabled);
                    desktop/src/localserver.rs = *Try TeamCraft on this computer* (starts the bundled teamcraft-server local);
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);
+                   desktop/src/cadlink.rs + cad-addin.js = the link to the CAD add-ins (per-user named pipe / Unix socket,
+                   protocol teamcraft.cad, states and untrusted intents; plugins/cad-addins/protocol/vectors.json);
                    tauri.local-server.conf.json = the *with local server* installers (externalBin teamcraft-server + postgresql/)
 plugins/solidcraft TeamCraft plugin for SolidCraft: WebAssembly component (craft:plugin@0.2.0, wit/plugin.wit = SolidCraft's
                    interface, MIT), own Cargo project; src/logic.rs = status, check, link, unlink over SolidCraft's commands
                    (fake host in tests); build.sh → target/package/teamcraft; workflow solidcraft-plugin.yml
+plugins/cad-addins add-ins for CAD programs (C#, .NET 8; Autodesk Inventor 2025+ first): core/ = protocol, states and every
+                   decision behind ICadHost/ICadTransport (netstandard2.0, xunit tests in core.tests/ with a fake host),
+                   windows/ = named-pipe transport + WinForms panel and warning, inventor/ = the thin add-in shell (references
+                   the INSTALLED Autodesk.Inventor.Interop.dll, never copied; install.ps1); workflow cad-addins.yml (no Inventor
+                   in CI: manual test script in plugins/cad-addins/README.md)
 ```
 
 ## Conventions

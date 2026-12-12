@@ -27,8 +27,33 @@ see the notices in the README.
   the server cannot move files yet (it needs 0.2.18); nothing else changes.
   **An older desktop app** has no *Move to…*; moves made by others show there
   as described below.
+- **Inventor add-in with an older desktop app:** the add-in finds no
+  TeamCraft to talk to and says *TeamCraft is not running*; Inventor works
+  as before. Add-in and desktop app of different protocol versions say
+  which one to update.
 
 ### Added
+
+- **Inventor add-in (first version, Windows, Inventor 2025 and later).** A
+  *TeamCraft* ribbon tab and a docked panel inside Inventor show the state
+  of every open file – item, revision, lifecycle state, who has it checked
+  out, whether it is up to date – with *Check out*, *Save and check in*,
+  *Get latest* and *Show in TeamCraft*. Changing or saving a file you cannot
+  check in (not checked out, checked out by someone else, released) warns
+  first, once per file, with the reason and *Check out…*; a save asks again.
+  The add-in holds no token and talks only to the desktop app over a
+  channel only your Windows user can open; the desktop app checks every
+  request and asks in its own window (check-out) or opens its own dialog
+  (check-in, Get). Installed by hand for now
+  (`plugins/cad-addins/inventor/install.ps1`); guide: *Inventor add-in*.
+  - Desktop app: the link (`desktop/src/cadlink.rs`, protocol
+    `teamcraft.cad` v1 with shared test vectors) – a per-user named pipe on
+    Windows, a socket in a private folder on Linux and macOS; it writes
+    `cad-link.json` so the add-in can offer *Start TeamCraft*.
+  - `plugins/cad-addins`: a CAD-independent C# core (netstandard2.0, tested
+    with a fake host in CI), the Windows parts, and the thin Inventor shell,
+    which references the Inventor API assembly where Inventor installed it
+    and never ships it. New workflow *CAD add-ins*.
 
 - **CAD archive with trash requests.** Old parts and abandoned variants
   leave the daily work without being deleted:
