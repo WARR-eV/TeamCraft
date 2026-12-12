@@ -420,4 +420,5 @@ Notes of the run of 2026-12-12 (Inventor 2027.1):
   lagged while being resized (layout per label and step, no double
   buffering); *Start TeamCraft* left a console window next to a debug build;
   answers of TeamCraft stayed in the panel after the request was done and on
-  other documents.
+  other documents. The fixes pass the unit tests but were **not re-tested in
+  Inventor** yet.
