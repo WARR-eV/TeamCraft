@@ -48,7 +48,7 @@ fn api_of(state: &State<'_, AppState>) -> CmdResult<Api> {
     })
 }
 
-fn signed_in_api(state: &State<'_, AppState>) -> CmdResult<Api> {
+pub(crate) fn signed_in_api(state: &State<'_, AppState>) -> CmdResult<Api> {
     let api = api_of(state)?;
     if api.token.is_none() {
         return Err(ApiError {
@@ -983,6 +983,10 @@ pub async fn workspace_status(
         let value = scbridge::state(scbridge::now_secs(), &item, &code, &status);
         let _ = scbridge::write(&root, &scbridge::state_file(&item, &code), &value);
     }
+    // the CAD add-ins with a file of this revision open show it again
+    // (src/cadlink.rs): the user interface asks for the status after every
+    // check-out, check-in and Get
+    state.cad_link.revision_changed(&item, &code);
     Ok(status)
 }
 

@@ -4320,6 +4320,7 @@ dependencies = [
  "gethostname",
  "hex",
  "keyring",
+ "libc",
  "rand 0.8.8",
  "reqwest 0.12.28",
  "serde",
@@ -4333,6 +4334,7 @@ dependencies = [
  "tokio",
  "unicode-normalization",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
