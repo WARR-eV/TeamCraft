@@ -1,0 +1,17 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- The Windows parts every Windows CAD add-in shares: the named-pipe
+     transport to the desktop app, the WinForms status panel and the warning
+     dialog. No CAD assembly; EnableWindowsTargeting lets Linux CI build it. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>TeamCraft.Cad.Windows</RootNamespace>
+    <AssemblyName>TeamCraft.Cad.Windows</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\core\TeamCraft.Cad.Core.csproj" />
+  </ItemGroup>
+</Project>
