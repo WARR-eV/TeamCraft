@@ -135,6 +135,14 @@ see the notices in the README.
   counts the empty folders and the supplier downloads too, as the rail does
   – it said 0 above a list of folders.
 
+### Security
+
+- `lettre` (e-mail delivery of notifications) 0.11.24 → 0.11.26 with
+  `email-encoding` 0.4.4, for RUSTSEC-2026-0665 to RUSTSEC-2026-0669 (header
+  and SMTP command injection through line breaks, a quadratic line-ending
+  conversion, among others). TeamCraft uses only the SMTP transport of
+  `lettre` (no file transport).
+
 ## [0.2.17] - 2026-12-09
 
 ### Mixed versions
