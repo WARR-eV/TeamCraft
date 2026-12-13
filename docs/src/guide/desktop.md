@@ -666,7 +666,11 @@ end the dialog turns into a result: **Done** with a tick and the counts
 (items, files copied, local changes kept, items skipped – *Nothing to get*
 when no item has a released revision), or *Finished with problems* /
 *Stopped* with every problem listed (a name clash among them, nothing
-overwritten), and *Open working folder* next to *Close*. The choice of the
+overwritten), and *Open working folder* next to *Close*. A copy of a file
+that is no longer at its place on the server (its item was deleted, the
+file moved or renamed) is no name clash: Get replaces it when you did not
+change it, and names it when you did – move or rename your copy, then get
+again. The choice of the
 group is kept on this computer.
 
 **Files** (the rail entry, `Ctrl/Cmd+1`; called *Home* before #513) is a file browser of the active group, in three views:

@@ -383,6 +383,39 @@ pub struct Downloaded {
     pub summary: String,
 }
 
+/// At most this many copies of other items' files are looked up per Get
+/// (one request each); the rest stay name clashes as before.
+const MAX_FOREIGN_LOOKUPS: usize = 200;
+
+/// Of the copies at the place of another item's file (`ids`, see
+/// [`layout::foreign_copies`]), the file ids whose server file is no longer
+/// at that place: the server answers 404 (the item was deleted, the file
+/// removed – or it is hidden from the user now) or names another folder or
+/// file name (moved, renamed). Any other answer (network, server error)
+/// counts as "still there", so nothing is replaced on a guess.
+async fn gone_from_place(api: &Api, state: &State, ids: &[String]) -> HashSet<String> {
+    let mut gone = HashSet::new();
+    for id in ids.iter().take(MAX_FOREIGN_LOOKUPS) {
+        let Some(entry) = state.files.values().find(|e| &e.file_id == id) else {
+            continue;
+        };
+        match api.json(Method::GET, &format!("/files/{id}"), None).await {
+            Err(e) if e.status == 404 => {
+                gone.insert(id.clone());
+            }
+            Ok(meta) => {
+                let folder = meta["folder"].as_str().unwrap_or_default();
+                let name = meta["filename"].as_str().unwrap_or_default();
+                if !name.is_empty() && !layout::still_at_place(entry, folder, name) {
+                    gone.insert(id.clone());
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    gone
+}
+
 /// Copies the server files into the working folder: missing and outdated
 /// files are downloaded (each one checked by SHA-256 and recorded in the
 /// state right away, so an interrupted Get continues where it stopped),
@@ -407,7 +440,8 @@ pub async fn fetch(
             infos.insert(layout::key_of(&rel), info);
         }
     }
-    let steps = layout::plan_get(files, &state, &local);
+    let gone = gone_from_place(api, &state, &layout::foreign_copies(files, &state, &local)).await;
+    let steps = layout::plan_get(files, &state, &local, &gone);
     let mut report = Downloaded::default();
     let mut p = Progress {
         total: steps

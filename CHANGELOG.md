@@ -89,6 +89,16 @@ see the notices in the README.
 
 ### Fixed
 
+- Desktop *Get*: a copy of a file that is **no longer at its place on the
+  server** – its item was deleted, the file moved, renamed or removed – no
+  longer blocks the place as a name clash. Get asks the server about each
+  copy of another item's file at the place of a file it gets
+  (`GET /files/{id}`); an unchanged copy is replaced, a changed one is kept
+  and named (*your changed copy of … – move or rename it*). Before, a part
+  created anew after its old item was deleted could not be got
+  (*… taken by PRT-…*).
+- Desktop *Get project groups* and *CAD setup*: the dialogs no longer show a
+  stray "null" line (a `null` passed to `replaceChildren` became text).
 - **SOLIDWORKS no longer starts a second time** for every *Check out and
   open* (#557). The desktop app started `SLDWORKS.exe <file>` each time,
   which always opens a new SOLIDWORKS session – SOLIDWORKS then complained
