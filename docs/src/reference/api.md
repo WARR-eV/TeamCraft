@@ -272,16 +272,20 @@ changes* (#593) instead of comparing each revision on its own:
 ```sh
 curl -s -X POST -H "$H" -H 'Content-Type: application/json' \
      -d '{"ids": ["0190…", "0190…"]}' $API/files/current
-# {"files": [{"id": "0190…", "version": 4, "sha256": "9f86d0…"}]}
+# {"files": [{"id": "0190…", "version": 4, "sha256": "9f86d0…",
+#             "folder": "Electronics", "filename": "GCU_Plate.ipt"}]}
 ```
 
-`files` holds the current `version` and `sha256` of each file the caller may
-read, ordered by id; unknown files and files of hidden project groups are
-left out (a hidden file looks like a missing one). At most 5000 ids per
-request (400 beyond); the desktop app sends more in several requests. A
-local copy whose content is the base the client got (`sha256` in its state)
-is **outdated** when the server's `sha256` differs and its `version` is
-newer, in **conflict** when the copy was changed as well. Read-only, but a
+`files` holds the current `version`, `sha256`, `folder` and `filename` of each
+file the caller may read, ordered by id; unknown files and files of hidden
+project groups are left out (a hidden file looks like a missing one). At
+most 5000 ids per request (400 beyond); the desktop app sends more in
+several requests. A local copy whose content is the base the client got
+(`sha256` in its state) is **outdated** when the server's `sha256` differs
+and its `version` is newer, in **conflict** when the copy was changed as
+well. A copy at another place than `folder`/`filename` say was **moved or
+renamed** on the server since it was fetched; the desktop app lists it as
+*Moved on the server* and its next Get moves the copy there. Read-only, but a
 `POST`: `read_only` tokens and the account of a live demo are refused (403)
 like every `POST`; the desktop app then compares revision by revision only.
 

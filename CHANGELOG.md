@@ -23,18 +23,22 @@ see the notices in the README.
   gains `POST /files/current`; no route or field was removed or changed
   meaning. There is no version notice (same 0.2), and apps from 0.2.14 on
   offer the update in their update window (older apps never did, #493:
-  install it by hand once). Until it is updated, the app's *Local changes*
-  keeps the old behaviour: in a larger working folder an outdated file can
-  drop out of the list at the next scan (#593). An app older than 0.2.18
-  also meets what the 0.2.18 notes below say about archived items and moved
-  files.
+  install it by hand once). Until it is updated, the app keeps both
+  symptoms of #593: in a larger working folder an outdated file can drop
+  out of *Local changes* at the next scan, and a file someone else moved or
+  renamed shows as *Not in working folder* while the copy is at its old
+  place (its *Get* then fetches a second copy at the new place). An app
+  older than 0.2.18 also meets what the 0.2.18 notes below say about
+  archived items and moved files.
 - **New desktop app, an older server:** works, without the version check of
   every file: the older server answers `POST /files/current` with 405, and
   the app goes on without it (checked by a desktop test against a fake
   server). *Local changes* still remembers what each comparison found, and
   the line under the list says how many revisions were not compared yet;
-  the section then stays open instead of reading *Local changes 0*. No
-  version notice.
+  the section then stays open instead of reading *Local changes 0*. A file
+  moved on the server is still recognised in the revisions the scan
+  compares and in the Workspace tab (*Moved on the server*), and *Get*
+  moves the copy – that needs no new route. No version notice.
 - **Which side first:** either order works; nothing breaks real work in
   between. Updating the server first gives every new app the full check at
   once.
@@ -45,8 +49,9 @@ see the notices in the README.
 ### Added
 
 - **API – `POST /api/v1/files/current` (#593):** `{ids: [file id]}` (at
-  most 5000) returns the current `version` and `sha256` of each file the
-  caller may read; unknown files and files of hidden groups are left out.
+  most 5000) returns the current `version`, `sha256`, `folder` and
+  `filename` of each file the caller may read; unknown files and files of
+  hidden groups are left out.
 
 ### Fixed
 
@@ -65,6 +70,21 @@ see the notices in the README.
   drops it; the next comparison replaces it). Such a revision says when it
   was compared (*as of 14:05*). The line under the list counts the
   revisions not compared yet and is shown even when the list is empty.
+- **Desktop – a file moved or renamed on the server is no longer *Not in
+  working folder* (#593):** when someone else moved or renamed a file (with
+  *Move to…* on their computer or in the web UI), the copy here stayed at
+  its old place, and *Local changes* and the Workspace tab looked for it
+  only at the new place – the file was listed as *Not in working folder*
+  although it was there (`GCU_Plate.ipt` in #593), and *Get* fetched a
+  second copy beside it. Now the copy is found by its file id and listed as
+  **Moved on the server**, with the place it is at; *Get latest* (or *Get
+  files*) moves it to its new place first – with any change made to it,
+  never overwriting anything – and only then fetches what is newer. A copy
+  open in a CAD program stays where it is and the Get says so, without a
+  second copy. The version check names every file's place, so this is found
+  in every scan, also for revisions the scan does not compare; and an old
+  entry left beside a copy at the new place is no longer listed as outdated
+  or missing.
 
 ## [0.2.18] - 2026-12-13
 

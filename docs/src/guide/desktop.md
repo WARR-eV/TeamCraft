@@ -270,7 +270,10 @@ check-outs and reviews, and a **local working folder**:
   that is not the same as on the server, across all project groups and
   grouped by item: **modified**, **outdated** (somebody checked in a newer
   version), **conflict** (changed here and on the server), **new** (a file
-  next to a tracked one, such as a STEP export) and **missing**. A
+  next to a tracked one, such as a STEP export), **moved on the server**
+  (someone moved or renamed the file since you got it: your copy is still at
+  its old place, which the row names – *Get latest* moves it, #593) and
+  **missing**. A
   modified file is marked with a small violet wrench (hover it for what it
   means) – violet so it is never mistaken for the amber of a check-out; the
   other states keep their badge, and the state always shows, also beside a
@@ -283,7 +286,7 @@ check-outs and reviews, and a **local working folder**:
   not stop it. Each row has its actions,
   and the ticked rows take the ones above the list: **Check out** (keep my
   file) for a file changed without a check-out – your file stays as it is and
-  the revision becomes yours to check in; **Get latest** for outdated and
+  the revision becomes yours to check in; **Get latest** for outdated, moved and
   missing files (a changed file is never overwritten); **Check in selected**
   for the changed files of your own check-outs (a comment, then the same flow
   as *Check in all*; a revision with a conflict stays checked out). A
@@ -298,7 +301,7 @@ check-outs and reviews, and a **local working folder**:
   word must match); the box in front of an item or revision ticks all its
   files (half filled when only some are ticked); **Tick…** ticks the files of
   one kind among the ones shown – *Changed without a check-out*, *Ready to
-  check in*, *Outdated or missing*, *Conflicts*, *All shown* or *None*. When
+  check in*, *Outdated, moved or missing*, *Conflicts*, *All shown* or *None*. When
   files were saved without a check-out, **Tick all changed without a
   check-out** next to the summary ticks them in one click, so *Discard
   changes* puts all of them back at once (#576). After a check-in, park or
@@ -752,9 +755,13 @@ once – renamed, the content (also your unsaved changes in a checked-out
 file) stays. A copy stays at its old place when it is open in a CAD program
 (close it there; *Get latest* then puts the server's version at the new
 place) or when something is at the new place already – nothing is
-overwritten. Emptied old folders are removed. On **other computers** the
-copy does not follow yet: there the file shows as *missing* at its new place
-in *Local changes* until *Get latest*, and the old copy stays.
+overwritten. Emptied old folders are removed. On **other computers** – and
+on yours when someone else moved or renamed a file, also in the web UI – the
+copy follows at the next Get: *Local changes* and the Workspace tab list the
+file as **Moved on the server**, with the place your copy is at, and *Get
+latest* (or *Get files*) moves it to the new place first, with any change
+you made to it, before it fetches what is newer (#593). A copy open in a CAD
+program stays where it is and the Get says so; close it there and get again.
 
 **Favourite folder.** When your work is several folders down, make that
 folder the group's favourite: point at the folder in *Files* and click its

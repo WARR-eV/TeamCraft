@@ -457,11 +457,14 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   `by_version`) and remembers what the server said per revision while its files are unchanged (`remember`,
   `fingerprints`, *as of 14:05*); the line under the list counts the revisions not compared, also when it is empty.
   Tests: `tests/concurrency.rs` `current_versions_of_many_files_at_once`, the module tests of `localchanges.rs`,
-  `scripts/desktop-local-changes.test.mjs`. **Left:** a file reported *Not in working folder* although a copy is
-  there – the server pass looks only at the place the server gives the file (`workspace::status_with`,
-  `newest_local` in the folder of `f.rel()`), so a copy left at its old place after the file moved or was renamed
-  on the server counts as missing (seen with `GCU_Plate.ipt` in #593, not reproduced); the memory is not kept
-  across restarts of the app
+  `scripts/desktop-local-changes.test.mjs`. The second symptom (`GCU_Plate.ipt` *Not in working folder* although a
+  copy is there) is fixed too: a file moved or renamed on the server by someone else left the copy at its old place,
+  and the comparison looked only at the server's place – now `follow::copy_elsewhere` finds the copy by its file id,
+  the Workspace status and *Local changes* list it as *Moved on the server* (`moved_from`; `files/current` names
+  `folder`/`filename`, `moved_to`), and Get moves it first (`follow::copies_elsewhere`). Tests: `follow.rs`
+  `a_copy_left_behind_by_a_move_elsewhere_follows`, `localchanges.rs` `a_file_moved_on_the_server_is_listed_as_moved`.
+  **Left:** the memory is not kept across restarts of the app; a stray copy left beside the copy at the new place by
+  an earlier Get (before this fix) stays on disk – it is no longer listed, but nothing removes it
 - [x] Desktop: the highlighted next step of a fresh own check-out is *Open in CAD*, not *Release…* (#536, UI review
   #513 T2) – pure rule `desktop/ui/js/next-step.js`, `scripts/desktop-next-step.test.mjs`. Left from T2: the web UI
   still highlights *Check in…* on any own check-out (it cannot see the working folder) and neither client says *why*
@@ -834,8 +837,9 @@ needs an issue with a reason first (see *Direction*).
 - [ ] Move files to other folders without a check-out. Done: desktop *Move to…* (file row icon, `Ctrl/Cmd+click` picks
   several, right-click menu) with the preview of exactly the folder typed, all or nothing, *Undo*, the own working
   folder follows (`desktop/src/follow.rs`), the item folder follows its files (`POST /api/v1/files/move`,
-  `services::moves`). Left: the copies on **other** computers follow too (*Local changes* shows a moved file as
-  missing at the new place and keeps the old copy – it should offer *Move here too*), moving a **whole folder**
+  `services::moves`), the copies on **other** computers follow at their next Get (#593: listed as *Moved on the
+  server*, `follow::copies_elsewhere` in `workspace::fetch`). Left: the copies elsewhere follow without a Get (in the
+  background, as the own ones do), moving a **whole folder**
   (rename), and *Move to…* in the web UI (vault explorer; the revision page still needs a check-out).
 - [ ] Modern, quieter UI: fewer clicks, modal dialogs and legacy patterns on the common paths – the CAD-user
   review is #408. Done: the quick wins (#409 check-in icon, #410 one vocabulary + glossary, #411 web check-out

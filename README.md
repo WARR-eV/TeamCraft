@@ -262,7 +262,8 @@ backups are described under [Enterprise management](#enterprise-management).
       Inventor project file.
     - ***Move to…*** – files to another folder without a check-out, one or many,
       after a preview of exactly that folder (what moves, what cannot and
-      why); *Undo* afterwards, and your working folder follows.
+      why); *Undo* afterwards, and your working folder follows – on other
+      computers at their next *Get*.
     - ***Graph*** of every revision – BOM children, references and where-used,
       coloured by state, with quantities and preview images.
     - **New items from local files** – straight from the files saved in the
@@ -272,7 +273,7 @@ backups are described under [Enterprise management](#enterprise-management).
       uses first, so its BOM is complete. Files dropped from the file manager
       go into *New* or *Add files…*.
     - ***Local changes*** of the whole working folder – modified, outdated,
-      conflicting and missing files with *Check out (keep my file)*, *Get
+      conflicting, moved and missing files with *Check out (keep my file)*, *Get
       latest* and *Check in selected*; every file is checked for a newer
       version on the server with each scan.
     - ***Park*** of work in progress, and an *Agent* view.
