@@ -675,6 +675,60 @@ pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<FileRecord
     Ok(file)
 }
 
+/// File ids one [`current_versions`] call takes at most.
+pub const MAX_CURRENT: usize = 5000;
+
+/// The current version of a file and its content's SHA-256 (#593), and its
+/// place: folder and name – a copy on a computer at another place was moved
+/// or renamed on the server since it was fetched.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, sqlx::FromRow)]
+pub struct CurrentVersion {
+    pub id: Uuid,
+    pub version: i32,
+    pub sha256: String,
+    pub folder: String,
+    pub filename: String,
+}
+
+/// The current version and SHA-256 of each file of `ids` the actor may read,
+/// ordered by id: the desktop app checks every file of its working folder
+/// for a newer version in one request instead of one comparison per
+/// revision (#593). Unknown files and files of hidden project groups are
+/// left out – a hidden file answers like a missing one. At most
+/// [`MAX_CURRENT`] ids (400 beyond).
+///
+/// # Invariants
+///
+/// * **Permission:** read – only files of items the actor may see.
+/// * **Locks / audit:** none (read-only).
+pub async fn current_versions(
+    pool: &PgPool,
+    actor: &Actor,
+    ids: &[Uuid],
+) -> AppResult<Vec<CurrentVersion>> {
+    if ids.len() > MAX_CURRENT {
+        return Err(AppError::BadRequest(format!(
+            "At most {MAX_CURRENT} file ids per request."
+        )));
+    }
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as::<_, CurrentVersion>(&format!(
+        "SELECT f.id, f.current_version AS version, f.sha256, f.folder, f.filename
+         FROM files f
+         JOIN revisions r ON r.id = f.revision_id
+         JOIN items i ON i.id = r.item_id
+         WHERE f.id = ANY($1) AND {}
+         ORDER BY f.id",
+        access::item_visible("i", 2)
+    ))
+    .bind(ids)
+    .bind(&actor.hidden_projects)
+    .fetch_all(pool)
+    .await?)
+}
+
 /// All versions of a file the actor may read, newest first.
 pub async fn versions(pool: &PgPool, actor: &Actor, file_id: Uuid) -> AppResult<Vec<FileVersion>> {
     get(pool, actor, file_id).await?;

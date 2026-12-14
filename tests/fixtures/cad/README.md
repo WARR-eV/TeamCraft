@@ -55,7 +55,7 @@ is in [`rhino3dm/LICENSE`](rhino3dm/LICENSE) and must stay with the files:
 | `nist/ftc-09/` | Creo 10 (iteration `.prt.8`) | a Creo part stored in **inches** (the preview is converted to mm) |
 | `nist/mtc-assembly/solidworks/` | SolidWorks (and an ACIS `.SAT`) | the box assembly: `.SLDASM` with its eight parts |
 | `nist/mtc-assembly/nx/` | Siemens NX (and a JT) | the same box assembly: assembly `.prt` with its eight parts |
-| `openskp/` | SketchUp 3 to 2026 (`.skp`, 31 classic files of SketchUp 3–2020, 8 of 2021+) | test files of OpenSKP (see below): nested and scaled components, curves, layers, hidden geometry, the same models saved in several versions |
+| `openskp/` | SketchUp 3 to 2026 (`.skp`, 33 classic files of SketchUp 3–2020, 8 of 2021+) | test files of OpenSKP (see below): nested and scaled components, curves, layers, tags with line styles, hidden geometry, the same models saved in several versions |
 
 ### SketchUp files from OpenSKP
 
@@ -64,8 +64,11 @@ is in [`rhino3dm/LICENSE`](rhino3dm/LICENSE) and must stay with the files:
 `packages/cpp/tests/fixtures/` and `examples/web-viewer/samples/`), under
 the MIT licence, Copyright (c) 2024-2026 Ahsan Mehmood – see
 [`openskp/LICENSE`](openskp/LICENSE). Left out: the 5.5 MB
-`coedge_orientation_regression.skp`. `manifest.tsv` names the path of each
-file in that repository.
+`coedge_orientation_regression.skp`. Added with OpenSKP 1.8.0 (commit
+`fe47a09`, tag `v1.8.0`, `packages/rust/tests/fixtures/`, #577):
+`sdk_saved_tag_line_styles_2019.skp` and `_2020.skp` – tags with line
+styles, which OpenSKP before 1.7 could not read. `manifest.tsv` names the
+path of each file in that repository.
 
 Not covered yet: **Solid Edge** – no openly licensed files were found – and
 Fusion, FreeCAD or KiCad projects.

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/local-changes.js");
 const {
-  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localMatches, pickCounts, pickKeys, toggleGroup, withoutRows, localRevKey, localRowActions, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
+  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localMatches, localUnsure, pickCounts, pickKeys, toggleGroup, withoutRows, localRevKey, localRowActions, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
 let passed = 0;
@@ -149,7 +149,7 @@ test("keys ignore case and an empty scan plans nothing", () => {
   assert.equal(plan.count, 0);
   assert.deepEqual(plan.items, []);
   assert.equal(localSummaryText(plan), "");
-  assert.deepEqual(LOCAL_STATES, ["conflict", "modified", "new", "outdated", "missing"]);
+  assert.deepEqual(LOCAL_STATES, ["conflict", "modified", "new", "outdated", "moved", "missing"]);
 });
 
 test("a modified file shows a wrench; without a check-out a warning triangle explains it", () => {
@@ -303,4 +303,74 @@ test("right after Discard changes the files put back leave the list", () => {
   assert.equal(withoutRows(plan, discardedRows([])).count, 6);
 });
 
+test("#593: revisions not compared yet are counted, also when nothing is listed", () => {
+  // 469 revisions: 100 compared now, 250 from earlier checks, 119 never
+  const plan = planLocalChanges({ revisions: [], truncated: false, compared: 100, remembered: 250, tracked: 469 });
+  assert.equal(plan.count, 0);
+  assert.equal(plan.uncompared, 119);
+  const text = localCoverageText(plan);
+  assert.match(text, /^119 of 469 revisions not compared with the server yet/);
+  assert.match(text, /outdated files among them are not listed/);
+  assert.match(localCoverageText(planLocalChanges({ compared: 3, remembered: 0, tracked: 4 })), /^1 of 4 revisions .* of it is not listed/);
+  // every revision covered (now or earlier): nothing to say
+  assert.equal(localCoverageText(planLocalChanges({ revisions: [], compared: 100, remembered: 369, tracked: 469 })), null);
+  assert.equal(localCoverageText(planLocalChanges({ compared: 2, tracked: 2 })), null);
+  // an older app's scan without `remembered`: what it did not compare counts
+  assert.equal(planLocalChanges({ compared: 100, tracked: 469 }).uncompared, 369);
+  assert.equal(planLocalChanges(null).uncompared, 0);
+  assert.equal(localCoverageText(null), null);
+  // the plan after a check-in keeps the counts
+  assert.equal(withoutRows(plan, () => false).uncompared, 119);
+});
+
+test("#593: a revision compared by an earlier check says when", () => {
+  const at = new Date(2026, 11, 14, 9, 5).getTime();
+  assert.equal(localAsOfText(rev({ as_of: at }), new Date(2026, 11, 14, 17, 0).getTime()), "as of 09:05");
+  assert.equal(localAsOfText(rev({ as_of: at }), new Date(2026, 11, 15, 8, 0).getTime()), "as of 14 Dec 09:05");
+  assert.equal(localAsOfText(rev({ as_of: null }), at), "");
+  assert.equal(localAsOfText(rev({}), at), "");
+  // the plan keeps it on the revision; an outdated row offers Get latest
+  const plan = planLocalChanges({ revisions: [rev({ as_of: at, files: [file({ state: "outdated", server_version: 3 })] })], compared: 0, remembered: 1, tracked: 1 });
+  assert.equal(plan.items[0].revisions[0].as_of, at);
+  assert.equal(plan.uncompared, 0);
+  assert.deepEqual(plan.items[0].revisions[0].rows[0].actions, ["get", "folder"]);
+});
+
+test("#593: with every file checked for newer versions an empty list is no guess", () => {
+  const scan = { revisions: [], compared: 100, remembered: 0, tracked: 469 };
+  const older = planLocalChanges(scan); // an older server: no version check
+  assert.equal(older.versionsChecked, false);
+  assert.equal(localUnsure(older), true, "the section stays open");
+  const newer = planLocalChanges(Object.assign({ versions_checked: true }, scan));
+  assert.equal(newer.versionsChecked, true);
+  assert.equal(localUnsure(newer), false);
+  assert.equal(localCoverageText(newer), "369 of 469 revisions not compared in full yet – every file was checked for a newer version");
+  assert.equal(localUnsure(planLocalChanges({ compared: 2, tracked: 2 })), false);
+  assert.equal(localUnsure(null), false);
+  // what a revision line says
+  assert.equal(localComparedText(rev({ compared: true })), "");
+  assert.equal(localComparedText(rev({ compared: false })), "not compared with the server");
+  assert.equal(localComparedText(rev({ compared: false, versions_checked: true })), "checked for newer versions only");
+  assert.equal(localComparedText(null), "");
+});
+
+
+test("#593: a file moved on the server is no missing file – Get latest moves the copy", () => {
+  const moved = file({ name: "GCU_Plate.ipt", path: "ROVER/Electronics/GCU_Plate.ipt", state: "moved",
+    moved_from: "ROVER/Old/GCU_Plate.ipt", server_version: 3, base_version: 2, writable: false });
+  const m = localStateMark(moved);
+  assert.equal(m.kind, "badge");
+  assert.equal(m.label, "Moved on the server");
+  assert.match(m.title, /still at ROVER\/Old\/GCU_Plate\.ipt/);
+  assert.match(m.title, /Get latest moves it here; your changes stay/);
+  assert.equal(localVersionText(moved), "your copy at ROVER/Old/GCU_Plate.ipt · v3 on the server, yours v2");
+  assert.equal(localVersionText(Object.assign({}, moved, { server_version: 2 })), "your copy at ROVER/Old/GCU_Plate.ipt · v2");
+  const plan = planLocalChanges({ revisions: [rev({ files: [moved, file({ name: "b.ipt", path: "ROVER/PRT-1/b.ipt", state: "missing" })] })], compared: 1, tracked: 1 });
+  const rows = plan.items[0].revisions[0].rows;
+  assert.deepEqual(rows.map((r) => r.state), ["moved", "missing"], "urgency: moved before missing");
+  assert.deepEqual(rows[0].actions, ["get", "folder"]);
+  assert.equal(localSummaryText(plan), "1 moved on the server · 1 missing");
+  assert.equal(pickKeys(plan.items, "get").length, 2, "the quick selection ticks it");
+  assert.equal(LOCAL_PICKS.find((p) => p.id === "get").label, "Outdated, moved or missing");
+});
 console.log(passed + " tests passed");

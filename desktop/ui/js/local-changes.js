@@ -14,7 +14,9 @@
 //   read-only flag cleared): `workspace_checkout` keeps locally modified
 //   files and makes the revision mine;
 // * Get latest – outdated or missing files: `workspace_download` replaces
-//   unchanged copies and never overwrites a local change;
+//   unchanged copies and never overwrites a local change; a file moved or
+//   renamed on the server since it was fetched (*moved*, #593: the copy is
+//   at `moved_from`) – the Get moves the copy to its new place first;
 // * Check in – modified and new files of my own check-outs: the Check in all
 //   flow (`sendLocalChanges` in shell.js) for the selection – always every
 //   changed file of a revision, since the check-in releases its check-out;
@@ -27,11 +29,12 @@
 // * Open folder – every row.
 
 /** The states the list shows, in the order of their urgency. */
-export var LOCAL_STATES = ["conflict", "modified", "new", "outdated", "missing"];
+export var LOCAL_STATES = ["conflict", "modified", "new", "outdated", "moved", "missing"];
 
 /** Labels of the states in the list. */
 export var LOCAL_LABEL = {
-  conflict: "Conflict", modified: "Modified", "new": "New", outdated: "Outdated", missing: "Not in working folder"
+  conflict: "Conflict", modified: "Modified", "new": "New", outdated: "Outdated", moved: "Moved on the server",
+  missing: "Not in working folder"
 };
 
 /**
@@ -50,6 +53,10 @@ export function localStateMark(file) {
   var title = label;
   if (file.state === "modified") {
     title = file.without_checkout ? "Modified on this computer" : "Modified on this computer – check it in to store it on the server";
+  }
+  if (file.state === "moved") {
+    title = "Moved or renamed on the server since you got it – your copy is still at " + (file.moved_from || "its old place") +
+      ". Get latest moves it here; your changes stay.";
   }
   return {
     kind: file.state === "modified" ? "wrench" : "badge", label: label, title: title,
@@ -75,14 +82,19 @@ export function localRowActions(rev, file) {
   if (file.state === "conflict") out.push("merge");
   if (changed && !rev.checked_out) out.push("checkout");
   if (changed && rev.checked_out) out.push("checkin");
-  if (file.state === "outdated" || file.state === "missing") out.push("get");
+  if (file.state === "outdated" || file.state === "missing" || file.state === "moved") out.push("get");
   if (file.state === "modified") out.push("discard");
   out.push("folder");
   return out;
 }
 
-/** A short line of the file's versions: "v4 on the server, yours v2". */
+/** A short line of the file's versions: "v4 on the server, yours v2"; a
+ *  moved file (#593) first names where its copy is. */
 export function localVersionText(file) {
+  if (file.state === "moved" && file.moved_from) {
+    var versions = localVersionText({ server_version: file.server_version, base_version: file.base_version });
+    return "your copy at " + file.moved_from + (versions ? " · " + versions : "");
+  }
   if (file.server_version && file.base_version && file.server_version !== file.base_version) {
     return "v" + file.server_version + " on the server, yours v" + file.base_version;
   }
@@ -104,14 +116,21 @@ function localRowOrder(a, b) {
  *
  * Returns `{items: [{item, project, revisions: [{…revision, key, rows:
  * [{…file, key, actions}]}]}], count, counts: {state → files}, withoutCheckout,
- * errors: ["PRT-1/A: …"], truncated, compared, tracked}`. `count` is the number
- * of files the rail badge adds.
+ * errors: ["PRT-1/A: …"], truncated, compared, remembered, tracked,
+ * uncompared, versionsChecked}`. `count` is the number of files the rail
+ * badge adds; `remembered` counts the revisions whose comparison is from an
+ * earlier scan (#593), `uncompared` the ones no scan compared since their
+ * files last changed. `versionsChecked`: every file was checked for a newer
+ * version on the server (newer servers), so an outdated file is listed even
+ * in a revision not compared – else it is not known yet.
  */
 export function planLocalChanges(scan) {
   var out = {
     items: [], count: 0, counts: {}, withoutCheckout: 0, errors: [],
-    truncated: !!(scan && scan.truncated), compared: (scan && scan.compared) || 0, tracked: (scan && scan.tracked) || 0
+    truncated: !!(scan && scan.truncated), compared: (scan && scan.compared) || 0, tracked: (scan && scan.tracked) || 0,
+    remembered: (scan && scan.remembered) || 0, versionsChecked: !!(scan && scan.versions_checked)
   };
+  out.uncompared = Math.max(0, out.tracked - out.compared - out.remembered);
   LOCAL_STATES.forEach(function (s) { out.counts[s] = 0; });
   var byItem = {};
   ((scan && scan.revisions) || []).forEach(function (rev) {
@@ -197,6 +216,58 @@ export function localSummaryText(plan) {
   return parts.join(" · ");
 }
 
+/**
+ * How much of the working folder the server compared (#593), for the line
+ * under *Local changes* – also when the list is empty, so "0" never reads as
+ * "everything is up to date" while revisions are still unchecked. One scan
+ * compares at most 100 revisions with the server; the others keep the result
+ * of an earlier scan while their files are unchanged (`remembered`). Null
+ * when every revision is covered.
+ */
+export function localCoverageText(plan) {
+  if (!plan || !plan.uncompared) return null;
+  var n = plan.uncompared;
+  if (plan.versionsChecked) {
+    return n + " of " + plan.tracked + " revisions not compared in full yet – every file was checked for a newer version";
+  }
+  return n + " of " + plan.tracked + " revisions not compared with the server yet – " +
+    (n === 1 ? "an outdated file of it is not listed until the next checks reach it"
+      : "outdated files among them are not listed until the next checks reach them");
+}
+
+/**
+ * Whether an empty list may not mean "up to date" (#593): revisions were
+ * not compared and their files were not checked for newer versions (an
+ * older server). The worklist then keeps the section open with the line of
+ * localCoverageText instead of folding it into "Local changes 0".
+ */
+export function localUnsure(plan) {
+  return !!(plan && plan.uncompared && !plan.versionsChecked);
+}
+
+/** What a revision line says about how it was compared: "" (this scan
+ *  compared it, or an earlier one – see localAsOfText), "checked for newer
+ *  versions only" or "not compared with the server". */
+export function localComparedText(rev) {
+  if (!rev || rev.compared) return "";
+  return rev.versions_checked ? "checked for newer versions only" : "not compared with the server";
+}
+
+/**
+ * "as of 14:05" (or "as of 12 Dec 14:05" on another day): when an earlier
+ * scan compared the revision `rev` (#593, `as_of` in ms); "" when the last
+ * scan compared it. `now` is the clock (ms).
+ */
+export function localAsOfText(rev, now) {
+  if (!rev || typeof rev.as_of !== "number") return "";
+  var d = new Date(rev.as_of), today = new Date(now);
+  var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+  var time = pad(d.getHours()) + ":" + pad(d.getMinutes());
+  if (d.toDateString() === today.toDateString()) return "as of " + time;
+  var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return "as of " + d.getDate() + " " + months[d.getMonth()] + " " + time;
+}
+
 /** The tooltip of the ↶ button of a modified row. */
 export var DISCARD_TITLE = "Discard my changes – put back the version from the server (your copy is kept)";
 
@@ -273,7 +344,7 @@ export function filterLocalPlan(plan, query) {
 export var LOCAL_PICKS = [
   { id: "loose", label: "Changed without a check-out" },
   { id: "checkin", label: "Ready to check in" },
-  { id: "get", label: "Outdated or missing" },
+  { id: "get", label: "Outdated, moved or missing" },
   { id: "conflict", label: "Conflicts" },
   { id: "all", label: "All shown" },
   { id: "none", label: "None" }

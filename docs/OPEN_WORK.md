@@ -251,6 +251,14 @@ Requested by the user as the current top priority (before sections 1 and 2).
   the `failed` report after `opening` – the manual test in the release checklist (#483, #508). Open decisions from the
   research page: no second instance behind a busy or starting Inventor (R4), switching the project of an Inventor
   without open documents (R5), the shell association as a fallback (R7), direct COM from Rust (R8)
+- [x] Desktop: a running SOLIDWORKS opens the file instead of a second instance (#557): `cadlaunch::RUNNERS`, the
+  SOLIDWORKS script over its API (`StartupProcessCompleted`, `GetExecutablePath`, `Frame().GetHWndx64()`,
+  `GetOpenDocumentByName`, `GetOpenDocSpec` + `OpenDoc7`, `ActivateDoc3`) – research page *Opening a file in the
+  running CAD program*, section 8
+- [ ] Left: try the reuse of a running SOLIDWORKS (#557) with a real installation – the API members above, whether
+  `GetExecutablePath` names the folder or the `.exe` (both are taken), `ActivateDoc3` on a part loaded only as an
+  assembly component, and SOLIDWORKS 2014 and older without `StartupProcessCompleted` – the manual test in the
+  release checklist
 - [ ] Left: try it on Windows with real installations (Inventor 2025/2026 side by side, SOLIDWORKS – the registry
   keys, Solid Edge, NX, Creo, CATIA) and on macOS; the install folders and the SOLIDWORKS registry keys are the
   installers' usual defaults, untested here. Versions of other programs than Inventor are not read from the files
@@ -444,6 +452,19 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   0036, `tests/step_export_names.rs`; impacts, reviewers, readiness and the desktop working set still match the file
   name only); open: the scan (`src/cadrefs.rs`) is a heuristic that was not tested with real files of the CAD programs
   yet (see the CAD sections)
+- [x] Desktop *Local changes*: outdated files no longer vanish at the next scan (#593) – every scan checks every
+  tracked file for a newer version (`POST /api/v1/files/current`, `desktop/src/localchanges.rs` `current_versions`,
+  `by_version`) and remembers what the server said per revision while its files are unchanged (`remember`,
+  `fingerprints`, *as of 14:05*); the line under the list counts the revisions not compared, also when it is empty.
+  Tests: `tests/concurrency.rs` `current_versions_of_many_files_at_once`, the module tests of `localchanges.rs`,
+  `scripts/desktop-local-changes.test.mjs`. The second symptom (`GCU_Plate.ipt` *Not in working folder* although a
+  copy is there) is fixed too: a file moved or renamed on the server by someone else left the copy at its old place,
+  and the comparison looked only at the server's place – now `follow::copy_elsewhere` finds the copy by its file id,
+  the Workspace status and *Local changes* list it as *Moved on the server* (`moved_from`; `files/current` names
+  `folder`/`filename`, `moved_to`), and Get moves it first (`follow::copies_elsewhere`). Tests: `follow.rs`
+  `a_copy_left_behind_by_a_move_elsewhere_follows`, `localchanges.rs` `a_file_moved_on_the_server_is_listed_as_moved`.
+  **Left:** the memory is not kept across restarts of the app; a stray copy left beside the copy at the new place by
+  an earlier Get (before this fix) stays on disk – it is no longer listed, but nothing removes it
 - [x] Desktop: the highlighted next step of a fresh own check-out is *Open in CAD*, not *Release…* (#536, UI review
   #513 T2) – pure rule `desktop/ui/js/next-step.js`, `scripts/desktop-next-step.test.mjs`. Left from T2: the web UI
   still highlights *Check in…* on any own check-out (it cannot see the working folder) and neither client says *why*
@@ -823,8 +844,9 @@ needs an issue with a reason first (see *Direction*).
 - [ ] Move files to other folders without a check-out. Done: desktop *Move to…* (file row icon, `Ctrl/Cmd+click` picks
   several, right-click menu) with the preview of exactly the folder typed, all or nothing, *Undo*, the own working
   folder follows (`desktop/src/follow.rs`), the item folder follows its files (`POST /api/v1/files/move`,
-  `services::moves`). Left: the copies on **other** computers follow too (*Local changes* shows a moved file as
-  missing at the new place and keeps the old copy – it should offer *Move here too*), moving a **whole folder**
+  `services::moves`), the copies on **other** computers follow at their next Get (#593: listed as *Moved on the
+  server*, `follow::copies_elsewhere` in `workspace::fetch`). Left: the copies elsewhere follow without a Get (in the
+  background, as the own ones do), moving a **whole folder**
   (rename), and *Move to…* in the web UI (vault explorer; the revision page still needs a check-out).
 - [ ] Modern, quieter UI: fewer clicks, modal dialogs and legacy patterns on the common paths – the CAD-user
   review is #408. Done: the quick wins (#409 check-in icon, #410 one vocabulary + glossary, #411 web check-out
@@ -881,7 +903,9 @@ needs an issue with a reason first (see *Direction*).
   SolidWorks, Inventor, Solid Edge (occurrence semantics), Creo, CATIA, AutoCAD (xrefs) and Revit/BIM; NX comparable
   to a managed mode (Save As, revise, structure, numbering)
 - [ ] ECAD/EPLAN integration: electrical design files and their BOM connectivity as first-class data, not
-  attachments
+  attachments. SEE Electrical workspaces (`.sep`) and symbol databases (`.ses`) are recognised by their Access
+  header (#558); left: their content (pages, parts list) – they are Access databases without a public schema, see
+  the research page *SEE Electrical files*; a real file to check the header against
 - [ ] Derivatives generated on check-in or release – STEP, drawing PDF, DXF, Parasolid – through the CAD programs (the
   desktop app's Inventor/Solid Edge STEP export is a first step)
 - [ ] Restore drills: back up and restore the data of each release in CI, not only the current one

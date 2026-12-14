@@ -534,12 +534,53 @@ pub struct GetStep {
     pub action: GetAction,
 }
 
+/// The file ids of the copies a Get finds at the place of a server file of
+/// **another** item (the state says they came from it): the Get asks the
+/// server whether those files are still there ([`still_at_place`]) before it
+/// plans ([`plan_get`]'s `gone`).
+pub fn foreign_copies(
+    files: &[ServerFile],
+    state: &State,
+    local: &HashMap<String, String>,
+) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for file in files {
+        let rel = file.rel();
+        let Some(sha) = local.get(&key_of(&rel)) else {
+            continue;
+        };
+        if sha.eq_ignore_ascii_case(&file.sha256) {
+            continue;
+        }
+        if let Some(e) = state.get(&rel) {
+            if !e.item.eq_ignore_ascii_case(&file.item)
+                && !e.file_id.is_empty()
+                && !ids.contains(&e.file_id)
+            {
+                ids.push(e.file_id.clone());
+            }
+        }
+    }
+    ids
+}
+
+/// Whether the server file of `entry` (as `GET /files/{id}` describes it:
+/// its `folder` and `filename`) still belongs at the entry's place. A file
+/// that moved or was renamed no longer claims it.
+pub fn still_at_place(entry: &Entry, folder: &str, filename: &str) -> bool {
+    key_of(&local_rel(entry.project.as_deref(), folder, filename)) == key_of(&entry.path)
+}
+
 /// Plans a Get. `local` holds the SHA-256 of every file that exists at the
-/// path of a server file ([`key_of`] → sha256).
+/// path of a server file ([`key_of`] → sha256). `gone` holds the file ids of
+/// [`foreign_copies`] whose file is no longer at that place on the server
+/// (its item was deleted, the file moved, was renamed or removed): an
+/// unchanged copy of such a file is replaced, a changed one is kept.
 pub fn plan_get(
     files: &[ServerFile],
     state: &State,
     local: &HashMap<String, String>,
+    gone: &HashSet<String>,
 ) -> Vec<GetStep> {
     let mut claimed: HashMap<String, String> = HashMap::new();
     let mut steps = Vec::with_capacity(files.len());
@@ -570,6 +611,18 @@ pub fn plan_get(
                         GetAction::KeepModified
                     }
                 }
+                // a copy of a file that is no longer here on the server
+                // (its item deleted, the file moved or renamed): an
+                // unchanged copy makes room, a changed one stays
+                Some(e) if gone.contains(&e.file_id) && sha.eq_ignore_ascii_case(&e.sha256) => {
+                    GetAction::Download { replace: true }
+                }
+                Some(e) if gone.contains(&e.file_id) => GetAction::Clash {
+                    with: format!(
+                        "your changed copy of {}/{} {}, which is no longer at this place on the server – move or rename it, then get again",
+                        e.item, e.revision, e.filename
+                    ),
+                },
                 Some(e) => GetAction::Clash {
                     with: format!("{}/{} {}", e.item, e.revision, e.filename),
                 },
@@ -1215,7 +1268,7 @@ mod tests {
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
-        let steps = plan_get(&files, &state, &local);
+        let steps = plan_get(&files, &state, &local, &HashSet::new());
         let actions: Vec<(&str, &GetAction)> = steps
             .iter()
             .map(|s| (s.file.filename.as_str(), &s.action))
@@ -1255,6 +1308,82 @@ mod tests {
         );
         assert!(read_only_wanted(false));
         assert!(!read_only_wanted(true));
+    }
+
+    #[test]
+    fn a_copy_of_a_file_no_longer_there_makes_room() {
+        // cover.prt was got from PRT-000067, which was deleted on the
+        // server; PRT-000399 now has a cover.prt at the same place
+        let files = vec![
+            server("PRT-000399", "A", "cover.prt", "gcu", "new"),
+            server("PRT-000400", "A", "lid.prt", "gcu", "new-lid"),
+            server("PRT-000401", "A", "base.prt", "gcu", "new-base"),
+        ];
+        let mut state = State::default();
+        for (i, (item, sha)) in [
+            ("PRT-000067", "old"),
+            ("PRT-000068", "old-lid"),
+            ("PRT-000069", "old-base"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut e = files[i].entry(sha, 1, 1);
+            e.item = item.into();
+            e.file_id = format!("old-{i}");
+            state.insert(e);
+        }
+        let local: HashMap<String, String> = [
+            ("rover/gcu/cover.prt", "old"),
+            ("rover/gcu/lid.prt", "edited here"),
+            ("rover/gcu/base.prt", "old-base"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        assert_eq!(
+            foreign_copies(&files, &state, &local),
+            vec!["old-0", "old-1", "old-2"]
+        );
+        // cover and lid are gone from the server, base is still there
+        let gone: HashSet<String> = ["old-0".to_string(), "old-1".to_string()].into();
+        let steps = plan_get(&files, &state, &local, &gone);
+        assert_eq!(
+            steps[0].action,
+            GetAction::Download { replace: true },
+            "unchanged copy replaced"
+        );
+        match &steps[1].action {
+            GetAction::Clash { with } => assert!(
+                with.starts_with("your changed copy of PRT-000068/A lid.prt"),
+                "{with}"
+            ),
+            other => panic!("a changed copy is kept: {other:?}"),
+        }
+        assert_eq!(
+            steps[2].action,
+            GetAction::Clash {
+                with: "PRT-000069/A base.prt".into()
+            },
+            "a file still on the server keeps its place"
+        );
+        // an up-to-date copy is not looked up
+        let same: HashMap<String, String> =
+            [("rover/gcu/cover.prt".to_string(), "new".to_string())].into();
+        assert!(foreign_copies(&files, &state, &same).is_empty());
+    }
+
+    #[test]
+    fn a_moved_or_renamed_file_no_longer_claims_its_old_place() {
+        let mut e = server("PRT-000067", "A", "cover.prt", "gcu", "old").entry("old", 1, 1);
+        e.path = "ROVER/gcu/cover.prt".into();
+        assert!(still_at_place(&e, "gcu", "cover.prt"));
+        assert!(
+            still_at_place(&e, "GCU", "Cover.prt"),
+            "case does not matter"
+        );
+        assert!(!still_at_place(&e, "gcu/old", "cover.prt"), "moved");
+        assert!(!still_at_place(&e, "gcu", "cover_old.prt"), "renamed");
     }
 
     fn old(

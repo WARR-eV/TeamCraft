@@ -204,7 +204,8 @@ function busy(d, on) {
  */
 function showResult(d, content, r) {
   var ok = r.outcome === "done";
-  content.replaceChildren(
+  // replaceChildren writes a null argument as the text "null": left out
+  content.replaceChildren.apply(content, [
     h("div.notice." + (ok ? "ok" : r.outcome === "stopped" ? "warn" : "error") + ".get-result", { role: "status" }, [
       h("h3", null, [h("span.get-result-mark", { "aria-hidden": "true", text: ok ? "✓ " : "! " }), r.title]),
       h("ul.small", null, r.lines.map(function (l) { return h("li", { text: l }); }))
@@ -214,7 +215,7 @@ function showResult(d, content, r) {
       h("ul.small.get-problems", null, r.problems.map(function (p) { return h("li.mono", { text: p }); }))
     ]) : null,
     r.outcome === "stopped" ? h("p.small.muted", { text: "Get the groups again to copy the rest – files already copied are skipped." }) : null
-  );
+  ].filter(Boolean));
   var b = buttons(d);
   var openFolder = h("button", { type: "button", on: { click: function () {
     call("workspace_open", { project: null, item: null, code: null, file: null }).catch(function (e) { toast(errorText(e), "error"); });

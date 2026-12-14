@@ -155,8 +155,8 @@ export function boot() {
   // an add-in inside a CAD program (Inventor) asks to show, check out, check
   // in or get a revision (src/cadlink.rs)
   TAURI.event.listen("cad-request", function (e) { onCadRequest(e.payload); });
-  // a running Inventor took the file but could not open it (#483): it
-  // answered before opening, so the failure comes on its own
+  // a running Inventor or SOLIDWORKS took the file but could not open it
+  // (#483, #557): it answered before opening, so the failure comes on its own
   TAURI.event.listen("cad-open-failed", function (e) {
     var p = e.payload || {};
     toast((p.program || "The program") + " could not open " + (p.file || "the file") + (p.reason ? ": " + p.reason : "."), "error", "Opening in a running CAD program", [["program", p.program], ["file", p.file]]);

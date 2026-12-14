@@ -42,7 +42,8 @@ group below the list, e.g. *2 files in other CAD formats (SolidWorks, Inventor)*
   XML. The families: SolidWorks, NX, Solid Edge, Inventor, Fusion, AutoCAD (DWG), Creo, CATIA, SpaceClaim, FreeCAD,
   SolidCraft, Rhino, Alias,
   OpenSCAD, Revit, Navisworks, MicroStation, Archicad, SketchUp, Blender,
-  Maya, 3ds Max, Cinema 4D, Modo, Houdini, KiCad, Altium and Eagle.
+  Maya, 3ds Max, Cinema 4D, Modo, Houdini, KiCad, Altium, Eagle and SEE
+  Electrical.
 * Neutral and exchange formats are never collapsed: STEP, IGES, Parasolid,
   JT and PLM XML, DXF, meshes (STL, 3MF, 3DS, …), visualisation formats,
   point clouds, IFC, Gerber, simulation decks and results, documents and

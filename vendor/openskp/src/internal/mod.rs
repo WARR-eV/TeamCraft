@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use crate::model::{
     CoEdge, Color3, ConstructionLine, ConstructionPoint, Dimension, EntityId,
-    ParsedAttrDictionaries, SectionPlane, StringDictionaries, StyleItem, StyleWatermark,
-    TextEntity, Vec3, ViewCamera,
+    OrderedAttributeDictList, ParsedAttrDictionaries, SectionPlane, StringDictionaries, StyleItem,
+    StyleWatermark, TextEntity, Vec3, ViewCamera,
 };
 
 pub mod build_model;
@@ -25,18 +25,21 @@ pub mod transforms;
 pub mod vff;
 pub mod xml;
 
-pub use self::build_model::build_model;
+pub use self::build_model::{build_model, build_pages};
 pub use self::bytes::{
     parse_flat, parse_tlv_recursive, parse_varint, read_f64, read_i32, read_u16, read_u32, tag_at,
+    tlv_headers, tlv_headers_slice, wrapped_model_records, TlvHeader,
 };
 pub use self::core::{decode_xml_entities, full_parse};
 pub use self::geometry::{
-    collect_definitions, collect_geometry, collect_layers, collect_material_ids,
-    collect_model_attribute_dictionaries, extract_attribute_dictionaries,
+    collect_definitions, collect_geometry, collect_layers, collect_layers_with_styles,
+    collect_line_styles, collect_material_ids, collect_model_attribute_dictionaries,
+    extract_attribute_dictionaries,
 };
 pub use self::pages_dimensions::{
-    find_page_node, parse_camera, parse_dimensions, parse_pages, scan_instance_transforms,
-    scan_vertex_positions,
+    assign_vff_annotations, assign_vff_annotations_with_limit, compose_instance_world,
+    compose_instance_world_with_limit, find_page_node, parse_camera, parse_dimensions, parse_pages,
+    scan_instance_transforms, scan_vertex_positions,
 };
 pub use self::transforms::{
     fold_scale, multiply_matrices, transform_determinant, transform_normal, transform_point,
@@ -61,6 +64,8 @@ pub enum ErrorKind {
     Overflow,
     /// `std::invalid_argument`
     InvalidArgument,
+    /// Hard recursion/nesting depth limit exceeded
+    DepthLimit,
     /// `std::runtime_error` (and anything else)
     Runtime,
 }
@@ -92,6 +97,10 @@ impl Error {
 
     pub fn invalid_argument(message: impl Into<Cow<'static, str>>) -> Self {
         Self::new(ErrorKind::InvalidArgument, message)
+    }
+
+    pub fn depth_limit(message: impl Into<Cow<'static, str>>) -> Self {
+        Self::new(ErrorKind::DepthLimit, message)
     }
 
     pub fn runtime(message: impl Into<Cow<'static, str>>) -> Self {
@@ -221,6 +230,9 @@ pub struct RawFace {
     /// The raw layer id (Python port's `Face.layer`); `None` when the record
     /// carries none.
     pub layer_id: Option<EntityId>,
+    pub persistent_id: u64,
+    pub attribute_dicts: ParsedAttrDictionaries,
+    pub typed_attribute_dicts: OrderedAttributeDictList,
 }
 
 impl Default for RawFace {
@@ -237,12 +249,16 @@ impl Default for RawFace {
             hidden: false,
             layer: String::new(),
             layer_id: None,
+            persistent_id: 0,
+            attribute_dicts: BTreeMap::new(),
+            typed_attribute_dicts: Vec::new(),
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct RawInstance {
+    pub persistent_id: String,
     pub offset: u64,
     pub id: Option<EntityId>,
     pub ref_guid: String,
@@ -255,7 +271,9 @@ pub struct RawInstance {
     pub properties: BTreeMap<String, String>,
     /// Every named dictionary, values typed.
     pub attribute_dicts: ParsedAttrDictionaries,
+    pub typed_attribute_dicts: OrderedAttributeDictList,
     pub hidden: bool,
+    pub is_group: bool,
 }
 
 /// The analytic frame of a Curve that is one arc.
@@ -278,6 +296,9 @@ pub struct GeometryBuilder {
     pub edge_curves: BTreeMap<EntityId, EntityId>,
     /// Edge id -> raw layer id (VFF `D007 > D207`; Python's `edge_layers`).
     pub edge_layers: BTreeMap<EntityId, EntityId>,
+    /// Classic-only: edge archive slot -> persistent entity id (`None` on VFF,
+    /// where `edges` keys are already persistent ids).
+    pub edge_pids: Option<BTreeMap<EntityId, u64>>,
     /// Curve id -> its analytic arc, for the curves that are arcs.
     pub arc_curves: BTreeMap<EntityId, RawArcFrame>,
     pub faces: BTreeMap<EntityId, RawFace>,
@@ -295,9 +316,12 @@ pub struct RawDefinition {
     pub name: String,
     pub always_faces_camera: bool,
     pub shadows_face_sun: bool,
+    pub no_scale_mask: u32,
     pub is_image: bool,
     pub is_group: bool,
     pub builder: GeometryBuilder,
+    pub parsed_dictionaries: ParsedAttrDictionaries,
+    pub typed_dictionaries: OrderedAttributeDictList,
 }
 
 impl RawDefinition {
@@ -317,6 +341,7 @@ pub struct RawTexture {
     pub x_scale: f64,
     pub y_scale: f64,
     pub data: Option<Vec<u8>>,
+    pub avg_color: Option<[u8; 4]>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -330,6 +355,8 @@ pub struct RawMaterial {
     pub colorized: bool,
     pub colorize_type: i32,
     pub texture: Option<RawTexture>,
+    pub attribute_dicts: ParsedAttrDictionaries,
+    pub typed_attribute_dicts: OrderedAttributeDictList,
 }
 
 impl Default for RawMaterial {
@@ -344,6 +371,8 @@ impl Default for RawMaterial {
             colorized: false,
             colorize_type: 0,
             texture: None,
+            attribute_dicts: BTreeMap::new(),
+            typed_attribute_dicts: Vec::new(),
         }
     }
 }
@@ -372,7 +401,9 @@ pub struct RawPage {
     pub parallel: bool,
     pub ortho_height: f64,
     pub hidden_layer_ids: Vec<EntityId>,
+    pub hidden_entity_ids: Vec<EntityId>,
     pub selected: bool,
+    pub capture_flags: Option<u32>,
 }
 
 impl Default for RawPage {
@@ -386,7 +417,9 @@ impl Default for RawPage {
             parallel: false,
             ortho_height: 0.0,
             hidden_layer_ids: Vec::new(),
+            hidden_entity_ids: Vec::new(),
             selected: false,
+            capture_flags: None,
         }
     }
 }
@@ -399,6 +432,9 @@ pub struct RawDimension {
     pub plane_x: Option<Vec3>,
     pub normal: Option<Vec3>,
     pub offset_vector: Option<Vec3>,
+    pub layer: String,
+    pub material_id: Option<EntityId>,
+    pub hidden: bool,
     pub text: String,
 }
 
@@ -442,10 +478,14 @@ pub struct RawParsed {
     /// Layer visibility: VFF from the layer manager's 8E3C byte, legacy from
     /// the CLayer record.
     pub layer_hidden: BTreeMap<String, bool>,
+    pub layer_line_styles: BTreeMap<String, String>,
     pub layer_attribute_dictionaries: BTreeMap<String, StringDictionaries>,
+    pub layer_parsed_dictionaries: BTreeMap<String, ParsedAttrDictionaries>,
+    pub layer_typed_dictionaries: BTreeMap<String, OrderedAttributeDictList>,
     pub layer_id_to_name: BTreeMap<EntityId, String>,
     pub pages: Vec<RawPage>,
     pub camera: Option<ViewCamera>,
+    pub unread_root_entities: usize,
     pub dimensions: Vec<RawDimension>,
     pub material_id_to_name: BTreeMap<EntityId, String>,
     /// Materials by name. The same `Arc` may also sit in
@@ -453,11 +493,14 @@ pub struct RawParsed {
     pub materials: BTreeMap<String, Arc<RawMaterial>>,
     pub materials_by_folder: BTreeMap<String, Arc<RawMaterial>>,
     pub styles: Vec<RawStyle>,
+    pub face_colors: Option<(Color3, Color3)>,
+    pub color_by_tag: bool,
     pub definitions: BTreeMap<EntityId, RawDefinition>,
     pub root: RawDefinition,
     /// Dictionaries attached to the model entity itself (F601 > 8813 > D007 >
     /// DC05).
     pub model_attribute_dicts: ParsedAttrDictionaries,
+    pub model_typed_attribute_dicts: OrderedAttributeDictList,
 }
 
 impl Default for RawParsed {
@@ -468,18 +511,25 @@ impl Default for RawParsed {
             layer_colors: BTreeMap::new(),
             layer_order: Vec::new(),
             layer_hidden: BTreeMap::new(),
+            layer_line_styles: BTreeMap::new(),
             layer_attribute_dictionaries: BTreeMap::new(),
+            layer_parsed_dictionaries: BTreeMap::new(),
+            layer_typed_dictionaries: BTreeMap::new(),
             layer_id_to_name: BTreeMap::new(),
             pages: Vec::new(),
             camera: None,
+            unread_root_entities: 0,
             dimensions: Vec::new(),
             material_id_to_name: BTreeMap::new(),
             materials: BTreeMap::new(),
             materials_by_folder: BTreeMap::new(),
             styles: Vec::new(),
+            face_colors: None,
+            color_by_tag: false,
             definitions: BTreeMap::new(),
             root: RawDefinition::root(),
             model_attribute_dicts: BTreeMap::new(),
+            model_typed_attribute_dicts: Vec::new(),
         }
     }
 }
@@ -497,4 +547,21 @@ pub fn hex_upper(p: &[u8]) -> String {
         s.push(HEX[(b & 15) as usize] as char);
     }
     s
+}
+
+/// Canonical uppercase, unhyphenated UUID from 16 Windows-order GUID bytes.
+pub fn guid_from_windows_bytes(bytes: &[u8]) -> Result<String> {
+    if bytes.len() != 16 {
+        return Err(Error::invalid_argument(
+            "GUID must contain exactly 16 bytes",
+        ));
+    }
+    const ORDER: [usize; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+    let mut out = String::with_capacity(32);
+    for idx in ORDER {
+        let b = bytes[idx];
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 15) as usize] as char);
+    }
+    Ok(out)
 }
