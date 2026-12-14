@@ -265,6 +265,26 @@ which), `conflict` (changed locally and on the server since the base), `new`
 (only local) or `missing` (only on the server). Without a base, unknown local
 content counts as `modified`.
 
+`POST /files/current` checks **many files for newer versions at once** – the
+desktop app sends every file of its working folder with each scan of *Local
+changes* (#593) instead of comparing each revision on its own:
+
+```sh
+curl -s -X POST -H "$H" -H 'Content-Type: application/json' \
+     -d '{"ids": ["0190…", "0190…"]}' $API/files/current
+# {"files": [{"id": "0190…", "version": 4, "sha256": "9f86d0…"}]}
+```
+
+`files` holds the current `version` and `sha256` of each file the caller may
+read, ordered by id; unknown files and files of hidden project groups are
+left out (a hidden file looks like a missing one). At most 5000 ids per
+request (400 beyond); the desktop app sends more in several requests. A
+local copy whose content is the base the client got (`sha256` in its state)
+is **outdated** when the server's `sha256` differs and its `version` is
+newer, in **conflict** when the copy was changed as well. Read-only, but a
+`POST`: `read_only` tokens and the account of a live demo are refused (403)
+like every `POST`; the desktop app then compares revision by revision only.
+
 ### Large files: chunked, resumable uploads
 
 Files of several GB go up in chunks that survive broken connections (similar to the tus protocol;
@@ -653,7 +673,7 @@ decided_at, decision_note, checked_out ("B by Jane Doe" or null), used_in}`.
 | Revisions               | `GET/PATCH /items/{number}/revisions/{code\|latest}`, `checkout`, `checkin`, `cancel-checkout`, `file-status`, `revise`, `obsolete`; `POST /checkouts` (several at once, a result per revision); `GET /revisions/{id}/thumbnail` – the picture of the main model (see below)                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Worklist                | `GET /worklist` (check-outs, reviews, impacts and `impact_groups`, statistics, `archive_requests_to_decide`, `my_archive_requests`), `POST /worklist/checkin-all`; `GET /activity?limit=&exclude_self=&include=&exclude=` – the recent activity the caller may see (audit entries, newest first, 1–50, default 15, redacted like the web dashboard's *Recent activity*; the desktop Home tab, #513); `exclude_self=true` leaves out the caller's own entries, `include=` / `exclude=` take comma-separated user ids (only / never these people, at most 50 each, `400` for a malformed id) – without them everyone, also for administrators and managers (only the web dashboard hides their own entries by default); the web UI has the same rows as an HTML fragment at `/dashboard/activity` (without `exclude_self` the reader's default) and its people picker at `/users/suggest?q=` (`{"people": [{id, username, display_name, active}]}`, at most 10; deactivated users only for administrators)                                                                                                                                                                                                                                 |
 | Users                   | `GET /users/{id}/holdings` – what a user still holds (check-outs, open change orders, pending reviews, change requests, owned items, memberships, tokens), as the caller may see it: administrators, and group managers for the groups they manage; `POST /users/{id}/offboard` `{hand_over_to?: username, release_checkouts?, revoke_tokens?, confirm_no_manager?}` – administrators deactivate a leaver in one step (see [When someone leaves](../admin/users.md#when-someone-leaves))                                                     |
-| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574), `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                      |
+| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574), `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                      |
 | Uploads                 | `POST /uploads`, `PATCH/HEAD/GET/DELETE /uploads/{id}`, `POST /uploads/{id}/finish` – chunked, resumable uploads of large files                                                                                                                                                                                                                                                                                                                                                                                                              |
 | BOM                     | `GET/POST …/bom` (`rule=latest\|released\|as_released`, `expand=true`), `PATCH/DELETE /bom-lines/{id}`, `…/package` (Pack and Go ZIP); the expanded tree has `project_id` per line (`null` for restricted placeholders)                                                                                                                                                                                                                                                                                                                      |
 | BOM import              | `POST /bom-imports` (new assembly), `POST …/bom/import` (into a checked-out revision); multipart `file` = CSV/Excel table or STEP assembly, `dry_run=true` returns the plan (with `attribute_columns`, `unused_columns`, per item `classification` and `attributes`)                                                                                                                                                                                                                                                                         |
