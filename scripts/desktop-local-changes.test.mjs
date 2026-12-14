@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/local-changes.js");
 const {
-  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localCoverageText, localMatches, pickCounts, pickKeys, toggleGroup, withoutRows, localRevKey, localRowActions, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
+  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localMatches, localUnsure, pickCounts, pickKeys, toggleGroup, withoutRows, localRevKey, localRowActions, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
 let passed = 0;
@@ -334,6 +334,24 @@ test("#593: a revision compared by an earlier check says when", () => {
   assert.equal(plan.items[0].revisions[0].as_of, at);
   assert.equal(plan.uncompared, 0);
   assert.deepEqual(plan.items[0].revisions[0].rows[0].actions, ["get", "folder"]);
+});
+
+test("#593: with every file checked for newer versions an empty list is no guess", () => {
+  const scan = { revisions: [], compared: 100, remembered: 0, tracked: 469 };
+  const older = planLocalChanges(scan); // an older server: no version check
+  assert.equal(older.versionsChecked, false);
+  assert.equal(localUnsure(older), true, "the section stays open");
+  const newer = planLocalChanges(Object.assign({ versions_checked: true }, scan));
+  assert.equal(newer.versionsChecked, true);
+  assert.equal(localUnsure(newer), false);
+  assert.equal(localCoverageText(newer), "369 of 469 revisions not compared in full yet – every file was checked for a newer version");
+  assert.equal(localUnsure(planLocalChanges({ compared: 2, tracked: 2 })), false);
+  assert.equal(localUnsure(null), false);
+  // what a revision line says
+  assert.equal(localComparedText(rev({ compared: true })), "");
+  assert.equal(localComparedText(rev({ compared: false })), "not compared with the server");
+  assert.equal(localComparedText(rev({ compared: false, versions_checked: true })), "checked for newer versions only");
+  assert.equal(localComparedText(null), "");
 });
 
 console.log(passed + " tests passed");

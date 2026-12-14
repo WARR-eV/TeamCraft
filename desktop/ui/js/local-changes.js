@@ -105,16 +105,18 @@ function localRowOrder(a, b) {
  * Returns `{items: [{item, project, revisions: [{…revision, key, rows:
  * [{…file, key, actions}]}]}], count, counts: {state → files}, withoutCheckout,
  * errors: ["PRT-1/A: …"], truncated, compared, remembered, tracked,
- * uncompared}`. `count` is the number of files the rail badge adds;
- * `remembered` counts the revisions whose comparison is from an earlier scan
- * (#593), `uncompared` the ones no scan compared since their files last
- * changed – an outdated file among them is not known yet.
+ * uncompared, versionsChecked}`. `count` is the number of files the rail
+ * badge adds; `remembered` counts the revisions whose comparison is from an
+ * earlier scan (#593), `uncompared` the ones no scan compared since their
+ * files last changed. `versionsChecked`: every file was checked for a newer
+ * version on the server (newer servers), so an outdated file is listed even
+ * in a revision not compared – else it is not known yet.
  */
 export function planLocalChanges(scan) {
   var out = {
     items: [], count: 0, counts: {}, withoutCheckout: 0, errors: [],
     truncated: !!(scan && scan.truncated), compared: (scan && scan.compared) || 0, tracked: (scan && scan.tracked) || 0,
-    remembered: (scan && scan.remembered) || 0
+    remembered: (scan && scan.remembered) || 0, versionsChecked: !!(scan && scan.versions_checked)
   };
   out.uncompared = Math.max(0, out.tracked - out.compared - out.remembered);
   LOCAL_STATES.forEach(function (s) { out.counts[s] = 0; });
@@ -213,9 +215,30 @@ export function localSummaryText(plan) {
 export function localCoverageText(plan) {
   if (!plan || !plan.uncompared) return null;
   var n = plan.uncompared;
+  if (plan.versionsChecked) {
+    return n + " of " + plan.tracked + " revisions not compared in full yet – every file was checked for a newer version";
+  }
   return n + " of " + plan.tracked + " revisions not compared with the server yet – " +
     (n === 1 ? "an outdated file of it is not listed until the next checks reach it"
       : "outdated files among them are not listed until the next checks reach them");
+}
+
+/**
+ * Whether an empty list may not mean "up to date" (#593): revisions were
+ * not compared and their files were not checked for newer versions (an
+ * older server). The worklist then keeps the section open with the line of
+ * localCoverageText instead of folding it into "Local changes 0".
+ */
+export function localUnsure(plan) {
+  return !!(plan && plan.uncompared && !plan.versionsChecked);
+}
+
+/** What a revision line says about how it was compared: "" (this scan
+ *  compared it, or an earlier one – see localAsOfText), "checked for newer
+ *  versions only" or "not compared with the server". */
+export function localComparedText(rev) {
+  if (!rev || rev.compared) return "";
+  return rev.versions_checked ? "checked for newer versions only" : "not compared with the server";
 }
 
 /**

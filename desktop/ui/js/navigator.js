@@ -12,7 +12,7 @@ import { agent, renderAgentView } from "./agent.js";
 import { openRevision } from "./revision.js";
 import { impactGroups, relationShort, relationText } from "./references.js";
 import { getting, lockAge, reportDownload } from "./workspace.js";
-import { DISCARD_TITLE, LOCAL_PICKS, applyPick, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localCoverageText, localStateMark, localSummaryText, localVersionText, pickCounts, revisionCheckin, selectionActions, toggleGroup, withoutRows } from "./local-changes.js";
+import { DISCARD_TITLE, LOCAL_PICKS, applyPick, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localStateMark, localSummaryText, localUnsure, localVersionText, pickCounts, revisionCheckin, selectionActions, toggleGroup, withoutRows } from "./local-changes.js";
 import { openChange } from "./change.js";
 import { openRequest } from "./requests.js";
 import { newItemDialog } from "./dialogs.js";
@@ -451,9 +451,10 @@ export function drawWorklist(w) {
   // a section whose first scan is still running says so (#555); a rescan
   // keeps showing the last result until it is done
   var scanning = workingFolderScans();
-  // #593: while revisions are not compared yet, "0" is no all-clear – the
-  // section stays open with the line that says so
-  if (state.localChanges) add("Local changes", state.localChanges.plan.count, localChangesSection, !!localCoverageText(state.localChanges.plan));
+  // #593: while revisions are not compared yet (and an older server cannot
+  // check every file for newer versions), "0" is no all-clear – the section
+  // stays open with the line that says so
+  if (state.localChanges) add("Local changes", state.localChanges.plan.count, localChangesSection, localUnsure(state.localChanges.plan));
   else if (scanning.localChanges) sections.push(pendingSection("Local changes", "Comparing the working folder with the server"));
   if (canEdit() && state.newFiles) add("New on this computer", state.newFiles.plan.suggestions.length + (state.newFiles.plan.additions || []).length + (state.newFiles.folders || []).length, newFilesSection);
   else if (canEdit() && scanning.newFiles) sections.push(pendingSection("New on this computer", "Looking for new files in the working folder"));
@@ -559,7 +560,7 @@ function localChangesSection(nav) {
     plan.count ? h("span.row", null, [editor ? checkoutBtn : null, getBtn, editor ? checkinBtn : null, discardBtn]) : null]));
   if (!plan.count) {
     updateBar();
-    nav.appendChild(h("p.empty", { text: plan.uncompared ? "No modified, outdated or missing files found so far."
+    nav.appendChild(h("p.empty", { text: localUnsure(plan) ? "No modified, outdated or missing files found so far."
       : "No modified, outdated or missing files in your working folder." }));
   } else {
     // #576: everything saved without a check-out in one click – then Discard changes
@@ -649,7 +650,8 @@ function localRevisionNode(rev, ticked, updateBar, editor, groupBox) {
     h("span.label", null, [h("button.link.mono", { type: "button", title: "Open the Workspace tab of " + rev.item + "/" + rev.code,
       on: { click: function () { openRevision(rev.item, rev.code, "workspace"); } } }, rev.item + "/" + rev.code),
       rev.inaccessible ? h("span.dim", { text: " – no longer accessible" }) : null,
-      !rev.compared ? h("span.dim", { text: " – not compared with the server" }) : null,
+      localComparedText(rev) ? h("span.dim", { text: " – " + localComparedText(rev),
+        title: rev.versions_checked ? "Not compared in full by the last check: each of its files was checked for a newer version on the server" : null }) : null,
       // #593: compared by an earlier check – it holds while its files are unchanged
       rev.as_of ? h("span.dim", { text: " – " + localAsOfText(rev, Date.now()),
         title: "Compared with the server by an earlier check; its files have not changed since" }) : null])
