@@ -138,11 +138,28 @@ namespace TeamCraft.Cad
         public const string Schema = "teamcraft.cad.desktop";
 
         /// <summary>The program path in <paramref name="json"/>, or <c>null</c> when the file is not one or names no absolute program.</summary>
-        public static string? Exe(string? json)
+        public static string? Exe(string? json) => Read<string?>(json, null, root =>
+        {
+            var exe = Json.Str(root, "exe");
+            return string.IsNullOrEmpty(exe) || !System.IO.Path.IsPathRooted(exe) || !Protocol.Usable(exe) ? null : exe;
+        });
+
+        /// <summary>
+        /// <c>true</c> when the desktop app that wrote <paramref name="json"/>
+        /// serves no add-ins: its organization turned them off (policy
+        /// <c>CadAddins</c> = 0, field <c>cad_addins</c> <c>false</c>). A
+        /// missing field (an older desktop app) or a file that is not one
+        /// counts as on.
+        /// </summary>
+        public static bool TurnedOff(string? json) =>
+            Read(json, false, root => root.TryGetProperty("cad_addins", out var v) && v.ValueKind == JsonValueKind.False);
+
+        // the file's root object when it is a cad-link.json of this version, else none
+        private static T Read<T>(string? json, T none, Func<JsonElement, T> take)
         {
             if (string.IsNullOrWhiteSpace(json) || json!.Length > 64 * 1024)
             {
-                return null;
+                return none;
             }
             try
             {
@@ -152,18 +169,13 @@ namespace TeamCraft.Cad
                     || Json.Str(root, "schema") != Schema
                     || Json.Int(root, "version") != Protocol.Version)
                 {
-                    return null;
+                    return none;
                 }
-                var exe = Json.Str(root, "exe");
-                if (string.IsNullOrEmpty(exe) || !System.IO.Path.IsPathRooted(exe) || !Protocol.Usable(exe))
-                {
-                    return null;
-                }
-                return exe;
+                return take(root);
             }
             catch (JsonException)
             {
-                return null;
+                return none;
             }
         }
     }

@@ -28,6 +28,8 @@ namespace TeamCraft.Cad.Tests
 
         private static string LaunchJson => new JsonObject { ["schema"] = "teamcraft.cad.desktop", ["version"] = 1, ["exe"] = Exe }.ToJsonString();
 
+        private static string TurnedOffJson => new JsonObject { ["schema"] = "teamcraft.cad.desktop", ["version"] = 1, ["exe"] = Exe, ["cad_addins"] = false }.ToJsonString();
+
         /// <summary>Starts, the desktop app answers, welcome: the session is connected, the lines so far are taken.</summary>
         private void Connect(string? user = "Sam Example")
         {
@@ -391,6 +393,35 @@ namespace TeamCraft.Cad.Tests
             Assert.Equal(TimeSpan.FromSeconds(1), host.Pending.Single());
             host.Advance(TimeSpan.FromSeconds(1));
             Assert.Equal(2, desk.Opens);
+        }
+
+        [Fact]
+        public void A_desktop_app_whose_organization_turned_the_add_ins_off_is_not_offered()
+        {
+            host.DesktopInfo = TurnedOffJson;
+            host.ReadOnly.Add(P("locked.ipt"));
+            session.Start();
+            desk.Refuse();
+            host.Pump();
+            Assert.Equal(LinkState.NotRunning, session.Link);
+            Assert.Equal(CadSession.TurnedOffText, session.LinkText);
+            Assert.False(session.CanStartDesktop);
+            // a read-only file still warns, without Start TeamCraft
+            session.DocumentChanged(P("locked.ipt"));
+            host.Pump();
+            var w = Assert.Single(host.Warnings);
+            Assert.False(w.OfferStart);
+            Assert.Contains("locked.ipt is read-only", w.Text);
+            Assert.Contains("turned off", w.Text);
+            Assert.DoesNotContain("TeamCraft is not running", w.Text);
+            // starting it would not help
+            session.StartDesktop();
+            Assert.Empty(host.Started);
+            Assert.Equal(CadSession.TurnedOffText, session.Notice);
+            // the policy removed and the desktop app started once more: offered again
+            host.DesktopInfo = LaunchJson;
+            Assert.True(session.CanStartDesktop);
+            Assert.Equal("TeamCraft is not running.", session.LinkText);
         }
 
         [Fact]

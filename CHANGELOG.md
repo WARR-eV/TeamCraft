@@ -62,6 +62,13 @@ see the notices in the README.
     check-out ended while it stayed open in Inventor (checked in, discarded,
     released) warns again at the next change and asks again before the next
     save – before, it stayed silent once it had warned or been changed.
+  - **Desktop policy `CadAddins`** (ADMX/ADML, macOS profile, Linux JSON):
+    `0` turns the link to the CAD add-ins off – the desktop app opens no
+    pipe or socket, and the add-in says *Your organization turned off the
+    TeamCraft add-ins …* instead of offering *Start TeamCraft* (`cad-link.json`
+    gets `cad_addins: false`; older add-ins ignore it). Admin guide:
+    *Deploying the desktop app*, where the `ShowDonateTag` row also moved
+    back into the policy table from above the page title.
 
 - **CAD archive with trash requests.** Old parts and abandoned variants
   leave the daily work without being deleted:

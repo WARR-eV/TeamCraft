@@ -161,13 +161,31 @@ namespace TeamCraft.Cad
             LinkState.Connected => $"TeamCraft: signed in as {User}",
             LinkState.Connecting => "Connecting to TeamCraft…",
             LinkState.Refused => problem ?? "TeamCraft refused the add-in.",
+            _ when Desktop().TurnedOff => TurnedOffText,
             _ => problem == null ? "TeamCraft is not running." : $"Not connected to TeamCraft: {problem}",
         };
 
-        /// <summary>The desktop app is not connected and the add-in knows where it is.</summary>
-        public bool CanStartDesktop => Link != LinkState.Connected && DesktopExe != null;
+        /// <summary>What the add-in says while the desktop app's organization turned the add-ins off.</summary>
+        public const string TurnedOffText =
+            "Your organization turned off the TeamCraft add-ins for CAD programs on this computer (policy CadAddins) – "
+            + "the add-in shows no states and cannot check files out or in.";
 
-        private string? DesktopExe => LaunchInfo.Exe(host.ReadDesktopInfo());
+        /// <summary>
+        /// The desktop app is not connected, the add-in knows where it is,
+        /// and it serves add-ins (the policy <c>CadAddins</c> did not turn them off).
+        /// </summary>
+        public bool CanStartDesktop => Link != LinkState.Connected && Desktop().CanStart;
+
+        private string? DesktopExe => Desktop().Exe;
+
+        // cad-link.json, read once per question
+        private (string? Exe, bool TurnedOff, bool CanStart) Desktop()
+        {
+            var info = host.ReadDesktopInfo();
+            var exe = LaunchInfo.Exe(info);
+            var off = LaunchInfo.TurnedOff(info);
+            return (exe, off, exe != null && !off);
+        }
 
         /// <summary>The open documents in the order they were opened.</summary>
         public IReadOnlyList<DocView> Documents => order.Select(View).ToList();
@@ -732,6 +750,11 @@ namespace TeamCraft.Cad
             {
                 text += " TeamCraft has not told its state yet.";
             }
+            else if (Desktop().TurnedOff)
+            {
+                text += " Your organization turned off the TeamCraft add-ins on this computer, so the add-in cannot tell more – "
+                    + "check it out in the TeamCraft window.";
+            }
             else
             {
                 offerStart = DesktopExe != null;
@@ -829,7 +852,15 @@ namespace TeamCraft.Cad
         /// <summary><em>Start TeamCraft</em>: starts the desktop app named in <c>cad-link.json</c> and connects soon.</summary>
         public void StartDesktop()
         {
-            var exe = DesktopExe;
+            var desktop = Desktop();
+            if (desktop.TurnedOff)
+            {
+                // starting it would not help: it opens no channel
+                Tell(TurnedOffText);
+                Raise();
+                return;
+            }
+            var exe = desktop.Exe;
             if (exe == null)
             {
                 Tell("TeamCraft was not found on this computer – start it from the Start menu once; then the add-in knows where it is.");

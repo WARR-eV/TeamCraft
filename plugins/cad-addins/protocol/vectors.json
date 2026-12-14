@@ -205,5 +205,10 @@
     {"name": "intent refused", "line": {"t": "intent_ack", "id": 8, "ok": false, "text": "sketch.ipt is not in your TeamCraft working folder."}},
     {"name": "fatal error", "line": {"t": "error", "text": "This add-in speaks protocol version 2 – update TeamCraft.", "fatal": true}},
     {"name": "pong", "line": {"t": "pong"}}
-  ]
+  ],
+  "cad_link_json": {
+    "about": "cad-link.json of a desktop app whose organization turned the add-ins off (policy CadAddins = 0): written by launch_info in cadlink.rs, read by LaunchInfo in Host.cs",
+    "exe": "C:\\Program Files\\TeamCraft\\teamcraft-desktop.exe",
+    "turned_off": {"schema": "teamcraft.cad.desktop", "version": 1, "exe": "C:\\Program Files\\TeamCraft\\teamcraft-desktop.exe", "cad_addins": false}
+  }
 }

@@ -345,6 +345,10 @@ The texts the add-in shows come from the desktop app (already translated,
   `required`) and the existing *Set by your organization* behaviour; with
   `required` the desktop app installs and updates the add-ins and hides
   *Remove*. Documented in `deploy/desktop-policies/` with the MVP.
+  **Built (December 2026) as a switch:** `0` = off (no pipe or socket;
+  `cad-link.json` says `cad_addins: false`, so the add-in can say why),
+  `1` or not set = allowed. `required` comes with *Settings → CAD
+  add-ins* as the value `2`, which today's apps read as not set.
 
 ## Decision
 
@@ -374,8 +378,8 @@ The texts the add-in shows come from the desktop app (already translated,
    below.
 2. Issue *NX add-in MVP* (licence check first, then scope and test plan).
 3. Left from the Inventor MVP: *Settings → CAD add-ins* with the add-in in
-   the desktop installer, the `CadAddins` policy, the FreeCAD reference
-   add-in in CI.
+   the desktop installer (and `CadAddins` = 2, *required*; 0 and 1 are
+   built), the FreeCAD reference add-in in CI.
 
 ## Verified on Inventor
 

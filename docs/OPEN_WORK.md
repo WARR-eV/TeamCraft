@@ -714,8 +714,8 @@ real files and belong to section 3 once such files are at hand.
   over per-user local IPC to the desktop app (protocol `teamcraft.cad` v1); SOLIDWORKS/Solid Edge after Inventor,
   FreeCAD as the reference add-in for CI. **Inventor add-in, first version, built** (`plugins/cad-addins`, desktop link
   `desktop/src/cadlink.rs`, guide *Inventor add-in*, threat-model entry *CAD add-ins*). Left for Inventor: install and
-  update from the desktop app (*Settings → CAD add-ins*, the add-in files in the desktop installer), the `CadAddins`
-  policy, a machine-wide install, a **signed** add-in (Inventor 2027 blocks unsigned add-ins until *Block* is unticked in
+  update from the desktop app (*Settings → CAD add-ins*, the add-in files in the desktop installer), a machine-wide
+  install (the `CadAddins` policy is done: 0 = no link, the add-in says so), a **signed** add-in (Inventor 2027 blocks unsigned add-ins until *Block* is unticked in
   its Add-In Manager), a re-test in Inventor of the panel fixes of 2026-12-12 and of the follow-ups of 2026-12-14
   (Inventor's own update of an assembly on open no longer warns – `CadChanges.cs`; the warning comes back once a check-out
   ends while the document stays open), a self-hosted Windows runner with Inventor (the

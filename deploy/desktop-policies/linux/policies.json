@@ -7,5 +7,6 @@
   "ReportUrl": "https://helpdesk.example.org/issues/new",
   "OrganizationName": "Example Lab",
   "UsageStatistics": 0,
-  "ShowDonateTag": 0
+  "ShowDonateTag": 0,
+  "CadAddins": 1
 }

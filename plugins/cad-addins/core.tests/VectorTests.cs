@@ -179,6 +179,35 @@ namespace TeamCraft.Cad.Tests
             Assert.Null(LaunchInfo.Exe(new JsonObject { ["schema"] = "teamcraft.cad.desktop", ["version"] = 1, ["exe"] = "teamcraft.exe" }.ToJsonString()));
         }
 
+        [Fact]
+        public void A_desktop_app_without_add_ins_says_so_in_cad_link_json()
+        {
+            // the file the desktop app writes under the policy CadAddins = 0
+            var pinned = Vectors.All["cad_link_json"]!;
+            Assert.True(LaunchInfo.TurnedOff(pinned["turned_off"]!.ToJsonString()));
+            JsonObject LinkFile(JsonNode? addins, string schema = "teamcraft.cad.desktop", int version = 1)
+            {
+                var o = new JsonObject { ["schema"] = schema, ["version"] = version, ["exe"] = (string)pinned["exe"]! };
+                if (addins != null)
+                {
+                    o["cad_addins"] = addins;
+                }
+                return o;
+            }
+            Assert.True(LaunchInfo.TurnedOff(LinkFile(false).ToJsonString()));
+            // on, or an older desktop app without the field: on
+            Assert.False(LaunchInfo.TurnedOff(LinkFile(true).ToJsonString()));
+            Assert.False(LaunchInfo.TurnedOff(LinkFile(null).ToJsonString()));
+            // only a JSON false turns it off; not a file of this schema and version: on
+            Assert.False(LaunchInfo.TurnedOff(LinkFile("false").ToJsonString()));
+            Assert.False(LaunchInfo.TurnedOff(LinkFile(0).ToJsonString()));
+            Assert.False(LaunchInfo.TurnedOff(LinkFile(false, schema: "other").ToJsonString()));
+            Assert.False(LaunchInfo.TurnedOff(LinkFile(false, version: 2).ToJsonString()));
+            Assert.False(LaunchInfo.TurnedOff(null));
+            Assert.False(LaunchInfo.TurnedOff("{"));
+            Assert.False(LaunchInfo.TurnedOff("[false]"));
+        }
+
         /// <summary>A stream that hands out one byte per read: lines split anywhere.</summary>
         private sealed class Trickle : MemoryStream
         {

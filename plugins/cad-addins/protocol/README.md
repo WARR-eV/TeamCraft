@@ -109,6 +109,11 @@ changed meaning needs version 2.
 
 The desktop app writes `%LOCALAPPDATA%\TeamCraft\cad-link.json` (Windows;
 elsewhere `cad-link.json` next to the socket) at every start:
-`{"schema":"teamcraft.cad.desktop","version":1,"exe":"<full path>"}`. When
-the pipe is missing, the add-in offers *Start TeamCraft* with that program –
-only an existing `.exe` with an absolute path, file at most 64 KiB.
+`{"schema":"teamcraft.cad.desktop","version":1,"exe":"<full path>","cad_addins":true}`.
+When the pipe is missing, the add-in offers *Start TeamCraft* with that
+program – only an existing `.exe` with an absolute path, file at most
+64 KiB. `cad_addins` is `false` when the desktop policy `CadAddins` turned
+the link off: the desktop app then opens no channel, and the add-in says
+that the organization turned it off instead of offering to start TeamCraft
+(missing = on, as written by older desktop apps). Pinned by
+`vectors.json` `cad_link_json`.

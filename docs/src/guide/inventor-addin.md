@@ -107,6 +107,13 @@ The same happens with a desktop app that is too old to know the add-in. When
 the add-in and the desktop app speak different protocol versions, the panel
 says which one to update.
 
+When your organization **turned the add-ins off** (the desktop policy
+`CadAddins`, [Deploying the desktop app](../admin/desktop-deployment.md)),
+the panel says *Your organization turned off the TeamCraft add-ins …* and
+offers no *Start TeamCraft*: the desktop app runs, but does not talk to
+CAD programs. Check files out and in in the TeamCraft window; a read-only
+file still warns before you change it.
+
 ## Install
 
 The add-in does **not** come with the desktop app yet: you build and install
@@ -215,8 +222,7 @@ Details for administrators and reviewers:
 
 ## Not yet
 
-- installing and updating from the desktop app (*Settings → CAD add-ins*)
-  and an organization policy for it;
+- installing and updating from the desktop app (*Settings → CAD add-ins*);
 - an add-in for Siemens NX, SOLIDWORKS or Solid Edge;
 - machine-wide installation for all users of a computer;
 - *Check out* of a whole assembly from Inventor – use the desktop app.

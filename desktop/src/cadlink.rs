@@ -1091,10 +1091,17 @@ async fn refresher(app: AppHandle, hub: Arc<Hub>) {
 
 /// Starts the link: the listener and the refresher. A second TeamCraft
 /// window of the same user finds the channel taken and leaves it to the
-/// first.
+/// first. The policy `CadAddins` = 0 (src/policy.rs) opens no channel at
+/// all; `cad-link.json` then says so, and the add-ins tell the user that
+/// their organization turned them off instead of offering *Start TeamCraft*.
 pub(crate) fn start(app: AppHandle) {
+    let enabled = crate::policy::current().cad_link();
+    write_launch_info(enabled);
+    if !enabled {
+        eprintln!("CAD add-in link off: the policy CadAddins is 0");
+        return;
+    }
     let hub = app.state::<crate::AppState>().cad_link.clone();
-    write_launch_info();
     tauri::async_runtime::spawn(refresher(app.clone(), hub.clone()));
     tauri::async_runtime::spawn(async move {
         if let Err(e) = serve(App(app), hub).await {
@@ -1118,15 +1125,23 @@ pub fn launch_info_dir() -> Option<PathBuf> {
     }
 }
 
-fn write_launch_info() {
+/// The content of `cad-link.json`: this program, and whether it serves the
+/// add-ins (`cad_addins`, false when the policy `CadAddins` turned the link
+/// off; older add-ins ignore the field).
+pub fn launch_info(exe: &str, enabled: bool) -> Value {
+    json!({
+        "schema": "teamcraft.cad.desktop",
+        "version": VERSION,
+        "exe": exe,
+        "cad_addins": enabled,
+    })
+}
+
+fn write_launch_info(enabled: bool) {
     let (Some(dir), Ok(exe)) = (launch_info_dir(), std::env::current_exe()) else {
         return;
     };
-    let info = json!({
-        "schema": "teamcraft.cad.desktop",
-        "version": VERSION,
-        "exe": exe.to_string_lossy(),
-    });
+    let info = launch_info(&exe.to_string_lossy(), enabled);
     let _ = std::fs::create_dir_all(&dir);
     let temp = dir.join(format!(".cad-link.{}.tmp", std::process::id()));
     if std::fs::write(&temp, info.to_string()).is_ok()
@@ -1449,6 +1464,30 @@ mod tests {
         let refused = parse(r#"{"t":"hello","schema":"teamcraft.cad","version":2}"#).unwrap_err();
         assert_eq!(error(&refused.text, refused.fatal), sends[4]["line"]);
         assert_eq!(json!({"t": "pong"}), sends[5]["line"]);
+    }
+
+    #[test]
+    fn cad_link_json_names_this_program_and_whether_it_serves_add_ins() {
+        let on = launch_info(r"C:\Program Files\TeamCraft\teamcraft-desktop.exe", true);
+        assert_eq!(on["schema"], "teamcraft.cad.desktop");
+        assert_eq!(on["version"], VERSION);
+        assert_eq!(
+            on["exe"],
+            r"C:\Program Files\TeamCraft\teamcraft-desktop.exe"
+        );
+        assert_eq!(on["cad_addins"], true);
+        // the policy CadAddins = 0: the add-ins learn it from here
+        assert_eq!(
+            launch_info("/opt/teamcraft/teamcraft-desktop", false)["cad_addins"],
+            false
+        );
+        // the add-in's side reads the same file (LaunchInfo in
+        // plugins/cad-addins/core/Host.cs, pinned by vectors.json)
+        let pinned = &vectors()["cad_link_json"];
+        assert_eq!(
+            launch_info(pinned["exe"].as_str().unwrap(), false),
+            pinned["turned_off"]
+        );
     }
 
     #[test]
