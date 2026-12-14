@@ -516,7 +516,7 @@ function navSection(title, n, fill, open) {
 var LOCAL_ACTION_LABEL = { checkout: "Check out", get: "Get latest", checkin: "Check in…", merge: "Merge…", folder: "Folder" };
 var LOCAL_ACTION_TITLE = {
   checkout: "Check out this revision and keep your file – it becomes yours to check in",
-  get: "Copy the current files of this revision into the working folder – local changes are kept",
+  get: "Copy the current files of this revision into the working folder – local changes are kept; a copy of a file moved on the server moves to its new place",
   checkin: "Check in your changed files of this revision (new versions; the check-out is released)",
   merge: "Changed here and on the server – open the Workspace tab to merge",
   folder: "Open the folder of this revision"

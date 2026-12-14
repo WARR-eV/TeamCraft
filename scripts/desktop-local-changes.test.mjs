@@ -149,7 +149,7 @@ test("keys ignore case and an empty scan plans nothing", () => {
   assert.equal(plan.count, 0);
   assert.deepEqual(plan.items, []);
   assert.equal(localSummaryText(plan), "");
-  assert.deepEqual(LOCAL_STATES, ["conflict", "modified", "new", "outdated", "missing"]);
+  assert.deepEqual(LOCAL_STATES, ["conflict", "modified", "new", "outdated", "moved", "missing"]);
 });
 
 test("a modified file shows a wrench; without a check-out a warning triangle explains it", () => {
@@ -354,4 +354,23 @@ test("#593: with every file checked for newer versions an empty list is no guess
   assert.equal(localComparedText(null), "");
 });
 
+
+test("#593: a file moved on the server is no missing file – Get latest moves the copy", () => {
+  const moved = file({ name: "GCU_Plate.ipt", path: "ROVER/Electronics/GCU_Plate.ipt", state: "moved",
+    moved_from: "ROVER/Old/GCU_Plate.ipt", server_version: 3, base_version: 2, writable: false });
+  const m = localStateMark(moved);
+  assert.equal(m.kind, "badge");
+  assert.equal(m.label, "Moved on the server");
+  assert.match(m.title, /still at ROVER\/Old\/GCU_Plate\.ipt/);
+  assert.match(m.title, /Get latest moves it here; your changes stay/);
+  assert.equal(localVersionText(moved), "your copy at ROVER/Old/GCU_Plate.ipt · v3 on the server, yours v2");
+  assert.equal(localVersionText(Object.assign({}, moved, { server_version: 2 })), "your copy at ROVER/Old/GCU_Plate.ipt · v2");
+  const plan = planLocalChanges({ revisions: [rev({ files: [moved, file({ name: "b.ipt", path: "ROVER/PRT-1/b.ipt", state: "missing" })] })], compared: 1, tracked: 1 });
+  const rows = plan.items[0].revisions[0].rows;
+  assert.deepEqual(rows.map((r) => r.state), ["moved", "missing"], "urgency: moved before missing");
+  assert.deepEqual(rows[0].actions, ["get", "folder"]);
+  assert.equal(localSummaryText(plan), "1 moved on the server · 1 missing");
+  assert.equal(pickKeys(plan.items, "get").length, 2, "the quick selection ticks it");
+  assert.equal(LOCAL_PICKS.find((p) => p.id === "get").label, "Outdated, moved or missing");
+});
 console.log(passed + " tests passed");

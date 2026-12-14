@@ -678,12 +678,16 @@ pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<FileRecord
 /// File ids one [`current_versions`] call takes at most.
 pub const MAX_CURRENT: usize = 5000;
 
-/// The current version of a file and its content's SHA-256 (#593).
+/// The current version of a file and its content's SHA-256 (#593), and its
+/// place: folder and name – a copy on a computer at another place was moved
+/// or renamed on the server since it was fetched.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, sqlx::FromRow)]
 pub struct CurrentVersion {
     pub id: Uuid,
     pub version: i32,
     pub sha256: String,
+    pub folder: String,
+    pub filename: String,
 }
 
 /// The current version and SHA-256 of each file of `ids` the actor may read,
@@ -711,7 +715,7 @@ pub async fn current_versions(
         return Ok(Vec::new());
     }
     Ok(sqlx::query_as::<_, CurrentVersion>(&format!(
-        "SELECT f.id, f.current_version AS version, f.sha256
+        "SELECT f.id, f.current_version AS version, f.sha256, f.folder, f.filename
          FROM files f
          JOIN revisions r ON r.id = f.revision_id
          JOIN items i ON i.id = r.item_id

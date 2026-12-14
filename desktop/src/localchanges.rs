@@ -100,8 +100,11 @@ fn memory_owner(api: &Api, root: &Path) -> String {
 }
 
 /// The file states the list shows (everything but `up_to_date`, `clash` and
-/// `inaccessible`).
-pub const SHOWN: [&str; 5] = ["modified", "outdated", "conflict", "new", "missing"];
+/// `inaccessible`). `moved`: the copy here is at another place – the file was
+/// moved or renamed on the server since (#593).
+pub const SHOWN: [&str; 6] = [
+    "modified", "outdated", "conflict", "new", "moved", "missing",
+];
 
 /// A revision: `(project, item, revision)`, compared ignoring case.
 pub type RevKey = (String, String, String);
@@ -136,6 +139,8 @@ pub struct ServerFile {
     pub server_version: Option<i64>,
     pub base_version: Option<i64>,
     pub read_only: bool,
+    /// State `moved`: where the copy is.
+    pub moved_from: Option<String>,
 }
 
 /// One revision as the server pass saw it.
@@ -163,6 +168,7 @@ impl From<&workspace::Status> for ServerRevision {
                     server_version: f.server_version,
                     base_version: f.base_version,
                     read_only: f.read_only,
+                    moved_from: f.moved_from.clone(),
                 })
                 .collect(),
         }
@@ -176,7 +182,7 @@ pub struct ChangedFile {
     pub name: String,
     /// Relative path in the working folder.
     pub path: String,
-    /// `modified`, `outdated`, `conflict`, `new` or `missing`.
+    /// `modified`, `outdated`, `conflict`, `new`, `moved` or `missing`.
     pub state: String,
     pub server_version: Option<i64>,
     /// The server version the local copy came from, if known.
@@ -185,6 +191,10 @@ pub struct ChangedFile {
     /// Changed here although the revision is not checked out by me (a file
     /// whose read-only flag was cleared): *Check out (keep my file)*.
     pub without_checkout: bool,
+    /// State `moved`: where the copy is (relative); `path` is where the
+    /// server has the file now, and a Get moves the copy there (#593).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved_from: Option<String>,
 }
 
 /// A revision with at least one file of the list (or an error).
@@ -471,11 +481,18 @@ pub fn remember(
 
 /// An earlier comparison as far as the disk still agrees with it: a file it
 /// found *new* (not tracked, so not in the fingerprint) that is gone now, or
-/// *missing* that is there now, is left out.
+/// *missing* that is there now, is left out – and so is a *moved* one whose
+/// copy is gone from its old place or which is at its new place now.
 fn still_on_disk(root: &Path, mut r: Remembered) -> Remembered {
     r.revision.files.retain(|f| match f.state.as_str() {
         "new" => layout::join_rel(root, &f.path).is_file(),
         "missing" => !layout::join_rel(root, &f.path).is_file(),
+        "moved" => {
+            !layout::join_rel(root, &f.path).exists()
+                && f.moved_from
+                    .as_deref()
+                    .is_some_and(|at| layout::join_rel(root, at).is_file())
+        }
         _ => true,
     });
     r
@@ -489,11 +506,23 @@ fn now_ms() -> u64 {
 }
 
 /// The server's current version of a tracked file and its content's SHA-256
-/// (`POST /files/current`, #593).
+/// (`POST /files/current`, #593), and its folder and name on the server
+/// (none from a server that does not send them).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Current {
     pub version: i64,
     pub sha256: String,
+    pub folder: Option<String>,
+    pub filename: Option<String>,
+}
+
+impl Current {
+    /// Where the file belongs in the working folder (relative), when the
+    /// server named its folder and name.
+    pub fn place(&self, project: Option<&str>) -> Option<String> {
+        let (folder, filename) = (self.folder.as_deref()?, self.filename.as_deref()?);
+        (!filename.is_empty()).then(|| layout::local_rel(project, folder, filename))
+    }
 }
 
 /// What the server said, for [`classify`].
@@ -528,12 +557,28 @@ pub fn by_version(e: &Entry, d: &Disk, current: &Current) -> Option<&'static str
     }
 }
 
+/// Where the server has a tracked file now, when that is another place than
+/// its copy's (`e.path`): moved or renamed on the server since (#593).
+fn moved_to(e: &Entry, current: &Current) -> Option<String> {
+    current
+        .place(e.project.as_deref())
+        .filter(|place| layout::key_of(place) != layout::key_of(&e.path))
+}
+
 /// Adds what [`by_version`] finds for the tracked files `list` of a
 /// revision to its `rows`: a file not listed yet gets a row, a row that
 /// says *modified* or *outdated* takes the state and the server version.
 /// Rows of other states (a conflict, a new or missing file) stay as they
 /// are.
+///
+/// A copy whose file the server has at another place now ([`moved_to`])
+/// is listed as *moved* at that place (`moved_from` = the copy) – or as
+/// *missing* there when the copy is gone too – instead of what the local
+/// pass said about the old place. When a copy is at the new place already,
+/// the old entry is a left-over and not listed at all, not even as outdated
+/// or missing: a Get never updates it.
 fn apply_current(
+    root: &Path,
     rows: &mut Vec<ChangedFile>,
     list: &[&Entry],
     disk: &HashMap<String, Disk>,
@@ -544,6 +589,39 @@ fn apply_current(
         let (Some(d), Some(cur)) = (disk.get(&path), current.get(&e.file_id.to_lowercase())) else {
             continue;
         };
+        if let Some(place) = moved_to(e, cur) {
+            let here = layout::key_of(&place);
+            // the file belongs at `place` now: what the local pass said about
+            // the old place (missing, modified) is no longer the file's row
+            rows.retain(|f| layout::key_of(&f.path) != path);
+            let taken = list.iter().any(|o| layout::key_of(&o.path) == here)
+                || layout::join_rel(root, &place).exists();
+            if taken {
+                // a left-over beside the copy at the new place
+                continue;
+            }
+            // the copy is at the old place: moved; not here at all: missing
+            // at its new place (a Get puts it there)
+            let state = if d.exists { "moved" } else { "missing" };
+            match rows.iter_mut().find(|f| layout::key_of(&f.path) == here) {
+                Some(row) if row.state == "missing" && d.exists => {
+                    row.state = "moved".into();
+                    row.moved_from = Some(e.path.clone());
+                }
+                Some(_) => {}
+                None => rows.push(ChangedFile {
+                    name: cur.filename.clone().unwrap_or_else(|| e.filename.clone()),
+                    path: place,
+                    state: state.into(),
+                    server_version: Some(cur.version),
+                    base_version: Some(e.version),
+                    writable: false,
+                    without_checkout: false,
+                    moved_from: d.exists.then(|| e.path.clone()),
+                }),
+            }
+            continue;
+        }
         let Some(state) = by_version(e, d, cur) else {
             continue;
         };
@@ -563,6 +641,7 @@ fn apply_current(
                 base_version: Some(e.version),
                 writable: d.writable,
                 without_checkout,
+                moved_from: None,
             }),
         }
     }
@@ -642,8 +721,9 @@ pub fn classify(
                     state: f.state.clone(),
                     server_version: f.server_version,
                     base_version: f.base_version,
-                    writable: f.state != "missing" && !f.read_only,
+                    writable: !matches!(f.state.as_str(), "missing" | "moved") && !f.read_only,
                     without_checkout: changed && !s.locked_by_me && !s.inaccessible,
+                    moved_from: f.moved_from.clone(),
                 });
             }
         } else {
@@ -669,14 +749,15 @@ pub fn classify(
                     base_version: Some(e.version),
                     writable: d.writable,
                     without_checkout: state == "modified" && !e.checked_out,
+                    moved_from: None,
                 });
             }
         }
         // #593: a revision this scan did not compare learns from the current
-        // versions whether a file of it is outdated now (an inaccessible one
-        // has nothing to get)
+        // versions whether a file of it is outdated – or moved – now (an
+        // inaccessible one has nothing to get)
         if let (None, Some(current), false) = (now, &view.current, rev.inaccessible) {
-            apply_current(&mut rev.files, &list, disk, current);
+            apply_current(root, &mut rev.files, &list, disk, current);
             rev.versions_checked = true;
         }
         if rev.files.is_empty() && rev.error.is_none() {
@@ -876,6 +957,8 @@ async fn current_versions(api: &Api, entries: &[Entry]) -> Option<HashMap<String
                 Current {
                     version,
                     sha256: sha256.to_lowercase(),
+                    folder: f["folder"].as_str().map(str::to_string),
+                    filename: f["filename"].as_str().map(str::to_string),
                 },
             );
         }
@@ -919,6 +1002,7 @@ mod tests {
             server_version,
             base_version: Some(e.version),
             read_only: false,
+            moved_from: None,
         }
     }
 
@@ -1211,6 +1295,8 @@ mod tests {
         Current {
             version,
             sha256: sha.into(),
+            folder: None,
+            filename: None,
         }
     }
 
@@ -1470,7 +1556,7 @@ mod tests {
     async fn this_server_answers_the_versions_of_the_files() {
         let (api, server) = answer_once(
             "200 OK",
-            r#"{"files":[{"id":"0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B","version":3,"sha256":"BBBB"},{"id":"x","version":"2"}]}"#,
+            r#"{"files":[{"id":"0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B","version":3,"sha256":"BBBB","folder":"Electronics","filename":"box.ipt"},{"id":"x","version":"2"}]}"#,
         )
         .await;
         let current = current_versions(&api, &tracked()).await.expect("answer");
@@ -1491,9 +1577,216 @@ mod tests {
             current.get(&FILE_A.to_lowercase()),
             Some(&Current {
                 version: 3,
-                sha256: "bbbb".into()
+                sha256: "bbbb".into(),
+                folder: Some("Electronics".into()),
+                filename: Some("box.ipt".into()),
             })
         );
+    }
+
+    /// #593 (`GCU_Plate.ipt`): a file moved or renamed on the server after
+    /// this computer fetched it. Its copy is at the old place: it is listed
+    /// as *moved* at the new place – never *Not in working folder* – and a
+    /// left-over copy beside the one at the new place is not listed at all
+    /// (also not as outdated: a Get never updates it).
+    #[test]
+    fn a_file_moved_on_the_server_is_listed_as_moved() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut plate = entry("PRT-1", "A", "GCU_Plate.ipt", false);
+        plate.path = "ROVER/Old/GCU_Plate.ipt".into();
+        let mut cover = entry("PRT-2", "A", "Cover.ipt", false);
+        cover.path = "ROVER/Old/Cover.ipt".into();
+        // PRT-3: moved, then fetched again – the old copy stayed behind
+        let mut old = entry("PRT-3", "A", "Arm.ipt", false);
+        old.path = "ROVER/Old/Arm.ipt".into();
+        let mut new = old.clone();
+        new.path = "ROVER/Arms/Arm.ipt".into();
+        new.version = 3;
+        std::fs::create_dir_all(root.join("ROVER/Arms")).unwrap();
+        std::fs::write(root.join("ROVER/Arms/Arm.ipt"), b"v3").unwrap();
+        // PRT-4: moved on the server, and the copy here was deleted too
+        let mut gone = entry("PRT-4", "A", "Gone.ipt", false);
+        gone.path = "ROVER/Old/Gone.ipt".into();
+        let entries = [
+            plate.clone(),
+            cover.clone(),
+            old.clone(),
+            new.clone(),
+            gone.clone(),
+        ];
+        let mut disk: HashMap<String, Disk> = entries
+            .iter()
+            .map(|e| (layout::key_of(&e.path), disk(true, false, false)))
+            .collect();
+        // the left-over of PRT-3 was deleted: no "Not in working folder"
+        // for the old place either
+        let deleted = Disk {
+            exists: false,
+            modified: Some(false),
+            writable: false,
+        };
+        disk.insert(layout::key_of(&old.path), deleted.clone());
+        disk.insert(layout::key_of(&gone.path), deleted);
+        let at = |c: Current, folder: &str, name: &str| Current {
+            folder: Some(folder.into()),
+            filename: Some(name.into()),
+            ..c
+        };
+        let view = ServerView {
+            current: Some(
+                [
+                    // moved, same content
+                    (
+                        plate.file_id.to_lowercase(),
+                        at(current(2, &plate.sha256), "Electronics", "GCU_Plate.ipt"),
+                    ),
+                    // renamed and changed
+                    (
+                        cover.file_id.to_lowercase(),
+                        at(current(4, &"c".repeat(64)), "Old", "Cover plate.ipt"),
+                    ),
+                    // a newer version than the left-over copy has
+                    (
+                        old.file_id.to_lowercase(),
+                        at(current(3, &"d".repeat(64)), "Arms", "Arm.ipt"),
+                    ),
+                    (
+                        gone.file_id.to_lowercase(),
+                        at(current(2, &gone.sha256), "Electronics", "Gone.ipt"),
+                    ),
+                ]
+                .into(),
+            ),
+            ..ServerView::default()
+        };
+        let (out, _) = classify(root, &entries, &disk, &view, 100);
+        let rows: Vec<(&str, &str, &str, Option<&str>, Option<i64>)> = out
+            .iter()
+            .flat_map(|r| {
+                r.files.iter().map(move |f| {
+                    (
+                        r.item.as_str(),
+                        f.state.as_str(),
+                        f.path.as_str(),
+                        f.moved_from.as_deref(),
+                        f.server_version,
+                    )
+                })
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "PRT-1",
+                    "moved",
+                    "ROVER/Electronics/GCU_Plate.ipt",
+                    Some("ROVER/Old/GCU_Plate.ipt"),
+                    Some(2)
+                ),
+                (
+                    "PRT-2",
+                    "moved",
+                    "ROVER/Old/Cover plate.ipt",
+                    Some("ROVER/Old/Cover.ipt"),
+                    Some(4)
+                ),
+                // missing where it belongs now, not at its old place
+                (
+                    "PRT-4",
+                    "missing",
+                    "ROVER/Electronics/Gone.ipt",
+                    None,
+                    Some(2)
+                ),
+            ]
+        );
+        assert_eq!(out[1].files[0].name, "Cover plate.ipt");
+
+        // a server that does not send the place: as before (#594) – the
+        // local pass's missing copies, nothing moved
+        let plain = ServerView {
+            current: Some([(plate.file_id.to_lowercase(), current(2, &plate.sha256))].into()),
+            ..ServerView::default()
+        };
+        let before: Vec<(String, String, String)> = classify(root, &entries, &disk, &plain, 100)
+            .0
+            .iter()
+            .flat_map(|r| {
+                r.files
+                    .iter()
+                    .map(|f| (r.item.clone(), f.state.clone(), f.path.clone()))
+            })
+            .collect();
+        assert_eq!(
+            before,
+            [
+                (
+                    "PRT-3".to_string(),
+                    "missing".to_string(),
+                    "ROVER/Old/Arm.ipt".to_string()
+                ),
+                (
+                    "PRT-4".to_string(),
+                    "missing".to_string(),
+                    "ROVER/Old/Gone.ipt".to_string()
+                ),
+            ]
+        );
+    }
+
+    /// The server pass's *moved* (Workspace status) reaches the list with the
+    /// copy's place, and a remembered one holds only while the copy is still
+    /// at its old place and nothing is at the new one.
+    #[test]
+    fn a_moved_file_of_the_server_pass_keeps_its_old_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("ROVER/Old")).unwrap();
+        std::fs::write(root.join("ROVER/Old/GCU_Plate.ipt"), b"x").unwrap();
+        let mut e = entry("PRT-1", "A", "GCU_Plate.ipt", false);
+        e.path = "ROVER/Old/GCU_Plate.ipt".into();
+        let moved = ServerFile {
+            path: "ROVER/Electronics/GCU_Plate.ipt".into(),
+            moved_from: Some(e.path.clone()),
+            ..server_file(&e, "moved", Some(2))
+        };
+        let revision = ServerRevision {
+            files: vec![moved],
+            ..outdated(&e)
+        };
+        let out = run(
+            std::slice::from_ref(&e),
+            &[(&e, disk(true, false, false))],
+            &[(&e, revision.clone())],
+        );
+        let f = &out[0].files[0];
+        assert_eq!(f.state, "moved");
+        assert_eq!(f.moved_from.as_deref(), Some("ROVER/Old/GCU_Plate.ipt"));
+        assert!(!f.writable && !f.without_checkout);
+
+        let remembered = |revision: ServerRevision| Remembered {
+            revision,
+            at_ms: 1,
+            fingerprint: String::new(),
+        };
+        let kept = still_on_disk(root, remembered(revision.clone()));
+        assert_eq!(kept.revision.files.len(), 1);
+        // Get moved it: the new place has it now
+        std::fs::create_dir_all(root.join("ROVER/Electronics")).unwrap();
+        std::fs::write(root.join("ROVER/Electronics/GCU_Plate.ipt"), b"x").unwrap();
+        assert!(still_on_disk(root, remembered(revision.clone()))
+            .revision
+            .files
+            .is_empty());
+        // or the old copy was deleted here
+        std::fs::remove_file(root.join("ROVER/Electronics/GCU_Plate.ipt")).unwrap();
+        std::fs::remove_file(root.join("ROVER/Old/GCU_Plate.ipt")).unwrap();
+        assert!(still_on_disk(root, remembered(revision))
+            .revision
+            .files
+            .is_empty());
     }
 
     #[test]
@@ -1560,6 +1853,7 @@ mod tests {
             server_version: None,
             base_version: None,
             read_only: false,
+            moved_from: None,
         };
         let r = Remembered {
             revision: ServerRevision {

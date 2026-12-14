@@ -363,6 +363,9 @@ pub struct Downloaded {
     /// The folder of the (root) revision.
     pub dir: PathBuf,
     pub downloaded: Vec<String>,
+    /// Copies moved to their new place ("old → new"): the file was moved or
+    /// renamed on the server since this computer fetched it (#593).
+    pub moved: Vec<String>,
     pub up_to_date: usize,
     /// Local files that differ from the server and were kept untouched.
     pub kept: Vec<String>,
@@ -428,6 +431,43 @@ pub async fn fetch(
     cancel: &AtomicBool,
     progress: &mut (dyn FnMut(&Progress) + Send),
 ) -> Result<Downloaded, ApiError> {
+    let mut report = Downloaded::default();
+    // #593: a copy left at its old place by a move or rename on the server
+    // (someone else's, or the web UI's) moves to the new place first – with
+    // any change made to it – instead of staying behind while a second copy
+    // is downloaded. One the system or a CAD program holds is not fetched
+    // again here either: it stays one copy.
+    let mut held = HashSet::new();
+    let moves = crate::follow::copies_elsewhere(root, &State::load(root), files);
+    if !moves.is_empty() {
+        for (m, o) in moves.iter().zip(crate::follow::follow(root, &moves)) {
+            match o.result {
+                crate::follow::Fate::Moved => report.moved.push(format!("{} → {}", o.from, o.to)),
+                crate::follow::Fate::NotHere => {}
+                _ => {
+                    held.insert(m.file_id.to_lowercase());
+                    report.failed.push(format!(
+                        "{}: moved on the server to {}, your copy stays at {} – {}",
+                        o.filename,
+                        o.to,
+                        o.from,
+                        o.message.as_deref().unwrap_or("it could not be moved")
+                    ));
+                }
+            }
+        }
+    }
+    let kept_back: Vec<ServerFile>;
+    let files = if held.is_empty() {
+        files
+    } else {
+        kept_back = files
+            .iter()
+            .filter(|f| !held.contains(&f.file_id.to_lowercase()))
+            .cloned()
+            .collect();
+        &kept_back[..]
+    };
     let mut state = State::load(root);
     let before = state.clone();
     let mut local = HashMap::new();
@@ -442,7 +482,6 @@ pub async fn fetch(
     }
     let gone = gone_from_place(api, &state, &layout::foreign_copies(files, &state, &local)).await;
     let steps = layout::plan_get(files, &state, &local, &gone);
-    let mut report = Downloaded::default();
     let mut p = Progress {
         total: steps
             .iter()
@@ -879,8 +918,9 @@ pub struct LocalFile {
     /// Relative path in the workspace (`ROVER/chassis/bracket.prt`).
     pub path: String,
     /// `up_to_date`, `modified`, `outdated`, `conflict`, `new`, `missing`
-    /// (from the server's file status) or `clash` (another item's file is
-    /// at this place).
+    /// (from the server's file status), `clash` (another item's file is
+    /// at this place) or `moved` (the copy here is at another place – the
+    /// file was moved or renamed on the server since: `moved_from`, #593).
     pub state: String,
     pub size: u64,
     pub server_version: Option<i64>,
@@ -891,6 +931,10 @@ pub struct LocalFile {
     pub clash_with: Option<String>,
     /// A CAD program has the file open now (its lock file, `cadlock`).
     pub open_in: Option<crate::cadlock::OpenIn>,
+    /// State `moved`: where the copy is (relative) – a Get moves it to
+    /// `path` ([`crate::follow::copy_elsewhere`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved_from: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -921,6 +965,8 @@ struct Found {
     rel: String,
     entry: Option<Entry>,
     clash_with: Option<String>,
+    /// No copy at `rel`, but one at this other place (moved on the server).
+    moved_from: Option<String>,
 }
 
 /// Local files in the folders of a revision that belong to it but are not on
@@ -1013,6 +1059,7 @@ pub fn inaccessible_status(root: &Path, project: Option<&str>, item: &str, code:
                 read_only: is_read_only(&path),
                 clash_with: None,
                 open_in: None,
+                moved_from: None,
             }
         })
         .collect();
@@ -1080,12 +1127,20 @@ pub async fn status_with(
             .as_ref()
             .filter(|e| !e.item.eq_ignore_ascii_case(item))
             .map(|e| format!("{}/{} {}", e.item, e.revision, e.filename));
+        let path = newest_local(&dir, &safe_name(&f.filename)).await?;
+        // #593: no copy where the server has the file, but one at its old
+        // place – it was moved or renamed on the server since it was fetched
+        let moved_from = path
+            .is_none()
+            .then(|| crate::follow::copy_elsewhere(root, &state, &f.file_id, &rel))
+            .flatten();
         found.push(Found {
             name: f.filename.clone(),
-            path: newest_local(&dir, &safe_name(&f.filename)).await?,
+            path,
             rel,
             entry: entry.filter(|e| e.item.eq_ignore_ascii_case(item)),
             clash_with,
+            moved_from,
         });
     }
     for (name, path, _) in new_local_files(root, project, item, code, &rev.files, &state).await? {
@@ -1096,6 +1151,7 @@ pub async fn status_with(
             rel,
             entry: None,
             clash_with: None,
+            moved_from: None,
         });
     }
     // The local content of every file, reported to the server.
@@ -1145,6 +1201,8 @@ pub async fn status_with(
             .unwrap_or(if f.path.is_some() { "new" } else { "missing" });
         let state_name = if f.clash_with.is_some() {
             "clash"
+        } else if f.path.is_none() && f.moved_from.is_some() {
+            "moved"
         } else if f.path.is_none() {
             "missing"
         } else {
@@ -1180,13 +1238,20 @@ pub async fn status_with(
             read_only: f.path.as_deref().is_some_and(is_read_only),
             size: local.get(&f.name.to_lowercase()).map(|l| l.1).unwrap_or(0),
             server_version: s.and_then(|s| s["version"].as_i64()),
-            base_version: f.entry.as_ref().map(|e| e.version),
+            base_version: f.entry.as_ref().map(|e| e.version).or_else(|| {
+                // a moved copy: the version it was fetched as
+                f.moved_from
+                    .as_deref()
+                    .and_then(|at| state.get(at))
+                    .map(|e| e.version)
+            }),
             name: f.name,
             local_name,
             path: f.rel,
             open_in: f.path.as_deref().and_then(crate::cadlock::open_in),
             state: state_name.to_string(),
             clash_with: f.clash_with,
+            moved_from: f.moved_from,
         });
     }
     if state_changed || renamed {

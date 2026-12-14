@@ -35,6 +35,10 @@ pub struct Moved {
     pub from: String,
     /// The folder it got (`to` of the answer).
     pub to: String,
+    /// Where the copy is in the working folder (relative), when the caller
+    /// knows it ([`copies_elsewhere`]); else its entry is found by the file id.
+    #[serde(default)]
+    pub at: Option<String>,
 }
 
 /// What happened to the local copy of one file.
@@ -81,16 +85,82 @@ pub struct Step {
 /// file really is) and where it belongs now. Pure.
 pub fn plan(state: &State, m: &Moved) -> Step {
     let to = layout::local_rel(m.project_code.as_deref(), &m.to, &m.filename);
-    let entry = state
-        .files
-        .values()
-        .find(|e| e.file_id == m.file_id)
-        .cloned();
+    let entry = match &m.at {
+        Some(at) => state.get(at).filter(|e| e.file_id == m.file_id).cloned(),
+        None => state
+            .files
+            .values()
+            .find(|e| e.file_id == m.file_id)
+            .cloned(),
+    };
     let from = entry.as_ref().map_or_else(
         || layout::local_rel(m.project_code.as_deref(), &m.from, &m.filename),
         |e| e.path.clone(),
     );
     Step { entry, from, to }
+}
+
+/// The place (relative) of a copy of the file `file_id` in the working folder
+/// `root` that is not at `rel`, where the server has the file now: the file
+/// was moved or renamed on the server – by someone else, in the web UI or on
+/// another computer – after this copy was fetched (#593). Only a copy that
+/// exists counts, and only when nothing is at `rel`.
+pub fn copy_elsewhere(root: &Path, state: &State, file_id: &str, rel: &str) -> Option<String> {
+    if file_id.is_empty() {
+        return None;
+    }
+    let of_file: Vec<&layout::Entry> = state
+        .files
+        .values()
+        .filter(|e| e.file_id.eq_ignore_ascii_case(file_id))
+        .collect();
+    elsewhere(root, &of_file, rel)
+}
+
+/// Of the entries `of_file` (one file's), the copy that exists at another
+/// place than `rel` – none when something is at `rel`.
+fn elsewhere(root: &Path, of_file: &[&layout::Entry], rel: &str) -> Option<String> {
+    if of_file.is_empty() || layout::join_rel(root, rel).exists() {
+        return None;
+    }
+    let here = layout::key_of(rel);
+    let mut found: Vec<&&layout::Entry> = of_file
+        .iter()
+        .filter(|e| layout::key_of(&e.path) != here && layout::join_rel(root, &e.path).is_file())
+        .collect();
+    // two old copies (moved twice): the newest base version, then the path –
+    // the same answer every time
+    found.sort_by(|a, b| b.version.cmp(&a.version).then_with(|| a.path.cmp(&b.path)));
+    found.first().map(|e| e.path.clone())
+}
+
+/// The files of `files` (a Get) whose copy here is at another place than the
+/// server's ([`copy_elsewhere`]): they follow before the Get, so the copy –
+/// with any change made to it – moves to its new place instead of staying
+/// behind while a second copy is downloaded. The entries are indexed once
+/// (a Get of a whole group meets a working folder of thousands of files).
+pub fn copies_elsewhere(root: &Path, state: &State, files: &[layout::ServerFile]) -> Vec<Moved> {
+    let mut by_id: std::collections::HashMap<String, Vec<&layout::Entry>> =
+        std::collections::HashMap::new();
+    for e in state.files.values().filter(|e| !e.file_id.is_empty()) {
+        by_id.entry(e.file_id.to_lowercase()).or_default().push(e);
+    }
+    files
+        .iter()
+        .filter_map(|f| {
+            let of_file = by_id.get(&f.file_id.to_lowercase())?;
+            let at = elsewhere(root, of_file, &f.rel())?;
+            let entry = state.get(&at)?;
+            Some(Moved {
+                file_id: entry.file_id.clone(),
+                project_code: f.project.clone(),
+                filename: f.filename.clone(),
+                from: String::new(),
+                to: f.folder.clone(),
+                at: Some(at),
+            })
+        })
+        .collect()
 }
 
 /// Moves the local copies of `moved` in the working folder `root`.
@@ -229,7 +299,109 @@ mod tests {
             filename: name.into(),
             from: from.into(),
             to: to.into(),
+            at: None,
         }
+    }
+
+    fn server_file(file_id: &str, folder: &str, name: &str) -> layout::ServerFile {
+        layout::ServerFile {
+            project: Some("ROVER".into()),
+            item: "PRT-000001".into(),
+            revision: "A".into(),
+            file_id: file_id.into(),
+            filename: name.into(),
+            folder: folder.into(),
+            version: 2,
+            sha256: "1".repeat(64),
+            size: 4,
+            locked_by_me: false,
+        }
+    }
+
+    /// #593: someone else moved (or renamed) the file on the server; the copy
+    /// here is still at its old place – found by its file id, and the next
+    /// Get moves it, changes and all, instead of fetching a second copy.
+    #[test]
+    fn a_copy_left_behind_by_a_move_elsewhere_follows() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("ROVER/Old")).unwrap();
+        std::fs::write(root.join("ROVER/Old/GCU_Plate.ipt"), b"my changes").unwrap();
+        std::fs::write(root.join("ROVER/Old/Cover.ipt"), b"cover").unwrap();
+        let mut state = State::default();
+        state.insert(entry("ROVER/Old/GCU_Plate.ipt", "f1"));
+        state.insert(entry("ROVER/Old/Cover.ipt", "f2"));
+        state.save(root).unwrap();
+
+        let files = [
+            server_file("f1", "Electronics", "GCU_Plate.ipt"),
+            // renamed on the server
+            server_file("f2", "Old", "Cover plate.ipt"),
+            // at its place, and a file this computer never had
+            server_file("f3", "Old", "New.ipt"),
+        ];
+        assert_eq!(
+            copy_elsewhere(root, &state, "F1", "ROVER/Electronics/GCU_Plate.ipt").as_deref(),
+            Some("ROVER/Old/GCU_Plate.ipt"),
+            "file ids ignore case"
+        );
+        let moves = copies_elsewhere(root, &state, &files);
+        assert_eq!(moves.len(), 2, "{moves:?}");
+        assert_eq!(moves[0].at.as_deref(), Some("ROVER/Old/GCU_Plate.ipt"));
+
+        let out = follow(root, &moves);
+        assert!(out.iter().all(|o| o.result == Fate::Moved), "{out:?}");
+        assert_eq!(
+            std::fs::read(root.join("ROVER/Electronics/GCU_Plate.ipt")).unwrap(),
+            b"my changes",
+            "the content is never touched"
+        );
+        assert!(root.join("ROVER/Old/Cover plate.ipt").is_file());
+        assert!(!root.join("ROVER/Old/Cover.ipt").exists());
+        let state = State::load(root);
+        assert_eq!(
+            state
+                .get("ROVER/Electronics/GCU_Plate.ipt")
+                .unwrap()
+                .file_id,
+            "f1"
+        );
+        assert!(state.get("ROVER/Old/GCU_Plate.ipt").is_none());
+        assert!(state.get("ROVER/Old/Cover plate.ipt").is_some());
+        // nothing left to follow
+        assert!(copies_elsewhere(root, &state, &files).is_empty());
+    }
+
+    #[test]
+    fn a_copy_elsewhere_needs_the_copy_and_a_free_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("ROVER/Old")).unwrap();
+        std::fs::create_dir_all(root.join("ROVER/New")).unwrap();
+        std::fs::write(root.join("ROVER/Old/Plate.ipt"), b"old").unwrap();
+        let mut state = State::default();
+        state.insert(entry("ROVER/Old/Plate.ipt", "f1"));
+        state.insert(entry("ROVER/Old/Gone.ipt", "f2"));
+        // only the case differs: the same place on Windows and macOS
+        assert_eq!(
+            copy_elsewhere(root, &state, "f1", "rover/old/plate.ipt"),
+            None
+        );
+        // the old copy was deleted here: nothing to follow
+        assert_eq!(
+            copy_elsewhere(root, &state, "f2", "ROVER/New/Gone.ipt"),
+            None
+        );
+        assert_eq!(
+            copy_elsewhere(root, &state, "", "ROVER/New/Plate.ipt"),
+            None
+        );
+        // something is at the new place already: never overwritten
+        std::fs::write(root.join("ROVER/New/Plate.ipt"), b"new").unwrap();
+        assert_eq!(
+            copy_elsewhere(root, &state, "f1", "ROVER/New/Plate.ipt"),
+            None
+        );
     }
 
     #[test]

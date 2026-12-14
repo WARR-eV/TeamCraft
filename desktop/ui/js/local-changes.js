@@ -14,7 +14,9 @@
 //   read-only flag cleared): `workspace_checkout` keeps locally modified
 //   files and makes the revision mine;
 // * Get latest – outdated or missing files: `workspace_download` replaces
-//   unchanged copies and never overwrites a local change;
+//   unchanged copies and never overwrites a local change; a file moved or
+//   renamed on the server since it was fetched (*moved*, #593: the copy is
+//   at `moved_from`) – the Get moves the copy to its new place first;
 // * Check in – modified and new files of my own check-outs: the Check in all
 //   flow (`sendLocalChanges` in shell.js) for the selection – always every
 //   changed file of a revision, since the check-in releases its check-out;
@@ -27,11 +29,12 @@
 // * Open folder – every row.
 
 /** The states the list shows, in the order of their urgency. */
-export var LOCAL_STATES = ["conflict", "modified", "new", "outdated", "missing"];
+export var LOCAL_STATES = ["conflict", "modified", "new", "outdated", "moved", "missing"];
 
 /** Labels of the states in the list. */
 export var LOCAL_LABEL = {
-  conflict: "Conflict", modified: "Modified", "new": "New", outdated: "Outdated", missing: "Not in working folder"
+  conflict: "Conflict", modified: "Modified", "new": "New", outdated: "Outdated", moved: "Moved on the server",
+  missing: "Not in working folder"
 };
 
 /**
@@ -50,6 +53,10 @@ export function localStateMark(file) {
   var title = label;
   if (file.state === "modified") {
     title = file.without_checkout ? "Modified on this computer" : "Modified on this computer – check it in to store it on the server";
+  }
+  if (file.state === "moved") {
+    title = "Moved or renamed on the server since you got it – your copy is still at " + (file.moved_from || "its old place") +
+      ". Get latest moves it here; your changes stay.";
   }
   return {
     kind: file.state === "modified" ? "wrench" : "badge", label: label, title: title,
@@ -75,14 +82,19 @@ export function localRowActions(rev, file) {
   if (file.state === "conflict") out.push("merge");
   if (changed && !rev.checked_out) out.push("checkout");
   if (changed && rev.checked_out) out.push("checkin");
-  if (file.state === "outdated" || file.state === "missing") out.push("get");
+  if (file.state === "outdated" || file.state === "missing" || file.state === "moved") out.push("get");
   if (file.state === "modified") out.push("discard");
   out.push("folder");
   return out;
 }
 
-/** A short line of the file's versions: "v4 on the server, yours v2". */
+/** A short line of the file's versions: "v4 on the server, yours v2"; a
+ *  moved file (#593) first names where its copy is. */
 export function localVersionText(file) {
+  if (file.state === "moved" && file.moved_from) {
+    var versions = localVersionText({ server_version: file.server_version, base_version: file.base_version });
+    return "your copy at " + file.moved_from + (versions ? " · " + versions : "");
+  }
   if (file.server_version && file.base_version && file.server_version !== file.base_version) {
     return "v" + file.server_version + " on the server, yours v" + file.base_version;
   }
@@ -332,7 +344,7 @@ export function filterLocalPlan(plan, query) {
 export var LOCAL_PICKS = [
   { id: "loose", label: "Changed without a check-out" },
   { id: "checkin", label: "Ready to check in" },
-  { id: "get", label: "Outdated or missing" },
+  { id: "get", label: "Outdated, moved or missing" },
   { id: "conflict", label: "Conflicts" },
   { id: "all", label: "All shown" },
   { id: "none", label: "None" }

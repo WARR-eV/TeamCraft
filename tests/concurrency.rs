@@ -575,6 +575,17 @@ async fn current_versions_of_many_files_at_once() {
             .to_string()
     };
     let (step, dxf) = (id_of(&r.json(), "hub.step"), id_of(&r.json(), "hub.dxf"));
+    // the drawing moves to another folder: the answer names its new place,
+    // so a copy at the old place is known as moved (#593)
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/files/move",
+            &max,
+            Some(json!({ "files": [{ "file": dxf, "folder": "Drawings" }], "dry_run": false })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
 
     // a file of a restricted group max is no member of
     let r = app
@@ -641,9 +652,13 @@ async fn current_versions_of_many_files_at_once() {
     assert_eq!(files[0]["id"], dxf.as_str());
     assert_eq!(files[0]["version"], 1);
     assert_eq!(files[0]["sha256"], sha(b"DXF v1"));
+    assert_eq!(files[0]["folder"], "Drawings");
+    assert_eq!(files[0]["filename"], "hub.dxf");
     assert_eq!(files[1]["id"], step.as_str());
     assert_eq!(files[1]["version"], 2);
     assert_eq!(files[1]["sha256"], sha(b"STEP v2"));
+    assert_eq!(files[1]["folder"], "");
+    assert_eq!(files[1]["filename"], "hub.step");
     assert!(!r.text().contains(&hidden), "{}", r.text());
     // a member sees its own file too
     let r = app
