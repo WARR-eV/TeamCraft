@@ -1372,6 +1372,130 @@ mod tests {
         assert!(!is_file_id("0190a1b2c-3d4-7e5f-8a9b-0c1d2e3f4a5b"));
     }
 
+    /// A fake server for one request: answers `status` with `body` and hands
+    /// back the request it read (head and body).
+    async fn answer_once(
+        status: &'static str,
+        body: &'static str,
+    ) -> (Api, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 8192];
+            loop {
+                let n = sock.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&raw);
+                if let Some((head, rest)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if rest.len() >= length {
+                        break;
+                    }
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            sock.write_all(response.as_bytes()).await.unwrap();
+            String::from_utf8_lossy(&raw).to_string()
+        });
+        let api = Api {
+            client: reqwest::Client::new(),
+            base: format!("http://{addr}"),
+            token: Some("fake-test-token".into()),
+        };
+        (api, server)
+    }
+
+    const FILE_A: &str = "0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B";
+    const FILE_B: &str = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c";
+
+    fn tracked() -> Vec<Entry> {
+        let mut a = entry("PRT-1", "A", "box.ipt", false);
+        a.file_id = FILE_A.into();
+        let mut b = entry("PRT-2", "A", "lid.ipt", false);
+        b.file_id = FILE_B.into();
+        // a copy of the same file elsewhere and a file without a server id
+        let mut again = a.clone();
+        again.path = "elsewhere/box.ipt".into();
+        let local = entry("PRT-3", "A", "notes.txt", false);
+        vec![a, b, again, local]
+    }
+
+    /// Mixed versions (#593): an older server has no `POST /files/current`
+    /// (`/files/{id}` takes no POST there, so axum answers 405), and a proxy or
+    /// a refusal (a read-only token: 403) may answer anything else. The app
+    /// then goes on without the version check instead of failing the scan.
+    #[tokio::test]
+    async fn an_older_server_without_the_route_leaves_the_version_check_out() {
+        for (status, body) in [
+            ("405 Method Not Allowed", ""),
+            (
+                "404 Not Found",
+                r#"{"error":{"code":"not_found","message":"Not found"}}"#,
+            ),
+            (
+                "403 Forbidden",
+                r#"{"error":{"code":"forbidden","message":"Read-only token"}}"#,
+            ),
+            ("200 OK", "<html>a sign-in page of a proxy</html>"),
+            ("200 OK", r#"{"items":[]}"#),
+        ] {
+            let (api, server) = answer_once(status, body).await;
+            assert!(
+                current_versions(&api, &tracked()).await.is_none(),
+                "{status} {body}"
+            );
+            server.await.unwrap();
+        }
+    }
+
+    /// The request is the one this server reads (`{ids: [uuid]}`, each id
+    /// once, lower case, no local ids), and its answer becomes the map.
+    #[tokio::test]
+    async fn this_server_answers_the_versions_of_the_files() {
+        let (api, server) = answer_once(
+            "200 OK",
+            r#"{"files":[{"id":"0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B","version":3,"sha256":"BBBB"},{"id":"x","version":"2"}]}"#,
+        )
+        .await;
+        let current = current_versions(&api, &tracked()).await.expect("answer");
+        let raw = server.await.unwrap();
+        assert!(raw.starts_with("POST /api/v1/files/current "), "{raw}");
+        assert!(raw
+            .to_ascii_lowercase()
+            .contains("authorization: bearer fake-test-token"));
+        let body = raw.split_once("\r\n\r\n").unwrap().1;
+        let sent: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(
+            sent,
+            serde_json::json!({ "ids": [FILE_A.to_lowercase(), FILE_B] })
+        );
+        // a file the server left out (hidden, deleted) is not in the map
+        assert_eq!(current.len(), 1);
+        assert_eq!(
+            current.get(&FILE_A.to_lowercase()),
+            Some(&Current {
+                version: 3,
+                sha256: "bbbb".into()
+            })
+        );
+    }
+
     #[test]
     fn get_latest_or_a_change_drops_the_earlier_result() {
         let a = entry("PRT-1", "A", "box.ipt", false);

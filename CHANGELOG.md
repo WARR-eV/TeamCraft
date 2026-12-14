@@ -15,13 +15,32 @@ see the notices in the README.
 
 ### Mixed versions
 
-- **New desktop app, older server:** the server has no `POST
-  /files/current` yet, so *Local changes* cannot check every file for a
-  newer version at once. It still remembers what each comparison found, and
+- **Server update:** no migration and no new setting since 0.2.18, so the
+  database is not touched. A server still on 0.2.17 or older applies the
+  migrations of the releases in between at its first start (0.2.18: 0080);
+  see the upgrade table in the admin guide.
+- **This server, an older desktop app:** works as before. The server only
+  gains `POST /files/current`; no route or field was removed or changed
+  meaning. There is no version notice (same 0.2), and apps from 0.2.14 on
+  offer the update in their update window (older apps never did, #493:
+  install it by hand once). Until it is updated, the app's *Local changes*
+  keeps the old behaviour: in a larger working folder an outdated file can
+  drop out of the list at the next scan (#593). An app older than 0.2.18
+  also meets what the 0.2.18 notes below say about archived items and moved
+  files.
+- **New desktop app, an older server:** works, without the version check of
+  every file: the older server answers `POST /files/current` with 405, and
+  the app goes on without it (checked by a desktop test against a fake
+  server). *Local changes* still remembers what each comparison found, and
   the line under the list says how many revisions were not compared yet;
-  the section then stays open instead of reading *Local changes 0*.
-- **Older desktop app, this server:** nothing changes; the new route is
-  only used by the new app.
+  the section then stays open instead of reading *Local changes 0*. No
+  version notice.
+- **Which side first:** either order works; nothing breaks real work in
+  between. Updating the server first gives every new app the full check at
+  once.
+- **No macOS installer:** like 0.2.17 and 0.2.18, this release has no
+  `.dmg` or `.app.zip` (paused, no macOS runner). A Mac app is told about
+  the release and its update window offers the release page.
 
 ### Added
 
