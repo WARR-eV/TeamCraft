@@ -13,6 +13,22 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Desktop – outdated files no longer vanish from *Local changes*
+  (#593):** one scan compares at most 100 revisions with the server and
+  moves on to the next ones with every scan, so in a larger working folder a
+  file found *outdated* dropped out of the list at the next scan – bringing
+  the window to the front was enough – and the list could say *Local
+  changes 0* while files were outdated. The app now keeps what the server
+  said about each revision and uses it in the scans that do not compare
+  that revision again, as long as its files are unchanged (a *Get latest*,
+  a check-in, a check-out or a change on the disk drops it; the next
+  comparison replaces it). Such a revision says when it was compared (*as
+  of 14:05*). The line under the list counts the revisions no scan has
+  compared yet and is shown even when the list is empty; the section then
+  stays open instead of folding into *Local changes 0*.
+
 ## [0.2.18] - 2026-12-13
 
 ### Mixed versions

@@ -104,14 +104,19 @@ function localRowOrder(a, b) {
  *
  * Returns `{items: [{item, project, revisions: [{…revision, key, rows:
  * [{…file, key, actions}]}]}], count, counts: {state → files}, withoutCheckout,
- * errors: ["PRT-1/A: …"], truncated, compared, tracked}`. `count` is the number
- * of files the rail badge adds.
+ * errors: ["PRT-1/A: …"], truncated, compared, remembered, tracked,
+ * uncompared}`. `count` is the number of files the rail badge adds;
+ * `remembered` counts the revisions whose comparison is from an earlier scan
+ * (#593), `uncompared` the ones no scan compared since their files last
+ * changed – an outdated file among them is not known yet.
  */
 export function planLocalChanges(scan) {
   var out = {
     items: [], count: 0, counts: {}, withoutCheckout: 0, errors: [],
-    truncated: !!(scan && scan.truncated), compared: (scan && scan.compared) || 0, tracked: (scan && scan.tracked) || 0
+    truncated: !!(scan && scan.truncated), compared: (scan && scan.compared) || 0, tracked: (scan && scan.tracked) || 0,
+    remembered: (scan && scan.remembered) || 0
   };
+  out.uncompared = Math.max(0, out.tracked - out.compared - out.remembered);
   LOCAL_STATES.forEach(function (s) { out.counts[s] = 0; });
   var byItem = {};
   ((scan && scan.revisions) || []).forEach(function (rev) {
@@ -195,6 +200,37 @@ export function localSummaryText(plan) {
   });
   if (plan.withoutCheckout) parts.push(plan.withoutCheckout + " changed without a check-out");
   return parts.join(" · ");
+}
+
+/**
+ * How much of the working folder the server compared (#593), for the line
+ * under *Local changes* – also when the list is empty, so "0" never reads as
+ * "everything is up to date" while revisions are still unchecked. One scan
+ * compares at most 100 revisions with the server; the others keep the result
+ * of an earlier scan while their files are unchanged (`remembered`). Null
+ * when every revision is covered.
+ */
+export function localCoverageText(plan) {
+  if (!plan || !plan.uncompared) return null;
+  var n = plan.uncompared;
+  return n + " of " + plan.tracked + " revisions not compared with the server yet – " +
+    (n === 1 ? "an outdated file of it is not listed until the next checks reach it"
+      : "outdated files among them are not listed until the next checks reach them");
+}
+
+/**
+ * "as of 14:05" (or "as of 12 Dec 14:05" on another day): when an earlier
+ * scan compared the revision `rev` (#593, `as_of` in ms); "" when the last
+ * scan compared it. `now` is the clock (ms).
+ */
+export function localAsOfText(rev, now) {
+  if (!rev || typeof rev.as_of !== "number") return "";
+  var d = new Date(rev.as_of), today = new Date(now);
+  var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+  var time = pad(d.getHours()) + ":" + pad(d.getMinutes());
+  if (d.toDateString() === today.toDateString()) return "as of " + time;
+  var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return "as of " + d.getDate() + " " + months[d.getMonth()] + " " + time;
 }
 
 /** The tooltip of the ↶ button of a modified row. */

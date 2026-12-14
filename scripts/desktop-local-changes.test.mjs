@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/local-changes.js");
 const {
-  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localMatches, pickCounts, pickKeys, toggleGroup, withoutRows, localRevKey, localRowActions, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
+  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localCoverageText, localMatches, pickCounts, pickKeys, toggleGroup, withoutRows, localRevKey, localRowActions, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
 let passed = 0;
@@ -301,6 +301,39 @@ test("right after Discard changes the files put back leave the list", () => {
   assert.equal(after.count, 4);
   assert.equal(after.withoutCheckout, 0);
   assert.equal(withoutRows(plan, discardedRows([])).count, 6);
+});
+
+test("#593: revisions not compared yet are counted, also when nothing is listed", () => {
+  // 469 revisions: 100 compared now, 250 from earlier checks, 119 never
+  const plan = planLocalChanges({ revisions: [], truncated: false, compared: 100, remembered: 250, tracked: 469 });
+  assert.equal(plan.count, 0);
+  assert.equal(plan.uncompared, 119);
+  const text = localCoverageText(plan);
+  assert.match(text, /^119 of 469 revisions not compared with the server yet/);
+  assert.match(text, /outdated files among them are not listed/);
+  assert.match(localCoverageText(planLocalChanges({ compared: 3, remembered: 0, tracked: 4 })), /^1 of 4 revisions .* of it is not listed/);
+  // every revision covered (now or earlier): nothing to say
+  assert.equal(localCoverageText(planLocalChanges({ revisions: [], compared: 100, remembered: 369, tracked: 469 })), null);
+  assert.equal(localCoverageText(planLocalChanges({ compared: 2, tracked: 2 })), null);
+  // an older app's scan without `remembered`: what it did not compare counts
+  assert.equal(planLocalChanges({ compared: 100, tracked: 469 }).uncompared, 369);
+  assert.equal(planLocalChanges(null).uncompared, 0);
+  assert.equal(localCoverageText(null), null);
+  // the plan after a check-in keeps the counts
+  assert.equal(withoutRows(plan, () => false).uncompared, 119);
+});
+
+test("#593: a revision compared by an earlier check says when", () => {
+  const at = new Date(2026, 11, 14, 9, 5).getTime();
+  assert.equal(localAsOfText(rev({ as_of: at }), new Date(2026, 11, 14, 17, 0).getTime()), "as of 09:05");
+  assert.equal(localAsOfText(rev({ as_of: at }), new Date(2026, 11, 15, 8, 0).getTime()), "as of 14 Dec 09:05");
+  assert.equal(localAsOfText(rev({ as_of: null }), at), "");
+  assert.equal(localAsOfText(rev({}), at), "");
+  // the plan keeps it on the revision; an outdated row offers Get latest
+  const plan = planLocalChanges({ revisions: [rev({ as_of: at, files: [file({ state: "outdated", server_version: 3 })] })], compared: 0, remembered: 1, tracked: 1 });
+  assert.equal(plan.items[0].revisions[0].as_of, at);
+  assert.equal(plan.uncompared, 0);
+  assert.deepEqual(plan.items[0].revisions[0].rows[0].actions, ["get", "folder"]);
 });
 
 console.log(passed + " tests passed");

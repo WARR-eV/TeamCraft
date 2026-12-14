@@ -12,7 +12,7 @@ import { agent, renderAgentView } from "./agent.js";
 import { openRevision } from "./revision.js";
 import { impactGroups, relationShort, relationText } from "./references.js";
 import { getting, lockAge, reportDownload } from "./workspace.js";
-import { DISCARD_TITLE, LOCAL_PICKS, applyPick, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localStateMark, localSummaryText, localVersionText, pickCounts, revisionCheckin, selectionActions, toggleGroup, withoutRows } from "./local-changes.js";
+import { DISCARD_TITLE, LOCAL_PICKS, applyPick, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localCoverageText, localStateMark, localSummaryText, localVersionText, pickCounts, revisionCheckin, selectionActions, toggleGroup, withoutRows } from "./local-changes.js";
 import { openChange } from "./change.js";
 import { openRequest } from "./requests.js";
 import { newItemDialog } from "./dialogs.js";
@@ -437,7 +437,7 @@ export function drawWorklist(w) {
   // is a single line whose explanation (and its action, e.g. *Get…*) opens
   // on a click – the same text every day is not in the way
   var sections = [];
-  var add = function (title, n, fill) { sections.push(navSection(title, n, fill)); };
+  var add = function (title, n, fill, open) { sections.push(navSection(title, n, fill, open)); };
   add("Checked out by me", w.checkouts.length, function (box) {
     box.appendChild(sectionTitle("Checked out by me", w.checkouts.length));
     box.appendChild(w.checkouts.length ? h("ul.tree", null, w.checkouts.map(function (r) {
@@ -451,7 +451,9 @@ export function drawWorklist(w) {
   // a section whose first scan is still running says so (#555); a rescan
   // keeps showing the last result until it is done
   var scanning = workingFolderScans();
-  if (state.localChanges) add("Local changes", state.localChanges.plan.count, localChangesSection);
+  // #593: while revisions are not compared yet, "0" is no all-clear – the
+  // section stays open with the line that says so
+  if (state.localChanges) add("Local changes", state.localChanges.plan.count, localChangesSection, !!localCoverageText(state.localChanges.plan));
   else if (scanning.localChanges) sections.push(pendingSection("Local changes", "Comparing the working folder with the server"));
   if (canEdit() && state.newFiles) add("New on this computer", state.newFiles.plan.suggestions.length + (state.newFiles.plan.additions || []).length + (state.newFiles.folders || []).length, newFilesSection);
   else if (canEdit() && scanning.newFiles) sections.push(pendingSection("New on this computer", "Looking for new files in the working folder"));
@@ -494,11 +496,12 @@ function pendingSection(title, text) {
 
 /** One worklist section (#513 T10): `fill` draws it into a box – its title
  *  line first. With nothing in it (`n` 0) the title becomes the summary of a
- *  closed <details>, so the explanation and its buttons are one click away. */
-function navSection(title, n, fill) {
+ *  closed <details>, so the explanation and its buttons are one click away –
+ *  unless `open` says the empty section has something to tell. */
+function navSection(title, n, fill, open) {
   var box = h("div.nav-section");
   fill(box);
-  if (n > 0) return { el: box, full: true };
+  if (n > 0 || open) return { el: box, full: true };
   if (box.firstChild) box.removeChild(box.firstChild);
   var fold = h("details.nav-empty", null, [h("summary", { title: "Empty – open for what this section is for" },
     [title + " ", h("span.count", { text: "0" })])]);
@@ -556,7 +559,8 @@ function localChangesSection(nav) {
     plan.count ? h("span.row", null, [editor ? checkoutBtn : null, getBtn, editor ? checkinBtn : null, discardBtn]) : null]));
   if (!plan.count) {
     updateBar();
-    nav.appendChild(h("p.empty", { text: "No modified, outdated or missing files in your working folder." }));
+    nav.appendChild(h("p.empty", { text: plan.uncompared ? "No modified, outdated or missing files found so far."
+      : "No modified, outdated or missing files in your working folder." }));
   } else {
     // #576: everything saved without a check-out in one click – then Discard changes
     var tickLoose = plan.withoutCheckout ? h("button.link.small", { type: "button",
@@ -627,7 +631,8 @@ function localChangesSection(nav) {
   }
   var notes = [];
   if (plan.truncated) notes.push("Only part of the working folder was compared – it holds very many files.");
-  if (plan.tracked > plan.compared) notes.push((plan.tracked - plan.compared) + " of " + plan.tracked + " revisions compared on this computer only (no outdated or conflict check)");
+  var coverage = localCoverageText(plan);
+  if (coverage) notes.push(coverage);
   if (notes.length) nav.appendChild(h("p.small.dim", { text: notes.join(" · ") }));
   // drawn on every redraw: remembered for the report once per scan (shell.js scanLocalChanges)
   if (plan.errors.length) nav.appendChild(errorNotice("p.small.notice.error", "Could not compare with the server: " + plan.errors.join("; "), "Comparing the working folder with the server", [["errors", String(plan.errors.length)]], { remember: false }));
@@ -644,7 +649,10 @@ function localRevisionNode(rev, ticked, updateBar, editor, groupBox) {
     h("span.label", null, [h("button.link.mono", { type: "button", title: "Open the Workspace tab of " + rev.item + "/" + rev.code,
       on: { click: function () { openRevision(rev.item, rev.code, "workspace"); } } }, rev.item + "/" + rev.code),
       rev.inaccessible ? h("span.dim", { text: " – no longer accessible" }) : null,
-      !rev.compared ? h("span.dim", { text: " – not compared with the server" }) : null])
+      !rev.compared ? h("span.dim", { text: " – not compared with the server" }) : null,
+      // #593: compared by an earlier check – it holds while its files are unchanged
+      rev.as_of ? h("span.dim", { text: " – " + localAsOfText(rev, Date.now()),
+        title: "Compared with the server by an earlier check; its files have not changed since" }) : null])
   ]);
   return h("li", null, [head, h("ul.tree", null, rev.rows.map(function (r) {
     var box = h("input", { type: "checkbox", "aria-label": "Tick " + r.name, checked: !!ticked[r.key], "data-key": r.key,
