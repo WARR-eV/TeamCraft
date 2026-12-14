@@ -67,6 +67,15 @@ pub const EVENTS: [&str; 6] = [
 const FULL_REFRESH: Duration = Duration::from_secs(60);
 /// Longest wait for the server per revision.
 const SERVER_WAIT: Duration = Duration::from_secs(15);
+/// Revisions asked about at once in one round: an assembly with hundreds
+/// of parts gets its states in a fraction of the time one after the other
+/// took, and the server sees at most this many requests of the round at a
+/// time.
+const SERVER_PARALLEL: usize = 6;
+/// Lines queued for one add-in: a whole round (one `state` per watched
+/// file) and the answers to its requests fit, so a large assembly loses no
+/// state to a full queue; only an add-in that stopped reading does.
+const QUEUE: usize = MAX_WATCHED + 64;
 
 // ---------------------------------------------------------------------------
 // Messages from an add-in
@@ -879,7 +888,7 @@ where
     D: Desk,
 {
     let (read, mut write) = tokio::io::split(stream);
-    let (tx, mut rx) = mpsc::channel::<String>(1024);
+    let (tx, mut rx) = mpsc::channel::<String>(QUEUE);
     let Some(id) = hub.connect(tx.clone()) else {
         let line = error("Too many CAD add-ins are connected to TeamCraft.", true);
         let _ = write.write_all(format!("{line}\n").as_bytes()).await;
@@ -990,8 +999,65 @@ impl Desk for App {
     }
 }
 
+/// Runs `work` for every input with at most `limit` of them running at
+/// once (each its own task); the results in the order of the inputs, `None`
+/// where a task panicked (a release build, `panic = "abort"`, ends instead).
+async fn bounded<T, R, F, Fut>(inputs: Vec<T>, limit: usize, work: F) -> Vec<Option<R>>
+where
+    R: Send + 'static,
+    F: Fn(T) -> Fut,
+    Fut: std::future::Future<Output = R> + Send + 'static,
+{
+    let mut out: Vec<Option<R>> = std::iter::repeat_with(|| None).take(inputs.len()).collect();
+    let mut set = tokio::task::JoinSet::new();
+    let mut pending = inputs.into_iter().enumerate();
+    loop {
+        while set.len() < limit.max(1) {
+            let Some((i, input)) = pending.next() else {
+                break;
+            };
+            let fut = work(input);
+            set.spawn(async move { (i, fut.await) });
+        }
+        match set.join_next().await {
+            Some(Ok((i, r))) => out[i] = Some(r),
+            // a panicked task: its slot stays empty
+            Some(Err(_)) => {}
+            None => break,
+        }
+    }
+    out
+}
+
+/// What the server says about one revision: its file status and the item
+/// (lifecycle, newer revisions); `None` when it does not answer in time.
+async fn revision_answers(
+    api: &crate::api::Api,
+    root: &Path,
+    project: Option<&str>,
+    item: &str,
+    code: &str,
+) -> Option<(Status, Option<Value>)> {
+    tokio::time::timeout(SERVER_WAIT, async {
+        let status = crate::workspace::status_with(api, root, project, item, code, false).await?;
+        let item_json = api
+            .json(
+                reqwest::Method::GET,
+                &format!("/items/{}", crate::workspace::enc(item)),
+                None,
+            )
+            .await
+            .ok();
+        Ok::<_, crate::api::ApiError>((status, item_json))
+    })
+    .await
+    .ok()
+    .and_then(Result::ok)
+}
+
 /// The states of `paths` (watched files) now: one server round per
-/// revision, the working folder's memory when the server does not answer.
+/// revision, [`SERVER_PARALLEL`] revisions at once, the working folder's
+/// memory when the server does not answer.
 async fn states(
     app: &AppHandle,
     root: &Path,
@@ -1014,34 +1080,27 @@ async fn states(
                 .push((path, *e)),
         }
     }
-    for ((item, code), files) in by_revision {
-        let project = files[0].1.project.clone();
-        let answers = match &api {
-            Some(api) => tokio::time::timeout(SERVER_WAIT, async {
-                let status = crate::workspace::status_with(
-                    api,
-                    root,
-                    project.as_deref(),
-                    &item,
-                    &code,
-                    false,
-                )
-                .await?;
-                let item_json = api
-                    .json(
-                        reqwest::Method::GET,
-                        &format!("/items/{}", crate::workspace::enc(&item)),
-                        None,
-                    )
-                    .await
-                    .ok();
-                Ok::<_, crate::api::ApiError>((status, item_json))
+    let groups: Vec<Vec<(String, Entry)>> = by_revision.into_values().collect();
+    let answers = match api {
+        Some(api) => {
+            let asks: Vec<(String, String, Option<String>)> = groups
+                .iter()
+                .map(|files| {
+                    let e = &files[0].1;
+                    (e.item.clone(), e.revision.clone(), e.project.clone())
+                })
+                .collect();
+            let root = root.to_path_buf();
+            bounded(asks, SERVER_PARALLEL, move |(item, code, project)| {
+                let (api, root) = (api.clone(), root.clone());
+                async move { revision_answers(&api, &root, project.as_deref(), &item, &code).await }
             })
             .await
-            .ok()
-            .and_then(Result::ok),
-            None => None,
-        };
+        }
+        None => std::iter::repeat_with(|| None).take(groups.len()).collect(),
+    };
+    for (files, answers) in groups.into_iter().zip(answers) {
+        let answers = answers.flatten();
         for (path, entry) in files {
             let facts = match &answers {
                 Some((status, item_json)) => facts_from(&entry, status, item_json.as_ref()),
@@ -1464,6 +1523,40 @@ mod tests {
         let refused = parse(r#"{"t":"hello","schema":"teamcraft.cad","version":2}"#).unwrap_err();
         assert_eq!(error(&refused.text, refused.fatal), sends[4]["line"]);
         assert_eq!(json!({"t": "pong"}), sends[5]["line"]);
+    }
+
+    #[tokio::test]
+    async fn revisions_are_asked_about_a_few_at_a_time_and_answered_in_order() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let (r, m) = (running.clone(), most.clone());
+        let out = bounded((0..20u64).collect(), 3, move |n| {
+            let (r, m) = (r.clone(), m.clone());
+            async move {
+                let now = r.fetch_add(1, Ordering::SeqCst) + 1;
+                m.fetch_max(now, Ordering::SeqCst);
+                // later inputs finish first
+                tokio::time::sleep(Duration::from_millis(20 - n)).await;
+                r.fetch_sub(1, Ordering::SeqCst);
+                assert_ne!(n, 7, "a task that panics on purpose");
+                n * 10
+            }
+        })
+        .await;
+        assert_eq!(most.load(Ordering::SeqCst), 3, "at most 3 at once");
+        assert_eq!(running.load(Ordering::SeqCst), 0);
+        // in the order of the inputs; the panicked one is empty, the rest go on
+        let want: Vec<Option<u64>> = (0..20u64).map(|n| (n != 7).then_some(n * 10)).collect();
+        assert_eq!(out, want);
+        // nothing to do, and a limit of 0 still runs one at a time
+        assert!(bounded(Vec::<u64>::new(), 3, |n| async move { n })
+            .await
+            .is_empty());
+        assert_eq!(
+            bounded(vec![1u64, 2], 0, |n| async move { n }).await,
+            vec![Some(1), Some(2)]
+        );
     }
 
     #[test]

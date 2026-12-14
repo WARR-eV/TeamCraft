@@ -62,6 +62,11 @@ see the notices in the README.
     check-out ended while it stayed open in Inventor (checked in, discarded,
     released) warns again at the next change and asks again before the next
     save – before, it stayed silent once it had warned or been changed.
+  - Large assemblies in Inventor get their states much sooner: the
+    desktop app asks the server about six revisions at once instead of one
+    after the other, and the queue to an add-in holds a whole round, so
+    the states of an assembly with more than about a thousand open files
+    no longer wait for the next minute's refresh.
   - **Desktop policy `CadAddins`** (ADMX/ADML, macOS profile, Linux JSON):
     `0` turns the link to the CAD add-ins off – the desktop app opens no
     pipe or socket, and the add-in says *Your organization turned off the
