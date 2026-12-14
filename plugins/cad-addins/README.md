@@ -99,6 +99,10 @@ assembly with many parts, and the desktop app signed in.
 | 14 | Open an assembly with many parts | every part appears in the panel's list with a state; no delay in Inventor; the desktop app's watch list follows (`watch` lines of at most 64 paths) |
 | 15 | Edit a part in place in the assembly, change it | record whether the warning names the part (OnDocumentChange on the part) or the assembly – the log line *first change of …* says which |
 | 16 | Unload the add-in (Add-In Manager) and load it again | tab and panel disappear and come back, no error |
+| 17 | Change a part of an assembly outside Inventor (another computer checks in a new version, *Get* here), then open the assembly | Inventor updates it as it opens: **no** warning (log line *first change by Inventor itself (not warned)*, `CadChanges.cs`); saving the assembly when it is not checked out still asks |
+| 18 | Check in (or *Discard my changes* of) a part while it stays open in Inventor, then change it again | the warning comes again at that change, and the save asks again |
+| 19 | In the desktop app (or another computer) *Move to…* a checked-out part that is open in Inventor | within a minute the panel says *Moved on the server to …* with the new folder; the desktop app leaves the copy where it is; close the part, *Get latest*: the copy is in the new folder, changes kept |
+| 20 | Policy `CadAddins` = 0 (registry `HKCU\Software\Policies\TeamCraft`), restart the desktop app | the panel says *Your organization turned off the TeamCraft add-ins …*, no *Start TeamCraft*; a change of a read-only part warns with the same reason |
 
 Results of the runs are recorded in the research page
 (*Verified on Inventor*).

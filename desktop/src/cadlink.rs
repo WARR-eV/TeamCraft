@@ -249,9 +249,14 @@ pub struct Facts {
     #[serde(default)]
     pub lock_by: Option<String>,
     /// The file compared with the server: `up_to_date`, `modified`,
-    /// `outdated`, `conflict`, `new`, `missing`, `clash`.
+    /// `outdated`, `conflict`, `new`, `missing`, `clash`, `moved`.
     #[serde(default)]
     pub file: Option<String>,
+    /// `moved`: where the server has the file now (relative to the working
+    /// folder) – it was moved or renamed on the server since this copy was
+    /// fetched; a Get moves the copy there (#593, `follow.rs`).
+    #[serde(default)]
+    pub moved_to: Option<String>,
     /// The item's newest revision, when it is newer than this one.
     #[serde(default)]
     pub latest: Option<String>,
@@ -377,14 +382,22 @@ pub fn summary(f: &Facts) -> String {
         parts.push("Not checked out".into());
     }
     let file = match f.file.as_deref() {
-        Some("modified") => Some("Changed on this computer"),
-        Some("outdated") => Some("Newer version on the server"),
-        Some("conflict") => Some("Changed here and on the server"),
-        Some("new") => Some("Not checked in yet"),
-        Some("missing") => Some("Missing on this computer"),
+        Some("modified") => Some("Changed on this computer".to_string()),
+        Some("outdated") => Some("Newer version on the server".into()),
+        Some("conflict") => Some("Changed here and on the server".into()),
+        Some("new") => Some("Not checked in yet".into()),
+        Some("missing") => Some("Missing on this computer".into()),
+        // #593: Get moves the copy, with its changes – not while a CAD
+        // program has it open
+        Some("moved") => Some(match &f.moved_to {
+            Some(to) => format!(
+                "Moved on the server to {to} – close it, then Get latest moves your copy there"
+            ),
+            None => "Moved on the server – close it, then Get latest moves your copy".into(),
+        }),
         _ => None,
     };
-    parts.extend(file.map(str::to_string));
+    parts.extend(file);
     if let Some(latest) = &f.latest {
         parts.push(format!("Revision {latest} is newer"));
     }
@@ -552,11 +565,25 @@ pub fn check_intent(
 /// revisions (`GET /items/{number}`: lifecycle state, name, newest code).
 pub fn facts_from(entry: &Entry, status: &Status, item: Option<&Value>) -> Facts {
     let key = layout::key_of(&entry.path);
-    let file = status
-        .files
-        .iter()
-        .find(|f| layout::key_of(&f.path) == key)
-        .map(|f| f.state.clone());
+    // a copy the server moved away from here (#593): the status lists the
+    // file at its new place, with this place as `moved_from`
+    let moved = status.files.iter().find(|f| {
+        f.state == "moved"
+            && f.moved_from
+                .as_deref()
+                .is_some_and(|from| layout::key_of(from) == key)
+    });
+    let (file, moved_to) = match moved {
+        Some(f) => (Some(f.state.clone()), Some(f.path.clone())),
+        None => (
+            status
+                .files
+                .iter()
+                .find(|f| layout::key_of(&f.path) == key)
+                .map(|f| f.state.clone()),
+            None,
+        ),
+    };
     let revisions = item
         .and_then(|v| v["revisions"].as_array())
         .cloned()
@@ -582,6 +609,7 @@ pub fn facts_from(entry: &Entry, status: &Status, item: Option<&Value>) -> Facts
         lock_me: status.locked_by_me,
         lock_by: status.locked_by_name.clone(),
         file,
+        moved_to,
         latest,
         released_by: status
             .released
@@ -1660,6 +1688,69 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_the_server_moved_away_says_where_it_went() {
+        // #593: the status lists the file at its new place, with the place
+        // of this copy as moved_from
+        let e = entry("ROVER/chassis/bracket.ipt", "PRT-000042", "A", true);
+        let file =
+            |path: &str, state: &str, moved_from: Option<&str>| crate::workspace::LocalFile {
+                name: "bracket.ipt".into(),
+                local_name: None,
+                path: path.into(),
+                state: state.into(),
+                size: 1,
+                server_version: Some(2),
+                base_version: Some(1),
+                read_only: false,
+                clash_with: None,
+                open_in: None,
+                moved_from: moved_from.map(str::to_string),
+            };
+        let status = |files| Status {
+            dir: PathBuf::from("/w"),
+            exists: true,
+            locked_by_me: true,
+            locked_by_name: Some("Sam Example".into()),
+            files,
+            inaccessible: false,
+            released: None,
+            bom_structure: false,
+        };
+        let moved = status(vec![file(
+            "ROVER/frame/bracket.ipt",
+            "moved",
+            Some("rover/Chassis/Bracket.ipt"),
+        )]);
+        let f = facts_from(&e, &moved, None);
+        assert_eq!(
+            f.file.as_deref(),
+            Some("moved"),
+            "found by its old place, any case"
+        );
+        assert_eq!(f.moved_to.as_deref(), Some("ROVER/frame/bracket.ipt"));
+        assert!(edit_rule(&f).ok, "still checked out: changes move along");
+        assert!(
+            summary(&f).ends_with(
+                "Moved on the server to ROVER/frame/bracket.ipt – close it, then Get latest moves your copy there"
+            ),
+            "{}",
+            summary(&f)
+        );
+        // the file still at this place: as before, no moved_to
+        let here = status(vec![file("ROVER/chassis/bracket.ipt", "modified", None)]);
+        let f = facts_from(&e, &here, None);
+        assert_eq!(f.file.as_deref(), Some("modified"));
+        assert_eq!(f.moved_to, None);
+        // another copy's move does not count for this one
+        let other = status(vec![file(
+            "ROVER/frame/bracket.ipt",
+            "moved",
+            Some("ROVER/old/bracket.ipt"),
+        )]);
+        assert_eq!(facts_from(&e, &other, None).file, None);
+    }
+
+    #[test]
     fn facts_come_from_the_status_and_the_item() {
         let e = entry("ROVER/chassis/bracket.ipt", "PRT-000042", "A", false);
         let status = Status {
@@ -1678,6 +1769,7 @@ mod tests {
                 read_only: true,
                 clash_with: None,
                 open_in: None,
+                moved_from: None,
             }],
             inaccessible: false,
             released: None,

@@ -92,6 +92,12 @@ save and asks for the check-out in the TeamCraft window.
 | *Show in TeamCraft* | Opens the revision in the TeamCraft window. |
 
 After each action the panel shows the new state within a few seconds.
+
+When someone moves an open file to another folder in TeamCraft (*Move to…*),
+the panel says *Moved on the server to …* with the new place. Close the
+file in Inventor, then *Get latest* moves your copy there – also with your
+changes, if you have it checked out. While Inventor has it open, TeamCraft
+leaves the copy where it is, so Inventor's next save is not lost.
 Without a sign-in in the desktop app, TeamCraft only says *sign in first,
 then try again*.
 

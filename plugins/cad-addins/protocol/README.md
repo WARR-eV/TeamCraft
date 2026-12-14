@@ -67,7 +67,10 @@ A file of a revision in the working folder:
 
 - `lock`: `null` when nobody holds the check-out; `by` is a display name.
 - `file`: `up_to_date`, `modified`, `outdated`, `conflict`, `new`,
-  `missing` or `null` (unknown).
+  `missing`, `clash`, `moved` or `null` (unknown). `moved`: somebody moved
+  the file to another folder on the server (*Move to…*) and this copy is
+  still at the old place – the `summary` names the new place; *Get latest*
+  moves the copy once no program has it open.
 - `latest`: the code of a newer revision, else `null`.
 - `offline`: the desktop app could not ask the server; the facts are this
   computer's.

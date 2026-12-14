@@ -932,13 +932,16 @@ pub async fn archived_local_delete(
     include_modified: bool,
 ) -> CmdResult<crate::archived::Deleted> {
     let api = signed_in_api(&state)?;
-    crate::archived::delete(
+    let done = crate::archived::delete(
         &api,
         &workspace_root(&app, &state),
         &items,
         include_modified,
     )
-    .await
+    .await;
+    // the CAD add-ins show the deleted files as missing (src/cadlink.rs)
+    state.cad_link.files_changed();
+    done
 }
 
 /// "Get": a revision with its structure (BOM under the revision rule
@@ -1242,9 +1245,12 @@ pub async fn workspace_follow_moves(
     moved: Vec<crate::follow::Moved>,
 ) -> CmdResult<Vec<crate::follow::Outcome>> {
     let root = workspace_root(&app, &state);
-    tokio::task::spawn_blocking(move || crate::follow::follow(&root, &moved))
+    let done = tokio::task::spawn_blocking(move || crate::follow::follow(&root, &moved))
         .await
-        .map_err(|e| ApiError::local(format!("Moving the local copies failed: {e}")))
+        .map_err(|e| ApiError::local(format!("Moving the local copies failed: {e}")));
+    // the CAD add-ins look at the moved copies again (src/cadlink.rs)
+    state.cad_link.files_changed();
+    done
 }
 
 /// Opens a page of the web UI in the default browser (e.g. `/revisions/<id>`).

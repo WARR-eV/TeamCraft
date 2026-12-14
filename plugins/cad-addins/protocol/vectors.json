@@ -57,6 +57,19 @@
       "add_in": {"warn_on_change": false, "check_out": false, "check_in": true, "get_latest": true, "show": true}
     },
     {
+      "name": "checked out by me, moved on the server",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work", "lock_me": true, "lock_by": "Sam Example", "file": "moved", "moved_to": "ROVER/frame/bracket.ipt"},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work",
+        "lock": {"me": true, "by": "Sam Example"}, "file": "moved", "latest": null, "offline": false,
+        "edit": {"ok": true, "why": null, "check_out": false},
+        "summary": "WIP · Checked out by you · Moved on the server to ROVER/frame/bracket.ipt – close it, then Get latest moves your copy there"
+      },
+      "add_in": {"warn_on_change": false, "check_out": false, "check_in": true, "get_latest": true, "show": true}
+    },
+    {
       "name": "checked out by me, changed here",
       "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
       "facts": {"item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work", "lock_me": true, "lock_by": "Sam Example", "file": "modified"},

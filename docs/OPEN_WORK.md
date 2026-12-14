@@ -739,7 +739,8 @@ real files and belong to section 3 once such files are at hand.
   install (the `CadAddins` policy is done: 0 = no link, the add-in says so), a **signed** add-in (Inventor 2027 blocks unsigned add-ins until *Block* is unticked in
   its Add-In Manager), a re-test in Inventor of the panel fixes of 2026-12-12 and of the follow-ups of 2026-12-14
   (Inventor's own update of an assembly on open no longer warns – `CadChanges.cs`; the warning comes back once a check-out
-  ends while the document stays open; states of a large assembly six revisions at once – step 14 of the test script), a
+  ends while the document stays open; states of a large assembly six revisions at once; files moved on the server say so –
+  steps 14 and 17–20 of the test script), a
   self-hosted Windows runner with Inventor (the
   shell is checked by hand), the FreeCAD reference add-in in CI; then the *NX add-in MVP* (licence check first)
 - [ ] Check-in takes dependent files along automatically (from the reference scan)
