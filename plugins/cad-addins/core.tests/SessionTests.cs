@@ -266,6 +266,102 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
+        public void After_its_check_out_ended_an_open_document_warns_again()
+        {
+            Connect();
+            session.Opened(P("part.ipt"));
+            State("checked out by me, up to date", P("part.ipt"));
+            desk.Take();
+            session.DocumentChanged(P("part.ipt"));
+            host.Pump();
+            Assert.Empty(host.Warnings);
+            // checked in (or discarded) in TeamCraft while it stays open: the
+            // changes so far were made while it was safe – no warning now
+            State("not checked out", P("part.ipt"));
+            host.Pump();
+            Assert.Empty(host.Warnings);
+            // the next change warns, once
+            session.DocumentChanged(P("part.ipt"));
+            host.Pump();
+            var w = Assert.Single(host.Warnings);
+            Assert.Equal(WarningKind.Change, w.Kind);
+            Assert.True(w.OfferCheckOut);
+            session.DocumentChanged(P("part.ipt"));
+            host.Pump();
+            Assert.Single(host.Warnings);
+            // the first change after opening was reported, and only that one
+            Assert.Equal(new[] { "first_change" }, desk.Take().Select(l => (string)l["kind"]!));
+        }
+
+        [Fact]
+        public void After_its_check_out_ended_a_save_is_asked_about_again()
+        {
+            Connect();
+            session.Opened(P("free.ipt"));
+            State("not checked out", P("free.ipt"));
+            host.Choices.Enqueue(Choice.Continue);
+            Assert.True(session.BeforeSave(P("free.ipt")));
+            Assert.True(session.BeforeSave(P("free.ipt")));
+            Assert.Single(host.Warnings);
+            State("checked out by me, up to date", P("free.ipt"));
+            Assert.True(session.BeforeSave(P("free.ipt")));
+            Assert.Single(host.Warnings);
+            State("not checked out", P("free.ipt"));
+            host.Choices.Enqueue(Choice.Cancel);
+            Assert.False(session.BeforeSave(P("free.ipt")));
+            Assert.Equal(2, host.Warnings.Count);
+            Assert.Equal(WarningKind.Save, host.Warnings.Last().Kind);
+        }
+
+        [Fact]
+        public void A_change_the_cad_program_makes_by_itself_does_not_warn_but_a_save_still_asks()
+        {
+            Connect();
+            session.Opened(P("chassis.iam"));
+            State("not checked out", P("chassis.iam"));
+            desk.Take();
+            // Inventor updates the assembly as it opens it
+            session.DocumentChanged(P("chassis.iam"), byUser: false);
+            host.Pump();
+            Assert.Empty(host.Warnings);
+            Assert.Empty(desk.Take());
+            // the save guard asks all the same
+            host.Choices.Enqueue(Choice.Cancel);
+            Assert.False(session.BeforeSave(P("chassis.iam")));
+            Assert.Equal(WarningKind.Save, Assert.Single(host.Warnings).Kind);
+            // the user's own change warns and is reported as before
+            host.Choices.Enqueue(Choice.Cancel);
+            session.DocumentChanged(P("chassis.iam"));
+            host.Pump();
+            Assert.Equal(2, host.Warnings.Count);
+            Assert.Equal(WarningKind.Change, host.Warnings.Last().Kind);
+            Assert.Equal("first_change", (string)desk.Take().Single()["kind"]!);
+        }
+
+        [Fact]
+        public void A_change_by_the_cad_program_tracks_a_document_the_events_missed()
+        {
+            Connect();
+            var before = changes;
+            session.DocumentChanged(P("loaded.ipt"), byUser: false);
+            Assert.NotNull(session.Find(P("loaded.ipt")));
+            Assert.Equal(before + 1, changes);
+            // a second one shows nothing new
+            session.DocumentChanged(P("loaded.ipt"), byUser: false);
+            Assert.Equal(before + 1, changes);
+            Assert.Empty(host.Warnings);
+        }
+
+        [Theory]
+        [InlineData("inventor", "UpdateAsssemblyComponent", true)]
+        [InlineData("inventor", "CompositeChange", false)]
+        [InlineData("inventor", "updateasssemblycomponent", false)]
+        [InlineData("inventor", null, false)]
+        [InlineData("nx", "UpdateAsssemblyComponent", false)]
+        public void Changes_the_cad_program_makes_by_itself(string cad, string? command, bool byProgram) =>
+            Assert.Equal(byProgram, CadChanges.ByProgram(cad, command));
+
+        [Fact]
         public void Without_the_desktop_app_a_read_only_file_still_warns_and_offers_to_start_it()
         {
             host.DesktopInfo = LaunchJson;

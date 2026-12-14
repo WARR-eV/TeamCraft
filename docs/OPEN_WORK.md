@@ -716,8 +716,9 @@ real files and belong to section 3 once such files are at hand.
   `desktop/src/cadlink.rs`, guide *Inventor add-in*, threat-model entry *CAD add-ins*). Left for Inventor: install and
   update from the desktop app (*Settings → CAD add-ins*, the add-in files in the desktop installer), the `CadAddins`
   policy, a machine-wide install, a **signed** add-in (Inventor 2027 blocks unsigned add-ins until *Block* is unticked in
-  its Add-In Manager), whether Inventor's own update of an assembly on open (`UpdateAsssemblyComponent`) should not count
-  as a change, a re-test of the panel fixes of 2026-12-12 in Inventor, a self-hosted Windows runner with Inventor (the
+  its Add-In Manager), a re-test in Inventor of the panel fixes of 2026-12-12 and of the follow-ups of 2026-12-14
+  (Inventor's own update of an assembly on open no longer warns – `CadChanges.cs`; the warning comes back once a check-out
+  ends while the document stays open), a self-hosted Windows runner with Inventor (the
   shell is checked by hand), the FreeCAD reference add-in in CI; then the *NX add-in MVP* (licence check first)
 - [ ] Check-in takes dependent files along automatically (from the reference scan)
 - [ ] Create viewables (STEP) in the background without blocking the check-in

@@ -56,6 +56,12 @@ see the notices in the README.
     with a fake host in CI), the Windows parts, and the thin Inventor shell,
     which references the Inventor API assembly where Inventor installed it
     and never ships it. New workflow *CAD add-ins*.
+  - Warnings after the first Inventor test: Inventor's own update of an
+    assembly as it opens it (its parts changed on disk) no longer warns as if
+    you had changed it – saving it still asks; and a document whose
+    check-out ended while it stayed open in Inventor (checked in, discarded,
+    released) warns again at the next change and asks again before the next
+    save – before, it stayed silent once it had warned or been changed.
 
 - **CAD archive with trash requests.** Old parts and abandoned variants
   leave the daily work without being deleted:

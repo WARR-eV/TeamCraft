@@ -88,12 +88,15 @@ namespace TeamCraft.InventorAddIn
                     return;
                 }
                 var path = doc.FullFileName;
-                if (changeLogged.Add(path))
+                var by = Text(context, "InternalName");
+                var byUser = !CadChanges.ByProgram("inventor", by);
+                if (changeLogged.Add((byUser ? "user|" : "inventor|") + path))
                 {
                     var active = app.ActiveDocument?.FullFileName;
-                    Log.Write($"first change of {path} by {Text(context, "InternalName")} (active document: {active})");
+                    var who = byUser ? "first change" : "first change by Inventor itself (not warned)";
+                    Log.Write($"{who} of {path} by {by} (active document: {active})");
                 }
-                session.DocumentChanged(path);
+                session.DocumentChanged(path, byUser);
             });
         }
 
@@ -156,7 +159,8 @@ namespace TeamCraft.InventorAddIn
             WindowsHost.Guard("close", () =>
             {
                 known.Remove(doc);
-                changeLogged.Remove(fullDocumentName);
+                changeLogged.Remove("user|" + fullDocumentName);
+                changeLogged.Remove("inventor|" + fullDocumentName);
                 session.Closed(fullDocumentName);
                 // Inventor closes the documents an assembly loaded without
                 // telling each of them: look again once it is done

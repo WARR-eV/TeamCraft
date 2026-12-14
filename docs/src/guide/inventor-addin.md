@@ -63,8 +63,13 @@ warns you **once** for that document and says why:
 *Continue* lets you go on. Files outside your TeamCraft working folder and
 new files that are not in TeamCraft yet get no warning. An edit in place
 (a part changed inside its assembly) names the part. Inventor's own update
-of an assembly when it opens counts as a change too, so the warning for an
-assembly you have not checked out can come right after opening it.
+of an assembly when it opens (its parts changed on disk) is not your change
+and does not warn; saving that assembly still asks (below).
+
+When the check-out of an open document ends – you checked it in, discarded
+it, or someone released it – while it stays open in Inventor, the add-in
+warns again at your **next** change and asks again before the next save:
+what you change now cannot be checked in.
 
 Files you have not checked out are **read-only** in the working folder, and
 Inventor itself watches that: before the first change it asks *Component …

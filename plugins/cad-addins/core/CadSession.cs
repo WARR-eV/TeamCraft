@@ -366,8 +366,15 @@ namespace TeamCraft.Cad
             {
                 Tell(null);
             }
+            // safe to change before, not any more (its check-out ended – checked
+            // in, discarded, released – while the document stayed open): the
+            // next change warns again and a save asks again
+            if (before != null && !before.WarnOnChange && s.WarnOnChange)
+            {
+                doc.Rearm();
+            }
             // changed before the state was known
-            if (doc.Changed)
+            if (doc.Unwarned)
             {
                 MaybeWarn(doc);
             }
@@ -468,25 +475,44 @@ namespace TeamCraft.Cad
         }
 
         /// <summary>
-        /// The user changed a document. The first change of each document is
-        /// reported, and warned about when the change is not safe.
+        /// A document was changed. The user's first change of each document
+        /// is reported, and warned about when the change is not safe – once,
+        /// and once more after its check-out ended while it stayed open.
+        /// <paramref name="byUser"/> <c>false</c>: the CAD program changed it
+        /// by itself (Inventor updating an assembly whose parts changed on
+        /// disk, as it opens it) – neither reported nor warned about; the save
+        /// guard still asks before such a document is saved.
         /// </summary>
-        public void DocumentChanged(string path)
+        public void DocumentChanged(string path, bool byUser = true)
         {
             if (!Protocol.Usable(path))
             {
                 return;
             }
-            Track(path);
+            var added = Track(path);
             var doc = docs[path];
-            if (doc.Changed)
+            if (!byUser)
             {
+                if (added)
+                {
+                    Raise();
+                }
                 return;
             }
-            doc.Changed = true;
-            SendEvent("first_change", doc.Path);
-            MaybeWarn(doc);
-            Raise();
+            doc.Unwarned = !doc.Warned;
+            var first = !doc.Changed;
+            if (first)
+            {
+                doc.Changed = true;
+                SendEvent("first_change", doc.Path);
+            }
+            // without a state only the first change looks at the read-only
+            // flag; Raise only when something shows: this runs on every change
+            var warned = (first || doc.State != null) && MaybeWarn(doc);
+            if (warned || first || added)
+            {
+                Raise();
+            }
         }
 
         /// <summary>
@@ -649,18 +675,19 @@ namespace TeamCraft.Cad
         // Warnings
         // -------------------------------------------------------------------
 
-        private void MaybeWarn(Doc doc)
+        private bool MaybeWarn(Doc doc)
         {
             if (doc.Warned)
             {
-                return;
+                return false;
             }
             var w = doc.State != null ? StateWarning(WarningKind.Change, doc.State) : ReadOnlyWarning(WarningKind.Change, doc.Path);
             if (w == null)
             {
-                return;
+                return false;
             }
             doc.Warned = true;
+            doc.Unwarned = false;
             // after the CAD program's event has returned
             host.Post(() =>
             {
@@ -678,6 +705,7 @@ namespace TeamCraft.Cad
                         break;
                 }
             });
+            return true;
         }
 
         private Warning? StateWarning(WarningKind kind, DocState s)
@@ -857,14 +885,28 @@ namespace TeamCraft.Cad
 
             public DocState? State { get; set; }
 
-            /// <summary>Changed since it was opened.</summary>
+            /// <summary>Changed by the user since it was opened (<c>first_change</c> sent).</summary>
             public bool Changed { get; set; }
 
-            /// <summary>The change warning was shown (once per document).</summary>
+            /// <summary>Changed by the user and not warned about yet: warned about once a state says it is not safe.</summary>
+            public bool Unwarned { get; set; }
+
+            /// <summary>The change warning was shown (once, and once more after <see cref="Rearm"/>).</summary>
             public bool Warned { get; set; }
 
-            /// <summary>The user chose to save anyway (not asked again).</summary>
+            /// <summary>The user chose to save anyway (not asked again until <see cref="Rearm"/>).</summary>
             public bool SaveAllowed { get; set; }
+
+            /// <summary>
+            /// The document became unsafe to change while open: the changes so
+            /// far were made while it was safe, the next one warns again.
+            /// </summary>
+            public void Rearm()
+            {
+                Unwarned = false;
+                Warned = false;
+                SaveAllowed = false;
+            }
         }
 
         private sealed class Pending

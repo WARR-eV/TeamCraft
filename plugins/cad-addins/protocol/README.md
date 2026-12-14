@@ -34,7 +34,7 @@ new version.
 |-----|--------|---------|
 | `hello` | `schema` `"teamcraft.cad"`, `version` `1`, `cad` (`"inventor"`), `cad_version`, `addin_version` | first line of every connection; resets the watch list |
 | `watch` | `add`, `remove`: lists of paths, together at most **64** | the documents open in the CAD program, **incremental**; an assembly that loads hundreds of parts sends several lines. At most 4096 watched paths per connection |
-| `event` | `kind`, `path`, `old_path` for `saved_as` and `renamed` | `opened`, `first_change` (the first change of a document after it was opened), `saved`, `saved_as`, `renamed`, `closed`. Only refreshes the state – the desktop app never acts on an event |
+| `event` | `kind`, `path`, `old_path` for `saved_as` and `renamed` | `opened`, `first_change` (the user's first change of a document after it was opened; a change the CAD program makes by itself, such as Inventor updating an assembly as it opens it, is not one), `saved`, `saved_as`, `renamed`, `closed`. Only refreshes the state – the desktop app never acts on an event |
 | `intent` | `id` (number, unique per connection), `action`, `path` | the user asks for `check_out`, `check_in`, `get_latest` or `show` |
 | `ping` | – | answered by `pong` |
 
@@ -87,7 +87,10 @@ the working folder, or in it but not in TeamCraft yet. Nothing to protect.
 From `state` alone (`DocState.cs`, pinned by `states[].add_in` in the
 vectors):
 
-- **warn on change**: managed and `edit.ok` is false – once per document.
+- **warn on change**: managed and `edit.ok` is false – once per document,
+  and once more when a `state` turns a safe document unsafe while it is
+  open (its check-out ended); changes the CAD program makes by itself
+  (`CadChanges.cs`) do not warn.
 - **buttons**: for a managed file *Get latest* and *Show* always, *Check
   out* when `edit.check_out`, *Save and check in* when `lock.me`; none for
   an unmanaged file.
