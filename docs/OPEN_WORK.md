@@ -452,6 +452,16 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   0036, `tests/step_export_names.rs`; impacts, reviewers, readiness and the desktop working set still match the file
   name only); open: the scan (`src/cadrefs.rs`) is a heuristic that was not tested with real files of the CAD programs
   yet (see the CAD sections)
+- [x] Desktop *Local changes*: outdated files no longer vanish at the next scan (#593) – every scan checks every
+  tracked file for a newer version (`POST /api/v1/files/current`, `desktop/src/localchanges.rs` `current_versions`,
+  `by_version`) and remembers what the server said per revision while its files are unchanged (`remember`,
+  `fingerprints`, *as of 14:05*); the line under the list counts the revisions not compared, also when it is empty.
+  Tests: `tests/concurrency.rs` `current_versions_of_many_files_at_once`, the module tests of `localchanges.rs`,
+  `scripts/desktop-local-changes.test.mjs`. **Left:** a file reported *Not in working folder* although a copy is
+  there – the server pass looks only at the place the server gives the file (`workspace::status_with`,
+  `newest_local` in the folder of `f.rel()`), so a copy left at its old place after the file moved or was renamed
+  on the server counts as missing (seen with `GCU_Plate.ipt` in #593, not reproduced); the memory is not kept
+  across restarts of the app
 - [x] Desktop: the highlighted next step of a fresh own check-out is *Open in CAD*, not *Release…* (#536, UI review
   #513 T2) – pure rule `desktop/ui/js/next-step.js`, `scripts/desktop-next-step.test.mjs`. Left from T2: the web UI
   still highlights *Check in…* on any own check-out (it cannot see the working folder) and neither client says *why*

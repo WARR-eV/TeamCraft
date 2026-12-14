@@ -317,11 +317,20 @@ check-outs and reviews, and a **local working folder**:
   made in two steps: the working folder is compared with what TeamCraft
   copied there (no network; unchanged files are not read again), then up to
   100 revisions per scan are compared with the server – the ones with local
-  changes first, then your check-outs, then the others in turns, so in a
-  larger working folder every revision is checked for outdated files over a
-  few scans. Only that second step knows *outdated* and *conflict*; the note
-  under the list says how many revisions were compared on this computer only
-  this time. The scan only compares – it changes no read-only flags and no
+  changes first, then your check-outs, then the others in turns. Besides,
+  every file of the working folder is checked for a **newer version** on the
+  server in one request per scan, so an outdated file shows up wherever it
+  is, also in a revision this scan did not compare (#593). What the server
+  said about a revision is **remembered**: an outdated file stays in the list
+  until you get it or a later comparison says it is up to date, instead of
+  disappearing when the app turns to other revisions. A revision whose
+  result comes from an earlier check says when (*as of 14:05*); it holds as
+  long as its files did not change – a *Get latest*, check-in, check-out or a
+  file changed on your computer drops it. The note under the list says how
+  many revisions were not compared yet. With a server older than this app
+  (no newer-version check) the note says that outdated files among them are
+  not listed yet, and the section stays open instead of reading *Local
+  changes 0*. The scan only compares – it changes no read-only flags and no
   files. It runs when the worklist opens or is refreshed, when the app window
   gets the focus back (at most every 15 s) and right after a check-out,
   check-in, park, cancelled check-out or Get. Viewers see the list with *Get latest* and *Folder* only;

@@ -273,7 +273,8 @@ backups are described under [Enterprise management](#enterprise-management).
       go into *New* or *Add files…*.
     - ***Local changes*** of the whole working folder – modified, outdated,
       conflicting and missing files with *Check out (keep my file)*, *Get
-      latest* and *Check in selected*.
+      latest* and *Check in selected*; every file is checked for a newer
+      version on the server with each scan.
     - ***Park*** of work in progress, and an *Agent* view.
     - **Reports and updates** – crash reports the user decides about,
       *Report…* on every error (a reviewed, redacted report with the action

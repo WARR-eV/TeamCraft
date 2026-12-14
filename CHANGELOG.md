@@ -13,6 +13,22 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Mixed versions
+
+- **New desktop app, older server:** the server has no `POST
+  /files/current` yet, so *Local changes* cannot check every file for a
+  newer version at once. It still remembers what each comparison found, and
+  the line under the list says how many revisions were not compared yet;
+  the section then stays open instead of reading *Local changes 0*.
+- **Older desktop app, this server:** nothing changes; the new route is
+  only used by the new app.
+
+### Added
+
+- **API – `POST /api/v1/files/current` (#593):** `{ids: [file id]}` (at
+  most 5000) returns the current `version` and `sha256` of each file the
+  caller may read; unknown files and files of hidden groups are left out.
+
 ### Fixed
 
 - **Desktop – outdated files no longer vanish from *Local changes*
@@ -20,14 +36,16 @@ see the notices in the README.
   moves on to the next ones with every scan, so in a larger working folder a
   file found *outdated* dropped out of the list at the next scan – bringing
   the window to the front was enough – and the list could say *Local
-  changes 0* while files were outdated. The app now keeps what the server
-  said about each revision and uses it in the scans that do not compare
-  that revision again, as long as its files are unchanged (a *Get latest*,
-  a check-in, a check-out or a change on the disk drops it; the next
-  comparison replaces it). Such a revision says when it was compared (*as
-  of 14:05*). The line under the list counts the revisions no scan has
-  compared yet and is shown even when the list is empty; the section then
-  stays open instead of folding into *Local changes 0*.
+  changes 0* while files were outdated. Now every scan also checks every
+  file of the working folder for a newer version on the server in one
+  request (`POST /files/current`), so an outdated file – or a conflict, when
+  it was changed here as well – is listed wherever it is. The app also
+  keeps what the server said about each revision and uses it in the scans
+  that do not compare that revision again, as long as its files are
+  unchanged (a *Get latest*, a check-in, a check-out or a change on the disk
+  drops it; the next comparison replaces it). Such a revision says when it
+  was compared (*as of 14:05*). The line under the list counts the
+  revisions not compared yet and is shown even when the list is empty.
 
 ## [0.2.18] - 2026-12-13
 
