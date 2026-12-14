@@ -1661,7 +1661,9 @@ mod tests {
             ..ServerView::default()
         };
         let (out, _) = classify(root, &entries, &disk, &view, 100);
-        let rows: Vec<(&str, &str, &str, Option<&str>, Option<i64>)> = out
+        // item, state, path, moved from, server version
+        type Row<'a> = (&'a str, &'a str, &'a str, Option<&'a str>, Option<i64>);
+        let rows: Vec<Row<'_>> = out
             .iter()
             .flat_map(|r| {
                 r.files.iter().map(move |f| {
