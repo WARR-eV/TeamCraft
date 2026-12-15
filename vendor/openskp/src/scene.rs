@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::model::{ByteBuffer, StringDictionaries};
+use crate::model::{ByteBuffer, Page, StringDictionaries};
 
 /// One node of the baked instance tree.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -22,6 +22,13 @@ pub struct InstanceNode {
     /// `dynamic_attributes` (already on `properties`) and `SU_InstanceSet`
     /// (always-present Owner/Status boilerplate). Values are stringified.
     pub attribute_dictionaries: StringDictionaries,
+    /// The attribute dictionaries of the DEFINITION this instance places,
+    /// every one by name (`dynamic_attributes` included), values stringified
+    /// like `properties`. SketchUp's Dynamic Components keep a component's
+    /// attributes, formulas and options on the definition and only the
+    /// current values on each instance, so a reader needs both. The same for
+    /// every placement of one definition.
+    pub definition_attribute_dictionaries: StringDictionaries,
     /// The full-path string this node's meshes carry as `MeshMetadata::path`
     /// (Python port extension), or `""`.
     pub path: String,
@@ -49,8 +56,15 @@ pub struct GlbPrimitive {
     /// Flat `[u, v, ...]` texture coordinates matching positions 1:1.
     pub uvs: Vec<f32>,
     pub indices: Vec<u32>,
+    /// Triangle offsets for separately emitted back sides. A primitive can mix
+    /// front and back triangles when they share a material; their front
+    /// counterparts are still present.
+    pub back_triangles: Vec<u32>,
     pub material_index: usize,
     pub geom_name: String,
+    /// True when this primitive is the back copy of a face with no paint on
+    /// either side, split out so the two sides can take different style colours.
+    pub unpainted_back: bool,
 }
 
 /// glTF `pbrMetallicRoughness`.
@@ -83,6 +97,9 @@ pub struct GltfMaterial {
     pub texture_path: String,
     pub pbr_metallic_roughness: PbrMetallicRoughness,
     pub double_sided: bool,
+    pub colorized: bool,
+    pub colorize_type: i32,
+    pub texture_avg_color: Option<[u8; 3]>,
 }
 
 /// One texture image referenced by the scene's glTF materials.
@@ -140,4 +157,21 @@ pub struct Scene {
     /// meshes above are unaffected by them). Empty for a model whose geometry
     /// is all faces.
     pub curve_sets: Vec<CurveSetMetadata>,
+    /// Number of top-level entities dropped when a classic (pre-2021) root
+    /// entity walk stopped early (`0` for complete classic files and VFF files).
+    pub unread_root_entities: usize,
+    /// Saved scenes (SketchUp's "Scenes" tabs), identical to [`crate::SkpModel::pages`].
+    /// Camera `eye`/`target`/`up` and `ortho_height` stay in SketchUp's native
+    /// Z-up frame and inches (unlike `glb_primitives`, which are Y-up metres).
+    pub pages: Vec<Page>,
+}
+
+impl Scene {
+    /// Primitives without the back copies of unpainted faces.
+    pub fn surface_primitives(&self) -> Vec<&GlbPrimitive> {
+        self.glb_primitives
+            .iter()
+            .filter(|p| !p.unpainted_back)
+            .collect()
+    }
 }

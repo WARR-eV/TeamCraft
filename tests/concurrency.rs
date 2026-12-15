@@ -525,3 +525,170 @@ async fn the_last_two_administrators_cannot_remove_each_other_at_once() {
     }
     app.teardown().await;
 }
+
+#[tokio::test]
+async fn current_versions_of_many_files_at_once() {
+    // #593: the desktop app checks every file of its working folder for a
+    // newer version in one request
+    let app = app_or_skip!();
+    let (_, max) = app.user_in("max", Role::Editor, &["ROVER"]).await;
+    let (erika_actor, erika) = app.user("erika", Role::Editor).await;
+    let hub = app
+        .create_item(
+            &max,
+            json!({ "item_type": "part", "name": "Wheel hub", "project": "ROVER" }),
+        )
+        .await;
+    let rev = format!("/api/v1/items/{hub}/revisions/A");
+    let r = app
+        .api_multipart(
+            &format!("{rev}/checkin"),
+            &max,
+            &[("hub.step", b"STEP v1"), ("hub.dxf", b"DXF v1")],
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    app.api(Method::POST, &format!("{rev}/checkout"), &max, None)
+        .await;
+    let r = app
+        .api_multipart(
+            &format!("{rev}/checkin"),
+            &max,
+            &[("hub.step", b"STEP v2")],
+            &[("bases", r#"{"hub.step": 1}"#)],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let r = app
+        .api(Method::GET, &format!("{rev}/file-status"), &max, None)
+        .await;
+    let id_of = |status: &Value, name: &str| -> String {
+        status["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["filename"] == name)
+            .unwrap()["file_id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (step, dxf) = (id_of(&r.json(), "hub.step"), id_of(&r.json(), "hub.dxf"));
+    // the drawing moves to another folder: the answer names its new place,
+    // so a copy at the old place is known as moved (#593)
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/files/move",
+            &max,
+            Some(json!({ "files": [{ "file": dxf, "folder": "Drawings" }], "dry_run": false })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+
+    // a file of a restricted group max is no member of
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/projects",
+            &erika,
+            Some(json!({ "code": "NTK", "name": "Need to know", "visibility": "restricted" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    sqlx::query(
+        "INSERT INTO project_members (project_id, user_id)
+         SELECT id, $1 FROM projects WHERE code = 'NTK' ON CONFLICT DO NOTHING",
+    )
+    .bind(erika_actor.id)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let secret = app
+        .create_item(
+            &erika,
+            json!({ "item_type": "part", "name": "Secret part", "project": "NTK" }),
+        )
+        .await;
+    let secret_rev = format!("/api/v1/items/{secret}/revisions/A");
+    let r = app
+        .api_multipart(
+            &format!("{secret_rev}/checkin"),
+            &erika,
+            &[("secret.step", b"S")],
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let r = app
+        .api(
+            Method::GET,
+            &format!("{secret_rev}/file-status"),
+            &erika,
+            None,
+        )
+        .await;
+    let hidden = id_of(&r.json(), "secret.step");
+
+    let unknown = uuid::Uuid::new_v4().to_string();
+    let body = json!({ "ids": [step, dxf, hidden, unknown] });
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/files/current",
+            &max,
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let mut files = r.json()["files"].as_array().unwrap().clone();
+    files.sort_by_key(|f| f["version"].as_i64());
+    assert_eq!(
+        files.len(),
+        2,
+        "hidden and unknown files are left out: {files:?}"
+    );
+    assert_eq!(files[0]["id"], dxf.as_str());
+    assert_eq!(files[0]["version"], 1);
+    assert_eq!(files[0]["sha256"], sha(b"DXF v1"));
+    assert_eq!(files[0]["folder"], "Drawings");
+    assert_eq!(files[0]["filename"], "hub.dxf");
+    assert_eq!(files[1]["id"], step.as_str());
+    assert_eq!(files[1]["version"], 2);
+    assert_eq!(files[1]["sha256"], sha(b"STEP v2"));
+    assert_eq!(files[1]["folder"], "");
+    assert_eq!(files[1]["filename"], "hub.step");
+    assert!(!r.text().contains(&hidden), "{}", r.text());
+    // a member sees its own file too
+    let r = app
+        .api(Method::POST, "/api/v1/files/current", &erika, Some(body))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert!(r.text().contains(&hidden), "{}", r.text());
+
+    // nothing asked, nothing answered; too many ids are refused
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/files/current",
+            &max,
+            Some(json!({ "ids": [] })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["files"], json!([]));
+    let many: Vec<String> = (0..=teamcraft::services::files::MAX_CURRENT)
+        .map(|_| uuid::Uuid::new_v4().to_string())
+        .collect();
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/files/current",
+            &max,
+            Some(json!({ "ids": many })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
+    app.teardown().await;
+}

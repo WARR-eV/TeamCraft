@@ -228,7 +228,8 @@ Everyone in the group then sees it in the vault explorer and in the desktop
   again.
 * The workspace tab shows which files you changed, which are outdated or in
   conflict, name clashes (two items with the same folder and file name –
-  never overwritten) and who holds the lock; *Check in* uploads exactly the
+  never overwritten; an unchanged copy of a file that is no longer at that
+  place on the server is replaced by a Get) and who holds the lock; *Check in* uploads exactly the
   changed files – based on the versions they were copied from. Opening an
   outdated file or one somebody else has checked out asks first.
 * *Check in all* in the worklist checks in every check-out without local

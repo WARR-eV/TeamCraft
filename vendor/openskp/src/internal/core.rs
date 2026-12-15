@@ -1,25 +1,27 @@
 //! The VFF (2021+) reader: ZIP container, material/style XML, and the
 //! model.dat record walk (`core.cpp`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use super::bytes::{parse_flat, parse_tlv_recursive, tag_at, u32_at};
+use super::bytes::{
+    parse_flat, parse_tlv_recursive, tag_at, tlv_headers_slice, u32_at, wrapped_model_records,
+    TlvHeader,
+};
 use super::geometry::{
-    collect_definitions, collect_geometry, collect_layers, collect_material_ids,
-    collect_model_attribute_dictionaries,
+    collect_definitions, collect_geometry, collect_layers_with_styles, collect_line_styles,
+    collect_material_ids, collect_model_attribute_dictionaries,
 };
 use super::pages_dimensions::{
-    find_page_node, parse_camera, parse_dimensions, parse_pages, scan_instance_transforms,
-    scan_vertex_positions,
+    assign_vff_annotations, find_page_node, parse_camera, parse_pages, scan_vertex_positions,
 };
 use super::strconv::{c_stod, c_stoi, c_stoll, c_stoul_digits};
 use super::vff::{extract_version, is_legacy, read_meta_units, valid_header};
 use super::xml::{attr, attributes, find_element, find_open_tag, find_screenimage};
-use super::{text, RawMaterial, RawParsed, RawStyle, RawTexture, TlvNode};
+use super::{text, ErrorKind, RawMaterial, RawParsed, RawStyle, RawTexture, TlvNode};
 use crate::errors::SkpParseError;
 use crate::legacy::parse_legacy;
-use crate::model::{StyleItem, StyleWatermark, Vec3, ViewCamera};
+use crate::model::{Color3, EntityId, StyleItem, StyleWatermark, Vec3, ViewCamera};
 use crate::observability::{
     emit_log, emit_progress, LogLevel, ParseOptions, ParseStage, PROGRESS_INTERVAL,
 };
@@ -127,26 +129,6 @@ fn zip_offset(d: &[u8]) -> Option<usize> {
         i += 1;
     }
     None
-}
-
-#[derive(Clone, Copy)]
-struct Header {
-    offset: usize,
-    size: usize,
-}
-
-fn headers(d: &[u8], start: usize, end: usize) -> Vec<Header> {
-    let mut h = Vec::new();
-    let mut p = start;
-    while p + 6 <= end {
-        let n = u32_at(d, p + 2) as usize;
-        if n > end - p - 6 {
-            break;
-        }
-        h.push(Header { offset: p, size: n });
-        p += 6 + n;
-    }
-    h
 }
 
 fn integer(s: &str, fallback: i32) -> i32 {
@@ -275,12 +257,9 @@ fn material_xml(zip: &Zip, path: &[u8], xml: &[u8]) -> Result<Option<RawMaterial
     };
     let a = &xml[tag.attrs];
     let mut out = RawMaterial {
-        name: attr(a, "name"),
+        name: super::xml::attr_opt(a, "name").unwrap_or_else(|| "unknown".into()),
         ..Default::default()
     };
-    if out.name.is_empty() {
-        out.name = "unknown".into();
-    }
     out.r = integer(&attr(a, "colorRed"), 128);
     out.g = integer(&attr(a, "colorGreen"), 128);
     out.b = integer(&attr(a, "colorBlue"), 128);
@@ -291,11 +270,27 @@ fn material_xml(zip: &Zip, path: &[u8], xml: &[u8]) -> Result<Option<RawMaterial
     out.colorize_type = integer(&attr(a, "colorizeType"), 0);
     if let Some(tt) = find_open_tag(xml, 0, "texture", true) {
         let ta = &xml[tt.attrs];
+        let avg_raw = attr(ta, "avgColor");
+        let avg_trimmed = avg_raw.trim();
+        let avg_color =
+            if !avg_trimmed.is_empty() && avg_trimmed.bytes().all(|b| b.is_ascii_digit()) {
+                avg_trimmed.parse::<u32>().ok().map(|v| {
+                    [
+                        (v & 0xFF) as u8,
+                        ((v >> 8) & 0xFF) as u8,
+                        ((v >> 16) & 0xFF) as u8,
+                        ((v >> 24) & 0xFF) as u8,
+                    ]
+                })
+            } else {
+                None
+            };
         let mut t = RawTexture {
             filename: attr(ta, "textureFilename"),
             x_scale: number(&attr(ta, "xScale"), 0.0),
             y_scale: number(&attr(ta, "yScale"), 0.0),
             data: None,
+            avg_color,
         };
         let folder: &[u8] = match path.iter().rposition(|&c| c == b'/') {
             Some(s) => &path[..s],
@@ -503,26 +498,65 @@ fn view_camera(record: &[u8]) -> Option<ViewCamera> {
     Some(cam)
 }
 
+fn tlv_walk_err(e: super::Error) -> SkpParseError {
+    SkpParseError::at_stage(e.message.into_owned(), ParseStage::TlvWalk)
+}
+
 /// VFF model.dat wraps the file's definition list inside container tags
 /// F901 -> 7017 -> 7117 -> 7C15. Unwrapping it into individual 7C15 headers
 /// upfront bounds memory to one definition at a time (Python's
 /// `_unwrap_definitions_container`, Issue #264).
-fn unwrap_definitions_container(data: &[u8], offset: usize, size: usize) -> Vec<Header> {
-    let mut level = headers(data, offset + 6, offset + 6 + size);
+fn unwrap_definitions_container(
+    data: &[u8],
+    offset: usize,
+    size: usize,
+) -> Result<Vec<TlvHeader>, SkpParseError> {
+    let mut level = tlv_headers_slice(data, offset + 6, offset + 6 + size).map_err(tlv_walk_err)?;
     for expected in ["7017", "7117"] {
         let Some(h) = level
             .iter()
-            .find(|h| tag_is(data, h.offset, expected))
+            .find(|h| tag_is(data, h.offset as usize, expected))
             .copied()
         else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        level = headers(data, h.offset + 6, h.offset + 6 + h.size);
+        let c_off = h.offset as usize;
+        let c_size = h.size as usize;
+        level = tlv_headers_slice(data, c_off + 6, c_off + 6 + c_size).map_err(tlv_walk_err)?;
     }
-    level
+    Ok(level
         .into_iter()
-        .filter(|h| tag_is(data, h.offset, "7C15"))
-        .collect()
+        .filter(|h| tag_is(data, h.offset as usize, "7C15"))
+        .collect())
+}
+
+fn model_records(data: &[u8]) -> Result<Vec<TlvHeader>, SkpParseError> {
+    if let Some(wrapped) = wrapped_model_records(
+        data.len() as u64,
+        |p| u16::from_le_bytes([data[p as usize], data[p as usize + 1]]),
+        |p| u32_at(data, p as usize + 2),
+    ) {
+        return Ok(wrapped);
+    }
+    let mut hs = tlv_headers_slice(data, 0, data.len()).map_err(tlv_walk_err)?;
+    if hs.len() == 1 && data[hs[0].offset as usize] == 0xf4 && data[hs[0].offset as usize + 1] == 1
+    {
+        let off = hs[0].offset as usize;
+        let sz = hs[0].size as usize;
+        hs = tlv_headers_slice(data, off + 6, off + 6 + sz).map_err(tlv_walk_err)?;
+    }
+    let mut expanded = Vec::with_capacity(hs.len());
+    for h in hs {
+        if tag_is(data, h.offset as usize, "F901") {
+            let defs = unwrap_definitions_container(data, h.offset as usize, h.size as usize)?;
+            if !defs.is_empty() {
+                expanded.extend(defs);
+                continue;
+            }
+        }
+        expanded.push(h);
+    }
+    Ok(expanded)
 }
 
 fn tag_is(data: &[u8], offset: usize, tag: &str) -> bool {
@@ -565,6 +599,7 @@ pub fn full_parse(data: &[u8], o: &ParseOptions) -> Result<RawParsed, SkpParseEr
     };
     let zip = Zip::new(&data[off..])?;
 
+    let mut raw_materials = Vec::new();
     for n in &zip.names {
         if !(n.starts_with(b"materials/") && n.len() >= 12 && n.ends_with(b"material.xml")) {
             continue;
@@ -579,18 +614,7 @@ pub fn full_parse(data: &[u8], o: &ParseOptions) -> Result<RawParsed, SkpParseEr
             .map(|k| 10 + k)
             .unwrap_or(n.len());
         let folder = text(&n[10..folder_end]);
-        let layer_name = m.name.strip_prefix("Layer_").map(str::to_owned);
-        let color = [m.r as u8, m.g as u8, m.b as u8];
-        let m = Arc::new(m);
-        p.materials.insert(m.name.clone(), Arc::clone(&m));
-        p.materials_by_folder.insert(folder, m);
-        if let Some(layer_name) = layer_name {
-            if !p.layer_colors.contains_key(&layer_name) {
-                p.layer_order.push(layer_name.clone());
-            }
-            p.layer_colors.insert(layer_name.clone(), color);
-            p.layer_hidden.insert(layer_name, false);
-        }
+        raw_materials.push((folder, Arc::new(m)));
     }
 
     for n in &zip.names {
@@ -630,35 +654,23 @@ pub fn full_parse(data: &[u8], o: &ParseOptions) -> Result<RawParsed, SkpParseEr
             ParseStage::ZipExtract,
         ));
     };
-    let mut hs = headers(&model, 0, model.len());
-    if hs.len() == 1 && model[hs[0].offset] == 0xf4 && model[hs[0].offset + 1] == 1 {
-        hs = headers(&model, hs[0].offset + 6, hs[0].offset + 6 + hs[0].size);
-    }
-
-    let mut expanded = Vec::with_capacity(hs.len());
-    for h in hs {
-        if tag_is(&model, h.offset, "F901") {
-            let defs = unwrap_definitions_container(&model, h.offset, h.size);
-            if !defs.is_empty() {
-                expanded.extend(defs);
-                continue;
-            }
-        }
-        expanded.push(h);
-    }
-    let hs = expanded;
+    let hs = model_records(&model)?;
 
     let mut vertex_positions: BTreeMap<String, Vec3> = BTreeMap::new();
-    let mut instance_world: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    let mut layer_folder_to_name: BTreeMap<String, String> = BTreeMap::new();
     let mut page_node: Option<TlvNode> = None;
     let mut current = CurrentStyle::default();
+    let mut line_styles: BTreeMap<EntityId, String> = BTreeMap::new();
+    let mut layer_styles: BTreeMap<String, EntityId> = BTreeMap::new();
     let total = hs.len() as u64;
 
     for (i, h) in hs.iter().enumerate() {
         let i = i as u64;
         let mut tag = String::new();
         let step = (|| -> Result<bool, super::Error> {
-            let one = parse_tlv_recursive(&model, h.offset, h.offset + 6 + h.size)?;
+            let rec_start = h.offset as usize;
+            let rec_end = (h.offset + 6 + h.size) as usize;
+            let one = parse_tlv_recursive(&model, rec_start, rec_end)?;
             let Some(first) = one.first() else {
                 return Ok(false);
             };
@@ -671,6 +683,20 @@ pub fn full_parse(data: &[u8], o: &ParseOptions) -> Result<RawParsed, SkpParseEr
                     }
                 }
             }
+            // The model's own behavior (the root's scale-grip mask):
+            // 0E02 > 581B > 5A1B, as on a definition.
+            if first.tag == "0E02" {
+                for (t, behavior) in parse_flat(&first.payload) {
+                    if t != "581B" {
+                        continue;
+                    }
+                    for (field, v) in parse_flat(behavior) {
+                        if field == "5A1B" && v.len() == 4 {
+                            p.root.no_scale_mask = u32::from_le_bytes([v[0], v[1], v[2], v[3]]);
+                        }
+                    }
+                }
+            }
             if first.tag == "0602" {
                 for (t, catalog) in parse_flat(&first.payload) {
                     if t == "7869" {
@@ -678,17 +704,24 @@ pub fn full_parse(data: &[u8], o: &ParseOptions) -> Result<RawParsed, SkpParseEr
                     }
                 }
             }
-            collect_layers(&one, &mut p.layer_id_to_name, &mut p.layer_hidden)?;
+            collect_layers_with_styles(
+                &one,
+                &mut p.layer_id_to_name,
+                &mut p.layer_hidden,
+                &mut layer_styles,
+                Some(&mut layer_folder_to_name),
+            )?;
+            collect_line_styles(&one, &mut line_styles)?;
             collect_material_ids(&one, &mut p.material_id_to_name)?;
             collect_definitions(&one, &mut p.definitions)?;
             scan_vertex_positions(first, &mut vertex_positions);
-            scan_instance_transforms(first, &mut instance_world);
             if page_node.is_none() {
                 page_node = find_page_node(first).cloned();
             }
             if first.tag == "F601" {
                 collect_geometry(&first.children, &mut p.root.builder)?;
                 collect_model_attribute_dictionaries(first, &mut p.model_attribute_dicts);
+                p.root.parsed_dictionaries = p.model_attribute_dicts.clone();
             }
             Ok(true)
         })();
@@ -703,13 +736,18 @@ pub fn full_parse(data: &[u8], o: &ParseOptions) -> Result<RawParsed, SkpParseEr
                 continue;
             }
             Err(e) => {
+                let msg = if e.kind == ErrorKind::DepthLimit {
+                    e.message.to_string()
+                } else {
+                    "Failed while processing record".to_owned()
+                };
                 return Err(SkpParseError::with_context(
-                    "Failed while processing record",
+                    msg,
                     Some(ParseStage::TlvWalk),
                     Some(i),
                     Some(total),
                     Some(tag),
-                    Some(h.offset as u64),
+                    Some(h.offset),
                     None,
                     Some(Arc::new(e)),
                 ));
@@ -741,10 +779,38 @@ pub fn full_parse(data: &[u8], o: &ParseOptions) -> Result<RawParsed, SkpParseEr
         Ok(pages) => p.pages = pages,
         Err(_) => emit_log(o, LogLevel::Debug, "Failed to parse pages"),
     }
-    if !vertex_positions.is_empty() {
-        p.dimensions = parse_dimensions(&model, &vertex_positions, &instance_world);
-    }
+    assign_vff_annotations(&model, &vertex_positions, &mut p);
+    p.face_colors = model_face_colors(&model);
+    p.color_by_tag = model_color_by_tag(&model);
     drop(model);
+    for (layer_name, sid) in layer_styles {
+        if let Some(ls_name) = line_styles.get(&sid) {
+            p.layer_line_styles.insert(layer_name, ls_name.clone());
+        }
+    }
+    let mut real_folders = BTreeSet::new();
+    for folder in p.material_id_to_name.values() {
+        real_folders.insert(folder.clone());
+    }
+    for (folder, m) in raw_materials {
+        let exact_tag = layer_folder_to_name.get(&folder);
+        let is_tag = (exact_tag.is_some() || m.name.starts_with("Layer_"))
+            && !real_folders.contains(&folder);
+        if is_tag {
+            let tag_name = exact_tag.cloned().unwrap_or_else(|| m.name[6..].to_owned());
+            if !p.layer_colors.contains_key(&tag_name) {
+                p.layer_order.push(tag_name.clone());
+            }
+            let rgb = [m.r as u8, m.g as u8, m.b as u8];
+            p.layer_colors.insert(tag_name.clone(), rgb);
+            p.layer_hidden.entry(tag_name).or_insert(false);
+        } else {
+            p.materials.insert(m.name.clone(), Arc::clone(&m));
+            if !folder.is_empty() {
+                p.materials_by_folder.insert(folder, m);
+            }
+        }
+    }
     p.layer_id_to_name
         .entry(1)
         .or_insert_with(|| "Layer0".into());
@@ -759,4 +825,70 @@ pub fn full_parse(data: &[u8], o: &ParseOptions) -> Result<RawParsed, SkpParseEr
         &format!("Parse complete: {} defs", p.definitions.len()),
     );
     Ok(p)
+}
+
+const FACE_FRONT_TAG: [u8; 6] = [0x5C, 0x73, 0x04, 0x00, 0x00, 0x00];
+const FACE_BACK_TAG: [u8; 6] = [0x5D, 0x73, 0x04, 0x00, 0x00, 0x00];
+
+fn model_face_colors(model_dat: &[u8]) -> Option<(Color3, Color3)> {
+    let len = model_dat.len();
+    let mut at = 0;
+    while at + 20 <= len {
+        if model_dat[at..at + 6] == FACE_FRONT_TAG && model_dat[at + 10..at + 16] == FACE_BACK_TAG {
+            return Some((
+                [model_dat[at + 6], model_dat[at + 7], model_dat[at + 8]],
+                [model_dat[at + 16], model_dat[at + 17], model_dat[at + 18]],
+            ));
+        }
+        at += 1;
+    }
+    None
+}
+
+fn model_color_by_tag(model_dat: &[u8]) -> bool {
+    let len = model_dat.len();
+    let mut at = 0;
+    while at + 12 <= len {
+        if model_dat[at] == 0xFB
+            && model_dat[at + 1] == 0x01
+            && model_dat[at + 6] == 0x3C
+            && model_dat[at + 7] == 0x73
+        {
+            let outer_len = u32::from_le_bytes([
+                model_dat[at + 2],
+                model_dat[at + 3],
+                model_dat[at + 4],
+                model_dat[at + 5],
+            ]) as usize;
+            let inner_len = u32::from_le_bytes([
+                model_dat[at + 8],
+                model_dat[at + 9],
+                model_dat[at + 10],
+                model_dat[at + 11],
+            ]) as usize;
+            if outer_len >= 6 && outer_len - 6 == inner_len && inner_len <= len - (at + 12) {
+                let mut p = at + 12;
+                let end = p + inner_len;
+                while p + 6 <= end {
+                    let tag = u16::from_le_bytes([model_dat[p], model_dat[p + 1]]);
+                    let sz = u32::from_le_bytes([
+                        model_dat[p + 2],
+                        model_dat[p + 3],
+                        model_dat[p + 4],
+                        model_dat[p + 5],
+                    ]) as usize;
+                    p += 6;
+                    if sz > end - p {
+                        break;
+                    }
+                    if tag == 0x7347 && sz == 1 && model_dat[p] <= 1 {
+                        return model_dat[p] == 1;
+                    }
+                    p += sz;
+                }
+            }
+        }
+        at += 1;
+    }
+    false
 }

@@ -15,6 +15,25 @@ pub(super) async fn list_files(
     Ok(Json(json!(files::list(&st.db, &me, rev.id).await?)))
 }
 
+#[derive(Deserialize)]
+pub(super) struct CurrentBody {
+    ids: Vec<Uuid>,
+}
+
+/// `POST /api/v1/files/current` `{ids: [...]}`: the current version and
+/// SHA-256 of each file the caller may read (at most
+/// `files::MAX_CURRENT` ids; unknown and hidden files are left out) – the
+/// desktop app checks every file of its working folder for a newer version
+/// in one request (#593).
+pub(super) async fn current_files(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    ApiJson(body): ApiJson<CurrentBody>,
+) -> AppResult<Json<Value>> {
+    let files = files::current_versions(&st.db, &me, &body.ids).await?;
+    Ok(Json(json!({ "files": files })))
+}
+
 pub(super) async fn upload_files(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,

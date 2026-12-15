@@ -270,7 +270,10 @@ check-outs and reviews, and a **local working folder**:
   that is not the same as on the server, across all project groups and
   grouped by item: **modified**, **outdated** (somebody checked in a newer
   version), **conflict** (changed here and on the server), **new** (a file
-  next to a tracked one, such as a STEP export) and **missing**. A
+  next to a tracked one, such as a STEP export), **moved on the server**
+  (someone moved or renamed the file since you got it: your copy is still at
+  its old place, which the row names – *Get latest* moves it, #593) and
+  **missing**. A
   modified file is marked with a small violet wrench (hover it for what it
   means) – violet so it is never mistaken for the amber of a check-out; the
   other states keep their badge, and the state always shows, also beside a
@@ -283,7 +286,7 @@ check-outs and reviews, and a **local working folder**:
   not stop it. Each row has its actions,
   and the ticked rows take the ones above the list: **Check out** (keep my
   file) for a file changed without a check-out – your file stays as it is and
-  the revision becomes yours to check in; **Get latest** for outdated and
+  the revision becomes yours to check in; **Get latest** for outdated, moved and
   missing files (a changed file is never overwritten); **Check in selected**
   for the changed files of your own check-outs (a comment, then the same flow
   as *Check in all*; a revision with a conflict stays checked out). A
@@ -298,7 +301,7 @@ check-outs and reviews, and a **local working folder**:
   word must match); the box in front of an item or revision ticks all its
   files (half filled when only some are ticked); **Tick…** ticks the files of
   one kind among the ones shown – *Changed without a check-out*, *Ready to
-  check in*, *Outdated or missing*, *Conflicts*, *All shown* or *None*. When
+  check in*, *Outdated, moved or missing*, *Conflicts*, *All shown* or *None*. When
   files were saved without a check-out, **Tick all changed without a
   check-out** next to the summary ticks them in one click, so *Discard
   changes* puts all of them back at once (#576). After a check-in, park or
@@ -317,11 +320,20 @@ check-outs and reviews, and a **local working folder**:
   made in two steps: the working folder is compared with what TeamCraft
   copied there (no network; unchanged files are not read again), then up to
   100 revisions per scan are compared with the server – the ones with local
-  changes first, then your check-outs, then the others in turns, so in a
-  larger working folder every revision is checked for outdated files over a
-  few scans. Only that second step knows *outdated* and *conflict*; the note
-  under the list says how many revisions were compared on this computer only
-  this time. The scan only compares – it changes no read-only flags and no
+  changes first, then your check-outs, then the others in turns. Besides,
+  every file of the working folder is checked for a **newer version** on the
+  server in one request per scan, so an outdated file shows up wherever it
+  is, also in a revision this scan did not compare (#593). What the server
+  said about a revision is **remembered**: an outdated file stays in the list
+  until you get it or a later comparison says it is up to date, instead of
+  disappearing when the app turns to other revisions. A revision whose
+  result comes from an earlier check says when (*as of 14:05*); it holds as
+  long as its files did not change – a *Get latest*, check-in, check-out or a
+  file changed on your computer drops it. The note under the list says how
+  many revisions were not compared yet. With a server older than this app
+  (no newer-version check) the note says that outdated files among them are
+  not listed yet, and the section stays open instead of reading *Local
+  changes 0*. The scan only compares – it changes no read-only flags and no
   files. It runs when the worklist opens or is refreshed, when the app window
   gets the focus back (at most every 15 s) and right after a check-out,
   check-in, park, cancelled check-out or Get. Viewers see the list with *Get latest* and *Folder* only;
@@ -666,7 +678,11 @@ end the dialog turns into a result: **Done** with a tick and the counts
 (items, files copied, local changes kept, items skipped – *Nothing to get*
 when no item has a released revision), or *Finished with problems* /
 *Stopped* with every problem listed (a name clash among them, nothing
-overwritten), and *Open working folder* next to *Close*. The choice of the
+overwritten), and *Open working folder* next to *Close*. A copy of a file
+that is no longer at its place on the server (its item was deleted, the
+file moved or renamed) is no name clash: Get replaces it when you did not
+change it, and names it when you did – move or rename your copy, then get
+again. The choice of the
 group is kept on this computer.
 
 **Files** (the rail entry, `Ctrl/Cmd+1`; called *Home* before #513) is a file browser of the active group, in three views:
@@ -739,9 +755,13 @@ once – renamed, the content (also your unsaved changes in a checked-out
 file) stays. A copy stays at its old place when it is open in a CAD program
 (close it there; *Get latest* then puts the server's version at the new
 place) or when something is at the new place already – nothing is
-overwritten. Emptied old folders are removed. On **other computers** the
-copy does not follow yet: there the file shows as *missing* at its new place
-in *Local changes* until *Get latest*, and the old copy stays.
+overwritten. Emptied old folders are removed. On **other computers** – and
+on yours when someone else moved or renamed a file, also in the web UI – the
+copy follows at the next Get: *Local changes* and the Workspace tab list the
+file as **Moved on the server**, with the place your copy is at, and *Get
+latest* (or *Get files*) moves it to the new place first, with any change
+you made to it, before it fetches what is newer (#593). A copy open in a CAD
+program stays where it is and the Get says so; close it there and get again.
 
 **Favourite folder.** When your work is several folders down, make that
 folder the group's favourite: point at the folder in *Files* and click its
@@ -903,6 +923,25 @@ setting in the web UI.
   if the running Inventor then cannot open the file (locked or broken file,
   Inventor busy), an error with the reason appears (#508). A part already
   loaded as a hidden reference of an open assembly opens in its own window.
+* **A running SOLIDWORKS is reused** (Windows, #557): before, every *Check
+  out and open* started another SOLIDWORKS, which then complained about its
+  log file. Now, when SOLIDWORKS is already running – the installation
+  chosen above, or any installed version when the group's default names no
+  version – the file opens there, and the app brings SOLIDWORKS' window to
+  the front. A file that is already open, or loaded as a part of an open
+  assembly, is brought to the front instead of being opened again.
+  SOLIDWORKS has no project files, so nothing else is compared. The same
+  rules as for Inventor apply: only a visible SOLIDWORKS in your own Windows
+  session counts, one that is still starting (add-ins loading) is waited for
+  up to about 14 seconds, and when it cannot be asked a new instance starts
+  with a message that says why – *SolidWorks is running as administrator*,
+  *TeamCraft runs as administrator*, *Constrained Language mode*, *still
+  starting*, *did not answer* (a dialog is open in SOLIDWORKS), or *SolidWorks
+  in C:\…\SOLIDWORKS is running, not SolidWorks 2025* (another installation,
+  and the group asks for 2025). If the running SOLIDWORKS then cannot open
+  the file, an error appears with its load error code (`swFileLoadError_e`,
+  for example 2 = file not found). SOLIDWORKS is asked through its API by a
+  short Windows PowerShell script, like Inventor.
 * **Only a complete Get opens:** if you press *Cancel* next to the progress
   bar while the files are copied, or files could not be copied, the file is
   not opened – an assembly would open without the parts that were still to

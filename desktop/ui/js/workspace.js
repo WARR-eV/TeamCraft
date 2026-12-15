@@ -127,10 +127,11 @@ export function revWorkspace(tab, el) {
     var outdated = ws.files.filter(function (f) { return f.state === "outdated"; });
     var conflicts = ws.files.filter(function (f) { return f.state === "conflict"; });
     var clashes = ws.files.filter(function (f) { return f.state === "clash"; });
+    var moved = ws.files.filter(function (f) { return f.state === "moved"; });
     var lockedByOther = rev.checked_out_by && rev.checked_out_by !== state.me.id;
     // STEP for the 3D preview, written by the CAD program installed here
     function stepButton(f) {
-      var program = f.state !== "missing" && f.state !== "clash" && exportProgram(f.name, programs);
+      var program = isHere(f) && exportProgram(f.name, programs);
       if (!program) return null;
       return h("button.small", {
         type: "button", title: "Create a STEP export with " + PROGRAM_LABEL[program] + " next to the file – check it in with the model for the 3D preview",
@@ -145,7 +146,7 @@ export function revWorkspace(tab, el) {
     // into the design's properties (solidcraft-cli, #369)
     function itemDataButton(f) {
       if (!rev.checked_out_by || lockedByOther || exportProgram(f.name, programs) !== "solidcraft") return null;
-      if (f.state === "missing" || f.state === "clash") return null;
+      if (!isHere(f)) return null;
       return h("button.small", {
         type: "button", title: "Write " + rev.item_number + ", revision " + rev.code + " and the item name into the design's properties in SolidCraft",
         on: { click: function () {
@@ -185,7 +186,8 @@ export function revWorkspace(tab, el) {
           if (f.base_version && !f.server_version && f.state !== "new") version = "removed (yours: v" + f.base_version + ")";
           var stateBadge = badge(f.state, SYNC_LABEL[f.state] || label(f.state));
           if (f.state === "clash") stateBadge.title = "Another file is at this place: " + f.clash_with + " – it is never overwritten.";
-          if (lockedByOther && f.state !== "missing") stateBadge = h("span", null, [stateBadge, " ", badge("lock", "Locked by " + rev.checked_out_by_name)]);
+          if (f.state === "moved") stateBadge.title = "Moved or renamed on the server since you got it – your copy is at " + f.moved_from + ". “Get files” moves it here; your changes stay.";
+          if (lockedByOther && isOnDisk(f)) stateBadge = h("span", null, [stateBadge, " ", badge("lock", "Locked by " + rev.checked_out_by_name)]);
           if (f.open_in) {
             var openBadge = badge("pending", "Open in " + f.open_in.program);
             openBadge.title = openInText(f) + " – save there before checking in.";
@@ -196,13 +198,14 @@ export function revWorkspace(tab, el) {
             cells: [h("span", null, [
               f.name,
               f.local_name ? h("span.dim.small", { text: " ← " + f.local_name, title: "Newest Creo iteration in the working folder; it is checked in as " + f.name }) : null,
-              h("span.ws-path.mono", { text: f.path, title: "Place in the working folder" })
+              h("span.ws-path.mono", { text: f.path, title: "Place in the working folder" }),
+              f.moved_from ? h("span.ws-path.mono.dim", { text: "your copy: " + f.moved_from, title: "Where your copy is – its old place" }) : null
             ]),
-              stateBadge, version, f.state === "missing" ? "—" : fmtSize(f.size),
-              f.state === "missing" ? "—" : h("span.ro-flag", { text: f.read_only ? "read-only" : "writable" }),
+              stateBadge, version, !isOnDisk(f) ? "—" : fmtSize(f.size),
+              !isOnDisk(f) ? "—" : h("span.ro-flag", { text: f.read_only ? "read-only" : "writable" }),
               h("span.row", null, [
-                f.state !== "missing" && f.state !== "clash" ? h("button.small", { type: "button", on: { click: function () { openLocalFile(tab, f); } } }, "Open") : null,
-                f.state !== "missing" && f.state !== "clash" ? stepButton(f) : null,
+                isHere(f) ? h("button.small", { type: "button", on: { click: function () { openLocalFile(tab, f); } } }, "Open") : null,
+                isHere(f) ? stepButton(f) : null,
                 itemDataButton(f),
                 h("button.small", { type: "button", title: "Request a change to " + f.name + " (change request)", on: { click: function () { requestChangeDialog(rev, f.name); } } }, "Request…")
               ])]
@@ -214,6 +217,8 @@ export function revWorkspace(tab, el) {
         conflicts.map(function (f) { return f.name; }).join(", ") + ". A check-in would overwrite the newer version, so the server refuses it – rename your copy, get the current files and merge your changes." }) : null,
       outdated.length ? h("p.notice", { text: outdated.length + " file(s) have a newer version on the server: " +
         outdated.map(function (f) { return f.name; }).join(", ") + " – “Get files” replaces them (your unchanged copies)." }) : null,
+      moved.length ? h("p.notice", { text: moved.length + " file(s) were moved or renamed on the server since you got them; your copies are still at their old place: " +
+        moved.map(function (f) { return f.moved_from + " → " + f.path; }).join(", ") + ". “Get files” moves them here – your changes stay." }) : null,
       changed.length && !can.checkin ? h("p.notice", { text: changed.length + " local change(s), but you have not checked out this revision – " +
         (lockedByOther ? rev.checked_out_by_name + " holds the lock; check in after they released it." : "check out first, then check in.") }) : null
     ]));
@@ -298,6 +303,8 @@ export function reportDownload(r) {
   var parts = [];
   if (r.cancelled) parts.push("Stopped");
   if (r.downloaded.length) parts.push(r.downloaded.length + " file(s) copied");
+  // #593: copies left at their old place by a move on the server
+  if ((r.moved || []).length) parts.push(r.moved.length + " file(s) moved to their new place");
   if (r.up_to_date) parts.push(r.up_to_date + " up to date");
   if (r.kept.length) parts.push(r.kept.length + " locally modified file(s) kept");
   if (r.clashes.length) parts.push(r.clashes.length + " name clash(es)");
@@ -318,6 +325,7 @@ export function reportDownload(r) {
     h("p.small.muted", null, ["Working folder: ", h("span.mono", { text: r.dir })]),
     list("Name clashes – nothing was overwritten", r.clashes.map(function (c) { return c.path + ": " + c.file + " – the place is taken by " + c.with; })),
     list("Kept (changed locally)", r.kept),
+    list("Moved to their new place (moved on the server)", r.moved || []),
     list("Failed", r.failed),
     list("No revision for the rule", r.unresolved),
     list("Referenced in CAD files, not in TeamCraft", r.missing_references)
@@ -330,10 +338,21 @@ export function openWorkspaceFolder(tab) {
     .catch(function (e) { toast(errorText(e), "error"); });
 }
 
+/** A file of the Workspace status that is at its place on this computer:
+ *  not missing and not left at an old place (`moved`, #593). */
+function isOnDisk(f) {
+  return f.state !== "missing" && f.state !== "moved";
+}
+
+/** …and is this revision's own file there (no clash): it can be opened. */
+function isHere(f) {
+  return isOnDisk(f) && f.state !== "clash";
+}
+
 /** Labels of the sync states of working-folder files. */
 export var SYNC_LABEL = {
   up_to_date: "Up to date", unchanged: "Up to date", modified: "Modified", outdated: "Outdated", conflict: "Conflict",
-  "new": "New", missing: "Not in working folder", clash: "Name clash",
+  "new": "New", missing: "Not in working folder", clash: "Name clash", moved: "Moved on the server",
   // the server answers "not found": a restricted project group the user left
   inaccessible: "No longer accessible – local copy only"
 };

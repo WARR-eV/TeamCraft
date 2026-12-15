@@ -25,6 +25,24 @@
 //!    here and on the server). The first failing call (server unreachable,
 //!    signed out) stops the pass; the revisions not compared keep what the
 //!    local pass found and say so (`compared` false).
+//! 3. A **memory** of the server pass (#593): what it found for a revision
+//!    is kept ([`remember`]) and used by the next scans that do not compare
+//!    that revision again – as long as its tracked files are as they were
+//!    then ([`fingerprints`]: places, versions, contents, check-outs and
+//!    what the local pass found). A *Get latest*, a check-in or a change on
+//!    the disk changes the fingerprint and the earlier result is dropped; a
+//!    later comparison of the revision replaces it. So an outdated file no
+//!    longer drops out of the list when the window moves on; the list says
+//!    when it was compared (`as_of`). The memory lives as long as the app
+//!    and belongs to one working folder, server and sign-in.
+//! 4. A **version check** of every tracked file (#593, [`current_versions`]):
+//!    one `POST /files/current` per [`CURRENT_CHUNK`] files returns the
+//!    server's current version of each, so a revision this scan did not
+//!    compare still shows a file that is outdated – or in conflict, when it
+//!    was changed here as well ([`by_version`]). An older server without the
+//!    route (or a failed request) leaves it out: then only the compared and
+//!    remembered revisions know *outdated*, and the list says how many were
+//!    not compared (`versions_checked` false).
 //!
 //! [`classify`] puts both together; it is pure and unit-tested. Nothing is
 //! uploaded, downloaded or written here: the actions of the list (*Check out
@@ -62,9 +80,31 @@ pub const MAX_HASH_BYTES: u64 = 512 * 1024 * 1024;
 /// my check-out starts in the next scan ([`pick`]).
 static ROTATION: Mutex<usize> = Mutex::new(0);
 
+/// The server pass's results of earlier scans (#593): the working folder
+/// they belong to and the comparison per revision ([`remember`]).
+static MEMORY: Mutex<Option<Memory>> = Mutex::new(None);
+
+/// Whose memory it is ([`memory_owner`]: working folder, server, sign-in)
+/// and what the server pass found per revision there.
+type Memory = (String, HashMap<RevKey, Remembered>);
+
+/// The memory belongs to one working folder, server and sign-in: another
+/// one starts empty (the token only as its SHA-256).
+fn memory_owner(api: &Api, root: &Path) -> String {
+    let token = api
+        .token
+        .as_deref()
+        .map(|t| hex::encode(Sha256::digest(t.as_bytes())))
+        .unwrap_or_default();
+    format!("{}\n{}\n{token}", root.display(), api.base)
+}
+
 /// The file states the list shows (everything but `up_to_date`, `clash` and
-/// `inaccessible`).
-pub const SHOWN: [&str; 5] = ["modified", "outdated", "conflict", "new", "missing"];
+/// `inaccessible`). `moved`: the copy here is at another place – the file was
+/// moved or renamed on the server since (#593).
+pub const SHOWN: [&str; 6] = [
+    "modified", "outdated", "conflict", "new", "moved", "missing",
+];
 
 /// A revision: `(project, item, revision)`, compared ignoring case.
 pub type RevKey = (String, String, String);
@@ -99,6 +139,8 @@ pub struct ServerFile {
     pub server_version: Option<i64>,
     pub base_version: Option<i64>,
     pub read_only: bool,
+    /// State `moved`: where the copy is.
+    pub moved_from: Option<String>,
 }
 
 /// One revision as the server pass saw it.
@@ -126,6 +168,7 @@ impl From<&workspace::Status> for ServerRevision {
                     server_version: f.server_version,
                     base_version: f.base_version,
                     read_only: f.read_only,
+                    moved_from: f.moved_from.clone(),
                 })
                 .collect(),
         }
@@ -139,7 +182,7 @@ pub struct ChangedFile {
     pub name: String,
     /// Relative path in the working folder.
     pub path: String,
-    /// `modified`, `outdated`, `conflict`, `new` or `missing`.
+    /// `modified`, `outdated`, `conflict`, `new`, `moved` or `missing`.
     pub state: String,
     pub server_version: Option<i64>,
     /// The server version the local copy came from, if known.
@@ -148,6 +191,10 @@ pub struct ChangedFile {
     /// Changed here although the revision is not checked out by me (a file
     /// whose read-only flag was cleared): *Check out (keep my file)*.
     pub without_checkout: bool,
+    /// State `moved`: where the copy is (relative); `path` is where the
+    /// server has the file now, and a Get moves the copy there (#593).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved_from: Option<String>,
 }
 
 /// A revision with at least one file of the list (or an error).
@@ -161,6 +208,13 @@ pub struct RevisionChanges {
     pub checked_out: bool,
     /// The server pass compared it: `outdated` and `conflict` are known.
     pub compared: bool,
+    /// The comparison is from an earlier scan (#593): when it was made (ms
+    /// since the epoch). `None` when this scan compared it (or nothing did).
+    pub as_of: Option<u64>,
+    /// Not compared by this scan, but its files were checked for newer
+    /// versions on the server (`POST /files/current`, #593): an outdated
+    /// file of it is listed.
+    pub versions_checked: bool,
     /// The server answers "not found" (no longer accessible).
     pub inaccessible: bool,
     /// Why it could not be compared (the server pass stopped there).
@@ -181,8 +235,27 @@ pub struct LocalChangesScan {
     pub truncated: bool,
     /// Revisions the server pass compared.
     pub compared: usize,
+    /// Revisions not compared by this scan whose comparison of an earlier
+    /// scan still holds (#593). `tracked - compared - remembered` revisions
+    /// were never compared since their files last changed: an outdated file
+    /// among them is not known yet.
+    pub remembered: usize,
     /// Revisions the working folder tracks (as far as the scan looked).
     pub tracked: usize,
+    /// Every tracked file was checked for a newer version on the server
+    /// (#593): *outdated* is known for every revision, also the ones not
+    /// compared. False with an older server or when the check failed.
+    pub versions_checked: bool,
+}
+
+/// What the server pass found for a revision in an earlier scan (#593).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Remembered {
+    pub revision: ServerRevision,
+    /// When it was compared (ms since the epoch).
+    pub at_ms: u64,
+    /// The revision's tracked files then ([`fingerprints`]).
+    pub fingerprint: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -344,18 +417,251 @@ pub fn pick(order: &[(RevKey, u8)], cursor: usize, max: usize) -> (Vec<RevKey>, 
     (out, (start + room) % rest.len())
 }
 
+/// Per revision of `entries`: its tracked files as they are now – place,
+/// file id, base version and content, check-out as `state.json` has them,
+/// and what the local pass found on the disk (#593). An earlier comparison
+/// of the revision holds only while this is the same: a *Get latest* or a
+/// check-in (new base), a check-out, a file changed, removed or made
+/// writable all change it.
+pub fn fingerprints(entries: &[Entry], disk: &HashMap<String, Disk>) -> HashMap<RevKey, String> {
+    let mut parts: HashMap<RevKey, Vec<String>> = HashMap::new();
+    for e in entries {
+        let path = layout::key_of(&e.path);
+        let d = disk
+            .get(&path)
+            .map(|d| format!("{}:{:?}:{}", d.exists, d.modified, d.writable))
+            .unwrap_or_default();
+        parts
+            .entry(key_of(e.project.as_deref(), &e.item, &e.revision))
+            .or_default()
+            .push(format!(
+                "{path}|{}|{}|{}|{}|{d}",
+                e.file_id, e.version, e.sha256, e.checked_out
+            ));
+    }
+    parts
+        .into_iter()
+        .map(|(key, mut lines)| {
+            lines.sort();
+            (key, lines.join("\n"))
+        })
+        .collect()
+}
+
+/// Keeps this scan's comparisons (`server`, made at `now_ms`) in `memory`
+/// and returns the earlier ones that still hold for the revisions this scan
+/// did not compare (#593). A revision no longer tracked, or whose
+/// [`fingerprints`] changed since its comparison, is forgotten.
+pub fn remember(
+    memory: &mut HashMap<RevKey, Remembered>,
+    fingerprints: &HashMap<RevKey, String>,
+    server: &HashMap<RevKey, ServerRevision>,
+    now_ms: u64,
+) -> HashMap<RevKey, Remembered> {
+    memory.retain(|key, r| fingerprints.get(key) == Some(&r.fingerprint));
+    let earlier = memory
+        .iter()
+        .filter(|(key, _)| !server.contains_key(*key))
+        .map(|(key, r)| (key.clone(), r.clone()))
+        .collect();
+    for (key, revision) in server {
+        if let Some(fingerprint) = fingerprints.get(key) {
+            memory.insert(
+                key.clone(),
+                Remembered {
+                    revision: revision.clone(),
+                    at_ms: now_ms,
+                    fingerprint: fingerprint.clone(),
+                },
+            );
+        }
+    }
+    earlier
+}
+
+/// An earlier comparison as far as the disk still agrees with it: a file it
+/// found *new* (not tracked, so not in the fingerprint) that is gone now, or
+/// *missing* that is there now, is left out – and so is a *moved* one whose
+/// copy is gone from its old place or which is at its new place now.
+fn still_on_disk(root: &Path, mut r: Remembered) -> Remembered {
+    r.revision.files.retain(|f| match f.state.as_str() {
+        "new" => layout::join_rel(root, &f.path).is_file(),
+        "missing" => !layout::join_rel(root, &f.path).is_file(),
+        "moved" => {
+            !layout::join_rel(root, &f.path).exists()
+                && f.moved_from
+                    .as_deref()
+                    .is_some_and(|at| layout::join_rel(root, at).is_file())
+        }
+        _ => true,
+    });
+    r
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// The server's current version of a tracked file and its content's SHA-256
+/// (`POST /files/current`, #593), and its folder and name on the server
+/// (none from a server that does not send them).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Current {
+    pub version: i64,
+    pub sha256: String,
+    pub folder: Option<String>,
+    pub filename: Option<String>,
+}
+
+impl Current {
+    /// Where the file belongs in the working folder (relative), when the
+    /// server named its folder and name.
+    pub fn place(&self, project: Option<&str>) -> Option<String> {
+        let (folder, filename) = (self.folder.as_deref()?, self.filename.as_deref()?);
+        (!filename.is_empty()).then(|| layout::local_rel(project, folder, filename))
+    }
+}
+
+/// What the server said, for [`classify`].
+#[derive(Clone, Debug, Default)]
+pub struct ServerView {
+    /// This scan's comparisons per revision (the server pass).
+    pub compared: HashMap<RevKey, ServerRevision>,
+    /// Earlier comparisons that still hold ([`remember`], #593).
+    pub earlier: HashMap<RevKey, Remembered>,
+    /// The current version of every tracked file (lower-case file id →),
+    /// when the server could tell ([`current_versions`], #593): *outdated*
+    /// is then known for every revision, not only the compared ones.
+    pub current: Option<HashMap<String, Current>>,
+    /// The revisions the server pass failed on.
+    pub errors: HashMap<RevKey, String>,
+}
+
+/// What the current version on the server (`current`) says about a tracked
+/// file (#593): `outdated` when the server has other content in a newer
+/// version and the copy here is still the one it got (its base), `conflict`
+/// when the copy was changed as well; `None` when the server still has the
+/// base, the copy is gone (the local pass lists it as missing) or could not
+/// be checked here (`modified` unknown – the server pass decides).
+pub fn by_version(e: &Entry, d: &Disk, current: &Current) -> Option<&'static str> {
+    if current.sha256.eq_ignore_ascii_case(&e.sha256) || current.version <= e.version {
+        return None;
+    }
+    match (d.exists, d.modified) {
+        (true, Some(false)) => Some("outdated"),
+        (true, Some(true)) => Some("conflict"),
+        _ => None,
+    }
+}
+
+/// Where the server has a tracked file now, when that is another place than
+/// its copy's (`e.path`): moved or renamed on the server since (#593).
+fn moved_to(e: &Entry, current: &Current) -> Option<String> {
+    current
+        .place(e.project.as_deref())
+        .filter(|place| layout::key_of(place) != layout::key_of(&e.path))
+}
+
+/// Adds what [`by_version`] finds for the tracked files `list` of a
+/// revision to its `rows`: a file not listed yet gets a row, a row that
+/// says *modified* or *outdated* takes the state and the server version.
+/// Rows of other states (a conflict, a new or missing file) stay as they
+/// are.
+///
+/// A copy whose file the server has at another place now ([`moved_to`])
+/// is listed as *moved* at that place (`moved_from` = the copy) – or as
+/// *missing* there when the copy is gone too – instead of what the local
+/// pass said about the old place. When a copy is at the new place already,
+/// the old entry is a left-over and not listed at all, not even as outdated
+/// or missing: a Get never updates it.
+fn apply_current(
+    root: &Path,
+    rows: &mut Vec<ChangedFile>,
+    list: &[&Entry],
+    disk: &HashMap<String, Disk>,
+    current: &HashMap<String, Current>,
+) {
+    for e in list {
+        let path = layout::key_of(&e.path);
+        let (Some(d), Some(cur)) = (disk.get(&path), current.get(&e.file_id.to_lowercase())) else {
+            continue;
+        };
+        if let Some(place) = moved_to(e, cur) {
+            let here = layout::key_of(&place);
+            // the file belongs at `place` now: what the local pass said about
+            // the old place (missing, modified) is no longer the file's row
+            rows.retain(|f| layout::key_of(&f.path) != path);
+            let taken = list.iter().any(|o| layout::key_of(&o.path) == here)
+                || layout::join_rel(root, &place).exists();
+            if taken {
+                // a left-over beside the copy at the new place
+                continue;
+            }
+            // the copy is at the old place: moved; not here at all: missing
+            // at its new place (a Get puts it there)
+            let state = if d.exists { "moved" } else { "missing" };
+            match rows.iter_mut().find(|f| layout::key_of(&f.path) == here) {
+                Some(row) if row.state == "missing" && d.exists => {
+                    row.state = "moved".into();
+                    row.moved_from = Some(e.path.clone());
+                }
+                Some(_) => {}
+                None => rows.push(ChangedFile {
+                    name: cur.filename.clone().unwrap_or_else(|| e.filename.clone()),
+                    path: place,
+                    state: state.into(),
+                    server_version: Some(cur.version),
+                    base_version: Some(e.version),
+                    writable: false,
+                    without_checkout: false,
+                    moved_from: d.exists.then(|| e.path.clone()),
+                }),
+            }
+            continue;
+        }
+        let Some(state) = by_version(e, d, cur) else {
+            continue;
+        };
+        let without_checkout = state == "conflict" && !e.checked_out;
+        match rows.iter_mut().find(|f| layout::key_of(&f.path) == path) {
+            Some(row) if matches!(row.state.as_str(), "modified" | "outdated") => {
+                row.state = state.to_string();
+                row.server_version = Some(cur.version);
+                row.without_checkout = without_checkout;
+            }
+            Some(_) => {}
+            None => rows.push(ChangedFile {
+                name: e.filename.clone(),
+                path: e.path.clone(),
+                state: state.to_string(),
+                server_version: Some(cur.version),
+                base_version: Some(e.version),
+                writable: d.writable,
+                without_checkout,
+                moved_from: None,
+            }),
+        }
+    }
+}
+
 /// The list: per revision of `entries` either the files of its server status
-/// (`server`, when compared) in a [`SHOWN`] state, or the missing and
-/// modified files of the local pass (`disk`). `errors` holds the revisions
-/// the server pass failed on. Revisions without such a file and without an
-/// error are left out; at most `max_files` files are listed (the second
-/// value is true when some were left out).
+/// in a [`SHOWN`] state – of this scan (`view.compared`) or, when this scan
+/// did not compare it, of an earlier one that still holds (`view.earlier`,
+/// #593, with its time in `as_of`) – or the missing and modified files of
+/// the local pass (`disk`). A revision this scan did not compare also gets
+/// what the current versions (`view.current`) say about its files
+/// ([`by_version`]). `view.errors` holds the revisions the server pass
+/// failed on. Revisions without such a file and without an error are left
+/// out; at most `max_files` files are listed (the second value is true when
+/// some were left out).
 pub fn classify(
     root: &Path,
     entries: &[Entry],
     disk: &HashMap<String, Disk>,
-    server: &HashMap<RevKey, ServerRevision>,
-    errors: &HashMap<RevKey, String>,
+    view: &ServerView,
     max_files: usize,
 ) -> (Vec<RevisionChanges>, bool) {
     let mut groups: BTreeMap<RevKey, Vec<&Entry>> = BTreeMap::new();
@@ -381,12 +687,23 @@ pub fn classify(
             code: first.revision.clone(),
             checked_out: local_checked_out,
             compared: false,
+            as_of: None,
+            versions_checked: false,
             inaccessible: false,
-            error: errors.get(&key).cloned(),
+            error: view.errors.get(&key).cloned(),
             dir: dir_of_first,
             files: Vec::new(),
         };
-        if let Some(s) = server.get(&key) {
+        let now = view.compared.get(&key);
+        let compared = match (now, view.earlier.get(&key)) {
+            (Some(s), _) => Some(s),
+            (None, Some(r)) => {
+                rev.as_of = Some(r.at_ms);
+                Some(&r.revision)
+            }
+            (None, None) => None,
+        };
+        if let Some(s) = compared {
             rev.compared = true;
             rev.inaccessible = s.inaccessible;
             rev.checked_out = s.locked_by_me;
@@ -404,8 +721,9 @@ pub fn classify(
                     state: f.state.clone(),
                     server_version: f.server_version,
                     base_version: f.base_version,
-                    writable: f.state != "missing" && !f.read_only,
+                    writable: !matches!(f.state.as_str(), "missing" | "moved") && !f.read_only,
                     without_checkout: changed && !s.locked_by_me && !s.inaccessible,
+                    moved_from: f.moved_from.clone(),
                 });
             }
         } else {
@@ -431,8 +749,16 @@ pub fn classify(
                     base_version: Some(e.version),
                     writable: d.writable,
                     without_checkout: state == "modified" && !e.checked_out,
+                    moved_from: None,
                 });
             }
+        }
+        // #593: a revision this scan did not compare learns from the current
+        // versions whether a file of it is outdated – or moved – now (an
+        // inaccessible one has nothing to get)
+        if let (None, Some(current), false) = (now, &view.current, rev.inaccessible) {
+            apply_current(root, &mut rev.files, &list, disk, current);
+            rev.versions_checked = true;
         }
         if rev.files.is_empty() && rev.error.is_none() {
             continue;
@@ -540,22 +866,104 @@ pub async fn scan(api: &Api, root: &Path) -> Result<LocalChangesScan, ApiError> 
         }
     }
     let compared = server.len();
-    let (revisions, cut) = classify(
-        root,
-        &local.entries,
-        &local.disk,
-        &server,
-        &errors,
-        limits.files,
-    );
+    // #593: the revisions this scan did not compare keep what an earlier
+    // scan found, as long as their files are as they were then
+    let prints = fingerprints(&local.entries, &local.disk);
+    let earlier: HashMap<RevKey, Remembered> = {
+        let owner = memory_owner(api, root);
+        let mut memory = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
+        if memory.as_ref().is_none_or(|(of, _)| *of != owner) {
+            *memory = Some((owner, HashMap::new()));
+        }
+        let (_, revisions) = memory.get_or_insert_with(Default::default);
+        remember(revisions, &prints, &server, now_ms())
+    };
+    let earlier: HashMap<RevKey, Remembered> = earlier
+        .into_iter()
+        .map(|(key, r)| (key, still_on_disk(root, r)))
+        .collect();
+    // #593: and every tracked file is checked for a newer version at once
+    let current = if errors.is_empty() {
+        current_versions(api, &local.entries).await
+    } else {
+        // the server pass failed (unreachable, signed out): no second try
+        None
+    };
+    let view = ServerView {
+        compared: server,
+        earlier,
+        current,
+        errors,
+    };
+    let (revisions, cut) = classify(root, &local.entries, &local.disk, &view, limits.files);
     Ok(LocalChangesScan {
         revisions,
         // more revisions than one scan compares is not "truncated": the
         // window moves on and `tracked`/`compared` say it
         truncated: local.truncated || cut,
         compared,
+        remembered: view.earlier.len(),
         tracked,
+        versions_checked: view.current.is_some(),
     })
+}
+
+/// File ids one `POST /files/current` takes at most (the server's
+/// `files::MAX_CURRENT`); more go in several requests.
+pub const CURRENT_CHUNK: usize = 5000;
+
+/// A file id as the server writes it (a UUID): anything else would make it
+/// refuse the whole request.
+fn is_file_id(id: &str) -> bool {
+    id.len() == 36
+        && id.char_indices().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+/// The current version of every tracked file of `entries` (lower-case file
+/// id →), [`CURRENT_CHUNK`] ids per request (`POST /files/current`, #593).
+/// `None` when the server cannot tell – an older server without the route,
+/// a refused or failed request: the scan then knows *outdated* only for the
+/// revisions it compares (and the ones it remembers).
+async fn current_versions(api: &Api, entries: &[Entry]) -> Option<HashMap<String, Current>> {
+    let ids: std::collections::BTreeSet<String> = entries
+        .iter()
+        .map(|e| e.file_id.to_lowercase())
+        .filter(|id| is_file_id(id))
+        .collect();
+    let ids: Vec<String> = ids.into_iter().collect();
+    let mut out = HashMap::new();
+    for chunk in ids.chunks(CURRENT_CHUNK) {
+        let answer = api
+            .json(
+                reqwest::Method::POST,
+                "/files/current",
+                Some(&serde_json::json!({ "ids": chunk })),
+            )
+            .await
+            .ok()?;
+        for f in answer["files"].as_array()? {
+            let (Some(id), Some(version), Some(sha256)) = (
+                f["id"].as_str(),
+                f["version"].as_i64(),
+                f["sha256"].as_str(),
+            ) else {
+                continue;
+            };
+            out.insert(
+                id.to_lowercase(),
+                Current {
+                    version,
+                    sha256: sha256.to_lowercase(),
+                    folder: f["folder"].as_str().map(str::to_string),
+                    filename: f["filename"].as_str().map(str::to_string),
+                },
+            );
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -594,6 +1002,7 @@ mod tests {
             server_version,
             base_version: Some(e.version),
             read_only: false,
+            moved_from: None,
         }
     }
 
@@ -610,17 +1019,11 @@ mod tests {
             .iter()
             .map(|(e, d)| (layout::key_of(&e.path), d.clone()))
             .collect();
-        let server: HashMap<RevKey, ServerRevision> =
-            server.iter().map(|(e, s)| (key(e), s.clone())).collect();
-        classify(
-            Path::new("/ws"),
-            entries,
-            &disk,
-            &server,
-            &HashMap::new(),
-            1000,
-        )
-        .0
+        let view = ServerView {
+            compared: server.iter().map(|(e, s)| (key(e), s.clone())).collect(),
+            ..ServerView::default()
+        };
+        classify(Path::new("/ws"), entries, &disk, &view, 1000).0
     }
 
     #[test]
@@ -791,14 +1194,7 @@ mod tests {
             .iter()
             .map(|e| (layout::key_of(&e.path), disk(false, false, false)))
             .collect();
-        let (out, cut) = classify(
-            Path::new("/ws"),
-            &entries,
-            &disk,
-            &HashMap::new(),
-            &HashMap::new(),
-            3,
-        );
+        let (out, cut) = classify(Path::new("/ws"), &entries, &disk, &ServerView::default(), 3);
         assert_eq!(out.len(), 3);
         assert!(cut);
     }
@@ -812,9 +1208,677 @@ mod tests {
         let disk: HashMap<String, Disk> = [(layout::key_of(&a.path), disk(true, false, false))]
             .into_iter()
             .collect();
-        let (out, _) = classify(Path::new("/ws"), &[a], &disk, &HashMap::new(), &errors, 10);
+        let view = ServerView {
+            errors,
+            ..ServerView::default()
+        };
+        let (out, _) = classify(Path::new("/ws"), &[a], &disk, &view, 10);
         assert_eq!(out[0].error.as_deref(), Some("server unreachable"));
         assert!(out[0].files.is_empty());
+    }
+
+    fn outdated(e: &Entry) -> ServerRevision {
+        ServerRevision {
+            locked_by_me: false,
+            inaccessible: false,
+            dir: PathBuf::new(),
+            files: vec![server_file(e, "outdated", Some(3))],
+        }
+    }
+
+    fn prints_of(entries: &[Entry], d: &[(&Entry, Disk)]) -> HashMap<RevKey, String> {
+        let disk: HashMap<String, Disk> = d
+            .iter()
+            .map(|(e, d)| (layout::key_of(&e.path), d.clone()))
+            .collect();
+        fingerprints(entries, &disk)
+    }
+
+    #[test]
+    fn an_outdated_file_stays_listed_when_the_window_moves_on() {
+        // #593: scan 1 compares PRT-1 (outdated), scan 2 compares only PRT-2
+        let a = entry("PRT-1", "A", "box.ipt", false);
+        let b = entry("PRT-2", "A", "plate.ipt", false);
+        let entries = [a.clone(), b.clone()];
+        let d = disk(true, false, false);
+        let prints = prints_of(&entries, &[(&a, d.clone()), (&b, d.clone())]);
+        let mut memory = HashMap::new();
+        let first: HashMap<RevKey, ServerRevision> = [(key(&a), outdated(&a))].into();
+        assert!(remember(&mut memory, &prints, &first, 1_000).is_empty());
+        let second: HashMap<RevKey, ServerRevision> = [(
+            key(&b),
+            ServerRevision {
+                files: vec![server_file(&b, "up_to_date", Some(2))],
+                ..outdated(&b)
+            },
+        )]
+        .into();
+        let earlier = remember(&mut memory, &prints, &second, 2_000);
+        assert_eq!(earlier.keys().collect::<Vec<_>>(), vec![&key(&a)]);
+        let disk: HashMap<String, Disk> = entries
+            .iter()
+            .map(|e| (layout::key_of(&e.path), d.clone()))
+            .collect();
+        let view = ServerView {
+            compared: second,
+            earlier,
+            ..ServerView::default()
+        };
+        let (out, _) = classify(Path::new("/ws"), &entries, &disk, &view, 100);
+        assert_eq!(out.len(), 1, "PRT-1 is still listed, PRT-2 is up to date");
+        assert_eq!(out[0].item, "PRT-1");
+        assert_eq!(out[0].files[0].state, "outdated");
+        assert_eq!(out[0].files[0].server_version, Some(3));
+        assert!(out[0].compared);
+        assert_eq!(out[0].as_of, Some(1_000), "says when it was compared");
+        // the third scan compares PRT-1 again: up to date now, nothing listed
+        let third: HashMap<RevKey, ServerRevision> = [(
+            key(&a),
+            ServerRevision {
+                files: vec![server_file(&a, "up_to_date", Some(3))],
+                ..outdated(&a)
+            },
+        )]
+        .into();
+        let earlier = remember(&mut memory, &prints, &third, 3_000);
+        let view = ServerView {
+            compared: third,
+            earlier,
+            ..ServerView::default()
+        };
+        let (out, _) = classify(Path::new("/ws"), &entries, &disk, &view, 100);
+        assert!(out.is_empty());
+        assert_eq!(memory[&key(&a)].at_ms, 3_000);
+    }
+
+    fn current(version: i64, sha: &str) -> Current {
+        Current {
+            version,
+            sha256: sha.into(),
+            folder: None,
+            filename: None,
+        }
+    }
+
+    #[test]
+    fn by_version_needs_newer_other_content() {
+        let e = entry("PRT-1", "A", "box.ipt", false); // base v2, "aaa…"
+        let same = disk(true, false, false);
+        let newer = current(3, &"b".repeat(64));
+        assert_eq!(by_version(&e, &same, &newer), Some("outdated"));
+        assert_eq!(
+            by_version(&e, &disk(true, true, true), &newer),
+            Some("conflict"),
+            "changed here and on the server"
+        );
+        // the server still has the base (also in another letter case)
+        assert_eq!(by_version(&e, &same, &current(2, &"a".repeat(64))), None);
+        assert_eq!(by_version(&e, &same, &current(3, &"A".repeat(64))), None);
+        // no newer version: never outdated on a guess
+        assert_eq!(by_version(&e, &same, &current(2, &"b".repeat(64))), None);
+        // gone here (the local pass lists it) or not checkable here
+        assert_eq!(by_version(&e, &disk(false, false, false), &newer), None);
+        let unknown = Disk {
+            exists: true,
+            modified: None,
+            writable: false,
+        };
+        assert_eq!(by_version(&e, &unknown, &newer), None);
+    }
+
+    #[test]
+    fn current_versions_find_outdated_files_of_revisions_not_compared() {
+        // #593: 3 revisions, only PRT-1 compared – PRT-2 is outdated, PRT-3
+        // changed here and on the server, PRT-4 unchanged on the server
+        let a = entry("PRT-1", "A", "a.ipt", false);
+        let b = entry("PRT-2", "A", "b.ipt", false);
+        let c = entry("PRT-3", "A", "c.ipt", false);
+        let d = entry("PRT-4", "A", "d.ipt", false);
+        let entries = [a.clone(), b.clone(), c.clone(), d.clone()];
+        let disk: HashMap<String, Disk> = [
+            (layout::key_of(&a.path), disk(true, false, false)),
+            (layout::key_of(&b.path), disk(true, false, false)),
+            (layout::key_of(&c.path), disk(true, true, true)),
+            (layout::key_of(&d.path), disk(true, false, false)),
+        ]
+        .into();
+        let newer = current(5, &"f".repeat(64));
+        let view = ServerView {
+            compared: [(
+                key(&a),
+                ServerRevision {
+                    files: vec![server_file(&a, "up_to_date", Some(2))],
+                    ..outdated(&a)
+                },
+            )]
+            .into(),
+            current: Some(
+                [
+                    // the server pass of PRT-1 is newer than this: it wins
+                    (a.file_id.clone(), newer.clone()),
+                    (b.file_id.clone(), newer.clone()),
+                    (c.file_id.clone(), newer.clone()),
+                    (d.file_id.clone(), current(2, &"a".repeat(64))),
+                ]
+                .into(),
+            ),
+            ..ServerView::default()
+        };
+        let (out, _) = classify(Path::new("/ws"), &entries, &disk, &view, 100);
+        let rows: Vec<(&str, &str, Option<i64>, bool)> = out
+            .iter()
+            .map(|r| {
+                let f = &r.files[0];
+                (
+                    r.item.as_str(),
+                    f.state.as_str(),
+                    f.server_version,
+                    f.without_checkout,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("PRT-2", "outdated", Some(5), false),
+                ("PRT-3", "conflict", Some(5), true)
+            ]
+        );
+        assert!(out.iter().all(|r| r.versions_checked && !r.compared));
+        assert!(out.iter().all(|r| r.files.len() == 1), "no second row");
+    }
+
+    #[test]
+    fn current_versions_update_an_earlier_result() {
+        // remembered as outdated (v3); meanwhile v4 is on the server – and a
+        // file remembered up to date has a newer version too
+        let a = entry("PRT-1", "A", "a.ipt", false);
+        let b = entry("PRT-1", "A", "b.ipt", false);
+        let entries = [a.clone(), b.clone()];
+        let same = disk(true, false, false);
+        let disk: HashMap<String, Disk> = [
+            (layout::key_of(&a.path), same.clone()),
+            (layout::key_of(&b.path), same),
+        ]
+        .into();
+        let earlier = Remembered {
+            revision: ServerRevision {
+                files: vec![
+                    server_file(&a, "outdated", Some(3)),
+                    server_file(&b, "up_to_date", Some(2)),
+                ],
+                ..outdated(&a)
+            },
+            at_ms: 1_000,
+            fingerprint: String::new(),
+        };
+        let view = ServerView {
+            earlier: [(key(&a), earlier)].into(),
+            current: Some(
+                [
+                    (a.file_id.clone(), current(4, &"d".repeat(64))),
+                    (b.file_id.clone(), current(3, &"e".repeat(64))),
+                ]
+                .into(),
+            ),
+            ..ServerView::default()
+        };
+        let (out, _) = classify(Path::new("/ws"), &entries, &disk, &view, 100);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].as_of, Some(1_000));
+        assert!(out[0].versions_checked);
+        let files: Vec<(&str, &str, Option<i64>)> = out[0]
+            .files
+            .iter()
+            .map(|f| (f.name.as_str(), f.state.as_str(), f.server_version))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                ("a.ipt", "outdated", Some(4)),
+                ("b.ipt", "outdated", Some(3))
+            ]
+        );
+        // without the current versions (an older server) the earlier result alone
+        let view = ServerView {
+            current: None,
+            ..view
+        };
+        let (out, _) = classify(Path::new("/ws"), &entries, &disk, &view, 100);
+        assert_eq!(out[0].files.len(), 1);
+        assert!(!out[0].versions_checked);
+    }
+
+    #[test]
+    fn file_ids_are_checked_before_they_are_sent() {
+        assert!(is_file_id("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"));
+        assert!(!is_file_id("id-box.ipt"));
+        assert!(!is_file_id(""));
+        assert!(!is_file_id("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5g"));
+        assert!(!is_file_id("0190a1b2c-3d4-7e5f-8a9b-0c1d2e3f4a5b"));
+    }
+
+    /// A fake server for one request: answers `status` with `body` and hands
+    /// back the request it read (head and body).
+    async fn answer_once(
+        status: &'static str,
+        body: &'static str,
+    ) -> (Api, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 8192];
+            loop {
+                let n = sock.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&raw);
+                if let Some((head, rest)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if rest.len() >= length {
+                        break;
+                    }
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            sock.write_all(response.as_bytes()).await.unwrap();
+            String::from_utf8_lossy(&raw).to_string()
+        });
+        let api = Api {
+            client: reqwest::Client::new(),
+            base: format!("http://{addr}"),
+            token: Some("fake-test-token".into()),
+        };
+        (api, server)
+    }
+
+    const FILE_A: &str = "0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B";
+    const FILE_B: &str = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c";
+
+    fn tracked() -> Vec<Entry> {
+        let mut a = entry("PRT-1", "A", "box.ipt", false);
+        a.file_id = FILE_A.into();
+        let mut b = entry("PRT-2", "A", "lid.ipt", false);
+        b.file_id = FILE_B.into();
+        // a copy of the same file elsewhere and a file without a server id
+        let mut again = a.clone();
+        again.path = "elsewhere/box.ipt".into();
+        let local = entry("PRT-3", "A", "notes.txt", false);
+        vec![a, b, again, local]
+    }
+
+    /// Mixed versions (#593): an older server has no `POST /files/current`
+    /// (`/files/{id}` takes no POST there, so axum answers 405), and a proxy or
+    /// a refusal (a read-only token: 403) may answer anything else. The app
+    /// then goes on without the version check instead of failing the scan.
+    #[tokio::test]
+    async fn an_older_server_without_the_route_leaves_the_version_check_out() {
+        for (status, body) in [
+            ("405 Method Not Allowed", ""),
+            (
+                "404 Not Found",
+                r#"{"error":{"code":"not_found","message":"Not found"}}"#,
+            ),
+            (
+                "403 Forbidden",
+                r#"{"error":{"code":"forbidden","message":"Read-only token"}}"#,
+            ),
+            ("200 OK", "<html>a sign-in page of a proxy</html>"),
+            ("200 OK", r#"{"items":[]}"#),
+        ] {
+            let (api, server) = answer_once(status, body).await;
+            assert!(
+                current_versions(&api, &tracked()).await.is_none(),
+                "{status} {body}"
+            );
+            server.await.unwrap();
+        }
+    }
+
+    /// The request is the one this server reads (`{ids: [uuid]}`, each id
+    /// once, lower case, no local ids), and its answer becomes the map.
+    #[tokio::test]
+    async fn this_server_answers_the_versions_of_the_files() {
+        let (api, server) = answer_once(
+            "200 OK",
+            r#"{"files":[{"id":"0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B","version":3,"sha256":"BBBB","folder":"Electronics","filename":"box.ipt"},{"id":"x","version":"2"}]}"#,
+        )
+        .await;
+        let current = current_versions(&api, &tracked()).await.expect("answer");
+        let raw = server.await.unwrap();
+        assert!(raw.starts_with("POST /api/v1/files/current "), "{raw}");
+        assert!(raw
+            .to_ascii_lowercase()
+            .contains("authorization: bearer fake-test-token"));
+        let body = raw.split_once("\r\n\r\n").unwrap().1;
+        let sent: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(
+            sent,
+            serde_json::json!({ "ids": [FILE_A.to_lowercase(), FILE_B] })
+        );
+        // a file the server left out (hidden, deleted) is not in the map
+        assert_eq!(current.len(), 1);
+        assert_eq!(
+            current.get(&FILE_A.to_lowercase()),
+            Some(&Current {
+                version: 3,
+                sha256: "bbbb".into(),
+                folder: Some("Electronics".into()),
+                filename: Some("box.ipt".into()),
+            })
+        );
+    }
+
+    /// #593 (`GCU_Plate.ipt`): a file moved or renamed on the server after
+    /// this computer fetched it. Its copy is at the old place: it is listed
+    /// as *moved* at the new place – never *Not in working folder* – and a
+    /// left-over copy beside the one at the new place is not listed at all
+    /// (also not as outdated: a Get never updates it).
+    #[test]
+    fn a_file_moved_on_the_server_is_listed_as_moved() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut plate = entry("PRT-1", "A", "GCU_Plate.ipt", false);
+        plate.path = "ROVER/Old/GCU_Plate.ipt".into();
+        let mut cover = entry("PRT-2", "A", "Cover.ipt", false);
+        cover.path = "ROVER/Old/Cover.ipt".into();
+        // PRT-3: moved, then fetched again – the old copy stayed behind
+        let mut old = entry("PRT-3", "A", "Arm.ipt", false);
+        old.path = "ROVER/Old/Arm.ipt".into();
+        let mut new = old.clone();
+        new.path = "ROVER/Arms/Arm.ipt".into();
+        new.version = 3;
+        std::fs::create_dir_all(root.join("ROVER/Arms")).unwrap();
+        std::fs::write(root.join("ROVER/Arms/Arm.ipt"), b"v3").unwrap();
+        // PRT-4: moved on the server, and the copy here was deleted too
+        let mut gone = entry("PRT-4", "A", "Gone.ipt", false);
+        gone.path = "ROVER/Old/Gone.ipt".into();
+        let entries = [
+            plate.clone(),
+            cover.clone(),
+            old.clone(),
+            new.clone(),
+            gone.clone(),
+        ];
+        let mut disk: HashMap<String, Disk> = entries
+            .iter()
+            .map(|e| (layout::key_of(&e.path), disk(true, false, false)))
+            .collect();
+        // the left-over of PRT-3 was deleted: no "Not in working folder"
+        // for the old place either
+        let deleted = Disk {
+            exists: false,
+            modified: Some(false),
+            writable: false,
+        };
+        disk.insert(layout::key_of(&old.path), deleted.clone());
+        disk.insert(layout::key_of(&gone.path), deleted);
+        let at = |c: Current, folder: &str, name: &str| Current {
+            folder: Some(folder.into()),
+            filename: Some(name.into()),
+            ..c
+        };
+        let view = ServerView {
+            current: Some(
+                [
+                    // moved, same content
+                    (
+                        plate.file_id.to_lowercase(),
+                        at(current(2, &plate.sha256), "Electronics", "GCU_Plate.ipt"),
+                    ),
+                    // renamed and changed
+                    (
+                        cover.file_id.to_lowercase(),
+                        at(current(4, &"c".repeat(64)), "Old", "Cover plate.ipt"),
+                    ),
+                    // a newer version than the left-over copy has
+                    (
+                        old.file_id.to_lowercase(),
+                        at(current(3, &"d".repeat(64)), "Arms", "Arm.ipt"),
+                    ),
+                    (
+                        gone.file_id.to_lowercase(),
+                        at(current(2, &gone.sha256), "Electronics", "Gone.ipt"),
+                    ),
+                ]
+                .into(),
+            ),
+            ..ServerView::default()
+        };
+        let (out, _) = classify(root, &entries, &disk, &view, 100);
+        // item, state, path, moved from, server version
+        type Row<'a> = (&'a str, &'a str, &'a str, Option<&'a str>, Option<i64>);
+        let rows: Vec<Row<'_>> = out
+            .iter()
+            .flat_map(|r| {
+                r.files.iter().map(move |f| {
+                    (
+                        r.item.as_str(),
+                        f.state.as_str(),
+                        f.path.as_str(),
+                        f.moved_from.as_deref(),
+                        f.server_version,
+                    )
+                })
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "PRT-1",
+                    "moved",
+                    "ROVER/Electronics/GCU_Plate.ipt",
+                    Some("ROVER/Old/GCU_Plate.ipt"),
+                    Some(2)
+                ),
+                (
+                    "PRT-2",
+                    "moved",
+                    "ROVER/Old/Cover plate.ipt",
+                    Some("ROVER/Old/Cover.ipt"),
+                    Some(4)
+                ),
+                // missing where it belongs now, not at its old place
+                (
+                    "PRT-4",
+                    "missing",
+                    "ROVER/Electronics/Gone.ipt",
+                    None,
+                    Some(2)
+                ),
+            ]
+        );
+        assert_eq!(out[1].files[0].name, "Cover plate.ipt");
+
+        // a server that does not send the place: as before (#594) – the
+        // local pass's missing copies, nothing moved
+        let plain = ServerView {
+            current: Some([(plate.file_id.to_lowercase(), current(2, &plate.sha256))].into()),
+            ..ServerView::default()
+        };
+        let before: Vec<(String, String, String)> = classify(root, &entries, &disk, &plain, 100)
+            .0
+            .iter()
+            .flat_map(|r| {
+                r.files
+                    .iter()
+                    .map(|f| (r.item.clone(), f.state.clone(), f.path.clone()))
+            })
+            .collect();
+        assert_eq!(
+            before,
+            [
+                (
+                    "PRT-3".to_string(),
+                    "missing".to_string(),
+                    "ROVER/Old/Arm.ipt".to_string()
+                ),
+                (
+                    "PRT-4".to_string(),
+                    "missing".to_string(),
+                    "ROVER/Old/Gone.ipt".to_string()
+                ),
+            ]
+        );
+    }
+
+    /// The server pass's *moved* (Workspace status) reaches the list with the
+    /// copy's place, and a remembered one holds only while the copy is still
+    /// at its old place and nothing is at the new one.
+    #[test]
+    fn a_moved_file_of_the_server_pass_keeps_its_old_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("ROVER/Old")).unwrap();
+        std::fs::write(root.join("ROVER/Old/GCU_Plate.ipt"), b"x").unwrap();
+        let mut e = entry("PRT-1", "A", "GCU_Plate.ipt", false);
+        e.path = "ROVER/Old/GCU_Plate.ipt".into();
+        let moved = ServerFile {
+            path: "ROVER/Electronics/GCU_Plate.ipt".into(),
+            moved_from: Some(e.path.clone()),
+            ..server_file(&e, "moved", Some(2))
+        };
+        let revision = ServerRevision {
+            files: vec![moved],
+            ..outdated(&e)
+        };
+        let out = run(
+            std::slice::from_ref(&e),
+            &[(&e, disk(true, false, false))],
+            &[(&e, revision.clone())],
+        );
+        let f = &out[0].files[0];
+        assert_eq!(f.state, "moved");
+        assert_eq!(f.moved_from.as_deref(), Some("ROVER/Old/GCU_Plate.ipt"));
+        assert!(!f.writable && !f.without_checkout);
+
+        let remembered = |revision: ServerRevision| Remembered {
+            revision,
+            at_ms: 1,
+            fingerprint: String::new(),
+        };
+        let kept = still_on_disk(root, remembered(revision.clone()));
+        assert_eq!(kept.revision.files.len(), 1);
+        // Get moved it: the new place has it now
+        std::fs::create_dir_all(root.join("ROVER/Electronics")).unwrap();
+        std::fs::write(root.join("ROVER/Electronics/GCU_Plate.ipt"), b"x").unwrap();
+        assert!(still_on_disk(root, remembered(revision.clone()))
+            .revision
+            .files
+            .is_empty());
+        // or the old copy was deleted here
+        std::fs::remove_file(root.join("ROVER/Electronics/GCU_Plate.ipt")).unwrap();
+        std::fs::remove_file(root.join("ROVER/Old/GCU_Plate.ipt")).unwrap();
+        assert!(still_on_disk(root, remembered(revision))
+            .revision
+            .files
+            .is_empty());
+    }
+
+    #[test]
+    fn get_latest_or_a_change_drops_the_earlier_result() {
+        let a = entry("PRT-1", "A", "box.ipt", false);
+        let before = prints_of(std::slice::from_ref(&a), &[(&a, disk(true, false, false))]);
+        let mut memory = HashMap::new();
+        let first: HashMap<RevKey, ServerRevision> = [(key(&a), outdated(&a))].into();
+        remember(&mut memory, &before, &first, 1_000);
+        let none = HashMap::new();
+        // nothing changed: the earlier result holds
+        assert_eq!(remember(&mut memory, &before, &none, 2_000).len(), 1);
+        // Get latest: state.json has the new base version
+        let mut fetched = a.clone();
+        fetched.version = 3;
+        let after = prints_of(
+            std::slice::from_ref(&fetched),
+            &[(&fetched, disk(true, false, false))],
+        );
+        assert!(remember(&mut memory, &after, &none, 3_000).is_empty());
+        assert!(memory.is_empty(), "forgotten");
+        // changed on the disk since the comparison: forgotten as well
+        remember(&mut memory, &before, &first, 4_000);
+        let changed = prints_of(std::slice::from_ref(&a), &[(&a, disk(true, true, true))]);
+        assert!(remember(&mut memory, &changed, &none, 5_000).is_empty());
+        // no longer tracked: forgotten
+        remember(&mut memory, &before, &first, 6_000);
+        assert!(remember(&mut memory, &HashMap::new(), &none, 7_000).is_empty());
+        assert!(memory.is_empty());
+    }
+
+    #[test]
+    fn fingerprints_group_by_revision_and_ignore_the_order() {
+        let a = entry("PRT-1", "A", "a.ipt", false);
+        let b = entry("PRT-1", "A", "b.ipt", false);
+        let c = entry("PRT-2", "A", "c.ipt", false);
+        let d = disk(true, false, false);
+        let one = prints_of(
+            &[a.clone(), b.clone(), c.clone()],
+            &[(&a, d.clone()), (&b, d.clone()), (&c, d.clone())],
+        );
+        let other = prints_of(
+            &[c.clone(), b.clone(), a.clone()],
+            &[(&a, d.clone()), (&b, d.clone()), (&c, d.clone())],
+        );
+        assert_eq!(one, other);
+        assert_eq!(one.len(), 2);
+        let mut mine = a.clone();
+        mine.checked_out = true;
+        let checked_out = prints_of(&[mine.clone(), b.clone()], &[(&mine, d.clone()), (&b, d)]);
+        assert_ne!(checked_out[&key(&a)], one[&key(&a)], "a check-out counts");
+    }
+
+    #[test]
+    fn an_earlier_result_follows_the_disk_for_new_and_missing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("ROVER/PRT-1")).unwrap();
+        std::fs::write(root.join("ROVER/PRT-1/back.ipt"), b"x").unwrap();
+        let file = |name: &str, state: &str| ServerFile {
+            name: name.into(),
+            path: format!("ROVER/PRT-1/{name}"),
+            state: state.into(),
+            server_version: None,
+            base_version: None,
+            read_only: false,
+            moved_from: None,
+        };
+        let r = Remembered {
+            revision: ServerRevision {
+                locked_by_me: false,
+                inaccessible: false,
+                dir: PathBuf::new(),
+                files: vec![
+                    file("gone.step", "new"),
+                    file("back.ipt", "missing"),
+                    file("still.ipt", "missing"),
+                    file("old.ipt", "outdated"),
+                ],
+            },
+            at_ms: 1,
+            fingerprint: String::new(),
+        };
+        let names: Vec<String> = still_on_disk(root, r)
+            .revision
+            .files
+            .into_iter()
+            .map(|f| f.name)
+            .collect();
+        assert_eq!(names, ["still.ipt", "old.ipt"]);
     }
 
     #[test]

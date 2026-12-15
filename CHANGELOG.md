@@ -15,18 +15,6 @@ see the notices in the README.
 
 ### Mixed versions
 
-- **This server, an older desktop app:** archived items are left out of its
-  lists, its search and a *Get* of a whole group, because the server's item
-  list leaves them out by default. A check-out of an archived item is refused
-  with the reason. The old app has no trash button and no archive sections in
-  its worklist; its users send items to the trash in the web UI.
-- **New desktop app, an older server:** no trash button and no archive
-  sections (the server has no archive routes); everything else works as
-  before.
-- **New desktop app, an older server – *Move to…*:** the dialog says that
-  the server cannot move files yet (it needs 0.2.18); nothing else changes.
-  **An older desktop app** has no *Move to…*; moves made by others show there
-  as described below.
 - **Inventor add-in with an older desktop app:** the add-in finds no
   TeamCraft to talk to and says *TeamCraft is not running*; Inventor works
   as before. Add-in and desktop app of different protocol versions say
@@ -56,6 +44,117 @@ see the notices in the README.
     with a fake host in CI), the Windows parts, and the thin Inventor shell,
     which references the Inventor API assembly where Inventor installed it
     and never ships it. New workflow *CAD add-ins*.
+
+### Fixed
+
+- Development: `node scripts/check-desktop-modules.mjs` passes on a Windows
+  checkout. With CRLF line ends (`core.autocrlf`) it took no import line
+  for one and reported every desktop module as *not reachable from
+  main.js*; it now reads every file with LF line ends. CI on Linux was not
+  affected. New test `scripts/check-desktop-modules.test.mjs` runs the check
+  on a small tree with LF and with CRLF.
+
+## [0.2.19] - 2026-12-14
+
+### Mixed versions
+
+- **Server update:** no migration and no new setting since 0.2.18, so the
+  database is not touched. A server still on 0.2.17 or older applies the
+  migrations of the releases in between at its first start (0.2.18: 0080);
+  see the upgrade table in the admin guide.
+- **This server, an older desktop app:** works as before. The server only
+  gains `POST /files/current`; no route or field was removed or changed
+  meaning. There is no version notice (same 0.2), and apps from 0.2.14 on
+  offer the update in their update window (older apps never did, #493:
+  install it by hand once). Until it is updated, the app keeps both
+  symptoms of #593: in a larger working folder an outdated file can drop
+  out of *Local changes* at the next scan, and a file someone else moved or
+  renamed shows as *Not in working folder* while the copy is at its old
+  place (its *Get* then fetches a second copy at the new place). An app
+  older than 0.2.18 also meets what the 0.2.18 notes below say about
+  archived items and moved files.
+- **New desktop app, an older server:** works, without the version check of
+  every file: the older server answers `POST /files/current` with 405, and
+  the app goes on without it (checked by a desktop test against a fake
+  server). *Local changes* still remembers what each comparison found, and
+  the line under the list says how many revisions were not compared yet;
+  the section then stays open instead of reading *Local changes 0*. A file
+  moved on the server is still recognised in the revisions the scan
+  compares and in the Workspace tab (*Moved on the server*), and *Get*
+  moves the copy – that needs no new route. No version notice.
+- **Which side first:** either order works; nothing breaks real work in
+  between. Updating the server first gives every new app the full check at
+  once.
+- **No macOS installer:** like 0.2.17 and 0.2.18, this release has no
+  `.dmg` or `.app.zip` (paused, no macOS runner). A Mac app is told about
+  the release and its update window offers the release page.
+
+### Added
+
+- **API – `POST /api/v1/files/current` (#593):** `{ids: [file id]}` (at
+  most 5000) returns the current `version`, `sha256`, `folder` and
+  `filename` of each file the caller may read; unknown files and files of
+  hidden groups are left out.
+
+### Fixed
+
+- **Desktop – outdated files no longer vanish from *Local changes*
+  (#593):** one scan compares at most 100 revisions with the server and
+  moves on to the next ones with every scan, so in a larger working folder a
+  file found *outdated* dropped out of the list at the next scan – bringing
+  the window to the front was enough – and the list could say *Local
+  changes 0* while files were outdated. Now every scan also checks every
+  file of the working folder for a newer version on the server in one
+  request (`POST /files/current`), so an outdated file – or a conflict, when
+  it was changed here as well – is listed wherever it is. The app also
+  keeps what the server said about each revision and uses it in the scans
+  that do not compare that revision again, as long as its files are
+  unchanged (a *Get latest*, a check-in, a check-out or a change on the disk
+  drops it; the next comparison replaces it). Such a revision says when it
+  was compared (*as of 14:05*). The line under the list counts the
+  revisions not compared yet and is shown even when the list is empty.
+- **Desktop – a file moved or renamed on the server is no longer *Not in
+  working folder* (#593):** when someone else moved or renamed a file (with
+  *Move to…* on their computer or in the web UI), the copy here stayed at
+  its old place, and *Local changes* and the Workspace tab looked for it
+  only at the new place – the file was listed as *Not in working folder*
+  although it was there (`GCU_Plate.ipt` in #593), and *Get* fetched a
+  second copy beside it. Now the copy is found by its file id and listed as
+  **Moved on the server**, with the place it is at; *Get latest* (or *Get
+  files*) moves it to its new place first – with any change made to it,
+  never overwriting anything – and only then fetches what is newer. A copy
+  open in a CAD program stays where it is and the Get says so, without a
+  second copy. The version check names every file's place, so this is found
+  in every scan, also for revisions the scan does not compare; and an old
+  entry left beside a copy at the new place is no longer listed as outdated
+  or missing.
+
+## [0.2.18] - 2026-12-13
+
+### Mixed versions
+
+- **Server update:** 0.2.18 applies migration 0080 (the CAD archive) at its
+  first start; see the upgrade table in the admin guide.
+- **No macOS installer:** like 0.2.17, this release has no `.dmg` or
+  `.app.zip` (paused, no macOS runner). A Mac app is told about 0.2.18 and
+  its update window offers the release page.
+- **New desktop app, any older server:** the fixed *Get* (a copy of a file
+  that is no longer at its place on the server is no name clash) works
+  with every server – it asks `GET /files/{id}`, which older servers have.
+- **This server, an older desktop app:** archived items are left out of its
+  lists, its search and a *Get* of a whole group, because the server's item
+  list leaves them out by default. A check-out of an archived item is refused
+  with the reason. The old app has no trash button and no archive sections in
+  its worklist; its users send items to the trash in the web UI.
+- **New desktop app, an older server:** no trash button and no archive
+  sections (the server has no archive routes); everything else works as
+  before.
+- **New desktop app, an older server – *Move to…*:** the dialog says that
+  the server cannot move files yet (it needs 0.2.18); nothing else changes.
+  **An older desktop app** has no *Move to…*; moves made by others show there
+  as described below.
+
+### Added
 
 - **CAD archive with trash requests.** Old parts and abandoned variants
   leave the daily work without being deleted:
@@ -105,8 +204,43 @@ see the notices in the README.
   computers of the group the copy does not follow yet: there the file shows
   as missing at its new place until *Get latest*, and the old copy stays
   (`docs/OPEN_WORK.md`).
+- **SEE Electrical files are recognised** (#558): workspaces (projects,
+  `.sep`) and symbol databases (`.ses`) of SEE Electrical (IGE+XAO) get their
+  format, the program family *SEE Electrical* and the kind *Electronics*;
+  searching for "SEE Electrical" or "IGE+XAO" finds them. Both are Microsoft
+  Access databases, and only files with Access' header count – a TIFF `.sep`
+  or a Specctra `.ses` session file of a PCB autorouter stays unknown. No
+  preview or thumbnail; the desktop app opens them with the system's default
+  application. Files uploaded before are classified when the server starts.
 
 ### Fixed
+
+- Desktop *Get*: a copy of a file that is **no longer at its place on the
+  server** – its item was deleted, the file moved, renamed or removed – no
+  longer blocks the place as a name clash. Get asks the server about each
+  copy of another item's file at the place of a file it gets
+  (`GET /files/{id}`); an unchanged copy is replaced, a changed one is kept
+  and named (*your changed copy of … – move or rename it*). Before, a part
+  created anew after its old item was deleted could not be got
+  (*… taken by PRT-…*).
+- Desktop *Get project groups* and *CAD setup*: the dialogs no longer show a
+  stray "null" line (a `null` passed to `replaceChildren` became text).
+- **SOLIDWORKS no longer starts a second time** for every *Check out and
+  open* (#557). The desktop app started `SLDWORKS.exe <file>` each time,
+  which always opens a new SOLIDWORKS session – SOLIDWORKS then complained
+  about its log file. On Windows a running SOLIDWORKS is now asked to open
+  the file, as a running Inventor already was (#350): the installation the
+  group asks for, or any one when the group's default names no version; a
+  file that is already open, or loaded with an open assembly, comes to the
+  front. When SOLIDWORKS cannot be asked (started as administrator, still
+  starting, a dialog open) a new instance starts and the message says why.
+- **SketchUp 2019 and 2020 files whose tags have line styles** get their 3D
+  preview (#577) – before, the preview said *This SketchUp 2019 file cannot
+  be read: legacy .skp parse failed*. The vendored SketchUp reader OpenSKP is
+  updated from 1.5.0 to 1.8.0 (MIT, unchanged copy, `vendor/README.md`),
+  which also reads SketchUp 3 files and more of the classic format.
+  OpenSKP's colours are linear since 1.7.0; TeamCraft's preview uses none,
+  so nothing else changes.
 
 - Desktop worklist, *New on this computer*: the rows of **new empty
   folders** no longer break in the narrow navigator. Their text buttons
@@ -116,12 +250,14 @@ see the notices in the README.
   with its name as tooltip and for screen readers. The section's count now
   counts the empty folders and the supplier downloads too, as the rail does
   – it said 0 above a list of folders.
-- Development: `node scripts/check-desktop-modules.mjs` passes on a Windows
-  checkout. With CRLF line ends (`core.autocrlf`) it took no import line
-  for one and reported every desktop module as *not reachable from
-  main.js*; it now reads every file with LF line ends. CI on Linux was not
-  affected. New test `scripts/check-desktop-modules.test.mjs` runs the check
-  on a small tree with LF and with CRLF.
+
+### Security
+
+- `lettre` (e-mail delivery of notifications) 0.11.24 → 0.11.26 with
+  `email-encoding` 0.4.4, for RUSTSEC-2026-0665 to RUSTSEC-2026-0669 (header
+  and SMTP command injection through line breaks, a quadratic line-ending
+  conversion, among others). TeamCraft uses only the SMTP transport of
+  `lettre` (no file transport).
 
 ## [0.2.17] - 2026-12-09
 
@@ -2617,7 +2753,9 @@ Changes since the `v0.2.0` tag.
   app keeps the private file and shows a warning. Server addresses with plain
   `http://` to another computer get a warning.
 
-[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.17...HEAD
+[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.19...HEAD
+[0.2.19]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.18...v0.2.19
+[0.2.18]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.14...v0.2.15

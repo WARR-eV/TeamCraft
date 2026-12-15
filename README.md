@@ -101,8 +101,9 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
   one-click check-out / check-in.
 - **Large uploads** – chunked, resumable uploads in the web UI; identical files
   are stored once (SHA-256).
-- **160+ file formats** – native CAD, BIM and DCC files plus STEP, IGES, JT,
-  IFC, glTF, USD, E57, LAS and more are recognised.
+- **160+ file formats** – native CAD, BIM and DCC files, electronics and
+  electrical projects (KiCad, Altium, Eagle, SEE Electrical) plus STEP, IGES,
+  JT, IFC, glTF, USD, E57, LAS and more are recognised.
 - **CAD archive** – *Send to trash* moves old parts out of lists, search and
   *Get* without deleting them; CAD editors send a trash request that a
   manager of the group decides in the worklist, and managers restore. The
@@ -220,8 +221,9 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
   SolidWorks 2025: the desktop app's *Check out and open* opens the group's
   CAD files with it (without one: the newest installed program that fits the
   file type), on Windows in the Inventor that already runs with the working
-  folder's project, if there is one. *Import CAD folder* detects the program
-  and offers to set it.
+  folder's project, or in the SOLIDWORKS that already runs, if there is one
+  – no second instance. *Import CAD folder* detects the program and offers
+  to set it.
 - **Custom attributes** – vendor, supplier part number, RoHS … as text,
   number, yes/no or choice list per item type, versioned with each revision;
   search by attribute value.
@@ -260,7 +262,8 @@ backups are described under [Enterprise management](#enterprise-management).
       Inventor project file.
     - ***Move to…*** – files to another folder without a check-out, one or many,
       after a preview of exactly that folder (what moves, what cannot and
-      why); *Undo* afterwards, and your working folder follows.
+      why); *Undo* afterwards, and your working folder follows – on other
+      computers at their next *Get*.
     - ***Graph*** of every revision – BOM children, references and where-used,
       coloured by state, with quantities and preview images.
     - **New items from local files** – straight from the files saved in the
@@ -270,8 +273,9 @@ backups are described under [Enterprise management](#enterprise-management).
       uses first, so its BOM is complete. Files dropped from the file manager
       go into *New* or *Add files…*.
     - ***Local changes*** of the whole working folder – modified, outdated,
-      conflicting and missing files with *Check out (keep my file)*, *Get
-      latest* and *Check in selected*.
+      conflicting, moved and missing files with *Check out (keep my file)*, *Get
+      latest* and *Check in selected*; every file is checked for a newer
+      version on the server with each scan.
     - ***Park*** of work in progress, and an *Agent* view.
     - **Reports and updates** – crash reports the user decides about,
       *Report…* on every error (a reviewed, redacted report with the action

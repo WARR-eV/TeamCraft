@@ -28,7 +28,8 @@ export function openCadSetup(p) {
     var setup = r[0];
     var program = groupCadText({ cad: setup.default_cad, cadVersion: setup.default_cad_version }, r[1].names);
     var v = cadSetupView(setup, program);
-    body.replaceChildren(
+    // replaceChildren writes a null argument as the text "null": left out
+    body.replaceChildren.apply(body, [
       h("p.small.muted", { text: "What the group keeps for its CAD programs, read-only. The admin guide Set up CAD programs says how to change it." }),
       h("p", null, [h("strong", { text: "Default CAD program: " }), v.program || "none – Check out and open then picks the program by the file"]),
       h("div.stack", null, [
@@ -41,7 +42,7 @@ export function openCadSetup(p) {
         return h(f.level === "warn" ? "p.notice.warn" : f.level === "ok" ? "p.notice.ok" : "p.small", { text: f.text });
       })),
       v.userStep ? h("p", null, [h("strong", { text: "What each user sets once: " }), v.userStep]) : null
-    );
+    ].filter(Boolean));
   }, function (err) {
     body.replaceChildren();
     // a server older than this app has no such route
