@@ -30,7 +30,7 @@ import { maybeStartOnboarding } from "./onboarding.js";
 import { newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
 import { initQuickSearch } from "./quick-search.js";
 import { archiveCounts } from "./archive-rules.js";
-import { POLL_MS as LIVE_POLL_MS, changedTabs, focusDue, frontAction, shouldCheck, stampIds } from "./live-tabs.js";
+import { POLL_MS, changedTabs, focusDue, frontAction, shouldCheck, stampIds } from "./live-tabs.js";
 
 // ======================================================================
 // Shell
@@ -471,7 +471,7 @@ export function initShell() {
   initSplitter();
   // open revision tabs follow the server: what others check in, check out
   // or release on another computer shows without a reload by hand
-  setInterval(function () { checkLiveTabs(false); }, LIVE_POLL_MS);
+  setInterval(function () { checkLiveTabs(false); }, POLL_MS);
   // back from the CAD program: is the next step of my check-out still right?
   // and which files did it create (worklist, #359; at most every 15 s)
   window.addEventListener("focus", function () {
