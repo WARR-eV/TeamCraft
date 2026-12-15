@@ -166,7 +166,7 @@ function nextStepOf(d, can, cadFile) {
  * (null when the workspace cannot be read in time). */
 export function localChanges(rev) {
   var status = call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }).then(function (ws) {
-    return ws.files.some(function (f) { return f.state === "modified" || f.state === "new" || f.state === "conflict"; });
+    return ws.files.some(function (f) { return f.state === "modified" || f.state === "new" || f.state === "moved_locally" || f.state === "conflict"; });
   }, function () { return null; });
   var timeout = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 1500); });
   return Promise.race([status, timeout]);

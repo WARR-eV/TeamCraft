@@ -351,13 +351,13 @@ async fn plan_in(
     })
 }
 
-/// The message of a refusal the user can act on; anything else is an error
-/// of the request.
 /// Why the files of the actor's own check-out do not move here (after the
 /// revision's label).
 pub const OWN_CHECKOUT: &str = "is checked out by you – move the file in your working folder \
      (the file manager); TeamCraft Desktop notices it and the check-in moves it on the server too.";
 
+/// The message of a refusal the user can act on; anything else is an error
+/// of the request.
 fn user_message(e: AppError) -> AppResult<String> {
     match e {
         AppError::Conflict(m)

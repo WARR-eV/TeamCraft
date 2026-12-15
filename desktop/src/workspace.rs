@@ -1655,9 +1655,11 @@ async fn send_local(
         files.push((logical.to_string(), path));
     }
     // a file moved by hand gets its new folder first – inside the check-out
-    // (`PATCH /files/{id}`, `files::set_folder` on the server). A failed
-    // check-in afterwards leaves the file at its new place on both sides.
-    for r in &relocated {
+    // (`PATCH /files/{id}`, `files::set_folder` on the server) – and its
+    // entry in state.json moves along at once, with its base: a check-in
+    // that fails afterwards leaves the file at its new place on both sides,
+    // and the next try finds it there
+    for (done, r) in relocated.iter().enumerate() {
         api.json(
             Method::PATCH,
             &format!("/files/{}", enc(&r.file_id)),
@@ -1668,12 +1670,45 @@ async fn send_local(
             status: e.status,
             message: format!(
                 "{} was moved to {} on this computer, but the server did not move it: {} \
-                 Nothing was checked in.",
+                 Nothing was checked in{}.",
                 r.filename,
                 folder_text(&r.to.folder),
-                e.message
+                e.message,
+                match done {
+                    0 => String::new(),
+                    1 => " – the file moved before it stays moved".into(),
+                    n => format!(" – the {n} files moved before it stay moved"),
+                }
             ),
         })?;
+        let Some(old) = state.files.remove(&layout::key_of(&r.to.from)) else {
+            continue;
+        };
+        let path = layout::rel_of(root, &r.path)
+            .map(|rel| match rel.rsplit_once('/') {
+                Some((dir, _)) => format!("{dir}/{}", safe_name(&r.filename)),
+                None => safe_name(&r.filename),
+            })
+            .unwrap_or_else(|| r.to.to.clone());
+        // a changed copy is hashed again next time; an unchanged one keeps
+        // its size and time
+        let modified = if r.upload {
+            0
+        } else {
+            std::fs::metadata(&r.path)
+                .ok()
+                .as_ref()
+                .map(modified_ms)
+                .unwrap_or(0)
+        };
+        let moved = Entry {
+            path,
+            modified_ms: modified,
+            ..old
+        };
+        state.insert(moved.clone());
+        let _ = State::forget(root, std::slice::from_ref(&r.to.from));
+        let _ = State::store(root, [moved]);
     }
     // Large files go first as resumable chunked uploads (with their base and
     // folder) and join this check-in by id – one transaction on the server.
@@ -1705,29 +1740,6 @@ async fn send_local(
         .await?;
     let uploaded: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
     crate::addfiles::forget(root, item, code, &uploaded);
-    // the entries of files moved by hand leave their old place; the ones
-    // not uploaded keep their base at the new place
-    let mut left: Vec<String> = Vec::new();
-    for r in &relocated {
-        let Some(old) = state.files.remove(&layout::key_of(&r.to.from)) else {
-            continue;
-        };
-        left.push(r.to.from.clone());
-        if !r.upload {
-            let path = layout::rel_of(root, &r.path)
-                .map(|rel| match rel.rsplit_once('/') {
-                    Some((dir, _)) => format!("{dir}/{}", safe_name(&r.filename)),
-                    None => safe_name(&r.filename),
-                })
-                .unwrap_or_else(|| r.to.to.clone());
-            let meta = std::fs::metadata(&r.path).ok();
-            state.insert(Entry {
-                path,
-                modified_ms: meta.as_ref().map(modified_ms).unwrap_or(0),
-                ..old
-            });
-        }
-    }
     // The checked-in content is the new base of the local files, and the
     // lock is gone: everything unchanged becomes read-only (best effort –
     // the check-in itself has succeeded). A park keeps the lock: the new
@@ -1799,7 +1811,6 @@ async fn send_local(
         }
     }
     let _ = State::store(root, state.changes_since(&before));
-    let _ = State::forget(root, &left);
     Ok(result)
 }
 

@@ -81,7 +81,7 @@ pub fn state(now: u64, item: &str, revision: &str, status: &Status) -> Value {
     let local_changes = status
         .files
         .iter()
-        .filter(|f| matches!(f.state.as_str(), "modified" | "new" | "conflict"))
+        .filter(|f| crate::layout::is_local_change(&f.state))
         .count();
     json!({
         "schema": "teamcraft.solidcraft.state",
