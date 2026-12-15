@@ -1,0 +1,23 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Tests of the CAD-independent core: a fake host and transport, and every
+     case of the protocol's test vectors (../protocol/vectors.json), which the
+     desktop app's Rust side pins too. `dotnet test` on any system. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>TeamCraft.Cad.Tests</RootNamespace>
+    <AssemblyName>TeamCraft.Cad.Core.Tests</AssemblyName>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\core\TeamCraft.Cad.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\protocol\vectors.json" Link="vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

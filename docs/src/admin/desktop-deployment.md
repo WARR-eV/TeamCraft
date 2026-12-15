@@ -1,4 +1,3 @@
-| `ShowDonateTag`     | switch | `0`: the *Support us on Ko-fi* tag is never shown and users cannot turn it on; `1`: it shows once per start of the app and users cannot turn it off; not set: it shows once per start and each user can switch it off in *Settings → Support TeamCraft*. The link (`https://ko-fi.com/warr_ev`) is fixed in the app and cannot be changed (#403) |
 # Deploying the desktop app
 
 An IT department that rolls TeamCraft Desktop out to many computers can preset
@@ -18,6 +17,8 @@ these *policies*, once at start; nothing about them is sent anywhere
 | `ReportUrl`         | text   | Where *Report a problem* sends reports: your help desk's issue form (`https://…`), opened with the reviewed report as `title` and `body`; replaces *Settings → Report problems to*, which shows *Set by your organization* |
 | `OrganizationName`  | text   | Shown as *Managed by …* in *Settings* and *About* (one line, at most 64 characters)                     |
 | `UsageStatistics`   | switch | `0`: the app counts, keeps and sends no usage report to its server (#383); `1`: it reports to its own server and users cannot switch it off; not set: each user chooses (*Settings → Privacy*, on unless switched off, #473). Fixed either way, the switch shows *Set by your organization*. Whether the server shares a summary with the developers is its administrator's choice ([Privacy](privacy.md)) |
+| `ShowDonateTag`     | switch | `0`: the *Support us on Ko-fi* tag is never shown and users cannot turn it on; `1`: it shows once per start of the app and users cannot turn it off; not set: it shows once per start and each user can switch it off in *Settings → Support TeamCraft*. The link (`https://ko-fi.com/warr_ev`) is fixed in the app and cannot be changed (#403) |
+| `CadAddins`         | switch | `0`: the app opens no link for the TeamCraft add-ins in CAD programs (the [Inventor add-in](../guide/inventor-addin.md)) – no named pipe or socket – and writes `cad_addins: false` into `cad-link.json`, so the add-ins say *Your organization turned off the TeamCraft add-ins …* instead of offering *Start TeamCraft*; Inventor works as without the add-in. `1` or not set: the link is on. There is no user setting for it yet |
 
 A *switch* is the number `0` or `1` (`REG_DWORD` on Windows; an integer or a
 boolean in a profile or the JSON file). A value of the **wrong type or out of

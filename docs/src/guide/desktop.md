@@ -306,7 +306,10 @@ check-outs and reviews, and a **local working folder**:
   check-out** next to the summary ticks them in one click, so *Discard
   changes* puts all of them back at once (#576). After a check-in, park or
   *Discard changes* the files it took care of leave the list at once; the
-  scan of the folder that follows confirms it (#578). **Discard my changes** – the small ↶ beside the wrench, or
+  scan of the folder that follows confirms it (#578). **Discard my changes** – the small ↶ beside the wrench
+  (for a file changed without a check-out it has a frame and is a little
+  larger, and *Check out* beside it is only a link: putting the server
+  version back is the usual answer to a file saved by mistake), or
   *Discard changes* above the list for the ticked rows (#559) – puts back
   exactly the version you got from the server. It first looks in your CAD
   program's backup folder (Inventor's *OldVersions*): a copy there that
@@ -958,6 +961,15 @@ setting in the web UI.
   applies to *Open* in the Files tab and *Get latest and open* for CAD files
   (other files, such as a PDF, still open).
 * *Open* in the Files tab uses the same choice for CAD files.
+
+**Inside Inventor:** with the [Inventor add-in](inventor-addin.md)
+(Windows, Inventor 2025 and later) Inventor shows the TeamCraft state of
+every open file and warns before you change a file you cannot check in. Its
+*Check out*, *Save and check in*, *Get latest* and *Show in TeamCraft* bring
+this app to the front: a check-out asks *Check out from Inventor*, a
+check-in opens the usual *Check in…* dialog, *Get latest* the *Get* dialog
+of the revision. The app must be running and signed in; nothing happens
+without your click here.
 
 *Import CAD folder* shows the CAD program the folder belongs to – for
 Inventor with the version read from the files (*Detected CAD program:

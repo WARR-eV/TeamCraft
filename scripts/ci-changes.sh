@@ -51,11 +51,12 @@ DENY_DESKTOP='^desktop/Cargo\.(toml|lock)$|^deny\.toml$|^\.github/workflows/ci\.
 # desktop_rust – desktop.yml: fmt, clippy, tests, build and start-up smoke
 # test on every platform. The app's Rust code, configuration and icons, the
 # shared/ mirror and the media/ logos (desktop/build.rs copies both), the NIST
-# files of the folder-import test, the lint configuration of the repository
+# files of the folder-import test, the test vectors of the CAD add-in
+# protocol (cadlink::tests), the lint configuration of the repository
 # root – but not the styles and other files in desktop/ui/ (the ui job checks
 # them), except desktop/ui/index.html and the scripts in desktop/ui/js, which
 # Rust tests read (usage::tests::every_action_has_a_count_site).
-DESKTOP_RUST='^(desktop|shared|media/logos|media/icons|tests/fixtures/cad/nist)/'
+DESKTOP_RUST='^(desktop|shared|media/logos|media/icons|tests/fixtures/cad/nist|plugins/cad-addins/protocol)/'
 DESKTOP_RUST+='|^(clippy\.toml|rustfmt\.toml|\.rustfmt\.toml|rust-toolchain|rust-toolchain\.toml)$|^\.github/workflows/desktop\.yml$'
 DESKTOP_RUST_NOT='^desktop/ui/|\.md$'
 DESKTOP_RUST_ALSO='^desktop/ui/index\.html$|^desktop/ui/js/[^/]*\.js$'
@@ -201,6 +202,11 @@ self_test() {
     check shared/README.md server=true desktop_rust=false desktop_ui=true
     check media/logos/TeamCraft_Icon.svg server=true desktop_rust=true desktop_ui=false
     check tests/fixtures/cad/nist/ctc-01/inventor/ctc_01.ipt server=true desktop_rust=true
+    # the CAD add-ins: only their protocol vectors are read by desktop tests;
+    # the rest has its own workflow (cad-addins.yml)
+    check plugins/cad-addins/protocol/vectors.json server=false desktop_rust=true desktop_ui=false 'codeql=[]'
+    check plugins/cad-addins/protocol/README.md server=false desktop_rust=false
+    check plugins/cad-addins/core/CadSession.cs server=false desktop_rust=false desktop_ui=false 'codeql=[]' docs_site=false
     check clippy.toml server=true desktop_rust=true
     check scripts/desktop-tab-order.test.mjs server=false desktop_ui=true 'codeql=["javascript-typescript"]'
     check scripts/desktop-local-changes.test.mjs,desktop/ui/js/local-changes.js server=false desktop_rust=true desktop_ui=true
