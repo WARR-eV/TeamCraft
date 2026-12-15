@@ -13,6 +13,7 @@
 //! | `UsageStatistics`    | 0: never sent, kept or asked; 1: sent, cannot be turned off (#383) |
 //! | `ReportUrl`          | where *Report a problem* sends reports: the organisation's tracker (`https://…`) |
 //! | `ShowDonateTag`      | 0: the *Support us on Ko-fi* tag is never shown; 1: shown once per start, cannot be turned off (#403) |
+//! | `CadAddins`          | 0: no link to the add-ins in CAD programs (Inventor) – no pipe or socket; 1: on (the default) |
 //!
 //! Where they come from:
 //!
@@ -59,6 +60,7 @@ pub struct Policies {
     pub usage_statistics: Option<bool>,
     pub report_url: Option<String>,
     pub show_donate_tag: Option<bool>,
+    pub cad_addins: Option<bool>,
 }
 
 /// One raw value as a source stores it.
@@ -128,6 +130,7 @@ impl Policies {
             usage_statistics: switch(get("UsageStatistics").as_ref()),
             report_url: report_url(get("ReportUrl").as_ref()),
             show_donate_tag: switch(get("ShowDonateTag").as_ref()),
+            cad_addins: switch(get("CadAddins").as_ref()),
         }
     }
 
@@ -154,6 +157,7 @@ impl Policies {
             usage_statistics: self.usage_statistics.or(other.usage_statistics),
             report_url: self.report_url.or(other.report_url),
             show_donate_tag: self.show_donate_tag.or(other.show_donate_tag),
+            cad_addins: self.cad_addins.or(other.cad_addins),
         }
     }
 
@@ -206,6 +210,12 @@ impl Policies {
         self.show_donate_tag.unwrap_or(user != Some(false))
     }
 
+    /// The link to the add-ins in CAD programs (src/cadlink.rs): on unless
+    /// the policy `CadAddins` is 0. There is no user setting for it yet.
+    pub fn cad_link(&self) -> bool {
+        self.cad_addins != Some(false)
+    }
+
     /// What the UI shows: the organisation and which settings are fixed.
     pub fn view(&self) -> PolicyView {
         let mut managed = Vec::new();
@@ -226,6 +236,9 @@ impl Policies {
         }
         if self.show_donate_tag.is_some() {
             managed.push("donate_tag");
+        }
+        if self.cad_addins.is_some() {
+            managed.push("cad_addins");
         }
         PolicyView {
             managed: self.any(),
@@ -563,6 +576,41 @@ mod tests {
         assert_eq!(machine.or(user).show_donate_tag, Some(false));
         let user_only = Policies::default().or(Policies::from_json(r#"{"ShowDonateTag": 1}"#));
         assert_eq!(user_only.show_donate_tag, Some(true));
+    }
+
+    #[test]
+    fn the_cad_addins_policy_turns_the_link_off() {
+        // not set: on
+        let none = Policies::default();
+        assert!(none.cad_link());
+        assert!(!none.view().fixed.contains(&"cad_addins"));
+
+        let off = Policies::from_json(r#"{"CadAddins": 0}"#);
+        assert_eq!(off.cad_addins, Some(false));
+        assert!(!off.cad_link());
+        assert!(off.any());
+        assert_eq!(off.view().fixed, vec!["cad_addins"]);
+
+        let on = Policies::from_json(r#"{"CadAddins": true}"#);
+        assert!(on.cad_link());
+        assert_eq!(on.view().fixed, vec!["cad_addins"]);
+
+        for bad in [r#""0""#, "2", "-1", "0.5", "null"] {
+            let p = Policies::from_json(&format!(r#"{{"CadAddins": {bad}}}"#));
+            assert_eq!(p.cad_addins, None, "{bad}");
+            assert!(p.cad_link(), "{bad}");
+        }
+
+        // the registry: a REG_DWORD switch, not REG_SZ
+        let out = "\r\nHKEY_LOCAL_MACHINE\\Software\\Policies\\TeamCraft\r\n    CadAddins    REG_DWORD    0x0\r\n\r\n";
+        assert!(!from_pairs(parse_reg_query(out)).cad_link());
+        let text = "\r\n    CadAddins    REG_SZ    0\r\n";
+        assert!(from_pairs(parse_reg_query(text)).cad_link());
+
+        // the computer wins over the user
+        let machine = Policies::from_json(r#"{"CadAddins": 0}"#);
+        let user = Policies::from_json(r#"{"CadAddins": 1}"#);
+        assert!(!machine.or(user).cad_link());
     }
 
     #[test]

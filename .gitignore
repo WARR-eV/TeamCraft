@@ -49,3 +49,7 @@ desktop/gen/
 desktop/binaries/
 desktop/local-server/
 .pg-download/
+
+# CAD add-ins (.NET): build output of dotnet build / test
+plugins/cad-addins/**/bin/
+plugins/cad-addins/**/obj/

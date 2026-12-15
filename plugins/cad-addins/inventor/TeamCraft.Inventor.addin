@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Registry-free manifest of the TeamCraft add-in (Inventor API help, "What is
+     an Add-In?"). install.ps1 puts it with the DLLs into
+     %APPDATA%\Autodesk\ApplicationPlugins\TeamCraft\ (this user, any
+     version); IT may use %ALLUSERSPROFILE%\Autodesk\Inventor Addins\TeamCraft\.
+     Inventor 2025 = 29: earlier releases (.NET Framework) are not supported. -->
+<Addin Type="Standard">
+  <ClassId>{5D6CCB27-91C7-48A0-829E-703DE015A3E8}</ClassId>
+  <ClientId>{5D6CCB27-91C7-48A0-829E-703DE015A3E8}</ClientId>
+  <DisplayName>TeamCraft</DisplayName>
+  <Description>TeamCraft state of the open files; check out, save and check in, get latest and show in TeamCraft through the TeamCraft desktop app.</Description>
+  <Assembly>TeamCraft.Inventor.dll</Assembly>
+  <OSType>Win64</OSType>
+  <LoadAutomatically>1</LoadAutomatically>
+  <LoadBehavior>1</LoadBehavior>
+  <UserUnloadable>1</UserUnloadable>
+  <Hidden>0</Hidden>
+  <SupportedSoftwareVersionGreaterThan>28..</SupportedSoftwareVersionGreaterThan>
+  <UserInterfaceVersion>1</UserInterfaceVersion>
+</Addin>

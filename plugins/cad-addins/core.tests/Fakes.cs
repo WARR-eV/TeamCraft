@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: MPL-2.0
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace TeamCraft.Cad.Tests
+{
+    /// <summary>A CAD program without a window: a fake clock, a queue for posted work, scripted answers.</summary>
+    internal sealed class FakeHost : ICadHost
+    {
+        private readonly Queue<Action> posted = new Queue<Action>();
+        private readonly List<Timer> timers = new List<Timer>();
+
+        public TimeSpan Now { get; private set; }
+
+        public HashSet<string> ReadOnly { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public List<Warning> Warnings { get; } = new List<Warning>();
+
+        /// <summary>What the user chooses in the next warnings (Continue when empty).</summary>
+        public Queue<Choice> Choices { get; } = new Queue<Choice>();
+
+        public List<string> Saved { get; } = new List<string>();
+
+        public bool SaveSucceeds { get; set; } = true;
+
+        public List<string> Reloads { get; } = new List<string>();
+
+        public string? DesktopInfo { get; set; }
+
+        public List<string> Started { get; } = new List<string>();
+
+        public void Post(Action action) => posted.Enqueue(action);
+
+        public IDisposable Schedule(TimeSpan delay, Action action)
+        {
+            var t = new Timer(Now + delay, action);
+            timers.Add(t);
+            return t;
+        }
+
+        /// <summary>Delays of the timers still waiting.</summary>
+        public IEnumerable<TimeSpan> Pending => timers.Where(t => !t.Cancelled).Select(t => t.Due - Now);
+
+        public bool IsReadOnly(string path) => ReadOnly.Contains(path);
+
+        public Choice Warn(Warning warning)
+        {
+            Warnings.Add(warning);
+            return Choices.Count > 0 ? Choices.Dequeue() : Choice.Continue;
+        }
+
+        public bool SaveDocument(string path)
+        {
+            Saved.Add(path);
+            return SaveSucceeds;
+        }
+
+        public void OfferReload(string path) => Reloads.Add(path);
+
+        public string? ReadDesktopInfo() => DesktopInfo;
+
+        public bool StartDesktop(string exe)
+        {
+            Started.Add(exe);
+            return true;
+        }
+
+        /// <summary>Runs what was posted (and what that posts).</summary>
+        public void Pump()
+        {
+            while (posted.Count > 0)
+            {
+                posted.Dequeue()();
+            }
+        }
+
+        /// <summary>Lets time pass: runs the timers that come due, in order.</summary>
+        public void Advance(TimeSpan by)
+        {
+            var end = Now + by;
+            while (true)
+            {
+                Pump();
+                var next = timers.Where(t => !t.Cancelled && t.Due <= end).OrderBy(t => t.Due).FirstOrDefault();
+                if (next == null)
+                {
+                    break;
+                }
+                Now = next.Due;
+                timers.Remove(next);
+                next.Action();
+            }
+            Now = end;
+            Pump();
+        }
+
+        private sealed class Timer : IDisposable
+        {
+            public Timer(TimeSpan due, Action action)
+            {
+                Due = due;
+                Action = action;
+            }
+
+            public TimeSpan Due { get; }
+
+            public Action Action { get; }
+
+            public bool Cancelled { get; private set; }
+
+            public void Dispose() => Cancelled = true;
+        }
+    }
+
+    /// <summary>A pipe in memory: the test plays the desktop app.</summary>
+    internal sealed class FakeTransport : ICadTransport
+    {
+        public ICadLink? Link { get; private set; }
+
+        public int Opens { get; private set; }
+
+        public bool Connected { get; private set; }
+
+        public List<string> Sent { get; } = new List<string>();
+
+        public int Forefronts { get; private set; }
+
+        public void Open(ICadLink link)
+        {
+            Link = link;
+            Opens++;
+        }
+
+        public bool Send(string line)
+        {
+            if (!Connected)
+            {
+                return false;
+            }
+            Sent.Add(line);
+            return true;
+        }
+
+        public void Close() => Connected = false;
+
+        public void BeforeIntent() => Forefronts++;
+
+        /// <summary>The desktop app accepts the connection.</summary>
+        public void Accept()
+        {
+            Connected = true;
+            Link!.Opened();
+        }
+
+        /// <summary>The desktop app is not there.</summary>
+        public void Refuse(string? why = null) => Link!.Closed(why);
+
+        /// <summary>The desktop app went away.</summary>
+        public void Drop()
+        {
+            Connected = false;
+            Link!.Closed(null);
+        }
+
+        public void Receive(string line) => Link!.Received(line);
+
+        public void Receive(JsonNode message) => Receive(message.ToJsonString());
+
+        /// <summary>The lines sent since the last call, parsed.</summary>
+        public List<JsonObject> Take()
+        {
+            var lines = Sent.Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
+            Sent.Clear();
+            return lines;
+        }
+    }
+
+    internal static class Messages
+    {
+        public static JsonObject Welcome(string? user = "Sam Example", bool reachable = true) => new JsonObject
+        {
+            ["t"] = "welcome",
+            ["schema"] = "teamcraft.cad",
+            ["version"] = 1,
+            ["signed_in"] = user != null,
+            ["user"] = user,
+            ["server_reachable"] = reachable,
+        };
+
+        /// <summary>A state from vectors.json for another path.</summary>
+        public static JsonObject State(string vectorName, string path)
+        {
+            var state = Vectors.State(vectorName)["message"]!.DeepClone().AsObject();
+            state["path"] = path;
+            return state;
+        }
+
+        public static JsonObject WithFile(this JsonObject state, string file)
+        {
+            state["file"] = file;
+            return state;
+        }
+    }
+
+    internal static class Vectors
+    {
+        private static readonly Lazy<JsonObject> Root = new Lazy<JsonObject>(() =>
+            JsonNode.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "vectors.json")))!.AsObject());
+
+        public static JsonObject All => Root.Value;
+
+        public static JsonObject State(string name) =>
+            All["states"]!.AsArray().Concat(All["unmanaged"]!.AsArray())
+                .Select(c => c!.AsObject())
+                .Single(c => (string?)c["name"] == name);
+
+        /// <summary>The same JSON, ignoring key order.</summary>
+        public static bool Same(string line, JsonNode? expected) =>
+            JsonNode.DeepEquals(JsonNode.Parse(line), expected);
+
+        public static JsonElement Element(JsonNode node) => JsonDocument.Parse(node.ToJsonString()).RootElement.Clone();
+    }
+}

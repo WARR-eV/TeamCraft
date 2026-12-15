@@ -1,0 +1,53 @@
+# The CAD add-ins (plugins/cad-addins): the CAD-independent core with its
+# tests and the Windows parts, built on Linux. The Inventor shell is not built
+# here: it needs Inventor's API assembly, which CI must not have (no
+# redistribution) – it is built and checked on a licensed machine with the
+# test script in plugins/cad-addins/README.md. The desktop side of the
+# protocol (desktop/src/cadlink.rs, which also reads protocol/vectors.json) is
+# tested in desktop.yml.
+name: CAD add-ins
+
+on:
+  push:
+    branches: [main]
+    paths: ["plugins/cad-addins/**", ".github/workflows/cad-addins.yml"]
+  pull_request:
+    paths: ["plugins/cad-addins/**", ".github/workflows/cad-addins.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cad-addins-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  core:
+    name: CAD add-ins (core and Windows parts)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: plugins/cad-addins
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: No vendor assembly in the repository
+        run: |
+          if git ls-files . | grep -iE '\.(dll|exe|tlb|olb)$'; then
+            echo "::error::binaries under plugins/cad-addins – vendor assemblies are referenced where the CAD program installed them, never committed"
+            exit 1
+          fi
+      - name: Core (netstandard2.0 and net8.0)
+        run: dotnet build core -c Release
+      - name: Tests of the core
+        run: dotnet test core.tests -c Release
+      - name: Windows parts
+        run: dotnet build windows -c Release

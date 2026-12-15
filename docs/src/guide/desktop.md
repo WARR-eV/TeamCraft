@@ -953,6 +953,15 @@ setting in the web UI.
   (other files, such as a PDF, still open).
 * *Open* in the Files tab uses the same choice for CAD files.
 
+**Inside Inventor:** with the [Inventor add-in](inventor-addin.md)
+(Windows, Inventor 2025 and later) Inventor shows the TeamCraft state of
+every open file and warns before you change a file you cannot check in. Its
+*Check out*, *Save and check in*, *Get latest* and *Show in TeamCraft* bring
+this app to the front: a check-out asks *Check out from Inventor*, a
+check-in opens the usual *Check in…* dialog, *Get latest* the *Get* dialog
+of the revision. The app must be running and signed in; nothing happens
+without your click here.
+
 *Import CAD folder* shows the CAD program the folder belongs to – for
 Inventor with the version read from the files (*Detected CAD program:
 Autodesk Inventor 2021*) – and offers to make it the group's default

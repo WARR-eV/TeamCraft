@@ -28,6 +28,15 @@ const files = fs.readdirSync(dir).filter((f) => f.endsWith(".js")).sort();
 const errors = [];
 const ident = "[A-Za-z_$][\\w$]*";
 
+/**
+ * A file as text with LF line ends. A Windows checkout (core.autocrlf) has
+ * CRLF, and the patterns below anchor at line ends (`;$`): an import line
+ * ending in `\r` would not count, and every module would be unreachable.
+ */
+function read(file) {
+  return fs.readFileSync(file, "utf8").replace(/\r\n?/g, "\n");
+}
+
 /** `text` as a literal inside a regular expression (every special character escaped). */
 function escapeRegExp(text) {
   return text.replace(/[\\^$.*+?()[\]{}|\/-]/g, "\\$&");
@@ -59,7 +68,7 @@ const sharedFiles = fs.readdirSync(sharedDir).filter((f) => f.endsWith(".js") &&
 const IMPORT = /^import \{ ([^}]*) \} from "((?:\.\/|\/static\/shared\/js\/)[\w-]+\.js)";$/;
 const mods = {};
 function load(key, file, shared) {
-  const text = fs.readFileSync(file, "utf8");
+  const text = read(file);
   const exports = new Set();
   for (const m of text.matchAll(new RegExp(`^export (?:function|var|let|const) (${ident})`, "gm"))) exports.add(m[1]);
   for (const m of text.matchAll(new RegExp(`^export var [^\\n]*?,\\s*(${ident})\\s*=`, "gm"))) exports.add(m[1]);
@@ -112,7 +121,7 @@ for (const [f, m] of Object.entries(mods)) {
     }
   }
 }
-const webApp = fs.readFileSync(path.join(root, "static/app.js"), "utf8");
+const webApp = read(path.join(root, "static/app.js"));
 for (const m of code(webApp).matchAll(new RegExp(`\\bfunction\\s+(${ident})\\s*\\(`, "g"))) {
   if (sharedExports.has(m[1])) {
     errors.push(`static/app.js: declares ${m[1]}, which ${sharedExports.get(m[1])} exports – use the shared module`);
@@ -151,7 +160,7 @@ const seen = new Set();
   for (const from of new Set(mods[f].imports.values())) visit(from);
 })("main.js");
 for (const f of files) if (!seen.has(f)) errors.push(`${f}: not reachable from main.js`);
-const html = fs.readFileSync(path.join(root, "desktop/ui/index.html"), "utf8");
+const html = read(path.join(root, "desktop/ui/index.html"));
 if (!html.includes('<script type="module" src="js/main.js"></script>')) errors.push("desktop/ui/index.html does not load js/main.js as a module");
 
 // The style sheets of both apps: every block is closed, and no rule sits
@@ -161,7 +170,7 @@ if (!html.includes('<script type="module" src="js/main.js"></script>')) errors.p
 const sheets = ["desktop/ui/app.css", "static/style.css"]
   .concat(fs.readdirSync(path.join(root, "shared/css")).filter((f) => f.endsWith(".css")).sort().map((f) => "shared/css/" + f));
 for (const sheet of sheets) {
-  const text = fs.readFileSync(path.join(root, sheet), "utf8")
+  const text = read(path.join(root, sheet))
     .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "))
     .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, (s) => s.replace(/[^\n]/g, " "));
   const open = []; // the preludes of the blocks around, innermost last

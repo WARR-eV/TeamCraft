@@ -18,6 +18,7 @@
 - [Simulations (FEA, CFD)](guide/simulation.md)
 - [As-built records](guide/as-built.md)
 - [Desktop app](guide/desktop.md)
+- [Inventor add-in](guide/inventor-addin.md)
 - [Ask TeamCraft (assistant)](guide/assistant.md)
 - [Manual test tour](guide/tour.md)
 
