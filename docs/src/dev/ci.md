@@ -102,6 +102,18 @@ jobs that need it.
 | `*.rs` and Cargo files / `*.js`, `*.mjs`, `*.html` / workflows                                                                                                                                              | CodeQL: the Rust / JavaScript / Actions analysis                                               |
 | `docs/`, `src/`, the Cargo files                                                                                                                                                                            | Docs: build of the book and the API reference (on `main`: deploy); the links check runs always |
 
+**Documentation only runs nothing.** When every changed file is Markdown
+(`*.md` anywhere – the READMEs, `CHANGELOG.md`, the book pages), something
+else under `docs/` or `LICENSE`, a pull request (and a merge-queue entry)
+runs none of the jobs above – not the guards, not the book build – only the
+`changes` jobs, *CI result* and the links check of Docs (seconds, no build).
+The guards read the book, so a page that drops a documented setting is
+caught by the next code change or the weekly full run. A push of such a
+change to `main` still builds and publishes the book. The two plugin
+workflows skip Markdown in their folders the same way (`!…/*.md` in their
+path filters). As soon as one other file changes, the table above applies
+to the whole change.
+
 A change of a workflow runs its own jobs; a change of `scripts/ci-changes.sh`
 runs everything. Scheduled runs (CI and Desktop app weekly, CodeQL weekly)
 and *Run workflow* run everything, so a file the table misses is caught

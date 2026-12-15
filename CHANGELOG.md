@@ -70,6 +70,11 @@ see the notices in the README.
 
 ### Changed
 
+- Development: a pull request that changes only documentation (`*.md`,
+  `docs/`, `LICENSE`) no longer starts builds or tests – no guards, no book
+  build, no desktop or server jobs; only the links check and the CI gates
+  run (`scripts/ci-changes.sh`, `docs_only`; *What CI runs for a change* in
+  the CI page). The plugin workflows skip Markdown in their folders too.
 - **Desktop – *Local changes*:** for a file changed without a check-out, the
   ↶ *Discard my changes* beside its state is now framed and a little larger,
   and *Check out* beside it is only a link. A full *Check out* button next to
