@@ -2733,6 +2733,9 @@ mod tests {
     fn the_start_script_waits_activates_and_says_only_what_is_read() {
         let script = INVENTOR_START_SCRIPT;
         for line in said(script) {
+            // `if (…) { Say "window $hwnd" }`: the closing brace and quote of
+            // a one-line block stay on what `said` gives
+            let line = line.trim_end_matches(['}', ' ', '"', '\'']);
             assert!(
                 line == "activated"
                     || parse_opened(line)
