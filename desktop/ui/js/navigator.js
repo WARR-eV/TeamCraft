@@ -12,7 +12,7 @@ import { agent, renderAgentView } from "./agent.js";
 import { openRevision } from "./revision.js";
 import { impactGroups, relationShort, relationText } from "./references.js";
 import { getting, lockAge, reportDownload } from "./workspace.js";
-import { DISCARD_TITLE, LOCAL_PICKS, applyPick, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localStateMark, localSummaryText, localUnsure, localVersionText, pickCounts, revisionCheckin, selectionActions, toggleGroup, withoutRows } from "./local-changes.js";
+import { DISCARD_TITLE, LOCAL_PICKS, applyPick, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localRowButtons, localStateMark, localSummaryText, localUnsure, localVersionText, pickCounts, revisionCheckin, selectionActions, toggleGroup, withoutRows } from "./local-changes.js";
 import { openChange } from "./change.js";
 import { openRequest } from "./requests.js";
 import { newItemDialog } from "./dialogs.js";
@@ -659,9 +659,13 @@ function localRevisionNode(rev, ticked, updateBar, editor, groupBox) {
   return h("li", null, [head, h("ul.tree", null, rev.rows.map(function (r) {
     var box = h("input", { type: "checkbox", "aria-label": "Tick " + r.name, checked: !!ticked[r.key], "data-key": r.key,
       on: { click: function (ev) { ev.stopPropagation(); }, change: function () { if (box.checked) ticked[r.key] = true; else delete ticked[r.key]; updateBar(); } } });
-    // Discard is the small ↶ beside the state (localStateNode), not a text button
-    var buttons = r.actions.filter(function (a) { return a !== "discard" && (editor || (a !== "checkout" && a !== "checkin")); }).map(function (a) {
-      return h("button.small", { type: "button", title: LOCAL_ACTION_TITLE[a], on: { click: function (ev) {
+    // Discard is the ↶ beside the state (localStateNode); for a file changed
+    // without a check-out *Check out* is a plain link, not a button
+    // (localRowButtons)
+    var shown = localRowButtons(r, r.actions, editor);
+    var buttons = shown.buttons.map(function (a) {
+      var quiet = shown.quiet.indexOf(a) >= 0;
+      return h(quiet ? "button.link.small" : "button.small", { type: "button", title: LOCAL_ACTION_TITLE[a], on: { click: function (ev) {
         ev.stopPropagation();
         localRowAction(a, rev, r);
       } } }, LOCAL_ACTION_LABEL[a]);
@@ -693,8 +697,9 @@ function localStateNode(r) {
   var warn = m.warning
     ? h("span.local-warning", { role: "img", "aria-label": m.warning, title: m.warning }, svgIcon(ICONS.warning))
     : null;
-  var undo = r.actions.indexOf("discard") >= 0
-    ? h("button.local-discard", { type: "button", title: DISCARD_TITLE, "aria-label": "Discard my changes to " + r.name,
+  var shown = localRowButtons(r, r.actions, true);
+  var undo = shown.undoIcon
+    ? h(shown.undoStrong ? "button.local-discard.strong" : "button.local-discard", { type: "button", title: DISCARD_TITLE, "aria-label": "Discard my changes to " + r.name,
       on: { click: function (ev) { ev.stopPropagation(); localDiscard([r]); } } }, svgIcon(ICONS.undo))
     : null;
   return h("span.local-state", null, [mark, warn, undo]);

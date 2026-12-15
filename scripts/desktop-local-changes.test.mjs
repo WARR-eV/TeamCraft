@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/local-changes.js");
 const {
-  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localMatches, localUnsure, pickCounts, pickKeys, toggleGroup, withoutRows, localRevKey, localRowActions, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
+  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localMatches, localUnsure, pickCounts, pickKeys, toggleGroup, withoutRows, localRevKey, localRowActions, localRowButtons, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
 let passed = 0;
@@ -136,6 +136,30 @@ test("grouping by item, sorted; empty revisions and other states are left out", 
   assert.equal(plan.compared, 3);
   assert.equal(plan.tracked, 9);
   assert.notEqual(plan.items[0].revisions[0].rows[0].key, plan.items[0].revisions[1].rows[0].key);
+});
+
+test("a file changed without a check-out: a stronger ↶ and a quiet Check out", () => {
+  const loose = file({ state: "modified", without_checkout: true });
+  const shown = localRowButtons(loose, localRowActions(rev({ checked_out: false }), loose), true);
+  assert.deepEqual(shown.buttons, ["checkout", "folder"], "Discard stays the ↶, not a text button");
+  assert.deepEqual(shown.quiet, ["checkout"], "Check out is only a link");
+  assert.equal(shown.undoIcon, true);
+  assert.equal(shown.undoStrong, true);
+  // a viewer cannot check out: only the ↶ and the folder
+  const viewer = localRowButtons(loose, localRowActions(rev({ checked_out: false }), loose), false);
+  assert.deepEqual(viewer.buttons, ["folder"]);
+  assert.equal(viewer.undoStrong, true);
+});
+
+test("an own check-out keeps the plain ↶ and a full Check in button", () => {
+  const mine = file({ state: "modified", without_checkout: false });
+  const shown = localRowButtons(mine, localRowActions(rev({ checked_out: true }), mine), true);
+  assert.deepEqual(shown.buttons, ["checkin", "folder"]);
+  assert.deepEqual(shown.quiet, []);
+  assert.equal(shown.undoIcon, true);
+  assert.equal(shown.undoStrong, false);
+  const outdated = file({ state: "outdated", without_checkout: false });
+  assert.equal(localRowButtons(outdated, localRowActions(rev({}), outdated), true).undoIcon, false, "nothing to discard");
 });
 
 test("an inaccessible revision only opens its folder", () => {

@@ -13,6 +13,14 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Changed
+
+- **Desktop – *Local changes*:** for a file changed without a check-out, the
+  ↶ *Discard my changes* beside its state is now framed and a little larger,
+  and *Check out* beside it is only a link. A full *Check out* button next to
+  a faint ↶ led people to take the lock when putting the server version back
+  was what they wanted.
+
 ## [0.2.19] - 2026-12-14
 
 ### Mixed versions

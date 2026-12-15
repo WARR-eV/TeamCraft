@@ -306,7 +306,10 @@ check-outs and reviews, and a **local working folder**:
   check-out** next to the summary ticks them in one click, so *Discard
   changes* puts all of them back at once (#576). After a check-in, park or
   *Discard changes* the files it took care of leave the list at once; the
-  scan of the folder that follows confirms it (#578). **Discard my changes** – the small ↶ beside the wrench, or
+  scan of the folder that follows confirms it (#578). **Discard my changes** – the small ↶ beside the wrench
+  (for a file changed without a check-out it has a frame and is a little
+  larger, and *Check out* beside it is only a link: putting the server
+  version back is the usual answer to a file saved by mistake), or
   *Discard changes* above the list for the ticked rows (#559) – puts back
   exactly the version you got from the server. It first looks in your CAD
   program's backup folder (Inventor's *OldVersions*): a copy there that
