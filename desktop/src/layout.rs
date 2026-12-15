@@ -852,11 +852,13 @@ pub fn old_dir_candidates(dirs: &[(String, bool)], state: &State) -> Vec<OldDir>
 // ---------------------------------------------------------------------------
 
 /// Whether a file state of the Workspace tab is local work the server does
-/// not have yet: `modified` and `new` can be checked in, a `conflict` has to
-/// be merged first. Everything else (`up_to_date`, `outdated`, `missing`,
+/// not have yet: `modified` and `new` can be checked in, and so can
+/// `moved_locally` (a file of the check-out moved to another folder by hand –
+/// the check-in moves it on the server too); a `conflict` has to be merged
+/// first. Everything else (`up_to_date`, `outdated`, `missing`,
 /// `clash`, `inaccessible`) is not work of the user's.
 pub fn is_local_change(state: &str) -> bool {
-    matches!(state, "modified" | "new" | "conflict")
+    matches!(state, "modified" | "new" | "moved_locally" | "conflict")
 }
 
 /// A check-out of the user, as the worklist lists it.
@@ -1618,7 +1620,7 @@ mod tests {
 
     #[test]
     fn local_change_states() {
-        for s in ["modified", "new", "conflict"] {
+        for s in ["modified", "new", "moved_locally", "conflict"] {
             assert!(is_local_change(s), "{s}");
         }
         for s in [

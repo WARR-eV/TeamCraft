@@ -101,9 +101,17 @@ fn memory_owner(api: &Api, root: &Path) -> String {
 
 /// The file states the list shows (everything but `up_to_date`, `clash` and
 /// `inaccessible`). `moved`: the copy here is at another place – the file was
-/// moved or renamed on the server since (#593).
-pub const SHOWN: [&str; 6] = [
-    "modified", "outdated", "conflict", "new", "moved", "missing",
+/// moved or renamed on the server since (#593). `moved_locally`: a file of
+/// the user's check-out moved to another folder here by hand
+/// ([`crate::localmove`]) – the check-in moves it on the server too.
+pub const SHOWN: [&str; 7] = [
+    "modified",
+    "outdated",
+    "conflict",
+    "new",
+    "moved",
+    "moved_locally",
+    "missing",
 ];
 
 /// A revision: `(project, item, revision)`, compared ignoring case.
@@ -141,6 +149,9 @@ pub struct ServerFile {
     pub read_only: bool,
     /// State `moved`: where the copy is.
     pub moved_from: Option<String>,
+    /// State `moved_locally`: the place the file left (still its place on
+    /// the server).
+    pub moved_locally_from: Option<String>,
 }
 
 /// One revision as the server pass saw it.
@@ -169,6 +180,7 @@ impl From<&workspace::Status> for ServerRevision {
                     base_version: f.base_version,
                     read_only: f.read_only,
                     moved_from: f.moved_from.clone(),
+                    moved_locally_from: f.moved_locally_from.clone(),
                 })
                 .collect(),
         }
@@ -182,7 +194,8 @@ pub struct ChangedFile {
     pub name: String,
     /// Relative path in the working folder.
     pub path: String,
-    /// `modified`, `outdated`, `conflict`, `new`, `moved` or `missing`.
+    /// `modified`, `outdated`, `conflict`, `new`, `moved`, `moved_locally` or
+    /// `missing`.
     pub state: String,
     pub server_version: Option<i64>,
     /// The server version the local copy came from, if known.
@@ -195,6 +208,11 @@ pub struct ChangedFile {
     /// server has the file now, and a Get moves the copy there (#593).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moved_from: Option<String>,
+    /// State `moved_locally`: the place the file left by hand – still its
+    /// place on the server; `path` is where it is now, and the check-in
+    /// moves it there on the server too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved_locally_from: Option<String>,
 }
 
 /// A revision with at least one file of the list (or an error).
@@ -482,7 +500,8 @@ pub fn remember(
 /// An earlier comparison as far as the disk still agrees with it: a file it
 /// found *new* (not tracked, so not in the fingerprint) that is gone now, or
 /// *missing* that is there now, is left out – and so is a *moved* one whose
-/// copy is gone from its old place or which is at its new place now.
+/// copy is gone from its old place or which is at its new place now, and a
+/// *moved_locally* one that is back at its place.
 fn still_on_disk(root: &Path, mut r: Remembered) -> Remembered {
     r.revision.files.retain(|f| match f.state.as_str() {
         "new" => layout::join_rel(root, &f.path).is_file(),
@@ -493,6 +512,11 @@ fn still_on_disk(root: &Path, mut r: Remembered) -> Remembered {
                     .as_deref()
                     .is_some_and(|at| layout::join_rel(root, at).is_file())
         }
+        // moved by hand: as long as it has not gone back
+        "moved_locally" => f
+            .moved_locally_from
+            .as_deref()
+            .is_some_and(|from| !layout::join_rel(root, from).is_file()),
         _ => true,
     });
     r
@@ -538,6 +562,9 @@ pub struct ServerView {
     pub current: Option<HashMap<String, Current>>,
     /// The revisions the server pass failed on.
     pub errors: HashMap<RevKey, String>,
+    /// The files of my check-outs moved by hand in the working folder
+    /// ([`crate::localmove::find`]; [`layout::key_of`] of the entry's path →).
+    pub by_hand: HashMap<String, crate::localmove::LocalMove>,
 }
 
 /// What the current version on the server (`current`) says about a tracked
@@ -618,6 +645,7 @@ fn apply_current(
                     writable: false,
                     without_checkout: false,
                     moved_from: d.exists.then(|| e.path.clone()),
+                    moved_locally_from: None,
                 }),
             }
             continue;
@@ -642,6 +670,7 @@ fn apply_current(
                 writable: d.writable,
                 without_checkout,
                 moved_from: None,
+                moved_locally_from: None,
             }),
         }
     }
@@ -724,6 +753,7 @@ pub fn classify(
                     writable: !matches!(f.state.as_str(), "missing" | "moved") && !f.read_only,
                     without_checkout: changed && !s.locked_by_me && !s.inaccessible,
                     moved_from: f.moved_from.clone(),
+                    moved_locally_from: f.moved_locally_from.clone(),
                 });
             }
         } else {
@@ -734,6 +764,25 @@ pub fn classify(
                 // a file that could not be checked here (`None`) waits for
                 // the server pass: never "modified" – and never offered a
                 // check-out – on a guess
+                // a file of my check-out moved by hand: listed at its new place
+                if let Some(m) = view
+                    .by_hand
+                    .get(&layout::key_of(&e.path))
+                    .filter(|_| !d.exists)
+                {
+                    rev.files.push(ChangedFile {
+                        name: e.filename.clone(),
+                        path: m.to.clone(),
+                        state: "moved_locally".into(),
+                        server_version: None,
+                        base_version: Some(e.version),
+                        writable: true,
+                        without_checkout: false,
+                        moved_from: None,
+                        moved_locally_from: Some(e.path.clone()),
+                    });
+                    continue;
+                }
                 let state = if !d.exists {
                     "missing"
                 } else if d.modified == Some(true) {
@@ -750,6 +799,7 @@ pub fn classify(
                     writable: d.writable,
                     without_checkout: state == "modified" && !e.checked_out,
                     moved_from: None,
+                    moved_locally_from: None,
                 });
             }
         }
@@ -789,9 +839,11 @@ pub async fn scan(api: &Api, root: &Path) -> Result<LocalChangesScan, ApiError> 
     }
     let limits = Limits::default();
     let dir = root.to_path_buf();
-    let local = tokio::task::spawn_blocking(move || {
+    let (local, by_hand) = tokio::task::spawn_blocking(move || {
         let state = State::load(&dir);
-        local_pass(&dir, &state, limits)
+        // files of my check-outs moved by hand: a walk only when one is missing
+        let by_hand = crate::localmove::find(&dir, &state, |_| true);
+        (local_pass(&dir, &state, limits), by_hand)
     })
     .await
     .map_err(|e| ApiError::local(format!("The scan for local changes stopped: {e}")))?;
@@ -894,6 +946,7 @@ pub async fn scan(api: &Api, root: &Path) -> Result<LocalChangesScan, ApiError> 
         earlier,
         current,
         errors,
+        by_hand,
     };
     let (revisions, cut) = classify(root, &local.entries, &local.disk, &view, limits.files);
     Ok(LocalChangesScan {
@@ -1003,6 +1056,7 @@ mod tests {
             base_version: Some(e.version),
             read_only: false,
             moved_from: None,
+            moved_locally_from: None,
         }
     }
 
@@ -1856,6 +1910,7 @@ mod tests {
             base_version: None,
             read_only: false,
             moved_from: None,
+            moved_locally_from: None,
         };
         let r = Remembered {
             revision: ServerRevision {
@@ -1915,5 +1970,58 @@ mod tests {
         );
         assert!(small.truncated);
         assert_eq!(small.entries.len(), 2);
+    }
+    #[test]
+    fn a_file_of_my_check_out_moved_by_hand_is_listed_at_its_new_place() {
+        let e = entry("PRT-1", "A", "bracket.ipt", true);
+        let loose = entry("PRT-1", "A", "gone.ipt", true);
+        let disk: HashMap<String, Disk> = [
+            (layout::key_of(&e.path), disk(false, false, false)),
+            (layout::key_of(&loose.path), disk(false, false, false)),
+        ]
+        .into();
+        let view = ServerView {
+            by_hand: [(
+                layout::key_of(&e.path),
+                crate::localmove::LocalMove {
+                    from: e.path.clone(),
+                    to: "ROVER/frame/bracket.ipt".into(),
+                    folder: "frame".into(),
+                    on_disk: vec!["ROVER/frame/bracket.ipt".into()],
+                },
+            )]
+            .into(),
+            ..ServerView::default()
+        };
+        let (out, _) = classify(
+            Path::new("/ws"),
+            &[e.clone(), loose.clone()],
+            &disk,
+            &view,
+            100,
+        );
+        let files: Vec<(&str, &str, Option<&str>)> = out[0]
+            .files
+            .iter()
+            .map(|f| {
+                (
+                    f.path.as_str(),
+                    f.state.as_str(),
+                    f.moved_locally_from.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            files,
+            [
+                (
+                    "ROVER/frame/bracket.ipt",
+                    "moved_locally",
+                    Some("ROVER/PRT-1/bracket.ipt")
+                ),
+                ("ROVER/PRT-1/gone.ipt", "missing", None),
+            ]
+        );
+        assert!(SHOWN.contains(&"moved_locally"));
     }
 }

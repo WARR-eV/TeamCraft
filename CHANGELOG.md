@@ -19,8 +19,45 @@ see the notices in the README.
   TeamCraft to talk to and says *TeamCraft is not running*; Inventor works
   as before. Add-in and desktop app of different protocol versions say
   which one to update.
+- **Older desktop app, this server:** its *Move to…* is still offered for
+  checked-out files; the preview lists them as refused (*checked out by
+  you – move the file in your working folder*). An older app does not
+  notice files moved by hand: they read *missing* and *new* there.
+
+### Changed
+
+- **Files of a checked-out revision no longer move on the server – not even
+  your own.** *Move to…* (desktop app, `POST /api/v1/files/move`) and the
+  web UI's *Move to folder* refuse a file whose revision anybody has checked
+  out, the one who holds the check-out included: the server moved the file,
+  but the changed copy stayed at its old place in the working folder, and
+  the next check-in left those changes out while it still ended the
+  check-out. The desktop app shows no *Move to…* for such files and the web
+  UI no *Move to folder*; the refusal says *checked out by you – move the
+  file in your working folder*. Moving a file inside your own check-out with
+  `PATCH /api/v1/files/{id}` (`folder`) still works – the desktop app's
+  check-in uses it.
 
 ### Added
+
+- **Move the files of your own check-out in the file manager.** Move or drag
+  a checked-out file into another folder of its group in Explorer, Finder or
+  your file manager: TeamCraft Desktop notices it (one file of your
+  check-out is gone from its place, exactly one folder of the group holds an
+  untracked file of that name – Creo iterations count as one file). The
+  Workspace tab and *Local changes* list it as *Moved by you* at its new
+  place (with *moved from …*), *New on this computer* does not offer it as a
+  new file, and *Get* puts no second copy at the old place. The check-in –
+  the dialog ticks it, *Check in all* and *Local changes* include it – moves
+  it on the server too and uploads a new version only when its content
+  changed; *Park* does the same and keeps the check-out. Two missing files
+  of one name, the name in two folders, a folder name the server would
+  refuse or a very large group folder are not guessed at: the file stays
+  *missing* and the copy *new*, as before. The Inventor add-in shows such a
+  file as *Moved on this computer – the check-in moves it on the server
+  too* (new file state `moved_locally` in the `teamcraft.cad` protocol; the
+  line comes from the desktop app, so the first add-in version shows it
+  too).
 
 - **Inventor add-in (first version, Windows, Inventor 2025 and later).** A
   *TeamCraft* ribbon tab and a docked panel inside Inventor show the state

@@ -41,7 +41,8 @@ function openItemMenu(number, code, x, y, anchor) {
     var entries = itemMenuEntries({
       number: number, can: revisionAbilities(d), why: revisionReasons(d),
       mine: d.rev.checked_out_by === state.me.id, cadFile: cad ? cad.filename : null,
-      canMove: movableFiles(d).length > 0 && (d.rev.checked_out_by === state.me.id || !!revisionAbilities(d).checkout),
+      checkedOut: !!d.rev.checked_out_by,
+      canMove: movableFiles(d).length > 0 && !d.rev.checked_out_by && !!revisionAbilities(d).checkout,
       whyMove: !movableFiles(d).length ? "This revision has no files" : revisionReasons(d).checkout
     });
     showMenu(number + "/" + code, entries, x, y, anchor, function (id) { runEntry(id, d, cad); });

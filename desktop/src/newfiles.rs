@@ -259,10 +259,17 @@ pub(crate) fn scan_workspace(root: &Path) -> NewFilesScan {
         return NewFilesScan::default();
     }
     let state = layout::State::load(root);
-    let pending: HashSet<String> = addfiles::load(root)
+    let mut pending: HashSet<String> = addfiles::load(root)
         .iter()
         .map(|p| layout::key_of(&p.rel))
         .collect();
+    // a file of my check-out moved here by hand is no new file: its
+    // check-in moves it on the server (crate::localmove)
+    pending.extend(crate::localmove::keys_on_disk(&crate::localmove::find(
+        root,
+        &state,
+        |_| true,
+    )));
     let ignored: HashSet<String> = load_ignored(root).into_iter().collect();
     let mut scan = scan_root(root, &state, &pending, &ignored, Limits::default());
     // supplier downloads next to the part saved from them (#564)
@@ -432,7 +439,7 @@ fn tracked_stems(state: &layout::State) -> HashMap<String, HashSet<String>> {
 
 /// Folders the scan does not enter: hidden ones (`.teamcraft`, `.git`) and
 /// the backup and system folders of the folder import.
-fn skipped_dir(name: &str) -> bool {
+pub(crate) fn skipped_dir(name: &str) -> bool {
     name.starts_with('.') || SKIPPED_DIRS.contains(&name.to_lowercase().as_str())
 }
 

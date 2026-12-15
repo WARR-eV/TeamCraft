@@ -27,6 +27,7 @@ mod folderwatch;
 mod follow;
 mod layout;
 mod localchanges;
+mod localmove;
 mod localserver;
 mod newfiles;
 mod newrefs;

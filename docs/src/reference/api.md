@@ -393,8 +393,11 @@ current files of the group that reference the file's name, as
 `ASM-000012/B Frame.iam`), `moving`, `refused`, `new_folders` (`CODE/folder`
 the group does not have yet), `items_following` (items whose folder followed
 their files) and `applied`. A file is refused when its revision is not the
-latest of its item, is not in work, is checked out by somebody else or the
-caller is no CAD editor of its group, or when another current file of the
+latest of its item, is not in work, is checked out – by somebody else or
+by the caller (the reason then says to move the file in the working folder:
+the desktop app's check-in moves it with `PATCH /files/{id}` and `folder`,
+which stays allowed inside one's own check-out) – or the caller is no CAD
+editor of its group, or when another current file of the
 group already has that folder and name (case-insensitive; also another file
 of the same request). Without `dry_run` the move is **all or nothing**: one
 refused line answers 409 and nothing moves – send the lines the preview

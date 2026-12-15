@@ -726,8 +726,11 @@ type icon.
 folder with an arrow (*Move to…*). To move several files at once,
 `Ctrl+click` (`Cmd+click` on a Mac) picks them – picked rows are marked, a
 bar above the list counts them and has *Move to…* and *Clear*. You need no
-check-out: a file can move when you are a CAD editor of its group, its
-revision is in work and nobody else has it checked out.
+check-out: a file can move when you are a CAD editor of its group and its
+revision is in work and **not checked out** – by anybody, you included. A
+file of a checked-out revision has no *Move to…*; whoever holds the
+check-out moves it in the working folder instead (see *Moving the files of
+your own check-out* below).
 
 The dialog starts with the folder the files are in. Type the new folder
 (`Design/Brake`, empty = the top of the group) – the group's folders are
@@ -735,7 +738,7 @@ suggested as you type, and a folder that does not exist yet is named
 (*New folder … – it appears with the move*). Below, the **preview** of
 exactly that folder lists every file: *from → to*, files that are there
 already, and in red the files that **cannot move** and why – released or in
-review, checked out by somebody else, not your group, another file of that
+review, checked out (by somebody else or by you), not your group, another file of that
 name already in that folder (two files of one name in one folder would
 overwrite each other in the working folders). A file that assemblies or
 drawings use names them: CAD programs find a part by its name and place, so
@@ -762,6 +765,27 @@ file as **Moved on the server**, with the place your copy is at, and *Get
 latest* (or *Get files*) moves it to the new place first, with any change
 you made to it, before it fetches what is newer (#593). A copy open in a CAD
 program stays where it is and the Get says so; close it there and get again.
+
+**Moving the files of your own check-out.** While you have a revision checked
+out, move its files in the working folder itself – in Explorer, Finder or
+your file manager, into another folder of the same group (`ROVER/chassis/`
+→ `ROVER/frame/`). TeamCraft notices it: the Workspace tab and *Local
+changes* list the file as **Moved by you** at its new place, with *moved
+from …*, and the check-in moves it on the server too – with a new version
+only when you changed it; *Park* moves it as well and keeps the check-out.
+The check-in dialog ticks it, and *Check in all* counts it as a local change,
+so a check-out is never released without the move. *Get* leaves it where you
+put it, and *New on this computer* does not offer it as a new file.
+TeamCraft only takes a move it can be sure of: one file of your check-out is
+gone from its place and exactly one folder of the group holds a file of that
+name that TeamCraft does not know yet (Creo iterations such as
+`bracket.prt.7` count as one file). Otherwise – two missing files of one name,
+the name in two folders, a folder name the server would refuse (`..`,
+characters invalid on Windows) – the file reads *Not in working folder* and
+the copy *New*, as without the move; move it back, or check in and use
+*Move to…* afterwards. Assemblies and drawings find a moved part by its new
+place only after you open them once and save. In Inventor the TeamCraft panel
+shows *Moved on this computer – the check-in moves it on the server too*.
 
 **Favourite folder.** When your work is several folders down, make that
 folder the group's favourite: point at the folder in *Files* and click its
