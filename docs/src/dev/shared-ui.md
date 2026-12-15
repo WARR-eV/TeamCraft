@@ -83,6 +83,10 @@ node scripts/check-desktop-modules.mjs
 node scripts/shared-vectors.test.mjs
 ```
 
+The module check reads LF and CRLF line ends alike, so it also runs on a
+Windows checkout; `scripts/check-desktop-modules.test.mjs` tests the check
+itself on a small tree with both.
+
 ## Changing a shared rule
 
 1. Change or add the case in `shared/test-vectors/<rule>.json`.

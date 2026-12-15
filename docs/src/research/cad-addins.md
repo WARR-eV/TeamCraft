@@ -23,11 +23,12 @@ this page; the MVPs are follow-up issues.
   reusing a running Inventor (`desktop/src/cadlaunch.rs`, #350).
 - Files that are not checked out by the user are made **read-only** in the
   working folder (`desktop/src/layout.rs` `read_only_wanted`,
-  `desktop/src/workspace.rs` `set_read_only`). Inventor and NX are expected to
-  refuse to save over a read-only file *(verify: no official source found; the
-  manual test script in section 6 checks it in both programs)*, so the add-in's
-  warning comes *on top of* that protection. It is a **soft stop**: a user can
-  clear the read-only flag or use *Save As*.
+  `desktop/src/workspace.rs` `set_read_only`). **Inventor 2027 refuses** to
+  save over a read-only file: it asks *Continue with edit?* before the first
+  change and opens *Save Copy As* on a save (seen in the manual test, *Verified
+  on Inventor*; no official source found). NX is expected to refuse as well
+  *(verify)*. The add-in's warning comes *on top of* that protection. It is a
+  **soft stop**: a user can clear the read-only flag or use *Save As*.
 - The SolidCraft plugin talks to the desktop app through a bridge folder
   ([Talking to the desktop app from inside SolidCraft](solidcraft-bridge.md),
   `desktop/src/scbridge.rs`): the plugin holds **no token**, its requests are
@@ -46,7 +47,8 @@ blogs, and public samples were read – no CAD program, SDK, interop assembly or
 add-in was decompiled or disassembled (ADR 0005, CONTRIBUTING.md *Your own
 work only*). Facts marked *(verify)* are from older documentation or
 community reports and must be confirmed on a licensed machine with the
-current release before the MVP relies on them. Read in November 2026.
+current release before the MVP relies on them. Read in November 2026; A1
+again and A9 in December 2026 for the Inventor add-in.
 
 | # | Source | Used for |
 |---|--------|----------|
@@ -57,6 +59,7 @@ current release before the MVP relies on them. Read in November 2026.
 | A5 | Autodesk developer blog (JP), *Inventor 2027 .NET add-in development and Visual Studio 2026* – <https://blog.autodesk.io/inventor-2027-dotnet-addin-visualstudio-2026/> | Inventor 2027 add-in development moves to .NET 10 / Visual Studio 2026 |
 | A6 | Autodesk developer blog, *Inventor 2027: improved dependency isolation for .NET add-ins* – <https://blog.autodesk.io/autodesk-inventor-2027-improved-dependency-isolation-for-net-add-ins/> | `UseInventorAssemblyContext`: an add-in can load its own library versions |
 | A7 | Autodesk Inventor API reference (object model: `ApplicationEvents`, `FileUIEvents`, `FileAccessEvents`, `UserInterfaceManager`, `DockableWindows`, `ControlDefinitions`) – <https://help.autodesk.com/view/INVNTOR/2026/ENU/> (*Inventor API Reference Manual*) | events and UI objects |
+| A9 | `Autodesk.Inventor.Interop.xml`, the IntelliSense documentation Autodesk installs next to the API assembly (`C:\Program Files\Autodesk\Inventor 2025\Bin\Public Assemblies\`, the same in 2027) – read as documentation in the editor, never the assembly itself | event signatures and timings, `HandlingCode` and the `Context` keys, `DockableWindow.AddChild`, `Document.Save2`, ribbon and button definitions |
 | A8 | NuGet package `Autodesk.Inventor.Sdk` – <https://www.nuget.org/packages/Autodesk.Inventor.Sdk/> | a **community** package (owner not Autodesk) that bundles Inventor API assemblies – not used, see *Licences* |
 | N1 | Siemens NX Open .NET / Python / C++ reference, `PartCollection` – <https://docs.plm.automation.siemens.com/data_services/resources/nx/12/nx_api/custom/en_US/nxopen_net/class_n_x_open_1_1_part_collection.html>, <https://docs.plm.automation.siemens.com/data_services/resources/nx/12/nx_api/custom/en_US/nxopen_python_ref/NXOpen.PartCollection.html> | `AddPartOpenedHandler`, `AddPartSavedHandler`, `AddPartSavedAsHandler`, `AddPartRenamedHandler`, `AddPartClosedHandler` |
 | N2 | NX Open Python reference, `SessionLibraryUnloadOption` – <https://docs.plm.automation.siemens.com/data_services/resources/nx/12/nx_api/custom/en_US/nxopen_python_ref/NXOpen.SessionLibraryUnloadOption.html> | `GetUnloadOption`: keep an application loaded until NX ends |
@@ -91,13 +94,14 @@ behaviour was not studied.
   |-------|--------|
   | all users, any version | `%ALLUSERSPROFILE%\Autodesk\Inventor Addins\` |
   | all users, one version | `%ALLUSERSPROFILE%\Autodesk\Inventor 20xx\Addins\` |
-  | all users, one version (newer releases, *verify*) | `%PROGRAMFILES%\Autodesk\Inventor 20xx\Bin\Addins\` |
+  | all users, one version (Inventor 2024 and later) | `%PROGRAMFILES%\Autodesk\Inventor 20xx\Bin\Addins\` |
   | this user, one version | `%APPDATA%\Autodesk\Inventor 20xx\Addins\` |
   | this user, any version | `%APPDATA%\Autodesk\ApplicationPlugins\` |
 
-  The `%ALLUSERSPROFILE%` version folder is the long-documented one; whether
-  A1 also lists the Program Files folder, and since which Inventor release, is
-  *verify* on the 2026 help before IT install guidance relies on it.
+  A1 (re-read December 2026) names the Program Files folder as the
+  all-users, version-dependent one from Inventor 2024 on; it also says that
+  Inventor looks in the subfolders of these folders, so one subfolder per
+  add-in (`ApplicationPlugins\TeamCraft\`) works.
 
 - **Runtime per version:**
 
@@ -124,7 +128,7 @@ reference when the MVP is written.
 | Need | Event |
 |------|-------|
 | before / after open | `ApplicationEvents.OnOpenDocument` (`BeforeOrAfter`) |
-| before / after save | `ApplicationEvents.OnSaveDocument` (`kBefore` / `kAfter`; `HandlingCode` – whether a save can be cancelled is *verify*) |
+| before / after save | `ApplicationEvents.OnSaveDocument` (`kBefore` / `kAfter`; at `kBefore` the handler cancels the save with `HandlingCode = kEventCanceled`, then the event fires again with `kAbort` – A9) |
 | save as / rename | `FileUIEvents.OnFileSaveAsDialog`; after the save, `Document.FullFileName` changed |
 | close | `ApplicationEvents.OnCloseDocument` |
 | first change to a document | `ApplicationEvents.OnDocumentChange` (the add-in remembers per document that it warned) |
@@ -139,6 +143,27 @@ reference when the MVP is written.
 - A **dockable window** (`UserInterfaceManager.DockableWindows.Add`, a WinForms
   or WPF control attached by window handle) with the status of the active
   document: item, revision, state, lock holder, up to date (A7).
+
+### 4. What the first add-in uses
+
+The first Inventor add-in (`plugins/cad-addins/inventor`, December 2026)
+relies on these API facts, each from A9 unless named otherwise; the code
+says where each is used.
+
+| API | Fact | Used for |
+|-----|------|----------|
+| `ApplicationEvents.OnOpenDocument` | `Document` is `null` at `kBefore`; `Context` has `TopLevelFilename`; `HandlingCode` is ignored | `opened` at `kAfter` only |
+| `ApplicationEvents.OnDocumentChange` | `kBefore` / `kAfter` / `kAbort`, `kBefore` can be cancelled; `Context["ConsideredDirty"]` when the change dirties the document; the command's `InternalName` | `first_change` at `kAfter` when it dirties the document – no cancelling, the add-in only warns |
+| `ApplicationEvents.OnSaveDocument` | `kBefore` can be cancelled with `kEventCanceled`, then `kAbort` follows; `Context` keys `SaveFileName`, `SaveCopyAsFileName`, `TopLevelSaveFileName` | the save guard at `kBefore`; a *Save Copy As* (`SaveCopyAsFileName`) is ignored; *Save As* is told by the new name at `kAfter` |
+| `ApplicationEvents.OnCloseDocument` | the `Document` is there at `kBefore` and `kAfter` | `closed` at `kAfter` |
+| `ApplicationEvents.OnActivateDocument` | `kBefore` / `kAfter` | the panel follows the active document |
+| handler signatures | the first parameter is the interface `_Document` | – |
+| `Document.Save2(SaveDependents, DependentsToSave)` | saves the document and, with `true`, the changed documents it references | *Save and check in* |
+| `UserInterfaceManager.DockableWindows.Add(ClientId, InternalName, Title)` | the window starts invisible and undocked | docked right when the add-in loads for the first time (`firstTime` of `Activate`) |
+| `DockableWindow.AddChild(Identifier)` | a window handle (`HWND`), or the ProgID / GUID of a control; one child only | the WinForms panel by its handle |
+| `ControlDefinitions.AddButtonDefinition`, `RibbonTabs.Add`, `RibbonPanels.Add`, `CommandControls.AddButton` | parameters as in A9 (display and internal name, client id, icons, target before/after) | tab *TeamCraft* on the ZeroDoc, Part, Assembly and Drawing ribbons |
+| `.addin` manifest | root `<Addin Type="Standard">`; `Assembly` relative to the manifest; `LoadBehavior 1` = load with the first document (A1) | `TeamCraft.Inventor.addin` |
+| API assembly versions | `Autodesk.Inventor.Interop` 29.x ships with Inventor 2025, 31.x with 2027 (the version of the installed file, shown by Windows); `SupportedSoftwareVersionGreaterThan` takes `Major.Minor.SP` (A1) | `SupportedSoftwareVersionGreaterThan 28..` = 2025 and later |
 
 ## Findings: Siemens NX
 
@@ -320,6 +345,10 @@ The texts the add-in shows come from the desktop app (already translated,
   `required`) and the existing *Set by your organization* behaviour; with
   `required` the desktop app installs and updates the add-ins and hides
   *Remove*. Documented in `deploy/desktop-policies/` with the MVP.
+  **Built (December 2026) as a switch:** `0` = off (no pipe or socket;
+  `cad-link.json` says `cad_addins: false`, so the add-in can say why),
+  `1` or not set = allowed. `required` comes with *Settings → CAD
+  add-ins* as the value `2`, which today's apps read as not set.
 
 ## Decision
 
@@ -342,8 +371,58 @@ The texts the add-in shows come from the desktop app (already translated,
 
 ## Next
 
-1. Issue *Inventor add-in MVP* (scope, test plan, licence notes).
+1. ~~Inventor add-in MVP~~ – built (`plugins/cad-addins`, December 2026): the
+   desktop listener (`desktop/src/cadlink.rs`), the shared core with a fake
+   host, the Inventor shell, the threat-model entry *CAD add-ins*, the guide
+   *Inventor add-in*. Results of the manual test: *Verified on Inventor*
+   below.
 2. Issue *NX add-in MVP* (licence check first, then scope and test plan).
-3. With the first MVP: the desktop listener, the shared core, the threat-model
-   entry, *Settings → CAD add-ins*, the `CadAddins` policy and the FreeCAD
-   reference add-in in CI.
+3. Left from the Inventor MVP: *Settings → CAD add-ins* with the add-in in
+   the desktop installer (and `CadAddins` = 2, *required*; 0 and 1 are
+   built), the FreeCAD reference add-in in CI.
+
+## Verified on Inventor
+
+Runs of the manual test script in `plugins/cad-addins/README.md` on a
+licensed machine, newest first.
+
+| Date | Inventor, licence | What was checked | Result |
+|------|-------------------|------------------|--------|
+| 2026-12-12 | **Inventor Professional 2027.1**, education licence; the add-in built against the Inventor 2025 API (interop 29.3); desktop app debug build of the same branch; the brake actuation parts of a real project | the 13 steps of the test script | **passed**, with the notes below |
+| 2026-12-12 | – (before the Inventor run) | the add-in's Windows transport against the real desktop app (debug build, Windows 11): connect, pipe owner check, `hello`/`welcome`, `watch` of a managed and an outside file | works: signed in, server reachable, `PRT-…/A` *WIP · Not checked out* with warning and *Check out*, the outside file `unmanaged` |
+
+Notes of the run of 2026-12-12 (Inventor 2027.1):
+
+- **Unsigned add-ins are blocked.** The Add-In Manager listed *TeamCraft* with
+  *Publisher: Unknown*, *No signature was present in the file* and *Block*
+  ticked; nothing of the add-in ran. After unticking *Block* (and ticking
+  *Loaded/Unloaded* and *Load Automatically*) it loaded at once. Until the
+  add-in is signed, the install guide says so.
+- **A build against the 2025 API loads in 2027** (interop 29.3 in an Inventor
+  whose interop is 31.x): no rebuild needed; the code also compiles against
+  the 2027 API without a warning.
+- **Read-only files:** Inventor asks *Component … is read-only or in use.
+  Continue with edit?* before the add-in's warning; on *Yes* the add-in warns
+  once. *Save* (Ctrl+S) of such a file opens *Save Copy As* instead of
+  saving – `OnSaveDocument` did not fire, so the add-in's save guard is not
+  reached; it guards files that are writable but not checked out (read-only
+  flag cleared by hand, a check-out released by someone else).
+- **Edit in place:** `OnDocumentChange` names the **part** (`InternalName`
+  `CompositeChange`) while the assembly is the active document – the warning
+  names the part.
+- **Opening an assembly** that Inventor updates on open counts as its first
+  change (`InternalName` `UpdateAsssemblyComponent`, spelled so by Inventor):
+  the warning for a not checked-out assembly can come right after opening it.
+- **Unload / load** in the Add-In Manager: `DockableWindow.Delete` failed with
+  `E_FAIL` on unload (logged, nothing visible); after loading again,
+  `Activate` got `firstTime = true` and tab and panel were back.
+- *Get latest* on a checked-out, changed part keeps the local file (as the
+  Get dialog says) – Inventor's document stays as it is, no reload offered.
+- Found and fixed in the same branch: the panel showed a finished check-in
+  only after the next full refresh (up to a minute) – the desktop app now
+  tells the add-ins after check-out, check-in, Get and *Discard*; the panel
+  lagged while being resized (layout per label and step, no double
+  buffering); *Start TeamCraft* left a console window next to a debug build;
+  answers of TeamCraft stayed in the panel after the request was done and on
+  other documents. The fixes pass the unit tests but were **not re-tested in
+  Inventor** yet.

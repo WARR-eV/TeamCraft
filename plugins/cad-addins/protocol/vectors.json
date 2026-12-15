@@ -1,0 +1,227 @@
+{
+  "about": "Test vectors of the CAD add-in protocol teamcraft.cad v1 (plugins/cad-addins/protocol/README.md). Pinned by desktop/src/cadlink.rs (the desktop's side: which lines it accepts, the state it sends for given facts) and plugins/cad-addins/core.tests (the add-in's side: the lines it sends, what it decides from a state). Change both sides together.",
+  "add_in_sends": [
+    {
+      "name": "hello",
+      "kind": "hello",
+      "line": {"t": "hello", "schema": "teamcraft.cad", "version": 1, "cad": "inventor", "cad_version": "2026.2", "addin_version": "0.1.0"}
+    },
+    {
+      "name": "watch an opened part",
+      "kind": "watch",
+      "line": {"t": "watch", "add": ["C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt"], "remove": []}
+    },
+    {
+      "name": "saved",
+      "kind": "event",
+      "line": {"t": "event", "kind": "saved", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt"}
+    },
+    {
+      "name": "saved as",
+      "kind": "event",
+      "line": {"t": "event", "kind": "saved_as", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket-2.ipt", "old_path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt"}
+    },
+    {
+      "name": "check out",
+      "kind": "intent",
+      "line": {"t": "intent", "id": 7, "action": "check_out", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt"}
+    },
+    {
+      "name": "ping",
+      "kind": "ping",
+      "line": {"t": "ping"}
+    }
+  ],
+  "desktop_refuses": [
+    {"name": "a newer major version", "line": "{\"t\":\"hello\",\"schema\":\"teamcraft.cad\",\"version\":2,\"cad\":\"inventor\"}", "error": "update TeamCraft", "fatal": true},
+    {"name": "another schema", "line": "{\"t\":\"hello\",\"schema\":\"something.else\",\"version\":1}", "error": "not a TeamCraft CAD add-in", "fatal": true},
+    {"name": "no version", "line": "{\"t\":\"hello\",\"schema\":\"teamcraft.cad\"}", "error": "no version", "fatal": true},
+    {"name": "an unknown action", "line": "{\"t\":\"intent\",\"id\":1,\"action\":\"delete_everything\",\"path\":\"C:\\\\x.ipt\"}", "error": "unknown action", "fatal": false},
+    {"name": "an intent without id", "line": "{\"t\":\"intent\",\"action\":\"show\",\"path\":\"C:\\\\x.ipt\"}", "error": "no id", "fatal": false},
+    {"name": "an unknown event", "line": "{\"t\":\"event\",\"kind\":\"exploded\",\"path\":\"C:\\\\x.ipt\"}", "error": "unknown event", "fatal": false},
+    {"name": "an empty path", "line": "{\"t\":\"watch\",\"add\":[\"\"],\"remove\":[]}", "error": "empty path", "fatal": false},
+    {"name": "not JSON", "line": "{", "error": "not JSON", "fatal": false}
+  ],
+  "states": [
+    {
+      "name": "checked out by me, up to date",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work", "lock_me": true, "lock_by": "Sam Example", "file": "up_to_date"},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work",
+        "lock": {"me": true, "by": "Sam Example"}, "file": "up_to_date", "latest": null, "offline": false,
+        "edit": {"ok": true, "why": null, "check_out": false},
+        "summary": "WIP · Checked out by you"
+      },
+      "add_in": {"warn_on_change": false, "check_out": false, "check_in": true, "get_latest": true, "show": true}
+    },
+    {
+      "name": "checked out by me, moved on the server",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work", "lock_me": true, "lock_by": "Sam Example", "file": "moved", "moved_to": "ROVER/frame/bracket.ipt"},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work",
+        "lock": {"me": true, "by": "Sam Example"}, "file": "moved", "latest": null, "offline": false,
+        "edit": {"ok": true, "why": null, "check_out": false},
+        "summary": "WIP · Checked out by you · Moved on the server to ROVER/frame/bracket.ipt – close it, then Get latest moves your copy there"
+      },
+      "add_in": {"warn_on_change": false, "check_out": false, "check_in": true, "get_latest": true, "show": true}
+    },
+    {
+      "name": "checked out by me, changed here",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work", "lock_me": true, "lock_by": "Sam Example", "file": "modified"},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work",
+        "lock": {"me": true, "by": "Sam Example"}, "file": "modified", "latest": null, "offline": false,
+        "edit": {"ok": true, "why": null, "check_out": false},
+        "summary": "WIP · Checked out by you · Changed on this computer"
+      },
+      "add_in": {"warn_on_change": false, "check_out": false, "check_in": true, "get_latest": true, "show": true}
+    },
+    {
+      "name": "not checked out",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work", "file": "up_to_date"},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work",
+        "lock": null, "file": "up_to_date", "latest": null, "offline": false,
+        "edit": {"ok": false, "why": "PRT-000042/A is not checked out. Check it out before you change it – otherwise your changes cannot be checked in.", "check_out": true},
+        "summary": "WIP · Not checked out"
+      },
+      "add_in": {"warn_on_change": true, "check_out": true, "check_in": false, "get_latest": true, "show": true}
+    },
+    {
+      "name": "not checked out, newer version on the server",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work", "file": "outdated"},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work",
+        "lock": null, "file": "outdated", "latest": null, "offline": false,
+        "edit": {"ok": false, "why": "PRT-000042/A is not checked out. Check it out before you change it – otherwise your changes cannot be checked in.", "check_out": true},
+        "summary": "WIP · Not checked out · Newer version on the server"
+      },
+      "add_in": {"warn_on_change": true, "check_out": true, "check_in": false, "get_latest": true, "show": true}
+    },
+    {
+      "name": "checked out by somebody else",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work", "lock_by": "Kim Lee", "file": "up_to_date"},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work",
+        "lock": {"me": false, "by": "Kim Lee"}, "file": "up_to_date", "latest": null, "offline": false,
+        "edit": {"ok": false, "why": "PRT-000042/A is checked out by Kim Lee – changes you make here cannot be checked in.", "check_out": false},
+        "summary": "WIP · Checked out by Kim Lee"
+      },
+      "add_in": {"warn_on_change": true, "check_out": false, "check_in": false, "get_latest": true, "show": true}
+    },
+    {
+      "name": "released, a newer revision exists",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "released", "file": "up_to_date", "latest": "B"},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "released",
+        "lock": null, "file": "up_to_date", "latest": "B", "offline": false,
+        "edit": {"ok": false, "why": "PRT-000042/A is Released and cannot be changed – revision B is newer.", "check_out": false},
+        "summary": "Released · Revision B is newer"
+      },
+      "add_in": {"warn_on_change": true, "check_out": false, "check_in": false, "get_latest": true, "show": true}
+    },
+    {
+      "name": "released, the newest revision",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "B", "name": "Bracket", "project": "ROVER", "lifecycle": "released", "file": "up_to_date"},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "B", "name": "Bracket", "project": "ROVER", "lifecycle": "released",
+        "lock": null, "file": "up_to_date", "latest": null, "offline": false,
+        "edit": {"ok": false, "why": "PRT-000042/B is Released and cannot be changed – make a new revision in TeamCraft to change it.", "check_out": false},
+        "summary": "Released"
+      },
+      "add_in": {"warn_on_change": true, "check_out": false, "check_in": false, "get_latest": true, "show": true}
+    },
+    {
+      "name": "my check-out was released by somebody else",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work", "file": "modified", "released_by": "Kim Lee"},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "A", "name": "Bracket", "project": "ROVER", "lifecycle": "in_work",
+        "lock": null, "file": "modified", "latest": null, "offline": false,
+        "edit": {"ok": false, "why": "Kim Lee released your check-out of PRT-000042/A. Your changes are kept on this computer – check it out again before you go on.", "check_out": true},
+        "summary": "WIP · Check-out released by Kim Lee · Changed on this computer"
+      },
+      "add_in": {"warn_on_change": true, "check_out": true, "check_in": false, "get_latest": true, "show": true}
+    },
+    {
+      "name": "no connection, checked out by me as far as this computer knows",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "A", "project": "ROVER", "lock_me": true, "offline": true},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "A", "name": null, "project": "ROVER", "lifecycle": null,
+        "lock": {"me": true, "by": null}, "file": null, "latest": null, "offline": true,
+        "edit": {"ok": true, "why": null, "check_out": false},
+        "summary": "Checked out by you · No connection to the server"
+      },
+      "add_in": {"warn_on_change": false, "check_out": false, "check_in": true, "get_latest": true, "show": true}
+    },
+    {
+      "name": "no connection, not checked out",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+      "facts": {"item": "PRT-000042", "revision": "A", "project": "ROVER", "offline": true},
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+        "item": "PRT-000042", "revision": "A", "name": null, "project": "ROVER", "lifecycle": null,
+        "lock": null, "file": null, "latest": null, "offline": true,
+        "edit": {"ok": false, "why": "PRT-000042/A is not checked out by you, as far as this computer knows (no connection to the server).", "check_out": false},
+        "summary": "Not checked out · No connection to the server"
+      },
+      "add_in": {"warn_on_change": true, "check_out": false, "check_in": false, "get_latest": true, "show": true}
+    }
+  ],
+  "unmanaged": [
+    {
+      "name": "outside the working folder",
+      "path": "C:\\Temp\\sketch.ipt",
+      "kind": "outside",
+      "message": {
+        "t": "state", "path": "C:\\Temp\\sketch.ipt", "unmanaged": "outside",
+        "summary": "Not in your TeamCraft working folder",
+        "edit": {"ok": true, "why": null, "check_out": false}
+      },
+      "add_in": {"warn_on_change": false, "check_out": false, "check_in": false, "get_latest": false, "show": false}
+    },
+    {
+      "name": "a new file in the working folder",
+      "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\new-part.ipt",
+      "kind": "new",
+      "message": {
+        "t": "state", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\new-part.ipt", "unmanaged": "new",
+        "summary": "New file – not in TeamCraft yet",
+        "edit": {"ok": true, "why": null, "check_out": false}
+      },
+      "add_in": {"warn_on_change": false, "check_out": false, "check_in": false, "get_latest": false, "show": false}
+    }
+  ],
+  "desktop_sends": [
+    {"name": "welcome, signed in", "line": {"t": "welcome", "schema": "teamcraft.cad", "version": 1, "signed_in": true, "user": "Sam Example", "server_reachable": true}},
+    {"name": "welcome, not signed in", "line": {"t": "welcome", "schema": "teamcraft.cad", "version": 1, "signed_in": false, "user": null, "server_reachable": false}},
+    {"name": "intent taken", "line": {"t": "intent_ack", "id": 7, "ok": true, "text": "Confirm the check-out in the TeamCraft window."}},
+    {"name": "intent refused", "line": {"t": "intent_ack", "id": 8, "ok": false, "text": "sketch.ipt is not in your TeamCraft working folder."}},
+    {"name": "fatal error", "line": {"t": "error", "text": "This add-in speaks protocol version 2 – update TeamCraft.", "fatal": true}},
+    {"name": "pong", "line": {"t": "pong"}}
+  ],
+  "cad_link_json": {
+    "about": "cad-link.json of a desktop app whose organization turned the add-ins off (policy CadAddins = 0): written by launch_info in cadlink.rs, read by LaunchInfo in Host.cs",
+    "exe": "C:\\Program Files\\TeamCraft\\teamcraft-desktop.exe",
+    "turned_off": {"schema": "teamcraft.cad.desktop", "version": 1, "exe": "C:\\Program Files\\TeamCraft\\teamcraft-desktop.exe", "cad_addins": false}
+  }
+}

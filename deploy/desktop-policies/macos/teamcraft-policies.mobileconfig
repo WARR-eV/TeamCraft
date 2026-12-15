@@ -37,6 +37,8 @@
       <integer>0</integer>
       <key>ShowDonateTag</key>
       <integer>0</integer>
+      <key>CadAddins</key>
+      <integer>1</integer>
     </dict>
   </array>
   <key>PayloadType</key>

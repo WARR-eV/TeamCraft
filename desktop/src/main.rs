@@ -15,6 +15,7 @@ mod autoallow;
 mod bomimport;
 mod cadexport;
 mod cadlaunch;
+mod cadlink;
 mod cadlock;
 mod commands;
 mod companions;
@@ -77,6 +78,8 @@ pub struct AppState {
     /// The local test server the app started (*Try TeamCraft on this
     /// computer*, src/localserver.rs); ends with the app.
     pub local_server: Mutex<Option<localserver::Running>>,
+    /// The add-ins in CAD programs connected to this app (src/cadlink.rs).
+    pub cad_link: Arc<cadlink::Hub>,
 }
 
 /// Name of this computer, shown on the browser confirmation page and used for
@@ -245,9 +248,12 @@ fn main() {
                 agent_seq: AtomicU64::new(0),
                 get_cancel: Arc::new(AtomicBool::new(false)),
                 local_server: Mutex::new(None),
+                cad_link: Arc::new(cadlink::Hub::default()),
             });
             // the SolidCraft plugin's bridge folder: heartbeat, state, requests
             tauri::async_runtime::spawn(commands::solidcraft_bridge(app.handle().clone()));
+            // the add-ins in CAD programs (Inventor): per-user pipe or socket
+            cadlink::start(app.handle().clone());
             build_menu(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 if let Some(zoom) = zoom {

@@ -88,6 +88,30 @@ export function localRowActions(rev, file) {
   return out;
 }
 
+/**
+ * How a row shows its actions: `buttons` – the text buttons under the name,
+ * in order; `quiet` – those drawn as a plain link instead of a button;
+ * `undoIcon` – the ↶ *Discard my changes* beside the state, `undoStrong` – drawn
+ * a little more visible. For a file changed **without a check-out** the ↶ is
+ * the stronger one and *Check out* the quieter: the usual answer to a file
+ * saved by mistake is to put the server version back, and a full *Check out*
+ * button beside a faint ↶ led people to take the lock instead. `editor`: may
+ * check out and in.
+ */
+export function localRowButtons(file, actions, editor) {
+  var undo = actions.indexOf("discard") >= 0;
+  var loose = !!file.without_checkout && undo;
+  var buttons = actions.filter(function (a) {
+    return a !== "discard" && (editor || (a !== "checkout" && a !== "checkin"));
+  });
+  return {
+    buttons: buttons,
+    quiet: loose ? buttons.filter(function (a) { return a === "checkout"; }) : [],
+    undoIcon: undo,
+    undoStrong: loose
+  };
+}
+
 /** A short line of the file's versions: "v4 on the server, yours v2"; a
  *  moved file (#593) first names where its copy is. */
 export function localVersionText(file) {

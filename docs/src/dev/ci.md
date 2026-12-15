@@ -39,6 +39,7 @@ errors (`RUST_LOG` selects more).
 | the desktop app                        | `cargo fmt/clippy/test --manifest-path desktop/Cargo.toml`                                                                       |
 | the documentation                      | `mdbook build docs` (mdBook 0.5) and `scripts/check-doc-links.sh`                                                                |
 | the web UI                             | check the changed pages in a browser (no CSP errors in the console)                                                              |
+| the CAD add-ins, `plugins/cad-addins/` | `dotnet test core.tests` and `dotnet build windows` there; after a change of the Inventor shell or the Windows parts, the manual test in `plugins/cad-addins/README.md` on a licensed machine |
 | a pure module in `.cargo/mutants.toml` | `cargo mutants -F '^src/<module>\.rs:'` – every missed mutant gets a unit test or a reason ([mutation testing](mutation-testing.md)) |
 
 ## What the guard tests check
@@ -96,7 +97,7 @@ jobs that need it.
 | the desktop files server tests compare with: `desktop/ui/app.css`, `desktop/ui/index.html`, `desktop/ui/js/{core,settings,shell}.js`, `desktop/src/compat.rs`                                               | the server jobs as well                                                                        |
 | `docs/src/`, `deploy/teamcraft.env.example`, `deploy/docker-compose.yml`, `deploy/desktop-policies/windows/`, `packaging/linux/teamcraft.env`                                                               | CI: *docs and config guards* – `config::tests` and `tests/architecture_guards.rs`, no database |
 | `Cargo.toml`/`Cargo.lock`, `desktop/Cargo.*`, `deny.toml`, `vendor/`                                                                                                                                        | CI: `cargo deny` for the lock file concerned                                                   |
-| the desktop app's Rust code and configuration, `shared/`, `media/logos/`, `media/icons/`, `tests/fixtures/cad/nist/`                                                                                        | Desktop app: fmt, clippy, tests, build and start-up test on every platform                    |
+| the desktop app's Rust code and configuration, `shared/`, `media/logos/`, `media/icons/`, `tests/fixtures/cad/nist/`, `plugins/cad-addins/protocol/`                                                         | Desktop app: fmt, clippy, tests, build and start-up test on every platform                    |
 | `desktop/ui/`, `static/`, `shared/`, `scripts/*.mjs`                                                                                                                                                        | Desktop app: *desktop UI* (syntax, imports, the Node tests)                                    |
 | `*.rs` and Cargo files / `*.js`, `*.mjs`, `*.html` / workflows                                                                                                                                              | CodeQL: the Rust / JavaScript / Actions analysis                                               |
 | `docs/`, `src/`, the Cargo files                                                                                                                                                                            | Docs: build of the book and the API reference (on `main`: deploy); the links check runs always |
@@ -113,8 +114,12 @@ git diff --name-only origin/main... | bash scripts/ci-changes.sh --files
 bash scripts/ci-changes.sh --self-test
 ```
 
-Mutation testing, the release builds and the screenshots keep their own path
-filters (`.github/workflows/mutants.yml`, `release.yml`, `screenshots.yml`);
+Mutation testing, the release builds, the screenshots and the two plugin
+workflows keep their own path filters (`.github/workflows/mutants.yml`,
+`release.yml`, `screenshots.yml`; `solidcraft-plugin.yml` for
+`plugins/solidcraft/`, `cad-addins.yml` for `plugins/cad-addins/` – the
+add-ins' core and Windows parts built and tested with the .NET 8 SDK on
+Linux, the Inventor shell not, since CI has no Inventor);
 fuzzing and the scale check run on a schedule only.
 
 ## Scale check

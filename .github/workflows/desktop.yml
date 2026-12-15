@@ -84,6 +84,10 @@ jobs:
       # block of the style sheets is closed (#561)
       - name: Check the imports of the desktop UI and shared modules
         run: node scripts/check-desktop-modules.mjs
+      # the check itself, on a small tree with LF and with CRLF line ends
+      # (a Windows checkout with core.autocrlf)
+      - name: Test the module check
+        run: node scripts/check-desktop-modules.test.mjs
       # the pure rules of the tab order (moving, switching, closing)
       - name: Test the tab order rules
         run: node scripts/desktop-tab-order.test.mjs

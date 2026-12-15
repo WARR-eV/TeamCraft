@@ -22,6 +22,10 @@ see the notices in the README.
   loaded until they are reloaded by hand.
 - **New desktop app, an older server:** works; the revision answer has no
   `stamp`, so open revision tabs are not followed – as before.
+- **Inventor add-in with an older desktop app:** the add-in finds no
+  TeamCraft to talk to and says *TeamCraft is not running*; Inventor works
+  as before. Add-in and desktop app of different protocol versions say
+  which one to update.
 
 ### Added
 
@@ -31,6 +35,59 @@ see the notices in the README.
   BOM lines, the item's revisions and its archive mark. Unknown revisions and
   those of hidden groups are left out. Not logged as a read.
   `GET /items/{number}/revisions/{code}` carries the same `stamp`.
+- **Inventor add-in (first version, Windows, Inventor 2025 and later).** A
+  *TeamCraft* ribbon tab and a docked panel inside Inventor show the state
+  of every open file – item, revision, lifecycle state, who has it checked
+  out, whether it is up to date – with *Check out*, *Save and check in*,
+  *Get latest* and *Show in TeamCraft*. Changing or saving a file you cannot
+  check in (not checked out, checked out by someone else, released) warns
+  first, once per file, with the reason and *Check out…*; a save asks again.
+  The add-in holds no token and talks only to the desktop app over a
+  channel only your Windows user can open; the desktop app checks every
+  request and asks in its own window (check-out) or opens its own dialog
+  (check-in, Get). Installed by hand for now
+  (`plugins/cad-addins/inventor/install.ps1`); Inventor 2027 blocks the
+  unsigned add-in until you untick *Block* in its Add-In Manager. Guide:
+  *Inventor add-in*.
+  - Desktop app: the link (`desktop/src/cadlink.rs`, protocol
+    `teamcraft.cad` v1 with shared test vectors) – a per-user named pipe on
+    Windows, a socket in a private folder on Linux and macOS; it writes
+    `cad-link.json` so the add-in can offer *Start TeamCraft*.
+  - `plugins/cad-addins`: a CAD-independent C# core (netstandard2.0, tested
+    with a fake host in CI), the Windows parts, and the thin Inventor shell,
+    which references the Inventor API assembly where Inventor installed it
+    and never ships it. New workflow *CAD add-ins*.
+  - Warnings after the first Inventor test: Inventor's own update of an
+    assembly as it opens it (its parts changed on disk) no longer warns as if
+    you had changed it – saving it still asks; and a document whose
+    check-out ended while it stayed open in Inventor (checked in, discarded,
+    released) warns again at the next change and asks again before the next
+    save – before, it stayed silent once it had warned or been changed.
+  - Large assemblies in Inventor get their states much sooner: the
+    desktop app asks the server about six revisions at once instead of one
+    after the other, and the queue to an add-in holds a whole round, so
+    the states of an assembly with more than about a thousand open files
+    no longer wait for the next minute's refresh.
+  - A file the server moved to another folder (*Move to…*, #593) while it
+    is open in Inventor says *Moved on the server to …* in the panel – close
+    it, then *Get latest* moves your copy there; before, it showed no file
+    state. The add-in's states also refresh after *Move to…* moved your
+    copies and after *Delete locally* of an archived item.
+  - **Desktop policy `CadAddins`** (ADMX/ADML, macOS profile, Linux JSON):
+    `0` turns the link to the CAD add-ins off – the desktop app opens no
+    pipe or socket, and the add-in says *Your organization turned off the
+    TeamCraft add-ins …* instead of offering *Start TeamCraft* (`cad-link.json`
+    gets `cad_addins: false`; older add-ins ignore it). Admin guide:
+    *Deploying the desktop app*, where the `ShowDonateTag` row also moved
+    back into the policy table from above the page title.
+
+### Changed
+
+- **Desktop – *Local changes*:** for a file changed without a check-out, the
+  ↶ *Discard my changes* beside its state is now framed and a little larger,
+  and *Check out* beside it is only a link. A full *Check out* button next to
+  a faint ↶ led people to take the lock when putting the server version back
+  was what they wanted.
 
 ### Fixed
 
@@ -44,6 +101,12 @@ see the notices in the README.
   so); while a dialog is open, the user types in the tab, or the 3D viewer
   or the graph is shown, a notice with *Reload* appears instead. Tabs behind
   it load again when they come to the front.
+- Development: `node scripts/check-desktop-modules.mjs` passes on a Windows
+  checkout. With CRLF line ends (`core.autocrlf`) it took no import line
+  for one and reported every desktop module as *not reachable from
+  main.js*; it now reads every file with LF line ends. CI on Linux was not
+  affected. New test `scripts/check-desktop-modules.test.mjs` runs the check
+  on a small tree with LF and with CRLF.
 
 ## [0.2.19] - 2026-12-14
 

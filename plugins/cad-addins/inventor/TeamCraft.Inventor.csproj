@@ -1,0 +1,58 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- The thin Inventor shell of the TeamCraft add-in (Inventor 2025 and later,
+     .NET 8): events, ribbon, dockable panel – everything else is in ../core and
+     ../windows.
+
+     Licence rule: the Inventor API assembly is the one installed with Inventor,
+     referenced in place and never copied (Private=false, no embedded interop
+     types) – not into the repository, not into the output, not into an
+     installer. Never the community NuGet package Autodesk.Inventor.Sdk.
+     Another installation: dotnet build -p:InventorInteropPath=<path to
+     Autodesk.Inventor.Interop.dll>. Without Inventor this project does not
+     build (CI skips it). -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>TeamCraft.InventorAddIn</RootNamespace>
+    <AssemblyName>TeamCraft.Inventor</AssemblyName>
+    <!-- the add-in's own libraries next to it, no apphost -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- The installed interop: the oldest supported Inventor first, so one build
+       loads in 2025 and later. -->
+  <PropertyGroup Condition="'$(InventorInteropPath)' == ''">
+    <_InventorRoot>$(ProgramW6432)</_InventorRoot>
+    <_InventorRoot Condition="'$(_InventorRoot)' == ''">$(ProgramFiles)</_InventorRoot>
+    <InventorInteropPath Condition="'$(InventorInteropPath)' == '' and Exists('$(_InventorRoot)\Autodesk\Inventor 2025\Bin\Public Assemblies\Autodesk.Inventor.Interop.dll')">$(_InventorRoot)\Autodesk\Inventor 2025\Bin\Public Assemblies\Autodesk.Inventor.Interop.dll</InventorInteropPath>
+    <InventorInteropPath Condition="'$(InventorInteropPath)' == '' and Exists('$(_InventorRoot)\Autodesk\Inventor 2026\Bin\Public Assemblies\Autodesk.Inventor.Interop.dll')">$(_InventorRoot)\Autodesk\Inventor 2026\Bin\Public Assemblies\Autodesk.Inventor.Interop.dll</InventorInteropPath>
+    <InventorInteropPath Condition="'$(InventorInteropPath)' == '' and Exists('$(_InventorRoot)\Autodesk\Inventor 2027\Bin\Public Assemblies\Autodesk.Inventor.Interop.dll')">$(_InventorRoot)\Autodesk\Inventor 2027\Bin\Public Assemblies\Autodesk.Inventor.Interop.dll</InventorInteropPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Autodesk.Inventor.Interop">
+      <HintPath>$(InventorInteropPath)</HintPath>
+      <Private>false</Private>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+    </Reference>
+    <ProjectReference Include="..\core\TeamCraft.Cad.Core.csproj" />
+    <ProjectReference Include="..\windows\TeamCraft.Cad.Windows.csproj" />
+    <None Include="TeamCraft.Inventor.addin" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="TeamCraftNeedsInventor" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(InventorInteropPath)')">
+    <Error Text="Autodesk.Inventor.Interop.dll not found. Install Inventor 2025 or later, or pass -p:InventorInteropPath=&lt;path&gt;. The assembly is never part of this repository." />
+  </Target>
+
+  <!-- The output must never carry an Autodesk assembly. -->
+  <Target Name="TeamCraftNoAutodeskInOutput" AfterTargets="Build">
+    <ItemGroup>
+      <_AutodeskInOutput Include="$(OutDir)Autodesk*.dll" />
+    </ItemGroup>
+    <Error Condition="'@(_AutodeskInOutput)' != ''" Text="An Autodesk assembly landed in the output (@(_AutodeskInOutput)) – it must stay where Inventor installed it." />
+  </Target>
+</Project>
