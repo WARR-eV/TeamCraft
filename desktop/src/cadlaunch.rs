@@ -51,6 +51,15 @@
 //! (another user) does not count. When the running instance fails to open
 //! the file after it answered, the app is told on the side.
 //!
+//! **No Inventor running** (Windows): when the working folder has a project
+//! file, `Inventor.exe <file>` would start with whatever project was active
+//! last. Instead Inventor starts with that project ([`start_command`]:
+//! `Bin\ipj.exe <project>`, the `.ipj` association) and
+//! [`INVENTOR_START_SCRIPT`] waits for it, switches the project through the
+//! API if it still differs and nothing is open, and opens the file
+//! ([`Reuse::StartWithProject`], [`start_with_project`]); the app does not
+//! wait, a failure is reported on the side.
+//!
 //! **A running SOLIDWORKS** (#557, Windows): the same route through its
 //! documented API ([`SOLIDWORKS_OPEN_SCRIPT`]: `GetActiveObject`,
 //! `StartupProcessCompleted`, `GetExecutablePath`, `Frame().GetHWndx64()`,
@@ -1108,6 +1117,11 @@ pub enum Reuse {
     /// Start a new instance; the note says why a running one was not used
     /// (empty = none runs).
     NewInstance(String),
+    /// No Inventor runs and the working folder has a project file: start
+    /// Inventor **with that project** and open the file in it once it is
+    /// ready ([`start_with_project`]) – `Inventor.exe <file>` would start
+    /// with whatever project was active last.
+    StartWithProject(PathBuf),
 }
 
 /// What a running instance's answer means for *Check out and open*: the
@@ -1118,7 +1132,152 @@ pub fn reuse_after(running: Running, wanted: &Installed, project: Option<&Path>)
     match running {
         Running::Opening(dir) if dir.trim().is_empty() => Reuse::Opened(String::new()),
         Running::Opening(dir) => Reuse::Opened(running_name(&dir, wanted)),
+        // none runs: a new Inventor gets the working folder's project
+        Running::Nothing if project.is_some() => {
+            Reuse::StartWithProject(project.map(Path::to_path_buf).unwrap_or_default())
+        }
         other => Reuse::NewInstance(running_note(&other, wanted, project).unwrap_or_default()),
+    }
+}
+
+/// How long [`INVENTOR_START_SCRIPT`] waits for an Inventor it started to be
+/// ready (a cold start with add-ins takes a minute or more).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const START_WAIT_SECS: u64 = 240;
+
+/// What starts Inventor with the project file `project` (Windows): the
+/// program the `.ipj` association runs since Inventor 2020.3,
+/// `Bin\ipj.exe "<project>"`, next to `Inventor.exe` – it starts a session
+/// with that project active (research page *Opening a file in the running
+/// CAD program*, section 5, F6; tried by hand: a double-click on the `.ipj`
+/// starts Inventor with that project – a new instance even when one runs,
+/// so it is used only when none runs). Without it (an
+/// older Inventor) `Inventor.exe` alone, and [`INVENTOR_START_SCRIPT`]
+/// activates the project through the API.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn start_command(program: &Path, project: &Path) -> (PathBuf, Vec<PathBuf>) {
+    let ipj = program
+        .parent()
+        .map(|bin| bin.join("ipj.exe"))
+        .filter(|p| p.is_file());
+    match ipj {
+        Some(ipj) => (ipj, vec![project.to_path_buf()]),
+        None => (program.to_path_buf(), Vec::new()),
+    }
+}
+
+/// The note after *Check out and open* started Inventor with the project.
+pub fn start_note(project: &Path) -> String {
+    format!(
+        "Inventor starts with the project {} – the file opens as soon as Inventor is ready.",
+        last_part(&project.to_string_lossy())
+    )
+}
+
+/// Whether a line of [`INVENTOR_START_SCRIPT`] says the file is open.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn parse_opened(line: &str) -> bool {
+    line.trim() == "opened"
+}
+
+/// Waits for the Inventor [`start_command`] started and opens the file in
+/// it (#350 follow-up: *Check out and open* with no Inventor running always
+/// gets the working folder's project). It looks for a **visible** Inventor
+/// of the chosen installation in the running object table until
+/// [`START_WAIT_SECS`], waits for `Ready`, compares
+/// `ActiveDesignProject.FullFileName` with the project file and – when it
+/// differs and no document is in memory, which `DesignProject.Activate`
+/// requires – activates it (`DesignProjects` item with that file, else
+/// `AddExisting`; `Activate(True)` also makes it the default of the next
+/// session). Then it prints `window <handle>` (raised by the app) and opens
+/// the file: `opened`, or `failed <why>` for anything that went wrong.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const INVENTOR_START_SCRIPT: &str = r#"param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$InstallDir, [Parameter(Mandatory = $true)][string]$Project, [int]$WaitSeconds = 240)
+if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Output 'failed Windows PowerShell may only run in Constrained Language mode on this computer (a policy of your organization), so TeamCraft cannot reach Inventor - open the file there'; exit 0 }
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+function Say([string]$Line) { [Console]::Out.WriteLine($Line); [Console]::Out.Flush() }
+function Same([string]$A, [string]$B) {
+    if (-not $A -or -not $B) { return $false }
+    return [IO.Path]::GetFullPath($A).TrimEnd('\') -ieq [IO.Path]::GetFullPath($B).TrimEnd('\')
+}
+# Inventor rejects calls while it is busy (RPC_E_CALL_REJECTED 0x80010001,
+# RPC_E_SERVERCALL_RETRYLATER 0x8001010A): ask again for up to 10 s
+function Ask([scriptblock]$Do, $Until = $null) {
+    for ($i = 0; ; $i++) {
+        try { return (& $Do) }
+        catch {
+            $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+            if ($i -ge 20 -or ($Until -and [DateTime]::UtcNow -ge $Until) -or ($e.HResult -ne -2147418111 -and $e.HResult -ne -2147417846)) { throw }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+}
+$deadline = [DateTime]::UtcNow.AddSeconds($WaitSeconds)
+# the Inventor just started enters the running object table once it is up;
+# only a visible one of the installation that was started counts (a hidden
+# STEP export is not it)
+$app = $null
+while ($null -eq $app) {
+    try {
+        $found = [Runtime.InteropServices.Marshal]::GetActiveObject('Inventor.Application')
+        if ((Ask { $found.Visible } $deadline) -and (Same ([string](Ask { $found.InstallPath } $deadline)) $InstallDir)) { $app = $found }
+    } catch { }
+    if ($null -eq $app) {
+        if ([DateTime]::UtcNow -ge $deadline) { Say 'failed Inventor did not start within the time TeamCraft waits - open the file there'; exit 0 }
+        Start-Sleep -Milliseconds 1000
+    }
+}
+# Ready: Inventor has finished starting; without the property it counts as ready
+while ($true) {
+    try { $ready = [bool](Ask { $app.Ready } $deadline) } catch { $ready = $true }
+    if ($ready) { break }
+    if ([DateTime]::UtcNow -ge $deadline) { Say 'failed Inventor did not finish starting within the time TeamCraft waits - open the file there'; exit 0 }
+    Start-Sleep -Milliseconds 500
+}
+try {
+    # one question: no project gives $null, [string] makes it ''
+    $active = [string](Ask { $app.DesignProjectManager.ActiveDesignProject.FullFileName } $deadline)
+    if (-not (Same $active $Project)) {
+        # Activate requires every document to be closed
+        if ([int](Ask { $app.Documents.Count } $deadline) -gt 0) { Say "failed Inventor started with the project $active and already has files open, so TeamCraft cannot switch it to $Project"; exit 0 }
+        $manager = $app.DesignProjectManager
+        $wanted = Ask { $hit = $null; foreach ($p in $manager.DesignProjects) { if (Same $p.FullFileName $Project) { $hit = $p } }; $hit } $deadline
+        if ($null -eq $wanted) { $wanted = Ask { $manager.DesignProjects.AddExisting($Project) } $deadline }
+        [void](Ask { $wanted.Activate($true) } $deadline)
+        Say 'activated'
+    }
+    $hwnd = 0
+    try { $hwnd = [int64](Ask { $app.MainFrameHWND } $deadline) } catch { }
+    if ($hwnd -ne 0) { Say "window $hwnd" }
+    [void](Ask { $app.Documents.Open($Path, $true) })
+    Say 'opened'
+} catch {
+    $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+    $why = $e.Message -replace '\s+', ' '
+    Say "failed $why"
+}
+"#;
+
+/// Starts Inventor with the working folder's project file `project` and
+/// opens `file` in it once it is ready ([`start_command`],
+/// [`INVENTOR_START_SCRIPT`]); returns as soon as both are started – a
+/// problem afterwards reaches `failed` (on the side, later). Windows only;
+/// elsewhere an error, and the caller starts the program as before.
+pub fn start_with_project(
+    program: &Installed,
+    file: &Path,
+    project: &Path,
+    failed: impl FnOnce(String) + Send + 'static,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        starting::start(program, file, project, failed)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (program, file, project, failed);
+        Err("Starting with a project is only done on Windows".into())
     }
 }
 
@@ -1252,7 +1411,7 @@ mod running {
     /// The ids of the running processes of `image` (`Inventor.exe`,
     /// `SLDWORKS.exe`) – `tasklist` starts much faster than PowerShell, which
     /// is then only started when one runs.
-    fn running_pids(image: &str) -> Vec<u32> {
+    pub(super) fn running_pids(image: &str) -> Vec<u32> {
         Command::new("tasklist")
             .arg("/FI")
             .arg(format!("IMAGENAME eq {image}"))
@@ -1265,7 +1424,7 @@ mod running {
 
     /// The first 4 KiB of the script's error output, read on the side so that
     /// the script never blocks on a full pipe.
-    fn first_errors(err: std::process::ChildStderr) -> std::thread::JoinHandle<String> {
+    pub(super) fn first_errors(err: std::process::ChildStderr) -> std::thread::JoinHandle<String> {
         std::thread::spawn(move || {
             const KEEP: usize = 4096;
             let mut err = err;
@@ -1393,6 +1552,132 @@ mod running {
             let _ = std::fs::remove_file(&script);
         });
         answer
+    }
+}
+
+/// [`start_with_project`] on Windows: Inventor through [`start_command`],
+/// then [`INVENTOR_START_SCRIPT`] in the background.
+#[cfg(windows)]
+mod starting {
+    use super::*;
+    use std::{
+        io::BufRead,
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    pub fn start(
+        program: &Installed,
+        file: &Path,
+        project: &Path,
+        failed: impl FnOnce(String) + Send + 'static,
+    ) -> Result<(), String> {
+        let install = runner("inventor")
+            .and_then(|r| r.install_dir(&program.path))
+            .ok_or_else(|| format!("{} has no install folder", program.label))?
+            .to_path_buf();
+        let (exe, args) = start_command(&program.path, project);
+        let mut inventor = Command::new(&exe);
+        inventor.args(&args);
+        if let Some(dir) = project.parent() {
+            inventor.current_dir(dir);
+        }
+        let mut started = inventor
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("{} could not be started: {e}", program.label))?;
+        std::thread::spawn(move || {
+            let _ = started.wait();
+        });
+        // the script waits for that Inventor and opens the file in it
+        let script = std::env::temp_dir().join(format!(
+            "teamcraft-start-inventor-{}-{}.ps1",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        if let Err(e) = std::fs::write(&script, INVENTOR_START_SCRIPT) {
+            failed(format!(
+                "Inventor was started, but TeamCraft could not prepare opening the file ({e}) – open it there"
+            ));
+            return Ok(());
+        }
+        let child = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&script)
+            .arg("-Path")
+            .arg(file)
+            .arg("-InstallDir")
+            .arg(&install)
+            .arg("-Project")
+            .arg(project)
+            .arg("-WaitSeconds")
+            .arg(START_WAIT_SECS.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+        let mut child = match child {
+            Ok(child) => child,
+            Err(e) => {
+                let _ = std::fs::remove_file(&script);
+                failed(format!(
+                    "Inventor was started, but TeamCraft could not run Windows PowerShell to open the file ({e}) – open it there"
+                ));
+                return Ok(());
+            }
+        };
+        let errors = child.stderr.take().map(super::running::first_errors);
+        let out = child.stdout.take();
+        std::thread::spawn(move || {
+            let mut failed = Some(failed);
+            let mut done = false;
+            if let Some(out) = out {
+                for line in std::io::BufReader::new(out).lines() {
+                    let Ok(line) = line else { break };
+                    if parse_opened(&line) {
+                        done = true;
+                    } else if let Some(why) = parse_failure(&line) {
+                        done = true;
+                        if let Some(report) = failed.take() {
+                            report(why);
+                        }
+                    } else if let Some(window) = parse_window(&line) {
+                        // the window of the Inventor just started to the front
+                        let pids = super::running::running_pids("Inventor.exe");
+                        super::foreground::raise(window, &pids);
+                    }
+                }
+            }
+            let _ = child.wait();
+            let _ = std::fs::remove_file(&script);
+            if !done {
+                // the script ended without a word (an execution policy, say)
+                let said = errors.and_then(|e| e.join().ok()).unwrap_or_default();
+                let why = match script_failure(&said) {
+                    Running::Failed(line) => format!(" ({line})"),
+                    _ => String::new(),
+                };
+                if let Some(report) = failed.take() {
+                    report(format!(
+                        "Inventor was started, but TeamCraft could not open the file in it{why} – open it there"
+                    ));
+                }
+            }
+        });
+        Ok(())
     }
 }
 
@@ -2386,5 +2671,96 @@ mod tests {
                 "Inventor 2025 is running, not Inventor 2026 – opened in a new instance.".into()
             )
         );
+    }
+
+    #[test]
+    fn no_inventor_running_starts_one_with_the_working_folders_project() {
+        let wanted = inst("inventor", "2026");
+        let ipj = PathBuf::from(r"C:\TeamCraft\GRAKSLER\Graksler 4.3.ipj");
+        // none runs and the working folder has a project file: start with it
+        assert_eq!(
+            reuse_after(Running::Nothing, &wanted, Some(&ipj)),
+            Reuse::StartWithProject(ipj.clone())
+        );
+        // none runs and no project file: as before, nothing to choose
+        assert_eq!(
+            reuse_after(Running::Nothing, &wanted, None),
+            Reuse::NewInstance(String::new())
+        );
+        // one runs with another project: not switched behind the user's back
+        assert_eq!(
+            reuse_after(
+                Running::OtherProject(r"C:\x\Default.ipj".into()),
+                &wanted,
+                Some(&ipj)
+            ),
+            Reuse::NewInstance(
+                "Inventor is running with the project Default, not Graksler 4.3 – opened in a new instance."
+                    .into()
+            )
+        );
+        // a script that could not run says so; no project switch is tried
+        assert!(matches!(
+            reuse_after(Running::Failed("policy".into()), &wanted, Some(&ipj)),
+            Reuse::NewInstance(_)
+        ));
+        assert_eq!(
+            start_note(&ipj),
+            "Inventor starts with the project Graksler 4.3 – the file opens as soon as Inventor is ready."
+        );
+    }
+
+    #[test]
+    fn inventor_starts_through_ipj_exe_when_it_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("Inventor 2026").join("Bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let program = bin.join("Inventor.exe");
+        touch(&program);
+        let ipj = dir.path().join("work").join("Rover.ipj");
+        // an older Inventor without ipj.exe: Inventor alone, the script
+        // activates the project
+        assert_eq!(start_command(&program, &ipj), (program.clone(), Vec::new()));
+        // since 2020.3: the program of the .ipj association, with the project
+        touch(&bin.join("ipj.exe"));
+        assert_eq!(
+            start_command(&program, &ipj),
+            (bin.join("ipj.exe"), vec![ipj.clone()])
+        );
+    }
+
+    #[test]
+    fn the_start_script_waits_activates_and_says_only_what_is_read() {
+        let script = INVENTOR_START_SCRIPT;
+        for line in said(script) {
+            assert!(
+                line == "activated"
+                    || parse_opened(line)
+                    || parse_window(&line.replace("$hwnd", "1")).is_some()
+                    || parse_failure(line).is_some(),
+                "a line nobody reads: {line}"
+            );
+        }
+        assert!(parse_opened(" opened "));
+        assert!(!parse_opened("opening"));
+        // the app passes the wait; the script has the same default
+        assert!(script.contains(&format!("[int]$WaitSeconds = {START_WAIT_SECS}")));
+        // only a visible Inventor of the started installation counts
+        assert!(script.contains("Ask { $found.Visible } $deadline"));
+        assert!(
+            script.contains("Same ([string](Ask { $found.InstallPath } $deadline)) $InstallDir")
+        );
+        // the project is switched only with no document in memory, through
+        // the documented API, and before the file is opened
+        let count = script.find("$app.Documents.Count").unwrap();
+        let add = script.find("DesignProjects.AddExisting($Project)").unwrap();
+        let activate = script.find("$wanted.Activate($true)").unwrap();
+        let open = script.find("$app.Documents.Open($Path, $true)").unwrap();
+        assert!(count < add && add < activate && activate < open);
+        assert!(script.find("Say \"window $hwnd\"").unwrap() < open);
+        // Constrained Language mode is said first, with a cmdlet that works there
+        let constrained = script.find("'FullLanguage'").unwrap();
+        assert!(constrained < script.find("[Console]::").unwrap());
+        assert!(!script.contains("New-Object -ComObject 'Inventor.Application'"));
     }
 }

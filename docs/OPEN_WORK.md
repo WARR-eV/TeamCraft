@@ -245,6 +245,15 @@ Requested by the user as the current top priority (before sections 1 and 2).
   raises Inventor's window itself (`AllowSetForegroundWindow`, `MainFrameHWND`); a starting Inventor is waited for;
   the note says why a running one could not be asked (constrained PowerShell, elevation, starting, busy, a script that
   did not run) – research page *Opening a file in the running CAD program* (#483)
+- [x] Desktop: *Check out and open* with **no Inventor running** starts Inventor with the working folder's project
+  file instead of the last active one – `Bin\ipj.exe "<project>"` (the `.ipj` association; without it `Inventor.exe`
+  alone), then `INVENTOR_START_SCRIPT` waits for that visible Inventor (up to `START_WAIT_SECS`), activates the
+  project through `DesignProjectManager` when another one is active and nothing is open, and opens the file; a
+  failure reaches the UI as `cad-open-failed` (`Reuse::StartWithProject`, `start_with_project` in
+  `desktop/src/cadlaunch.rs`). Tests: `no_inventor_running_starts_one_with_the_working_folders_project`,
+  `inventor_starts_through_ipj_exe_when_it_is_there`, `the_start_script_waits_activates_and_says_only_what_is_read`.
+  **Left:** the start, the project switch through the API and the raised window are untested with a real Inventor;
+  an Inventor already running with another project is still not switched (a new instance, as before)
 - [ ] Left: try the reuse of a running Inventor (#350) with real Inventor installations – `InstallPath`, `Ready`,
   `ActiveDesignProject`, `MainFrameHWND`, `Documents.VisibleDocuments`, `Documents.Open` and the raised window are
   untested here, and so are the session/window check of an Inventor missing from the ROT, the elevation reasons and

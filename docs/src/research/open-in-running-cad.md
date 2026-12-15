@@ -274,8 +274,13 @@ real Windows machine with Inventor.
   `Inventor.exe /?` lists the startup options in a message box [F5]. Inventor
   View documents `/Project` [A9]. Since Inventor 2020.3 the `.ipj`
   association runs `Bin\ipj.exe "%1"`, and a double-click on an `.ipj` starts
-  a session with that project [F6]; whether it switches a running Inventor is
-  *verify*. `Inventor.exe <file>` with Inventor running starts another
+  a session with that project [F6]. **Tried by hand (2026-12-15):** a
+  double-click on an `.ipj` starts Inventor with that project active – also
+  when an Inventor already runs, as an **additional** instance, without
+  switching the running one. TeamCraft therefore starts Inventor this way
+  only when none runs (`start_command`, `INVENTOR_START_SCRIPT` in
+  `desktop/src/cadlaunch.rs`), and still checks the active project through
+  COM afterwards (R5). `Inventor.exe <file>` with Inventor running starts another
   instance (#350).
 * **.NET:** `Marshal.GetActiveObject` is .NET Framework only and missing in
   .NET 5 and later; Microsoft's replacement is P/Invoke of `GetActiveObject`

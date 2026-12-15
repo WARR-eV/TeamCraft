@@ -905,8 +905,17 @@ setting in the web UI.
   Inventor must have that project active. Without one it is reused whatever
   project it has – a new instance would start with that same, last active
   project anyway (#483). An Inventor that is still starting is waited for
-  (up to about 14 seconds). A new instance starts when no Inventor runs, when
-  another version runs and the group asks for a version, when the running
+  (up to about 14 seconds). **When no Inventor runs and the working folder
+  has a project file**, Inventor starts with that project – whatever project
+  was active last – and the file opens as soon as Inventor is ready (it
+  starts through `ipj.exe`, the program a double-click on the `.ipj` runs;
+  if Inventor still comes up with another project and nothing open, the app
+  switches it to the right one before opening the file). The message says
+  *Inventor starts with the project …*; if the file cannot be opened in the
+  started Inventor (it did not start within four minutes, or already had
+  files open with another project), a message says so and you open it there
+  yourself. A new instance starts when no Inventor runs and the working
+  folder has no project file, when another version runs and the group asks for a version, when the running
   one has another project active, or when it cannot be asked; the message
   after opening says which – *Inventor is running with the project Default,
   not Graksler 4.3*, *Inventor is running as administrator* (start it

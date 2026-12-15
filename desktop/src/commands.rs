@@ -2630,19 +2630,37 @@ pub async fn workspace_open_cad(
         let (asked, file_path) = (program.clone(), path.clone());
         // the running instance answers before it opens the file: a failure
         // after that comes later, as an event the UI shows (#483)
-        let (events, name, label) = (app.clone(), file.clone(), program.label.clone());
-        let failed = move |reason: String| {
-            let _ = events.emit(
-                "cad-open-failed",
-                json!({ "file": name, "program": label, "reason": reason }),
-            );
+        let report = {
+            let (events, name, label) = (app.clone(), file.clone(), program.label.clone());
+            move || {
+                let (events, name, label) = (events.clone(), name.clone(), label.clone());
+                move |reason: String| {
+                    let _ = events.emit(
+                        "cad-open-failed",
+                        json!({ "file": name, "program": label, "reason": reason }),
+                    );
+                }
+            }
         };
+        let failed = report();
         let reuse = tokio::task::spawn_blocking(move || {
             cadlaunch::open_in_running(&asked, &file_path, &root, any_version, failed)
         })
         .await
         .unwrap_or(cadlaunch::Reuse::NewInstance(String::new()));
         match reuse {
+            // no Inventor runs: start it with the working folder's project
+            // and open the file once it is ready – `Inventor.exe <file>`
+            // would take whatever project was active last
+            cadlaunch::Reuse::StartWithProject(ipj) => {
+                match cadlaunch::start_with_project(&program, &path, &ipj, report()) {
+                    Ok(()) => {
+                        plan.note = cadlaunch::start_note(&ipj);
+                        return Ok(plan);
+                    }
+                    Err(e) => plan.note = format!("{e} – started without choosing the project."),
+                }
+            }
             cadlaunch::Reuse::Opened(other) => {
                 plan.reused = true;
                 if !other.is_empty() {
