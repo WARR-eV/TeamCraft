@@ -10,9 +10,9 @@ name: CAD add-ins
 on:
   push:
     branches: [main]
-    paths: ["plugins/cad-addins/**", ".github/workflows/cad-addins.yml"]
+    paths: ["plugins/cad-addins/**", "!plugins/cad-addins/**/*.md", ".github/workflows/cad-addins.yml"]
   pull_request:
-    paths: ["plugins/cad-addins/**", ".github/workflows/cad-addins.yml"]
+    paths: ["plugins/cad-addins/**", "!plugins/cad-addins/**/*.md", ".github/workflows/cad-addins.yml"]
   workflow_dispatch:
 
 permissions:

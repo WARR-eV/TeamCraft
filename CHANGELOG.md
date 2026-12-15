@@ -15,6 +15,13 @@ see the notices in the README.
 
 ### Mixed versions
 
+- **This server, an older desktop app:** works as before. The server only
+  gains `POST /revisions/stamps` and a `stamp` field in
+  `GET /items/{number}/revisions/{code}`; no route or field was removed or
+  changed meaning. The older app's open revision tabs keep showing what they
+  loaded until they are reloaded by hand.
+- **New desktop app, an older server:** works; the revision answer has no
+  `stamp`, so open revision tabs are not followed – as before.
 - **Inventor add-in with an older desktop app:** the add-in finds no
   TeamCraft to talk to and says *TeamCraft is not running*; Inventor works
   as before. Add-in and desktop app of different protocol versions say
@@ -44,7 +51,12 @@ see the notices in the README.
   too* (new file state `moved_locally` in the `teamcraft.cad` protocol; the
   line comes from the desktop app, so the first add-in version shows it
   too).
-
+- **API – `POST /api/v1/revisions/stamps`:** `{ids: [revision id]}` (at most
+  200) returns a stamp per revision the caller may read; it changes with the
+  revision's lock, state and release, its files (version, folder, name), its
+  BOM lines, the item's revisions and its archive mark. Unknown revisions and
+  those of hidden groups are left out. Not logged as a read.
+  `GET /items/{number}/revisions/{code}` carries the same `stamp`.
 - **Inventor add-in (first version, Windows, Inventor 2025 and later).** A
   *TeamCraft* ribbon tab and a docked panel inside Inventor show the state
   of every open file – item, revision, lifecycle state, who has it checked
@@ -104,6 +116,11 @@ see the notices in the README.
   file in your working folder*. Moving a file inside your own check-out with
   `PATCH /api/v1/files/{id}` (`folder`) still works – the desktop app's
   check-in uses it.
+- Development: a pull request that changes only documentation (`*.md`,
+  `docs/`, `LICENSE`) no longer starts builds or tests – no guards, no book
+  build, no desktop or server jobs; only the links check and the CI gates
+  run (`scripts/ci-changes.sh`, `docs_only`; *What CI runs for a change* in
+  the CI page). The plugin workflows skip Markdown in their folders too.
 - **Desktop – *Local changes*:** for a file changed without a check-out, the
   ↶ *Discard my changes* beside its state is now framed and a little larger,
   and *Check out* beside it is only a link. A full *Check out* button next to
@@ -112,12 +129,32 @@ see the notices in the README.
 
 ### Fixed
 
+- **Desktop – open revision tabs follow the server:** a tab kept what it had
+  loaded, so a check-in, check-out, release or new revision made by someone
+  else on another computer stayed invisible until the tab was reloaded by
+  hand – the tab showed an old version or "not checked out" as the current
+  state. Now the app asks for the stamps of all open revision tabs in one
+  request every 20 s while its window is visible, and when the window gets
+  the focus back. The tab in front loads again at once (a short notice says
+  so); while a dialog is open, the user types in the tab, or the 3D viewer
+  or the graph is shown, a notice with *Reload* appears instead. Tabs behind
+  it load again when they come to the front.
 - Development: `node scripts/check-desktop-modules.mjs` passes on a Windows
   checkout. With CRLF line ends (`core.autocrlf`) it took no import line
   for one and reported every desktop module as *not reachable from
   main.js*; it now reads every file with LF line ends. CI on Linux was not
   affected. New test `scripts/check-desktop-modules.test.mjs` runs the check
   on a small tree with LF and with CRLF.
+- **Desktop – *Check out and open* with no Inventor running:** Inventor
+  started with whatever project was active last, so a file could open in the
+  wrong project (references not found, or found in another folder). Now,
+  when the working folder has an Inventor project file (`.ipj`), Inventor
+  starts with that project – through `ipj.exe`, the program a double-click
+  on the `.ipj` runs – and the file opens as soon as Inventor is ready. If
+  Inventor still comes up with another project and nothing open, the app
+  switches it to the right one through Inventor's API first. A problem after
+  the start shows as a message. An Inventor that already runs is handled as
+  before.
 
 ## [0.2.19] - 2026-12-14
 

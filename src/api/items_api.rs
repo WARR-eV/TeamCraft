@@ -570,6 +570,24 @@ pub(super) async fn revision_at(
     }
 }
 
+#[derive(Deserialize)]
+pub(super) struct StampsBody {
+    ids: Vec<Uuid>,
+}
+
+/// `POST /api/v1/revisions/stamps` `{ids: [...]}`: a stamp per readable
+/// revision (at most `revisions::MAX_STAMPS` ids; unknown and hidden ones
+/// are left out) – the desktop app reloads an open revision tab when its
+/// stamp changed. Not logged as a read: it shows nothing of the revision.
+pub(super) async fn revision_stamps(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    ApiJson(body): ApiJson<StampsBody>,
+) -> AppResult<Json<Value>> {
+    let stamps = revisions::stamps(&st.db, &me, &body.ids).await?;
+    Ok(Json(json!({ "stamps": stamps })))
+}
+
 pub(super) async fn get_revision(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
@@ -578,6 +596,14 @@ pub(super) async fn get_revision(
 ) -> AppResult<Json<Value>> {
     let rev = revision_at(&st, &me, &number, &code).await?;
     access_log::record_revision(&st.db, &log, &me, &rev, access_log::Kind::View).await?;
+    // the stamp first: a change while the rest is read gives a newer answer
+    // than its stamp, so the desktop app's next stamp check loads the tab
+    // once more instead of missing the change
+    let stamp = revisions::stamps(&st.db, &me, &[rev.id])
+        .await?
+        .into_iter()
+        .next()
+        .map(|s| s.stamp);
     let attachments = files::list(&st.db, &me, rev.id).await?;
     let lines = bom::lines(&st.db, &me, rev.id).await?;
     let (rev_changes, hidden_changes) = changes::for_revision(&st.db, &me, rev.id).await?;
@@ -589,6 +615,7 @@ pub(super) async fn get_revision(
         "hidden_changes": hidden_changes,
         "open_requests": open_requests,
         "property_mismatches": property_mismatches,
+        "stamp": stamp,
     })))
 }
 

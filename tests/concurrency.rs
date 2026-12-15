@@ -692,3 +692,153 @@ async fn current_versions_of_many_files_at_once() {
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
     app.teardown().await;
 }
+
+/// The stamps `token` gets for `ids` (POST /api/v1/revisions/stamps).
+async fn stamps_of(app: &common::TestApp, token: &str, ids: Value) -> Vec<Value> {
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/revisions/stamps",
+            token,
+            Some(json!({ "ids": ids })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    r.json()["stamps"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn revision_stamps_change_with_what_others_do() {
+    // an open revision tab in the desktop app asks for the stamp of its
+    // revision and loads again when it changed: a check-out or check-in made
+    // by someone else on another computer
+    let app = app_or_skip!();
+    let (max_actor, max) = app.user_in("max", Role::Editor, &["ROVER"]).await;
+    let (_, anna) = app.user_in("anna", Role::Editor, &["ROVER"]).await;
+    let (_, erika) = app.user("erika", Role::Editor).await;
+    let hub = app
+        .create_item(
+            &max,
+            json!({ "item_type": "part", "name": "Wheel hub", "project": "ROVER" }),
+        )
+        .await;
+    let rev = format!("/api/v1/items/{hub}/revisions/A");
+    let r = app
+        .api_multipart(
+            &format!("{rev}/checkin"),
+            &max,
+            &[("hub.step", b"STEP v1")],
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let r = app.api(Method::GET, &rev, &max, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let id = r.json()["revision"]["id"].as_str().unwrap().to_string();
+    // the revision itself carries its stamp: the tab starts from it
+    let page_stamp = r.json()["stamp"].as_str().unwrap().to_string();
+
+    let first = stamps_of(&app, &max, json!([id.clone()])).await;
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(first[0]["id"], id.as_str());
+    let s0 = first[0]["stamp"].as_str().unwrap().to_string();
+    assert_eq!(s0.len(), 32, "an MD5 in hex: {s0}");
+    assert_eq!(page_stamp, s0, "the same stamp as the revision's own");
+    // nothing happened: the same stamp
+    let again = stamps_of(&app, &max, json!([id.clone()])).await;
+    assert_eq!(again[0]["stamp"], s0.as_str());
+
+    // anna checks the part out on her computer: max's tab sees it
+    let r = app
+        .api(Method::POST, &format!("{rev}/checkout"), &anna, None)
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let s1 = stamps_of(&app, &max, json!([id.clone()])).await[0]["stamp"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(s1, s0, "a check-out changes the stamp");
+    // … and checks in a new version
+    let r = app
+        .api_multipart(
+            &format!("{rev}/checkin"),
+            &anna,
+            &[("hub.step", b"STEP v2")],
+            &[("bases", r#"{"hub.step": 1}"#)],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let s2 = stamps_of(&app, &max, json!([id.clone()])).await[0]["stamp"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(s2, s1, "a check-in changes the stamp");
+    assert_ne!(s2, s0);
+
+    // a part of a restricted group erika is no member of
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/projects",
+            &max,
+            Some(json!({ "code": "NTK", "name": "Need to know", "visibility": "restricted" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    sqlx::query(
+        "INSERT INTO project_members (project_id, user_id)
+         SELECT id, $1 FROM projects WHERE code = 'NTK' ON CONFLICT DO NOTHING",
+    )
+    .bind(max_actor.id)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let secret = app
+        .create_item(
+            &max,
+            json!({ "item_type": "part", "name": "Secret part", "project": "NTK" }),
+        )
+        .await;
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/items/{secret}/revisions/A"),
+            &max,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let hidden = r.json()["revision"]["id"].as_str().unwrap().to_string();
+    let unknown = uuid::Uuid::new_v4().to_string();
+    let seen = stamps_of(
+        &app,
+        &erika,
+        json!([id.clone(), hidden.clone(), unknown.clone()]),
+    )
+    .await;
+    assert_eq!(
+        seen.len(),
+        1,
+        "hidden and unknown revisions are left out: {seen:?}"
+    );
+    assert_eq!(seen[0]["id"], id.as_str());
+    // a member gets both
+    let seen = stamps_of(&app, &max, json!([id.clone(), hidden.clone()])).await;
+    assert_eq!(seen.len(), 2, "{seen:?}");
+
+    // nothing asked, nothing answered; too many ids are refused
+    assert!(stamps_of(&app, &max, json!([])).await.is_empty());
+    let many: Vec<String> = (0..=teamcraft::services::revisions::MAX_STAMPS)
+        .map(|_| uuid::Uuid::new_v4().to_string())
+        .collect();
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/revisions/stamps",
+            &max,
+            Some(json!({ "ids": many })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
+    app.teardown().await;
+}

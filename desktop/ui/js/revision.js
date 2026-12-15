@@ -68,6 +68,9 @@ export function fetchRevision(number, code, onData) {
       watching: !!r[1].watching,
       refs: r[2] || { outgoing: [], incoming: [], files: [], file_referrers: [], impacts: [] },
       archive: r[3],
+      // the server's stamp of the revision: the tab loads again when it
+      // changes (live-tabs.js; older servers: none – not followed)
+      stamp: typeof r[0].stamp === "string" ? r[0].stamp : null,
       // my check-out: are there local changes? (decides the primary action)
       localChanges: null
     };

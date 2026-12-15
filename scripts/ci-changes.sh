@@ -79,10 +79,21 @@ CODEQL_RUST='\.rs$|(^|/)Cargo\.(toml|lock)$|^vendor/|^\.github/codeql/|^\.github
 # check runs whenever docs.yml runs at all).
 DOCS_SITE='^docs/|^src/|^Cargo\.(toml|lock)$|^\.github/workflows/docs\.yml$'
 
+# docs only – a change of nothing but documentation (Markdown anywhere, the
+# book in docs/, the licence) runs no job of these workflows on a pull
+# request or in the merge queue: not the guards (config::tests and the
+# architecture guards read the book, so a page that drops a documented
+# setting is caught by the next code change or the weekly full run), not the
+# book build. The links check of docs.yml still runs (seconds, no build). On
+# a push to main the book is still built and published (docs_site).
+DOCS_ONLY='\.md$|^docs/|^LICENSE$'
+
 # ---- matching ----------------------------------------------------------------
 
 FILES=''
 ALL=false
+# the event the files belong to (the self-test sets it per check)
+EVENT=${GITHUB_EVENT_NAME:-}
 
 # has <include> [<exclude>]: a changed file matches <include> and not
 # <exclude> (extended regular expressions); always true with ALL.
@@ -118,11 +129,30 @@ classify() {
     if [ "$ALL" != true ] && grep -qE '^scripts/ci-changes\.sh$' <<<"$FILES"; then
         ALL=true
     fi
+    local docs_only=false
+    if [ "$ALL" != true ] && [ -n "$FILES" ] && ! grep -qvE -- "$DOCS_ONLY" <<<"$FILES"; then
+        docs_only=true
+    fi
+    if [ "$docs_only" = true ]; then
+        local site=false
+        if [ "$EVENT" = push ]; then site=true; fi
+        echo "all=false"
+        echo "docs_only=true"
+        echo "server=false"
+        echo "guards=false"
+        echo "deny=[]"
+        echo "desktop_rust=false"
+        echo "desktop_ui=false"
+        echo "codeql=[]"
+        echo "docs_site=$site"
+        return
+    fi
     local desktop_rust=false
     if has "$DESKTOP_RUST" "$DESKTOP_RUST_NOT" || has "$DESKTOP_RUST_ALSO"; then
         desktop_rust=true
     fi
     echo "all=$ALL"
+    echo "docs_only=false"
     echo "server=$(flag "$SERVER")"
     echo "guards=$(flag "$GUARDS")"
     echo "deny=$(json_list Cargo.toml "$DENY_SERVER" desktop/Cargo.toml "$DENY_DESKTOP")"
@@ -172,6 +202,7 @@ check() {
 }
 
 self_test() {
+    EVENT=pull_request
     # desktop UI scripts: the UI job, the JavaScript analysis and the desktop
     # Rust tests (usage.rs reads them)
     check desktop/ui/js/graph.js server=false desktop_rust=true desktop_ui=true guards=false \
@@ -199,7 +230,7 @@ self_test() {
     check deny.toml server=false desktop_rust=false 'deny=["Cargo.toml","desktop/Cargo.toml"]'
     # shared by the server and the desktop app
     check shared/js/viewer.js server=true desktop_rust=true desktop_ui=true 'codeql=["javascript-typescript"]'
-    check shared/README.md server=true desktop_rust=false desktop_ui=true
+    check shared/README.md server=false desktop_rust=false desktop_ui=false docs_only=true
     check media/logos/TeamCraft_Icon.svg server=true desktop_rust=true desktop_ui=false
     check tests/fixtures/cad/nist/ctc-01/inventor/ctc_01.ipt server=true desktop_rust=true
     # the CAD add-ins: only their protocol vectors are read by desktop tests;
@@ -212,8 +243,19 @@ self_test() {
     check scripts/desktop-local-changes.test.mjs,desktop/ui/js/local-changes.js server=false desktop_rust=true desktop_ui=true
     check desktop/src/localchanges.rs server=false desktop_rust=true desktop_ui=false
     check src/services/lock_overview.rs server=true desktop_ui=true desktop_rust=false
-    # documentation and examples read by the guard tests
-    check docs/src/admin/configuration.md server=false guards=true docs_site=true 'codeql=[]'
+    # documentation only: nothing runs on a pull request, the
+    # book is still built on a push to main
+    check docs/src/admin/configuration.md docs_only=true server=false guards=false docs_site=false 'codeql=[]' 'deny=[]'
+    check docs/src/guide/desktop.md,CHANGELOG.md,desktop/README.md,platforms/linux.md,LICENSE \
+        docs_only=true server=false guards=false desktop_rust=false desktop_ui=false docs_site=false
+    check docs/theme/doxygen.js docs_only=true 'codeql=[]' docs_site=false
+    EVENT=push
+    check docs/src/admin/configuration.md docs_only=true guards=false docs_site=true
+    EVENT=pull_request
+    # documentation with anything else: the usual table
+    check docs/src/admin/configuration.md,src/lib.rs docs_only=false server=true docs_site=true
+    check docs/src/guide/desktop.md,desktop/ui/js/graph.js docs_only=false guards=true desktop_ui=true
+    # examples read by the guard tests
     check deploy/teamcraft.env.example server=false guards=true
     check packaging/linux/teamcraft.env server=false guards=true
     check deploy/desktop-policies/windows/de-DE/TeamCraft.adml server=false guards=true 'codeql=[]'

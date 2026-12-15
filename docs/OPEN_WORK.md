@@ -245,6 +245,15 @@ Requested by the user as the current top priority (before sections 1 and 2).
   raises Inventor's window itself (`AllowSetForegroundWindow`, `MainFrameHWND`); a starting Inventor is waited for;
   the note says why a running one could not be asked (constrained PowerShell, elevation, starting, busy, a script that
   did not run) – research page *Opening a file in the running CAD program* (#483)
+- [x] Desktop: *Check out and open* with **no Inventor running** starts Inventor with the working folder's project
+  file instead of the last active one – `Bin\ipj.exe "<project>"` (the `.ipj` association; without it `Inventor.exe`
+  alone), then `INVENTOR_START_SCRIPT` waits for that visible Inventor (up to `START_WAIT_SECS`), activates the
+  project through `DesignProjectManager` when another one is active and nothing is open, and opens the file; a
+  failure reaches the UI as `cad-open-failed` (`Reuse::StartWithProject`, `start_with_project` in
+  `desktop/src/cadlaunch.rs`). Tests: `no_inventor_running_starts_one_with_the_working_folders_project`,
+  `inventor_starts_through_ipj_exe_when_it_is_there`, `the_start_script_waits_activates_and_says_only_what_is_read`.
+  **Left:** the start, the project switch through the API and the raised window are untested with a real Inventor;
+  an Inventor already running with another project is still not switched (a new instance, as before)
 - [ ] Left: try the reuse of a running Inventor (#350) with real Inventor installations – `InstallPath`, `Ready`,
   `ActiveDesignProject`, `MainFrameHWND`, `Documents.VisibleDocuments`, `Documents.Open` and the raised window are
   untested here, and so are the session/window check of an Inventor missing from the ROT, the elevation reasons and
@@ -452,6 +461,13 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   0036, `tests/step_export_names.rs`; impacts, reviewers, readiness and the desktop working set still match the file
   name only); open: the scan (`src/cadrefs.rs`) is a heuristic that was not tested with real files of the CAD programs
   yet (see the CAD sections)
+- [x] Desktop: open revision tabs follow the server – a check-in, check-out, release, file or BOM change or new
+  revision made by someone else shows without a reload by hand (`POST /api/v1/revisions/stamps`, `stamp` in the
+  revision answer; `desktop/ui/js/live-tabs.js`, `checkLiveTabs` in `shell.js`: every 20 s while visible and on
+  focus; the tab in front reloads at once or shows *Reload* while a dialog, typing, the 3D viewer or the graph would be
+  disturbed). Tests: `tests/concurrency.rs` `revision_stamps_change_with_what_others_do`,
+  `scripts/desktop-live-tabs.test.mjs`. **Left:** polling, no push from the server (WebSocket/SSE); change order and
+  request tabs, the web UI and the navigator lists still load again only on *Refresh*
 - [x] Desktop *Local changes*: outdated files no longer vanish at the next scan (#593) – every scan checks every
   tracked file for a newer version (`POST /api/v1/files/current`, `desktop/src/localchanges.rs` `current_versions`,
   `by_version`) and remembers what the server said per revision while its files are unchanged (`remember`,

@@ -549,6 +549,21 @@ to the previous or next tab, and the arrow keys move between the tabs when
 the tab strip has the focus. The right-click menu of a tab offers *Move to
 start*, *Move to end*, *Close*, *Close others* and *Close tabs to the right*.
 
+**Open revision tabs stay current.** When someone else checks a revision in
+or out, releases it, changes its files or BOM, or makes a new revision of the
+item – on another computer or in the web UI – an open tab of it shows that
+without *Refresh*: while the TeamCraft window is visible, the app asks the
+server every 20 seconds, and when the window gets the focus back, whether
+any open revision changed (one small request for all tabs, not counted as a
+read in the read log of restricted groups). The tab in front loads again at
+once and a short notice says *… – updated from the server*. If that would
+disturb you – a dialog is open, you are typing in the tab, or the 3D viewer
+or the graph is shown – a line *Changed on the server since this tab was
+loaded* with **Reload** appears at the top of the tab instead. Tabs behind it
+load again when you bring them to the front. Changes of a change order or a
+request alone do not count; their tabs load again on *Refresh*. With a server
+older than this app version the tabs are not followed (as before).
+
 ## The toolbar
 
 The toolbar sits right below the tab strip and acts on the active tab. Its
@@ -698,7 +713,9 @@ group is kept on this computer.
   of the row (the same for your check-outs and other people's; also in
   *Structure*). Your own check-out or check-in, and a lock of someone else you
   release (*Force unlock*), show at once, in place, with the row's tooltip; other
-  people's locks show the next time the list is loaded (*Refresh*). Whether a
+  people's locks show the next time the list is loaded (*Refresh*; an open
+  revision tab of the item shows them by itself, see *Open revision tabs stay
+  current*). Whether a
   lock is yours is decided by your account, not your display name, so a
   colleague with the same name is never shown as you. The file
   name comes first and the number and revision after it, so a narrow navigator
@@ -932,8 +949,17 @@ setting in the web UI.
   Inventor must have that project active. Without one it is reused whatever
   project it has – a new instance would start with that same, last active
   project anyway (#483). An Inventor that is still starting is waited for
-  (up to about 14 seconds). A new instance starts when no Inventor runs, when
-  another version runs and the group asks for a version, when the running
+  (up to about 14 seconds). **When no Inventor runs and the working folder
+  has a project file**, Inventor starts with that project – whatever project
+  was active last – and the file opens as soon as Inventor is ready (it
+  starts through `ipj.exe`, the program a double-click on the `.ipj` runs;
+  if Inventor still comes up with another project and nothing open, the app
+  switches it to the right one before opening the file). The message says
+  *Inventor starts with the project …*; if the file cannot be opened in the
+  started Inventor (it did not start within four minutes, or already had
+  files open with another project), a message says so and you open it there
+  yourself. A new instance starts when no Inventor runs and the working
+  folder has no project file, when another version runs and the group asks for a version, when the running
   one has another project active, or when it cannot be asked; the message
   after opening says which – *Inventor is running with the project Default,
   not Graksler 4.3*, *Inventor is running as administrator* (start it

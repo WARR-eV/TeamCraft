@@ -7,9 +7,9 @@ name: SolidCraft plugin
 on:
   push:
     branches: [main]
-    paths: ["plugins/solidcraft/**", ".github/workflows/solidcraft-plugin.yml"]
+    paths: ["plugins/solidcraft/**", "!plugins/solidcraft/**/*.md", ".github/workflows/solidcraft-plugin.yml"]
   pull_request:
-    paths: ["plugins/solidcraft/**", ".github/workflows/solidcraft-plugin.yml"]
+    paths: ["plugins/solidcraft/**", "!plugins/solidcraft/**/*.md", ".github/workflows/solidcraft-plugin.yml"]
   workflow_dispatch:
 
 permissions:
