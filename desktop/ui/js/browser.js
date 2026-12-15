@@ -237,7 +237,9 @@ function folderNode(p, f, opts) {
  *  itemNode). */
 function entryNode(p, path, e, opts) {
   var key = "rev:" + e.item_number + ":" + e.code;
-  var movable = !!e.file_id && canEdit() && p.active && canEditProject(p.id);
+  // no Move to… while anybody – the user included – has it checked out
+  // (services::moves): one's own files are moved in the working folder
+  var movable = !!e.file_id && !e.checked_out_by && !e.checked_out_by_name && canEdit() && p.active && canEditProject(p.id);
   var file = movable ? { file_id: e.file_id, filename: e.filename, folder: path } : null;
   var meta = [];
   if (e.state) meta.push(badge(e.state));

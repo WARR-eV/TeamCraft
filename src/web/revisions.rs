@@ -28,7 +28,7 @@ use crate::{
         access_log::{self, AccessCtx},
         as_built, attributes, audit, bom, bom_references, changes,
         file_check::ClashGuard,
-        files, impacts, interchange, items, notifications, ownership, projects, references,
+        files, impacts, interchange, items, moves, notifications, ownership, projects, references,
         requests, result_proposals, revisions, similar, simulations, uploads,
     },
     thumbnail, util, AppState,
@@ -1707,7 +1707,10 @@ pub struct FolderForm {
 }
 
 /// Moves a file to another folder of the project group (its place in the
-/// desktop working folder) while the revision is checked out.
+/// desktop working folder) – *Move to…* of one file (`services::moves`):
+/// only while **nobody** has the revision checked out. The files of one's
+/// own check-out are moved in the working folder; the desktop app's
+/// check-in moves them on the server too.
 pub async fn set_file_folder(
     State(st): State<AppState>,
     ctx: WebCtx,
@@ -1715,14 +1718,25 @@ pub async fn set_file_folder(
     Form(form): Form<FolderForm>,
 ) -> AppResult<Response> {
     let back = util::safe_redirect_target(form.back.as_deref());
-    let result = files::set_folder(&st.db, &ctx.me, id, &form.folder).await;
-    finish(&st, result, &back, |file| {
+    let wanted = [moves::Wanted {
+        file: id,
+        folder: form.folder,
+    }];
+    let result = moves::apply(&st.db, &ctx.me, &wanted)
+        .await
+        .and_then(|plan| {
+            plan.lines
+                .into_iter()
+                .next()
+                .ok_or_else(|| AppError::NotFound("File not found.".into()))
+        });
+    finish(&st, result, &back, |line| {
         (
-            format!("/revisions/{}#files", file.revision_id),
-            if file.folder.is_empty() {
-                format!("{} is now at the top of the project group", file.filename)
+            format!("/revisions/{}#files", line.revision_id),
+            if line.to.is_empty() {
+                format!("{} is now at the top of the project group", line.filename)
             } else {
-                format!("{} is now in {}/", file.filename, file.folder)
+                format!("{} is now in {}/", line.filename, line.to)
             },
         )
     })

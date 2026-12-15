@@ -1,8 +1,8 @@
 //! Moving files to other folders of their group (`POST /api/v1/files/move`,
 //! `services::moves`): the preview, all-or-nothing, no check-out needed, the
-//! refusals (locked by somebody else, released, older revision, name taken,
-//! two files to one place), Undo, the item folder that follows, and hidden
-//! groups.
+//! refusals (locked by somebody else or by oneself, released, older revision,
+//! name taken, two files to one place), Undo, the item folder that follows,
+//! and hidden groups.
 
 mod common;
 
@@ -228,6 +228,63 @@ async fn a_move_is_all_or_nothing_and_names_what_cannot_move() {
     .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
     assert_eq!(folder_of(&app, &max, &free_file).await, "Other");
+}
+
+#[tokio::test]
+async fn the_files_of_my_own_check_out_do_not_move_on_the_server() {
+    // they are moved in the working folder; the check-in takes the folder
+    // along (desktop/src/localmove.rs, PATCH /files/{id})
+    let app = app_or_skip!();
+    let (_, max) = app.user_in("max", Role::Editor, &["ROVER"]).await;
+    let (number, file) = item_with_file(&app, &max, "part", "Mine.ipt", "Design").await;
+    let checkout = format!("/api/v1/items/{number}/revisions/A/checkout");
+    let r = app.api(Method::POST, &checkout, &max, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+
+    let files = json!([{ "file": file, "folder": "Other" }]);
+    let r = mv(&app, &max, files.clone(), true).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let plan = r.json();
+    assert_eq!(statuses(&plan), vec!["refused"]);
+    let why = plan["lines"][0]["reason"].as_str().unwrap();
+    assert!(why.contains("checked out by you"), "{why}");
+    assert!(why.contains("working folder"), "{why}");
+    let r = mv(&app, &max, files.clone(), false).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text());
+    assert_eq!(folder_of(&app, &max, &file).await, "Design");
+
+    // inside the check-out the folder changes with the file (what the
+    // desktop app's check-in does for a file moved in the working folder)
+    let r = app
+        .api(
+            Method::PATCH,
+            &format!("/api/v1/files/{file}"),
+            &max,
+            Some(json!({ "folder": "Other" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(folder_of(&app, &max, &file).await, "Other");
+
+    // checked in: Move to… works again
+    let r = app
+        .api_multipart(
+            &format!("/api/v1/items/{number}/revisions/A/checkin"),
+            &max,
+            &[],
+            &[],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let r = mv(
+        &app,
+        &max,
+        json!([{ "file": file, "folder": "Design" }]),
+        false,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(folder_of(&app, &max, &file).await, "Design");
 }
 
 #[tokio::test]

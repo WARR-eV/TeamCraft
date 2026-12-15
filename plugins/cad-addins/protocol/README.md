@@ -67,10 +67,14 @@ A file of a revision in the working folder:
 
 - `lock`: `null` when nobody holds the check-out; `by` is a display name.
 - `file`: `up_to_date`, `modified`, `outdated`, `conflict`, `new`,
-  `missing`, `clash`, `moved` or `null` (unknown). `moved`: somebody moved
-  the file to another folder on the server (*Move to…*) and this copy is
-  still at the old place – the `summary` names the new place; *Get latest*
-  moves the copy once no program has it open.
+  `missing`, `clash`, `moved`, `moved_locally` or `null` (unknown). `moved`:
+  somebody moved the file to another folder on the server (*Move to…*) and
+  this copy is still at the old place – the `summary` names the new place;
+  *Get latest* moves the copy once no program has it open. `moved_locally`:
+  a file of the user's check-out that the user moved to another folder of
+  the working folder (in the file manager) – `path` is its new place, and
+  the check-in moves it on the server too. An add-in shows an unknown state
+  as no file state; the `summary` says it in words.
 - `latest`: the code of a newer revision, else `null`.
 - `offline`: the desktop app could not ask the server; the facts are this
   computer's.

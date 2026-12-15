@@ -3,12 +3,15 @@
 //! dialog).
 //!
 //! A move changes only where a file lives in the working folder
-//! (`files.folder`); its content, versions and item stay. Unlike
-//! `files::set_folder` (one file, inside the actor's own check-out) a move
-//! does not need a check-out: it needs a revision the actor **could** check
-//! out – in work, a CAD editor of its group, not checked out by somebody
-//! else. Nothing in the files changes, so taking the lock first would only be
-//! a chore.
+//! (`files.folder`); its content, versions and item stay. A move needs no
+//! check-out: it needs a revision the actor **could** check out – in work, a
+//! CAD editor of its group – that **nobody** has checked out, the actor
+//! included. Somebody working on the files has them in a working folder:
+//! moving them on the server under that work would leave the changed copy
+//! behind at its old place. The files of one's own check-out are moved in the
+//! working folder instead (the file manager); the desktop app notices it and
+//! its check-in moves the file on the server too (`files::set_folder`, one
+//! file, inside the actor's own check-out).
 //!
 //! [`preview`] and [`apply`] build the same [`Plan`]: one line per file with
 //! the folder it leaves, the folder it gets and whether it can move. A file
@@ -17,6 +20,7 @@
 //! * its revision is released, in review or obsolete, checked out by somebody
 //!   else, or the actor is no CAD editor of its group
 //!   (`revisions::ensure_checkout_possible`);
+//! * its revision is checked out by the actor ([`OWN_CHECKOUT`]);
 //! * it belongs to an older revision of its item (only the files of the latest
 //!   revision have a place in the working folder);
 //! * another current file of the group already has that folder and name
@@ -311,6 +315,10 @@ async fn plan_in(
         } else if let Err(e) = revisions::ensure_checkout_possible(rev, actor) {
             line.status = Status::Refused;
             line.reason = Some(user_message(e)?);
+        } else if rev.checked_out_by.is_some() {
+            // checked out by the actor (somebody else's check-out failed above)
+            line.status = Status::Refused;
+            line.reason = Some(format!("{} {OWN_CHECKOUT}", revisions::label(rev)));
         }
         lines.push(line);
     }
@@ -345,6 +353,11 @@ async fn plan_in(
 
 /// The message of a refusal the user can act on; anything else is an error
 /// of the request.
+/// Why the files of the actor's own check-out do not move here (after the
+/// revision's label).
+pub const OWN_CHECKOUT: &str = "is checked out by you – move the file in your working folder \
+     (the file manager); TeamCraft Desktop notices it and the check-in moves it on the server too.";
+
 fn user_message(e: AppError) -> AppResult<String> {
     match e {
         AppError::Conflict(m)

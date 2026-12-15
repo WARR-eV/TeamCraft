@@ -173,7 +173,7 @@ test("keys ignore case and an empty scan plans nothing", () => {
   assert.equal(plan.count, 0);
   assert.deepEqual(plan.items, []);
   assert.equal(localSummaryText(plan), "");
-  assert.deepEqual(LOCAL_STATES, ["conflict", "modified", "new", "outdated", "moved", "missing"]);
+  assert.deepEqual(LOCAL_STATES, ["conflict", "modified", "new", "moved_locally", "outdated", "moved", "missing"]);
 });
 
 test("a modified file shows a wrench; without a check-out a warning triangle explains it", () => {
@@ -397,4 +397,26 @@ test("#593: a file moved on the server is no missing file – Get latest moves t
   assert.equal(pickKeys(plan.items, "get").length, 2, "the quick selection ticks it");
   assert.equal(LOCAL_PICKS.find((p) => p.id === "get").label, "Outdated, moved or missing");
 });
+test("a file of my check-out moved by hand is checked in – the check-in moves it on the server", () => {
+  const moved = file({ name: "bracket.ipt", path: "ROVER/frame/bracket.ipt", state: "moved_locally",
+    moved_locally_from: "ROVER/chassis/bracket.ipt" });
+  const m = localStateMark(moved);
+  assert.equal(m.kind, "badge");
+  assert.equal(m.label, "Moved by you");
+  assert.match(m.title, /from ROVER\/chassis\/bracket\.ipt/);
+  assert.match(m.title, /the server moves it here too/);
+  assert.equal(localVersionText(moved), "moved here from ROVER/chassis/bracket.ipt");
+  const plan = planLocalChanges({ revisions: [rev({ checked_out: true, files: [moved] })], compared: 1, tracked: 1 });
+  const row = plan.items[0].revisions[0].rows[0];
+  assert.deepEqual(row.actions, ["checkin", "folder"]);
+  assert.equal(localSummaryText(plan), "1 moved by you");
+  assert.deepEqual(pickKeys(plan.items, "checkin"), [row.key]);
+  const c = revisionCheckin(plan.items[0].revisions[0], [row]);
+  assert.deepEqual(c.upload, ["bracket.ipt"]);
+  assert.deepEqual(c.paths, ["ROVER/frame/bracket.ipt"]);
+  // not checked out (released by somebody meanwhile): nothing to check in
+  const loose = planLocalChanges({ revisions: [rev({ checked_out: false, files: [moved] })], compared: 1, tracked: 1 });
+  assert.deepEqual(loose.items[0].revisions[0].rows[0].actions, ["folder"]);
+});
+
 console.log(passed + " tests passed");

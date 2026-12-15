@@ -411,15 +411,21 @@
           <details class="menu">
             <summary class="button xs ghost" aria-label="Actions for {{ f.filename }}" title="Actions">⋯</summary>
             <div class="menu-pop menu-right">
-              {% if can.edit %}
+              {% if can.checkout %}
+              {# Move to… only while nobody has the revision checked out
+                 (services::moves): a checked-out file is moved in the working
+                 folder, the desktop app's check-in takes the folder along #}
               <form class="menu-form folder-form" method="post" action="/files/{{ f.id }}/folder">
                 <input type="hidden" name="back" value="{{ back }}#files">
                 <label>Move to folder
                   <input class="mono" type="text" name="folder" value="{{ f.folder }}" maxlength="400" placeholder="(top of the group)"
-                         title="Folder inside {{ rev.project_code or 'the project group' }}, e.g. chassis/brackets">
+                         title="Folder inside {{ rev.project_code or 'the project group' }}, e.g. chassis/brackets – no check-out needed">
                 </label>
                 <button class="small" type="submit">Move</button>
               </form>
+              <div class="menu-sep" role="separator"></div>
+              {% endif %}
+              {% if can.edit %}
               <form class="menu-form" method="post" action="/files/{{ f.id }}/retention">
                 <input type="hidden" name="back" value="{{ back }}#files">
                 {% if f.retention == 'latest' %}

@@ -43,7 +43,7 @@ namespace TeamCraft.Cad
         /// <summary>Who holds the check-out (also when it is the user).</summary>
         public string? LockBy { get; private set; }
 
-        /// <summary>The file compared with the server: <c>up_to_date</c>, <c>modified</c>, <c>outdated</c>, <c>conflict</c>, <c>new</c>, <c>missing</c>, <c>clash</c>, <c>moved</c> (moved to another folder on the server; this copy is at the old place).</summary>
+        /// <summary>The file compared with the server: <c>up_to_date</c>, <c>modified</c>, <c>outdated</c>, <c>conflict</c>, <c>new</c>, <c>missing</c>, <c>clash</c>, <c>moved</c> (moved to another folder on the server; this copy is at the old place), <c>moved_locally</c> (a file of the user's check-out moved to another folder on this computer; the check-in moves it on the server too).</summary>
         public string? File { get; private set; }
 
         /// <summary>The item's newest revision, when it is newer than this one.</summary>

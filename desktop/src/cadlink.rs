@@ -395,6 +395,9 @@ pub fn summary(f: &Facts) -> String {
             ),
             None => "Moved on the server – close it, then Get latest moves your copy".into(),
         }),
+        Some("moved_locally") => {
+            Some("Moved on this computer – the check-in moves it on the server too".into())
+        }
         _ => None,
     };
     parts.extend(file);
@@ -513,7 +516,12 @@ pub fn locate(root: &Path, state: &layout::State, path: &str) -> Located {
     }
     match state.get(&rel) {
         Some(entry) => Located::Tracked(Box::new(entry.clone())),
-        None => Located::New,
+        // a file of the user's check-out moved here in the file manager: the
+        // check-in moves it on the server too
+        None => match crate::localmove::moved_here(root, state, &rel) {
+            Some(entry) => Located::Tracked(Box::new(entry)),
+            None => Located::New,
+        },
     }
 }
 
@@ -573,9 +581,18 @@ pub fn facts_from(entry: &Entry, status: &Status, item: Option<&Value>) -> Facts
                 .as_deref()
                 .is_some_and(|from| layout::key_of(from) == key)
     });
-    let (file, moved_to) = match moved {
-        Some(f) => (Some(f.state.clone()), Some(f.path.clone())),
-        None => (
+    // a copy moved here by hand: the status lists it at its new place, with
+    // the entry's place (still its place on the server) as moved_locally_from
+    let by_hand = status.files.iter().find(|f| {
+        f.state == "moved_locally"
+            && f.moved_locally_from
+                .as_deref()
+                .is_some_and(|from| layout::key_of(from) == key)
+    });
+    let (file, moved_to) = match (moved, by_hand) {
+        (Some(f), _) => (Some(f.state.clone()), Some(f.path.clone())),
+        (None, Some(f)) => (Some(f.state.clone()), None),
+        (None, None) => (
             status
                 .files
                 .iter()
@@ -1705,6 +1722,7 @@ mod tests {
                 clash_with: None,
                 open_in: None,
                 moved_from: moved_from.map(str::to_string),
+                moved_locally_from: None,
             };
         let status = |files| Status {
             dir: PathBuf::from("/w"),
@@ -1748,6 +1766,16 @@ mod tests {
             Some("ROVER/old/bracket.ipt"),
         )]);
         assert_eq!(facts_from(&e, &other, None).file, None);
+        // moved by hand on this computer: found by the entry's place
+        let by_hand = status(vec![crate::workspace::LocalFile {
+            moved_locally_from: Some("ROVER/chassis/bracket.ipt".into()),
+            ..file("ROVER/frame/bracket.ipt", "moved_locally", None)
+        }]);
+        let f = facts_from(&e, &by_hand, None);
+        assert_eq!(f.file.as_deref(), Some("moved_locally"));
+        assert_eq!(f.moved_to, None);
+        assert!(edit_rule(&f).ok);
+        assert!(summary(&f).ends_with("the check-in moves it on the server too"));
     }
 
     #[test]
@@ -1770,6 +1798,7 @@ mod tests {
                 clash_with: None,
                 open_in: None,
                 moved_from: None,
+                moved_locally_from: None,
             }],
             inaccessible: false,
             released: None,

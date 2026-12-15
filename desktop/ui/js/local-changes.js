@@ -17,7 +17,10 @@
 //   unchanged copies and never overwrites a local change; a file moved or
 //   renamed on the server since it was fetched (*moved*, #593: the copy is
 //   at `moved_from`) – the Get moves the copy to its new place first;
-// * Check in – modified and new files of my own check-outs: the Check in all
+//   a file of my check-out moved to another folder by hand (*moved_locally*:
+//   now at `path`, it left `moved_locally_from`) is left alone by a Get;
+// * Check in – modified and new files of my own check-outs, and the ones
+//   moved by hand (the check-in moves them on the server too): the Check in all
 //   flow (`sendLocalChanges` in shell.js) for the selection – always every
 //   changed file of a revision, since the check-in releases its check-out;
 // * Merge – a conflict (changed here and on the server) is opened in its
@@ -29,11 +32,12 @@
 // * Open folder – every row.
 
 /** The states the list shows, in the order of their urgency. */
-export var LOCAL_STATES = ["conflict", "modified", "new", "outdated", "moved", "missing"];
+export var LOCAL_STATES = ["conflict", "modified", "new", "moved_locally", "outdated", "moved", "missing"];
 
 /** Labels of the states in the list. */
 export var LOCAL_LABEL = {
   conflict: "Conflict", modified: "Modified", "new": "New", outdated: "Outdated", moved: "Moved on the server",
+  moved_locally: "Moved by you",
   missing: "Not in working folder"
 };
 
@@ -53,6 +57,10 @@ export function localStateMark(file) {
   var title = label;
   if (file.state === "modified") {
     title = file.without_checkout ? "Modified on this computer" : "Modified on this computer – check it in to store it on the server";
+  }
+  if (file.state === "moved_locally") {
+    title = "Moved here on this computer from " + (file.moved_locally_from || "its old place") +
+      ". Check it in: the server moves it here too.";
   }
   if (file.state === "moved") {
     title = "Moved or renamed on the server since you got it – your copy is still at " + (file.moved_from || "its old place") +
@@ -81,7 +89,8 @@ export function localRowActions(rev, file) {
   var changed = file.state === "modified" || file.state === "new";
   if (file.state === "conflict") out.push("merge");
   if (changed && !rev.checked_out) out.push("checkout");
-  if (changed && rev.checked_out) out.push("checkin");
+  // moved by hand: only ever a file of my check-out
+  if ((changed || file.state === "moved_locally") && rev.checked_out) out.push("checkin");
   if (file.state === "outdated" || file.state === "missing" || file.state === "moved") out.push("get");
   if (file.state === "modified") out.push("discard");
   out.push("folder");
@@ -115,6 +124,7 @@ export function localRowButtons(file, actions, editor) {
 /** A short line of the file's versions: "v4 on the server, yours v2"; a
  *  moved file (#593) first names where its copy is. */
 export function localVersionText(file) {
+  if (file.state === "moved_locally" && file.moved_locally_from) return "moved here from " + file.moved_locally_from;
   if (file.state === "moved" && file.moved_from) {
     var versions = localVersionText({ server_version: file.server_version, base_version: file.base_version });
     return "your copy at " + file.moved_from + (versions ? " · " + versions : "");

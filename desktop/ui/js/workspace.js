@@ -123,7 +123,8 @@ export function revWorkspace(tab, el) {
   var rev = tab.data.rev, can = revisionAbilities(tab.data);
   return Promise.all([call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }), cadPrograms()]).then(function (r) {
     var ws = r[0], programs = r[1];
-    var changed = ws.files.filter(function (f) { return f.state === "modified" || f.state === "new"; });
+    var changed = ws.files.filter(function (f) { return f.state === "modified" || f.state === "new" || f.state === "moved_locally"; });
+    var byHand = ws.files.filter(function (f) { return f.state === "moved_locally"; });
     var outdated = ws.files.filter(function (f) { return f.state === "outdated"; });
     var conflicts = ws.files.filter(function (f) { return f.state === "conflict"; });
     var clashes = ws.files.filter(function (f) { return f.state === "clash"; });
@@ -187,6 +188,7 @@ export function revWorkspace(tab, el) {
           var stateBadge = badge(f.state, SYNC_LABEL[f.state] || label(f.state));
           if (f.state === "clash") stateBadge.title = "Another file is at this place: " + f.clash_with + " – it is never overwritten.";
           if (f.state === "moved") stateBadge.title = "Moved or renamed on the server since you got it – your copy is at " + f.moved_from + ". “Get files” moves it here; your changes stay.";
+          if (f.state === "moved_locally") stateBadge.title = "You moved it here from " + f.moved_locally_from + " – the check-in moves it on the server too.";
           if (lockedByOther && isOnDisk(f)) stateBadge = h("span", null, [stateBadge, " ", badge("lock", "Locked by " + rev.checked_out_by_name)]);
           if (f.open_in) {
             var openBadge = badge("pending", "Open in " + f.open_in.program);
@@ -199,7 +201,8 @@ export function revWorkspace(tab, el) {
               f.name,
               f.local_name ? h("span.dim.small", { text: " ← " + f.local_name, title: "Newest Creo iteration in the working folder; it is checked in as " + f.name }) : null,
               h("span.ws-path.mono", { text: f.path, title: "Place in the working folder" }),
-              f.moved_from ? h("span.ws-path.mono.dim", { text: "your copy: " + f.moved_from, title: "Where your copy is – its old place" }) : null
+              f.moved_from ? h("span.ws-path.mono.dim", { text: "your copy: " + f.moved_from, title: "Where your copy is – its old place" }) : null,
+              f.moved_locally_from ? h("span.ws-path.mono.dim", { text: "moved from: " + f.moved_locally_from, title: "Its place on the server until you check it in" }) : null
             ]),
               stateBadge, version, !isOnDisk(f) ? "—" : fmtSize(f.size),
               !isOnDisk(f) ? "—" : h("span.ro-flag", { text: f.read_only ? "read-only" : "writable" }),
@@ -219,6 +222,8 @@ export function revWorkspace(tab, el) {
         outdated.map(function (f) { return f.name; }).join(", ") + " – “Get files” replaces them (your unchanged copies)." }) : null,
       moved.length ? h("p.notice", { text: moved.length + " file(s) were moved or renamed on the server since you got them; your copies are still at their old place: " +
         moved.map(function (f) { return f.moved_from + " → " + f.path; }).join(", ") + ". “Get files” moves them here – your changes stay." }) : null,
+      byHand.length ? h("p.notice", { text: byHand.length + " file(s) moved to another folder on this computer: " +
+        byHand.map(function (f) { return f.moved_locally_from + " → " + f.path; }).join(", ") + ". Check them in – the server moves them too (with a new version only when you changed them)." }) : null,
       changed.length && !can.checkin ? h("p.notice", { text: changed.length + " local change(s), but you have not checked out this revision – " +
         (lockedByOther ? rev.checked_out_by_name + " holds the lock; check in after they released it." : "check out first, then check in.") }) : null
     ]));
@@ -352,7 +357,7 @@ function isHere(f) {
 /** Labels of the sync states of working-folder files. */
 export var SYNC_LABEL = {
   up_to_date: "Up to date", unchanged: "Up to date", modified: "Modified", outdated: "Outdated", conflict: "Conflict",
-  "new": "New", missing: "Not in working folder", clash: "Name clash", moved: "Moved on the server",
+  "new": "New", missing: "Not in working folder", clash: "Name clash", moved: "Moved on the server", moved_locally: "Moved by you",
   // the server answers "not found": a restricted project group the user left
   inaccessible: "No longer accessible – local copy only"
 };
@@ -660,13 +665,17 @@ export function checkinDialog(tab, park) {
     formatKinds().catch(function () { return {}; })]).then(function (r) {
     // #561: new files (New on this computer) that the files to check in use
     // become items first, so *Update the BOM from the CAD file* finds them
-    var sending = r[0].files.filter(function (f) { return f.state === "modified" || f.state === "new"; })
+    var sending = r[0].files.filter(function (f) { return f.state === "modified" || f.state === "new" || f.state === "moved_locally"; })
       .map(function (f) { return { rel: f.path, name: f.name }; });
     return newFilesStep(sending, { then: "continue", usedOnly: true }).then(function (step) { return step ? r.concat([step]) : null; });
   }).then(function (r) {
     if (!r) return; // the new-files step was cancelled
     var ws = r[0], programs = r[1], kinds = r[2] || {}, step = r[3];
-    var candidates = ws.files.filter(function (f) { return f.state === "modified" || f.state === "new" || f.state === "conflict"; });
+    // a file moved to another folder by hand: the check-in moves it on the
+    // server too (and uploads it only when it changed)
+    var candidates = ws.files.filter(function (f) {
+      return f.state === "modified" || f.state === "new" || f.state === "moved_locally" || f.state === "conflict";
+    });
     var own = ownItemTexts(rev);
     // conflicting files are offered, but not ticked: the server refuses them
     // anyway. A second model file is usually a new item of its own (#359):

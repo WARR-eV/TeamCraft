@@ -83,4 +83,14 @@ test("Move to… follows the check-out rule and says why not", () => {
   assert.equal(none.move.title, "This revision has no files");
 });
 
+test("no Move to… at all while anybody has the revision checked out", () => {
+  // the files of one's own check-out are moved in the working folder; the
+  // check-in takes the new folder along (services::moves, localmove.rs)
+  for (const mine of [true, false]) {
+    const e = byId(itemMenuEntries({ number: "PRT-000001", can: free, why, mine, cadFile: null, canMove: true, checkedOut: true }));
+    assert.equal(e.move, undefined, mine ? "mine" : "somebody else's");
+    assert.ok(e.copy && e.folder, "the rest of the menu stays");
+  }
+});
+
 console.log(n + " tests passed");

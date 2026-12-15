@@ -846,9 +846,12 @@ needs an issue with a reason first (see *Direction*).
   several, right-click menu) with the preview of exactly the folder typed, all or nothing, *Undo*, the own working
   folder follows (`desktop/src/follow.rs`), the item folder follows its files (`POST /api/v1/files/move`,
   `services::moves`), the copies on **other** computers follow at their next Get (#593: listed as *Moved on the
-  server*, `follow::copies_elsewhere` in `workspace::fetch`). Left: the copies elsewhere follow without a Get (in the
-  background, as the own ones do), moving a **whole folder**
-  (rename), and *Move to…* in the web UI (vault explorer; the revision page still needs a check-out).
+  server*, `follow::copies_elsewhere` in `workspace::fetch`). Checked-out files never move on the server, not even
+  for the holder (a changed copy stayed behind and the check-in left it out); the holder moves them in the working
+  folder instead and the check-in moves them on the server (`desktop/src/localmove.rs`, state *Moved by you*). Left:
+  the copies elsewhere follow without a Get (in the background, as the own ones do), moving a **whole folder**
+  (rename), *Move to…* in the web UI (vault explorer; the revision page moves one file, without a check-out only),
+  and noticing a file moved by hand into **another group** or renamed by hand (both stay *missing* + *new*).
 - [ ] Modern, quieter UI: fewer clicks, modal dialogs and legacy patterns on the common paths – the CAD-user
   review is #408. Done: the quick wins (#409 check-in icon, #410 one vocabulary + glossary, #411 web check-out
   wording and *Get TeamCraft Desktop*, #412 preview at the top of the revision page, #413 no hash column, #414

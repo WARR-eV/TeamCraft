@@ -468,6 +468,41 @@ pub async fn fetch(
             .collect();
         &kept_back[..]
     };
+    // files of my check-out moved by hand in the working folder
+    // (localmove.rs): no second copy at their old place – the check-in moves
+    // them on the server
+    let mine: HashSet<String> = files
+        .iter()
+        .filter(|f| f.locked_by_me)
+        .map(|f| layout::key_of(&f.rel()))
+        .collect();
+    let by_hand = if mine.is_empty() {
+        HashMap::new()
+    } else {
+        let (r, s) = (root.to_path_buf(), State::load(root));
+        tokio::task::spawn_blocking(move || {
+            crate::localmove::find(&r, &s, |e| mine.contains(&layout::key_of(&e.path)))
+        })
+        .await
+        .unwrap_or_default()
+    };
+    let not_by_hand: Vec<ServerFile>;
+    let files = if by_hand.is_empty() {
+        files
+    } else {
+        for m in by_hand.values() {
+            report.kept.push(format!(
+                "{} (moved here from {} – the check-in moves it on the server too)",
+                m.to, m.from
+            ));
+        }
+        not_by_hand = files
+            .iter()
+            .filter(|f| !by_hand.contains_key(&layout::key_of(&f.rel())))
+            .cloned()
+            .collect();
+        &not_by_hand[..]
+    };
     let mut state = State::load(root);
     let before = state.clone();
     let mut local = HashMap::new();
@@ -919,8 +954,12 @@ pub struct LocalFile {
     pub path: String,
     /// `up_to_date`, `modified`, `outdated`, `conflict`, `new`, `missing`
     /// (from the server's file status), `clash` (another item's file is
-    /// at this place) or `moved` (the copy here is at another place – the
-    /// file was moved or renamed on the server since: `moved_from`, #593).
+    /// at this place), `moved` (the copy here is at another place – the
+    /// file was moved or renamed on the server since: `moved_from`, #593) or
+    /// `moved_locally` (a file of my check-out moved by hand in the working
+    /// folder: `path` is its new place, `moved_locally_from` the place it
+    /// left, still its place on the server – the check-in moves it there
+    /// too, [`crate::localmove`]).
     pub state: String,
     pub size: u64,
     pub server_version: Option<i64>,
@@ -935,6 +974,9 @@ pub struct LocalFile {
     /// `path` ([`crate::follow::copy_elsewhere`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moved_from: Option<String>,
+    /// State `moved_locally`: the place the file left (relative).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved_locally_from: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -967,6 +1009,29 @@ struct Found {
     clash_with: Option<String>,
     /// No copy at `rel`, but one at this other place (moved on the server).
     moved_from: Option<String>,
+    /// No copy at `rel`: a file of my check-out moved by hand (`path` is
+    /// its new place, [`crate::localmove`]).
+    local_move: Option<crate::localmove::LocalMove>,
+}
+
+/// The files of my check-out of `item`/`code` moved by hand in the working
+/// folder ([`crate::localmove`]): entry key → move. Off the async threads –
+/// it may walk the group folder.
+async fn local_moves_of(
+    root: &Path,
+    state: &State,
+    item: &str,
+    code: &str,
+) -> HashMap<String, crate::localmove::LocalMove> {
+    let (root, state) = (root.to_path_buf(), state.clone());
+    let (item, code) = (item.to_string(), code.to_string());
+    tokio::task::spawn_blocking(move || {
+        crate::localmove::find(&root, &state, |e| {
+            e.item.eq_ignore_ascii_case(&item) && e.revision.eq_ignore_ascii_case(&code)
+        })
+    })
+    .await
+    .unwrap_or_default()
 }
 
 /// Local files in the folders of a revision that belong to it but are not on
@@ -1060,6 +1125,7 @@ pub fn inaccessible_status(root: &Path, project: Option<&str>, item: &str, code:
                 clash_with: None,
                 open_in: None,
                 moved_from: None,
+                moved_locally_from: None,
             }
         })
         .collect();
@@ -1141,7 +1207,26 @@ pub async fn status_with(
             entry: entry.filter(|e| e.item.eq_ignore_ascii_case(item)),
             clash_with,
             moved_from,
+            local_move: None,
         });
+    }
+    // a file of my check-out moved by hand in the working folder: *Move to…*
+    // refuses checked-out files, they are moved there (localmove.rs)
+    let gone = |f: &Found| f.path.is_none() && f.moved_from.is_none() && f.clash_with.is_none();
+    if rev.locked_by_me && found.iter().any(gone) {
+        let moves = local_moves_of(root, &state, item, code).await;
+        for f in found.iter_mut().filter(|f| gone(f)) {
+            let Some(m) = moves.get(&layout::key_of(&f.rel)) else {
+                continue;
+            };
+            let at = layout::join_rel(root, &m.to);
+            if let Some(path) =
+                newest_local(at.parent().unwrap_or(root), &safe_name(&f.name)).await?
+            {
+                f.path = Some(path);
+                f.local_move = Some(m.clone());
+            }
+        }
     }
     for (name, path, _) in new_local_files(root, project, item, code, &rev.files, &state).await? {
         let rel = layout::rel_of(root, &path).unwrap_or_default();
@@ -1152,6 +1237,7 @@ pub async fn status_with(
             entry: None,
             clash_with: None,
             moved_from: None,
+            local_move: None,
         });
     }
     // The local content of every file, reported to the server.
@@ -1201,6 +1287,8 @@ pub async fn status_with(
             .unwrap_or(if f.path.is_some() { "new" } else { "missing" });
         let state_name = if f.clash_with.is_some() {
             "clash"
+        } else if f.local_move.is_some() {
+            "moved_locally"
         } else if f.path.is_none() && f.moved_from.is_some() {
             "moved"
         } else if f.path.is_none() {
@@ -1247,11 +1335,16 @@ pub async fn status_with(
             }),
             name: f.name,
             local_name,
-            path: f.rel,
+            // moved by hand: where it is now
+            path: match &f.local_move {
+                Some(m) => m.to.clone(),
+                None => f.rel,
+            },
             open_in: f.path.as_deref().and_then(crate::cadlock::open_in),
             state: state_name.to_string(),
             clash_with: f.clash_with,
             moved_from: f.moved_from,
+            moved_locally_from: f.local_move.map(|m| m.from),
         });
     }
     if state_changed || renamed {
@@ -1478,6 +1571,11 @@ async fn send_local(
     let mut files = Vec::new();
     let mut bases = serde_json::Map::new();
     let mut folders = serde_json::Map::new();
+    // files of my check-out moved by hand in the working folder
+    // (localmove.rs): looked for once a chosen file is not at its place;
+    // each gets its new folder on the server before the upload
+    let mut moves: Option<HashMap<String, crate::localmove::LocalMove>> = None;
+    let mut relocated: Vec<Relocated> = Vec::new();
     for name in names {
         if name.contains(['/', '\\']) || name == ".." || is_ignored(name) {
             return Err(ApiError::local(format!("'{name}' cannot be checked in.")));
@@ -1497,7 +1595,37 @@ async fn send_local(
                 bases.insert(f.filename.clone(), Value::String(e.sha256.clone()));
             }
             let dir = layout::join_rel(root, &layout::local_dir_rel(project, &f.folder));
-            newest_local(&dir, &safe_name(&f.filename)).await?
+            match newest_local(&dir, &safe_name(&f.filename)).await? {
+                Some(path) => Some(path),
+                None => {
+                    if moves.is_none() {
+                        moves = Some(local_moves_of(root, &state, item, code).await);
+                    }
+                    match moves.as_ref().and_then(|m| m.get(&layout::key_of(&rel))) {
+                        Some(m) => {
+                            let at = layout::join_rel(root, &m.to);
+                            let path =
+                                newest_local(at.parent().unwrap_or(root), &safe_name(&f.filename))
+                                    .await?;
+                            if let Some(path) = &path {
+                                // only moved, not changed: nothing to upload
+                                let base = state.get(&rel).map(|e| e.sha256.clone());
+                                let unchanged =
+                                    base.is_some() && sha256_of(path).await.ok() == base;
+                                relocated.push(Relocated {
+                                    file_id: f.file_id.clone(),
+                                    filename: f.filename.clone(),
+                                    path: path.clone(),
+                                    to: m.clone(),
+                                    upload: !unchanged,
+                                });
+                            }
+                            path
+                        }
+                        None => None,
+                    }
+                }
+            }
         } else if let Some((_, path, folder)) = news
             .iter()
             .find(|(n, _, _)| n.eq_ignore_ascii_case(logical))
@@ -1518,7 +1646,34 @@ async fn send_local(
                 "{name} is no longer in the working folder."
             )));
         };
+        if relocated
+            .iter()
+            .any(|r| !r.upload && r.filename.eq_ignore_ascii_case(logical))
+        {
+            continue;
+        }
         files.push((logical.to_string(), path));
+    }
+    // a file moved by hand gets its new folder first – inside the check-out
+    // (`PATCH /files/{id}`, `files::set_folder` on the server). A failed
+    // check-in afterwards leaves the file at its new place on both sides.
+    for r in &relocated {
+        api.json(
+            Method::PATCH,
+            &format!("/files/{}", enc(&r.file_id)),
+            Some(&json!({ "folder": r.to.folder })),
+        )
+        .await
+        .map_err(|e| ApiError {
+            status: e.status,
+            message: format!(
+                "{} was moved to {} on this computer, but the server did not move it: {} \
+                 Nothing was checked in.",
+                r.filename,
+                folder_text(&r.to.folder),
+                e.message
+            ),
+        })?;
     }
     // Large files go first as resumable chunked uploads (with their base and
     // folder) and join this check-in by id – one transaction on the server.
@@ -1550,6 +1705,29 @@ async fn send_local(
         .await?;
     let uploaded: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
     crate::addfiles::forget(root, item, code, &uploaded);
+    // the entries of files moved by hand leave their old place; the ones
+    // not uploaded keep their base at the new place
+    let mut left: Vec<String> = Vec::new();
+    for r in &relocated {
+        let Some(old) = state.files.remove(&layout::key_of(&r.to.from)) else {
+            continue;
+        };
+        left.push(r.to.from.clone());
+        if !r.upload {
+            let path = layout::rel_of(root, &r.path)
+                .map(|rel| match rel.rsplit_once('/') {
+                    Some((dir, _)) => format!("{dir}/{}", safe_name(&r.filename)),
+                    None => safe_name(&r.filename),
+                })
+                .unwrap_or_else(|| r.to.to.clone());
+            let meta = std::fs::metadata(&r.path).ok();
+            state.insert(Entry {
+                path,
+                modified_ms: meta.as_ref().map(modified_ms).unwrap_or(0),
+                ..old
+            });
+        }
+    }
     // The checked-in content is the new base of the local files, and the
     // lock is gone: everything unchanged becomes read-only (best effort –
     // the check-in itself has succeeded). A park keeps the lock: the new
@@ -1621,7 +1799,31 @@ async fn send_local(
         }
     }
     let _ = State::store(root, state.changes_since(&before));
+    let _ = State::forget(root, &left);
     Ok(result)
+}
+
+/// A file of the check-out moved by hand in the working folder, as a
+/// check-in sends it ([`crate::localmove`]).
+struct Relocated {
+    file_id: String,
+    /// Its name on the server.
+    filename: String,
+    /// The file on disk (its newest Creo iteration).
+    path: PathBuf,
+    to: crate::localmove::LocalMove,
+    /// It changed since its base: uploaded as a new version; otherwise only
+    /// its folder changes.
+    upload: bool,
+}
+
+/// A server folder for a sentence: `chassis/` or `the top of its group`.
+fn folder_text(folder: &str) -> String {
+    if folder.is_empty() {
+        "the top of its group".into()
+    } else {
+        format!("{folder}/")
+    }
 }
 
 // ---------------------------------------------------------------------------
