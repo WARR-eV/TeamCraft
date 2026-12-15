@@ -389,6 +389,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         )
         .route("/files/{id}/content", get(download))
         .route("/files/{id}/thumbnail", get(file_thumbnail))
+        .route("/revisions/stamps", post(revision_stamps))
         .route("/revisions/{id}/thumbnail", get(revision_thumbnail))
         .route("/files/{id}/versions", get(file_versions))
         .route("/files/{id}/restore", post(restore_file))
@@ -698,6 +699,7 @@ async fn index() -> Json<Value> {
             "GET    /api/v1/files/{id}",
             "POST   /api/v1/files/move                                {files: [{file, folder}], dry_run?} – move files to other folders of their group, all or none (1–500; no check-out needed, revision in work and not checked out by somebody else); dry_run = the preview: per file from, to, status move | unchanged | refused, reason, used_by",
             "POST   /api/v1/files/current                             {ids: [file id]} → {files: [{id, version, sha256}]} – the current version of each readable file (at most 5000 ids; unknown and hidden files left out)",
+            "POST   /api/v1/revisions/stamps                          {ids: [revision id]} → {stamps: [{id, stamp}]} – a stamp per readable revision that changes with its lock, state, files, BOM and the item's revisions (at most 200 ids; unknown and hidden revisions left out; not logged as a read) – the desktop app reloads open revision tabs with it",
             "PATCH  /api/v1/files/{id}                                {folder?, retention?} – its place in the working folder; retention all | latest (old versions of a latest file are removed after a grace period) – revision checked out by you",
             "GET    /api/v1/files/{id}/content                   resumable: Range: bytes=N- with If-Range: \"<sha256>\" (ETag) → 206",
             "GET    /api/v1/files/{id}/thumbnail                      preview image stored in Inventor, Solid Edge and SolidWorks files (PNG or BMP, 404 if none)",

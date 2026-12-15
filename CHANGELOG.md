@@ -13,6 +13,38 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Mixed versions
+
+- **This server, an older desktop app:** works as before. The server only
+  gains `POST /revisions/stamps` and a `stamp` field in
+  `GET /items/{number}/revisions/{code}`; no route or field was removed or
+  changed meaning. The older app's open revision tabs keep showing what they
+  loaded until they are reloaded by hand.
+- **New desktop app, an older server:** works; the revision answer has no
+  `stamp`, so open revision tabs are not followed – as before.
+
+### Added
+
+- **API – `POST /api/v1/revisions/stamps`:** `{ids: [revision id]}` (at most
+  200) returns a stamp per revision the caller may read; it changes with the
+  revision's lock, state and release, its files (version, folder, name), its
+  BOM lines, the item's revisions and its archive mark. Unknown revisions and
+  those of hidden groups are left out. Not logged as a read.
+  `GET /items/{number}/revisions/{code}` carries the same `stamp`.
+
+### Fixed
+
+- **Desktop – open revision tabs follow the server:** a tab kept what it had
+  loaded, so a check-in, check-out, release or new revision made by someone
+  else on another computer stayed invisible until the tab was reloaded by
+  hand – the tab showed an old version or "not checked out" as the current
+  state. Now the app asks for the stamps of all open revision tabs in one
+  request every 20 s while its window is visible, and when the window gets
+  the focus back. The tab in front loads again at once (a short notice says
+  so); while a dialog is open, the user types in the tab, or the 3D viewer
+  or the graph is shown, a notice with *Reload* appears instead. Tabs behind
+  it load again when they come to the front.
+
 ## [0.2.19] - 2026-12-14
 
 ### Mixed versions

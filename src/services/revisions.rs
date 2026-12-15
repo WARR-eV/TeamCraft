@@ -125,6 +125,70 @@ pub async fn checked_out_by(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Revis
     .await?)
 }
 
+/// Most revision ids one [`stamps`] call takes (400 beyond).
+pub const MAX_STAMPS: usize = 200;
+
+/// The stamp of a revision: changes whenever what an open revision tab shows
+/// of it changes (see [`stamps`]).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, sqlx::FromRow)]
+pub struct RevisionStamp {
+    pub id: Uuid,
+    pub stamp: String,
+}
+
+/// A stamp per revision of `ids` the actor may read, ordered by id: the
+/// desktop app asks for the stamps of its open revision tabs every few
+/// seconds and loads a tab again when its stamp changed – a check-in, a
+/// check-out, a release or a new revision made by someone else on another
+/// computer shows up without a reload by hand. The stamp is an MD5 over the
+/// revision's own fields (`updated_at`, state, lock, release), the item's
+/// archive mark, the files (id, current version, folder, name), the BOM lines
+/// and the codes and states of all revisions of the item – nothing the
+/// revision page does not show. Change orders are not part of it (a release
+/// changes the revision's state). Unknown revisions and those of hidden
+/// project groups are left out, like missing ones. At most [`MAX_STAMPS`]
+/// ids. Reads only: no access-log entry, unlike opening the revision.
+///
+/// # Invariants
+///
+/// * **Permission:** read – only revisions of items the actor may see.
+/// * **Locks / audit:** none (read-only).
+pub async fn stamps(pool: &PgPool, actor: &Actor, ids: &[Uuid]) -> AppResult<Vec<RevisionStamp>> {
+    if ids.len() > MAX_STAMPS {
+        return Err(AppError::BadRequest(format!(
+            "At most {MAX_STAMPS} revision ids per request."
+        )));
+    }
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as::<_, RevisionStamp>(&format!(
+        "SELECT r.id, md5(concat_ws('|',
+             r.updated_at::text, r.state,
+             coalesce(r.checked_out_by::text, ''), coalesce(r.checked_out_at::text, ''),
+             coalesce(r.released_at::text, ''), coalesce(i.archived_at::text, ''),
+             (SELECT coalesce(string_agg(f.id::text || '.' || f.current_version::text || '.'
+                                         || f.folder || '/' || f.filename, ',' ORDER BY f.id), '')
+              FROM files f WHERE f.revision_id = r.id),
+             (SELECT coalesce(string_agg(b.id::text || '.' || b.find_number::text || '.'
+                                         || b.quantity::text || '.' || b.child_item_id::text, ','
+                                         ORDER BY b.id), '')
+              FROM bom_lines b WHERE b.parent_revision_id = r.id),
+             (SELECT coalesce(string_agg(o.code || '.' || o.state, ',' ORDER BY o.seq), '')
+              FROM revisions o WHERE o.item_id = r.item_id)
+         )) AS stamp
+         FROM revisions r
+         JOIN items i ON i.id = r.item_id
+         WHERE r.id = ANY($1) AND {}
+         ORDER BY r.id",
+        access::item_visible("i", 2)
+    ))
+    .bind(ids)
+    .bind(&actor.hidden_projects)
+    .fetch_all(pool)
+    .await?)
+}
+
 /// Whether `actor` has ever stored a file version on this server – a
 /// check-in or an upload (`file_versions.uploaded_by`, indexed). The desktop
 /// app does not offer *Getting started* to a user who already worked here,

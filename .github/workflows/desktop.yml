@@ -119,6 +119,10 @@ jobs:
       # may still be applied, which tabs load again (#451)
       - name: Test the lock refresh rules
         run: node scripts/desktop-lock-rules.test.mjs
+      # open revision tabs follow the server: which tabs are asked for,
+      # which changed, reload at once or a notice
+      - name: Test the live revision tab rules
+        run: node scripts/desktop-live-tabs.test.mjs
       # the neighbours of the Graph sub-tab – the assemblies whose BOM uses
       # the item included (#518) – and its notes (#519)
       - name: Test the Graph rules

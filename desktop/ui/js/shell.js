@@ -10,7 +10,7 @@ import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { t } from "/static/shared/js/i18n.js";
 import { checkServerVersion, showConnect, showServerVersion } from "./connect.js";
 import { drawWorklist, navHead, selectView } from "./navigator.js";
-import { activeTab, closeTab, renderActive, renderTabs, tabShortcut } from "./tabs.js";
+import { activeTab, closeTab, reloadActive, renderActive, renderTabs, tabShortcut } from "./tabs.js";
 import { agent, agentProfiles, applyAiPolicy, localAgentsAllowed, openAgent, schedulePaint, updateAgentControls } from "./agent.js";
 import { openRevision } from "./revision.js";
 import { impactGroups } from "./references.js";
@@ -30,6 +30,7 @@ import { maybeStartOnboarding } from "./onboarding.js";
 import { newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
 import { initQuickSearch } from "./quick-search.js";
 import { archiveCounts } from "./archive-rules.js";
+import { POLL_MS as LIVE_POLL_MS, changedTabs, focusDue, frontAction, shouldCheck, stampIds } from "./live-tabs.js";
 
 // ======================================================================
 // Shell
@@ -468,9 +469,13 @@ export function initShell() {
     applyAiPolicy().catch(function () {});
   }, 60000);
   initSplitter();
+  // open revision tabs follow the server: what others check in, check out
+  // or release on another computer shows without a reload by hand
+  setInterval(function () { checkLiveTabs(false); }, LIVE_POLL_MS);
   // back from the CAD program: is the next step of my check-out still right?
   // and which files did it create (worklist, #359; at most every 15 s)
   window.addEventListener("focus", function () {
+    checkLiveTabs(true);
     var t = activeTab();
     if (t && t.data && t.recheckLocal) t.recheckLocal();
     if (state.me) {
@@ -939,6 +944,47 @@ function showReleased(total, report, sent, result, step) {
  *  actions ask for it close together, and the answers may come back in any
  *  order – an older one must not replace a newer one. */
 var worklistOrder = {};
+
+/** Open revision tabs follow the server (live-tabs.js): one stamp request
+ *  for all of them. A changed tab behind the one in front drops its data and
+ *  loads when it is shown; the one in front loads again at once – or shows a
+ *  notice with *Reload* while that would disturb a dialog, typing, the 3D
+ *  viewer or the graph. `onFocus`: started by the window getting the focus
+ *  (at most every FOCUS_GAP_MS). */
+var liveTabs = { busy: false, lastAt: 0, unsupported: false };
+function checkLiveTabs(onFocus) {
+  var now = Date.now();
+  if (liveTabs.unsupported || (onFocus && !focusDue(liveTabs.lastAt, now))) return;
+  var ids = stampIds(state.tabs);
+  if (!shouldCheck({ signedIn: !!state.me, visible: document.visibilityState !== "hidden", busy: liveTabs.busy, ids: ids })) return;
+  liveTabs.busy = true;
+  liveTabs.lastAt = now;
+  var session = scanSession;
+  api("POST", "/revisions/stamps", { ids: ids }).then(function (r) {
+    if (session !== scanSession || !state.me) return;
+    var front = activeTab();
+    changedTabs(state.tabs, ids, r && r.stamps).forEach(function (t) {
+      if (t !== front) { t.data = null; return; }
+      var body = $("tab-body");
+      var focused = document.activeElement;
+      var typing = !!(focused && body.contains(focused) &&
+        (/^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName) || focused.isContentEditable));
+      var dialogOpen = $("dialog-root").children.length > 0;
+      if (frontAction(t, { dialogOpen: dialogOpen, typing: typing }) === "reload") {
+        toast(t.title + " – updated from the server");
+        reloadActive();
+      } else if (!body.querySelector(".live-notice")) {
+        body.insertBefore(h("p.notice.live-notice", { role: "status" }, [
+          h("span", { text: "Changed on the server since this tab was loaded. " }),
+          h("button.small", { type: "button", on: { click: reloadActive } }, "Reload")
+        ]), body.firstChild);
+      }
+    });
+  }, function (err) {
+    // an older server without the route: stop asking
+    if (err && (err.status === 404 || err.status === 405)) liveTabs.unsupported = true;
+  }).then(function () { liveTabs.busy = false; });
+}
 
 /** Gets the worklist and shows its count on the rail (no redraw). Resolves
  *  to null when the answer came after a sign-out (forgetWorklist) and no

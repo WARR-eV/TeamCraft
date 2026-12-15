@@ -452,6 +452,13 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   0036, `tests/step_export_names.rs`; impacts, reviewers, readiness and the desktop working set still match the file
   name only); open: the scan (`src/cadrefs.rs`) is a heuristic that was not tested with real files of the CAD programs
   yet (see the CAD sections)
+- [x] Desktop: open revision tabs follow the server – a check-in, check-out, release, file or BOM change or new
+  revision made by someone else shows without a reload by hand (`POST /api/v1/revisions/stamps`, `stamp` in the
+  revision answer; `desktop/ui/js/live-tabs.js`, `checkLiveTabs` in `shell.js`: every 20 s while visible and on
+  focus; the tab in front reloads at once or shows *Reload* while a dialog, typing, the 3D viewer or the graph would be
+  disturbed). Tests: `tests/concurrency.rs` `revision_stamps_change_with_what_others_do`,
+  `scripts/desktop-live-tabs.test.mjs`. **Left:** polling, no push from the server (WebSocket/SSE); change order and
+  request tabs, the web UI and the navigator lists still load again only on *Refresh*
 - [x] Desktop *Local changes*: outdated files no longer vanish at the next scan (#593) – every scan checks every
   tracked file for a newer version (`POST /api/v1/files/current`, `desktop/src/localchanges.rs` `current_versions`,
   `by_version`) and remembers what the server said per revision while its files are unchanged (`remember`,
