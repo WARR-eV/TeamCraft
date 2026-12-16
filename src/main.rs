@@ -603,6 +603,8 @@ async fn serve_with(
     }
     // Outgoing event webhooks (the outbox `webhook_deliveries`).
     teamcraft::webhooks::spawn(pool.clone(), state.webhooks.clone());
+    // Live updates (#603): one watcher of the audit log for the event streams.
+    teamcraft::live::spawn(pool.clone(), state.live.clone());
     // Usage statistics (#383): old desktop reports go; the aggregate is
     // shared only when switched on and a destination is configured.
     services::usage::spawn(pool.clone(), state.config.clone());
@@ -723,6 +725,13 @@ async fn serve_with(
         }
     });
 
+    // the event streams never end on their own: graceful shutdown would wait
+    // for them, so they end when the signal comes
+    let live = state.live.clone();
+    let shutdown = async move {
+        shutdown.await;
+        live.close();
+    };
     let listener = tokio::net::TcpListener::bind(bind_addr)
         .await
         .with_context(|| format!("cannot listen on {bind_addr}"))?;

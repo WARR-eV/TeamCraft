@@ -18,6 +18,7 @@ mod webhooks;
 mod bom_api;
 mod changes_api;
 mod concurrency_api;
+mod feed_api;
 mod files_api;
 mod items_api;
 mod notifications_api;
@@ -83,6 +84,8 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/users/{id}/holdings", get(user_holdings))
         .route("/users/{id}/offboard", post(user_offboard))
         .route("/worklist", get(worklist))
+        .route("/feed", get(feed_api::feed_since))
+        .route("/feed/stream", get(feed_api::feed_stream))
         .route("/activity", get(activity))
         .route("/worklist/checkin-all", post(checkin_all))
         .route("/checkouts", post(checkout_many))
@@ -544,6 +547,8 @@ async fn index() -> Json<Value> {
             "GET    /api/v1/audit?entity_type=&username=&action=&format=json|csv   audit log export (admins)",
             "POST   /api/v1/me/password                            {current_password, new_password} – change own password (throttled; ends web sessions)",
             "GET    /api/v1/activity?limit=                           recent activity I may see (audit entries, newest first, 1–50, default 15; exclude_self=true, include=/exclude= comma-separated user ids) – the desktop Home tab",
+            "GET    /api/v1/feed?since=                             live updates: what changed since the cursor of an earlier answer (subjects only: kind, ids, item number and revision code, change order or request number, the revision's check-out holder), with your rights; without since only the cursor; reset=true: load what you show once (cursor too old or too much changed)",
+            "GET    /api/v1/feed/stream                             live updates: text/event-stream that says change when something changed (then ask the feed), a comment line every 20 s; ends after about 15 min – reconnect; 429 with 16 open per user",
             "GET    /api/v1/worklist                                  my check-outs, has_checked_in (a file version of mine stored before), reviews waiting for me, my open changes, change requests assigned to me and raised by me, dependents to check (impacts, and grouped by dependent revision as impact_groups), statistics, archive_requests_to_decide (trash requests of the groups I manage) and my_archive_requests",
             "POST   /api/v1/desktop/token                             {code, verifier} – desktop sign-in, no token needed",
             "GET    /api/v1/tokens                                    your personal access tokens (name, prefix, scope, expiry; never the value)",

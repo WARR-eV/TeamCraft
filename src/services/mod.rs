@@ -26,6 +26,7 @@ pub mod deactivation;
 pub mod desktop;
 pub mod duplicates;
 pub mod explorer;
+pub mod feed;
 pub mod file_check;
 pub mod files;
 pub mod folders;

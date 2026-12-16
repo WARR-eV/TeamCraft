@@ -123,10 +123,13 @@ fn rust_sources(dir: &str, out: &mut Vec<String>) {
 }
 
 /// Routes that serve no repository data (or would end the session).
+/// The live stream never ends and carries no data, only wake-ups
+/// (tests/live_updates.rs checks it); the feed it points to is checked here.
 fn skipped(method: &str, path: &str) -> bool {
     path.starts_with("/static/")
         || path == "/favicon.ico"
         || (method == "POST" && path == "/logout")
+        || (method == "GET" && path == "/api/v1/feed/stream")
 }
 
 /// The identifiers of the restricted fixture.

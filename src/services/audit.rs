@@ -406,7 +406,7 @@ pub fn to_csv(entries: &[AuditEntry]) -> String {
 /// One parenthesised expression: a caller may put `AND …` after it. Without
 /// the outer parentheses `admins OR others AND filter` left the filter of
 /// *Recent activity* out for administrators (`AND` binds first).
-fn visible_clause(hidden: usize, admin: usize, actor: usize) -> String {
+pub(crate) fn visible_clause(hidden: usize, admin: usize, actor: usize) -> String {
     format!(
         "((${admin} AND NOT (
                (a.entity_type IN ('item', 'revision') AND si.id IS NOT NULL AND NOT {item})

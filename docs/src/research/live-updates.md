@@ -36,7 +36,7 @@ check-in, a *Move to…* button on a file somebody else has just checked out.
 
 **Decision: SSE as a wake-up signal, the data fetched with a normal request.**
 The stream carries no data, only *something changed*. The client then asks
-`GET /api/v1/changes?since=<cursor>` with its own rights. So the stream can
+`GET /api/v1/feed?since=<cursor>` with its own rights. So the stream can
 never leak anything, and the feed is an ordinary authenticated JSON route
 that also works without the stream (fallback polling).
 
@@ -132,7 +132,7 @@ missing from the answer.
 
 ## Delivery to the screens
 
-The stream (`GET /api/v1/changes/stream`, `text/event-stream`) sends
+The stream (`GET /api/v1/feed/stream`, `text/event-stream`) sends
 `event: change` when the watcher saw new rows, and a comment line every 20 s.
 It ends on its own after 15 minutes (with a few seconds of jitter), at
 server shutdown and when the client disconnects. The client reconnects with

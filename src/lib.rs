@@ -37,6 +37,7 @@ pub mod i18n;
 pub mod invasm;
 pub mod invpart;
 pub mod invplace;
+pub mod live;
 pub mod llm;
 pub mod localserver;
 pub mod malware;
@@ -112,6 +113,9 @@ pub struct AppState {
     pub sign_in: Arc<auth::SignInThrottle>,
     /// Request counters for `GET /metrics`.
     pub metrics: Arc<metrics::Metrics>,
+    /// Live updates (#603): the signal of the change watcher and the open
+    /// streams of `GET /api/v1/feed/stream` (see `live`).
+    pub live: Arc<live::Live>,
     /// One-time code of the first-start setup, new at every start (see
     /// `auth::setup_code`); logged with the setup link.
     pub setup_code: Arc<str>,
@@ -168,6 +172,7 @@ impl AppState {
         ));
         Ok(AppState {
             db,
+            live: Arc::new(live::Live::new()),
             sign_in,
             metrics: Arc::default(),
             setup_code: auth::setup_code().into(),
