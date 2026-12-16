@@ -247,7 +247,10 @@ backups are described under [Enterprise management](#enterprise-management).
   a time, linkable by `#hash`, and reviewers decide after the evidence. English and German
   (first part): the header and the empty states follow the browser's language,
   the desktop app has *Settings → Language*. Empty lists name the next step,
-  by role – viewers learn why they see no editing buttons.
+  by role – viewers learn why they see no editing buttons. Pages are
+  **live**: what others check out, check in, release or change shows within
+  about a second – the page loads again by itself, or offers *Reload* while
+  you are typing – and the bell follows; all tabs share one connection.
 - **Desktop app** – a Linux, macOS and Windows client with a local working
   folder:
     - **Getting started** – a read-only wizard after the first sign-in that

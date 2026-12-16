@@ -142,6 +142,40 @@ Per file, a workspace is in one of these states (desktop Workspace tab,
 * Uploads show a progress bar; **Cancel upload** stops the transfer
   immediately and nothing changes on the server.
 
+## Live pages: what others do shows at once
+
+The pages of the web UI follow the server (#603). When someone else checks
+out, checks in, releases or changes what a page shows, the page loads again
+by itself within about a second and says *Updated from the server* for a
+moment:
+
+| Page | Follows |
+|------|---------|
+| Revision, BOM, mass, where-used, compare | the item and every item in its rows |
+| Vault folder, project group | every item of the group – new ones too |
+| Vault *My check-outs*, *All check-outs* | every check-out and check-in |
+| A group's *Check-outs* | the items listed and every item of the group |
+| Item and search lists | the items listed |
+| Change order, change request | the change order or request and its affected items |
+| Change orders, Change requests, Project groups | every change of that kind |
+| Dashboard | everything in *Recent activity* |
+| Notifications | a new or read notification |
+
+The bell in the header follows every change, on every page.
+
+A page never loads again under your hands: while you type into a form, a
+form is being sent or a file uploaded, a dialog, menu or the assistant is
+open, you turned the 3D view or you selected text, it shows *Changed on the
+server since this page was loaded* with **Reload** instead. A tab in the
+background loads when you come back to it. Your own actions never count as
+a change – the page after your click already shows them.
+
+All tabs of a browser share one connection to the server. Over plain HTTP
+(no HTTPS) browsers cannot share it; each visible page then asks every
+10 seconds, so a change takes up to 10 seconds to show. Behind a proxy that
+cuts long connections the same holds; see
+[Docker installation](../admin/docker.md#live-updates-behind-a-reverse-proxy).
+
 ## Large files: chunked, resumable uploads
 
 CAD assemblies and simulation results reach several gigabytes. Sending them

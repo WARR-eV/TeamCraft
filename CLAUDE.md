@@ -116,7 +116,9 @@ src/services/      business logic – the only code that writes to the database
                     revocation, releases), ownership.rs = item owner + hand_over, manager_gaps.rs = groups without an
                     active manager, season.rs = season handover per group)
 src/web/           HTML handlers (cookie sessions, flash messages, CSRF origin check, error pages,
-                   explorer.rs = /vault, auth_pages.rs incl. first-start /setup, imports.rs = BOM import)
+                   explorer.rs = /vault, auth_pages.rs incl. first-start /setup, imports.rs = BOM import,
+                   live_updates.rs = /live/feed + /live/stream of the live pages; WebCtx takes the page's feed cursor
+                   first, before anything of the page is read)
 src/api/           JSON REST API (bearer tokens only, never cookies)
 src/mcp/           MCP server at POST /api/v1/mcp (stateless JSON-RPC, bearer PAT); tools.rs = tool table, results,
                    dispatch; tools/*.rs = handlers per area, schemas, args, prompts – over services::* (read-mostly,
@@ -192,9 +194,10 @@ src/webhooks.rs    outgoing event webhooks: outbox worker (SKIP LOCKED), HMAC si
 src/live.rs        live updates (#603): one watcher per instance (audit log every 250 ms while a stream is open) and the
                    event stream GET /api/v1/feed/stream (ready/change/keep-alive, no data; limits per user and instance);
                    services/feed.rs = the feed GET /api/v1/feed?since= (snapshot cursor over audit_log.writer_xid, the
-                   reader's rights, subjects only)
+                   reader's rights, subjects only); the web pages follow it with static/live.js
 templates/         MiniJinja templates, embedded via include_str!
-static/            web-only CSS (style.css) / JS (app.js), embedded
+static/            web-only CSS (style.css) / JS (app.js, live.js = live pages: one stream per browser over Web Locks +
+                   BroadcastChannel, reload or a *Reload* line; rules tested by scripts/web-live-rules.test.mjs), embedded
 shared/            UI files of web UI and desktop app (css/skins.css, css/assistant.css, fonts/, js/viewer.js, js/assistant.js,
                    js/format.js + states.js + markdown.js + dom.js; rules and drift guards in shared/README.md):
                    served at /static/shared/… via a build.rs asset table (scripts under /static/shared/v/<version>/),

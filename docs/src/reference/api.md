@@ -326,18 +326,21 @@ curl -s -H "$H" "$API/feed?since=48211:48213:48211"
 # {"cursor": "48230:48230:", "reset": false, "subjects": [
 #   {"kind": "revision", "id": "0190…", "actions": ["revision.checkout"],
 #    "item_id": "0190…", "item_number": "PRT-000042", "revision_code": "A",
-#    "number": null, "checked_out_by": "0190…", "checked_out_by_name": "Erika"},
+#    "project_code": "ROVER", "number": null,
+#    "checked_out_by": "0190…", "checked_out_by_name": "Erika"},
 #   {"kind": "change", "id": "0190…", "actions": ["change.submit"],
 #    "item_id": null, "item_number": null, "revision_code": null,
-#    "number": "ECO-000007", "checked_out_by": null, "checked_out_by_name": null}]}
+#    "project_code": null, "number": "ECO-000007",
+#    "checked_out_by": null, "checked_out_by_name": null}]}
 ```
 
 A **subject** is one thing that changed, once per answer, in the order it
 first changed: `kind` is the audit log's entity type (`revision`, `item`,
 `change`, `change_request`, `project`; an administrator also sees `user`,
 `webhook` and the like), `actions` what happened (at most 10, each once),
-`number` the change order's or request's number, and for a revision its
-item, code and the **current** lock holder. The feed never carries an
+`number` the change order's or request's number, for an item or revision
+the code of its item's group (`project_code`, `null` outside a group), and
+for a revision its item, code and the **current** lock holder. The feed never carries an
 entry's summary or details, and it follows the audit log's read rules: a
 subject of a need-to-know group the caller is not in, a change order or
 request the caller may not see, another user's account entries are left
@@ -378,6 +381,16 @@ clients then ask the feed on a timer instead. The response carries
 not buffer it ([Docker installation](../admin/docker.md#live-updates-behind-a-reverse-proxy)).
 The desktop app holds one stream while signed in and asks the feed every
 10 seconds when the stream cannot be held.
+
+The **web UI** reads the same feed and stream with its cookie session (not
+part of `/api/v1`; GET only): `GET /live/feed?since=<cursor>` answers like
+`/api/v1/feed` plus `bell` – the unread notification count and the bell's
+title and label in the browser's language – with `Cache-Control: no-store`,
+and `GET /live/stream` is the event stream above, with the same limits.
+Signed out, both answer `401` with a JSON error instead of the sign-in page.
+Every signed-in page carries the cursor the server took before it read the
+page (`<meta name="tc-live">`), so a page asks from its own state and the
+user's own action is never reported back as a change.
 
 ### Large files: chunked, resumable uploads
 

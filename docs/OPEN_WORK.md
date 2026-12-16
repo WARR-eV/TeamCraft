@@ -475,9 +475,16 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   request and check-out tabs, worklist, bell, own check-outs released elsewhere (read-only again), the Inventor panel
   (`Hub::item_changed`); a checked-out row loses *Move to…*. Tests: `tests/live_updates.rs`, the unit tests of
   `src/live.rs`, `src/services/feed.rs`, `desktop/src/live.rs`, `scripts/desktop-live-rules.test.mjs`. **Left:** the
-  web UI (one shared stream for all tabs of a browser, then reload or a *Reload* notice per page – the same feed);
-  the navigator lists other than lock marks (new items, renamed files, moved files) still load again only on
+  navigator lists other than lock marks (new items, renamed files, moved files) still load again only on
   *Refresh*; the latency measured on a real installation behind nginx
+- [x] Live pages in the web UI (#603): every signed-in page carries the feed cursor taken before it was read (`WebCtx`,
+  `<meta name="tc-live">`); `static/live.js` holds one stream per browser (`GET /live/stream`, Web Locks +
+  `BroadcastChannel`; plain HTTP: the feed every 10 s), asks `GET /live/feed` (`src/web/live_updates.rs`, plus the
+  bell) and reloads a page whose item, change, request, rows, group (`project_code` of feed subjects) or kind changed –
+  at once when nothing is disturbed, else a *Reload* line; the bell follows. Tests: `tests/live_updates.rs`
+  `a_web_page_asks_the_feed_from_its_own_cursor`, `scripts/web-live-rules.test.mjs`. **Left:** lists not bound to a
+  group (all items, search) show new items only after a reload; tried in a real browser with two users; the latency
+  measured behind nginx
 - [x] Desktop *Local changes*: outdated files no longer vanish at the next scan (#593) – every scan checks every
   tracked file for a newer version (`POST /api/v1/files/current`, `desktop/src/localchanges.rs` `current_versions`,
   `by_version`) and remembers what the server said per revision while its files are unchanged (`remember`,

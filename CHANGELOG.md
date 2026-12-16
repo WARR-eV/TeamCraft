@@ -35,6 +35,10 @@ see the notices in the README.
   worklist and bell every minute). A new desktop app with an older server
   finds no `GET /api/v1/feed` and stays with those timers; it asks again
   every 5 minutes, so an updated server is found without a restart.
+- **Web pages, live (#603):** the feed answer of `GET /api/v1/feed` gains
+  `project_code` on item and revision subjects – a field added, none changed.
+  Pages loaded before the update have no live script; they follow after the
+  next page load.
 
 ### Added
 
@@ -53,6 +57,19 @@ see the notices in the README.
   stream to the server while signed in; behind a proxy that cuts it, it
   asks every 10 seconds instead. Design and alternatives:
   [research page](docs/src/research/live-updates.md).
+- **Live updates in the web UI (#603).** A page in the browser follows the
+  server too: when someone else checks out, checks in, releases or changes
+  what the page shows – a revision, a BOM, a change order, a change request,
+  a row of a list, a vault folder, a group's check-outs, the dashboard –
+  the page loads again within about a second, and says so for a moment
+  (*Updated from the server*). While you type into a form, a form is on its
+  way, a dialog, menu or the assistant is open, the 3D view was turned or
+  text is selected, it shows *Changed on the server since this page was
+  loaded* with a *Reload* button instead. A tab in the background loads
+  when you return to it. The bell in the header follows every change. Your
+  own actions never count as a change. All tabs of a browser share one
+  connection to the server; over plain HTTP (no Web Locks in the browser)
+  each visible page asks every 10 seconds instead.
 - **API – live feed (#603):** `GET /api/v1/feed?since=<cursor>` names what
   changed since an earlier answer's `cursor`, with the caller's read rights
   (kind, ids, numbers and the current lock holder of a revision – never an
@@ -61,7 +78,10 @@ see the notices in the README.
   `GET /api/v1/feed/stream` is a `text/event-stream` that says `ready` and
   `change` (and a keep-alive comment every 20 s) and carries no data; at
   most 16 streams per user and 2 000 per server instance, each ends after
-  about 15 minutes. Migration 0081 adds `audit_log.writer_xid`.
+  about 15 minutes. Migration 0081 adds `audit_log.writer_xid`. Item and
+  revision subjects name their item's group (`project_code`). The web UI
+  reads the same feed and stream with its cookie session at
+  `GET /live/feed` (plus the bell's unread count) and `GET /live/stream`.
 
 - **Move the files of your own check-out in the file manager.** Move or drag
   a checked-out file into another folder of its group in Explorer, Finder or

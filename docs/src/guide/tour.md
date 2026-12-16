@@ -28,6 +28,10 @@ Use two browsers (or a private window) for the two-person steps.
    changes.
 4. As **rolf**: the item is read-only while erika holds the lock; after the
    check-in rolf can *Check out*. **Cancel check-out** releases it at once.
+5. **Live pages:** keep the revision open as erika in a second browser (or a
+   private window) while rolf checks out and cancels the check-out. Erika's
+   page loads again within about a second (*Updated from the server*) and
+   shows the lock; with text typed into a form it shows *Reload* instead.
 
 ## 3. Versions and rollback
 

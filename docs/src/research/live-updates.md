@@ -3,7 +3,8 @@
 Question: how can every TeamCraft screen show a change made by anyone, from
 any client, within 2 seconds? It must do so without measurable load on the
 server or the clients while nothing happens. The desktop app and the CAD
-add-ins come first, the web UI follows. Issue #603. Date: 2026-12-16.
+add-ins come first, the web UI follows (built in the same month). Issue #603.
+Date: 2026-12-16.
 
 ## Where TeamCraft stands
 
@@ -162,9 +163,33 @@ user and per server, so they cannot exhaust the server's connections.
   again for the watched files of exactly those items.
 * **CAD add-ins** get the new states over the existing pipe. The protocol
   does not change: `state` lines were already pushed by the desktop app.
-* **Web UI (later).** `EventSource` on the same feed with the session
-  cookie. Browsers allow about six HTTP/1.1 connections per server, so one
-  stream per browser is shared between tabs, or HTTP/2 is used.
+* **Web UI** (`static/live.js`, `src/web/live_updates.rs`). The same feed
+  and stream with the session cookie, at `GET /live/feed` (plus the bell's
+  unread count) and `GET /live/stream`. Browsers allow about six HTTP/1.1
+  connections per server, so the tabs of a browser share one stream: they
+  elect a holder with the Web Locks API
+  ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)) –
+  the lock passes to the next tab when the holder closes – and it passes
+  each wake-up on over a `BroadcastChannel`. Each tab then asks the feed
+  from its own cursor. Web Locks exist only on secure pages; over plain
+  HTTP (outside `localhost`) a visible page asks the feed every 10 s
+  instead, never one stream per tab.
+
+  The cursor of a page is taken in the request extractor (`WebCtx`) before
+  anything of the page is read, so a change committed while the page was
+  built comes with the first answer, and the user's own action – POST,
+  redirect, GET – is already inside the page and never reported back. A
+  page reloads when an answer names what it shows: its item, change order or
+  request (`data-tc-*` of `<main>`), the item numbers of its rows
+  (`data-tc-row`, `data-live-item`), its group (`project_code` of item and
+  revision subjects, for vault folders and group pages), every revision on the
+  check-out views, every subject of a kind on the lists and the dashboard,
+  and on the notifications page another unread count. It reloads at once
+  only when that disturbs nothing – no typed text, no form on its way, no
+  open dialog, menu or assistant, no turned 3D view, no text selection, the
+  page visible – else it shows a *Reload* line; never sooner than 3 s after
+  it was loaded. Lists that are not bound to a group (all items, search)
+  follow the items they show, not new items.
 
 ## Deployment
 
