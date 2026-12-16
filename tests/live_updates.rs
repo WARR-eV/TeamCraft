@@ -269,6 +269,56 @@ async fn a_cursor_that_cannot_be_caught_up_from_says_reset() {
     app.teardown().await;
 }
 
+#[tokio::test]
+async fn an_entry_restored_from_another_cluster_never_looks_new() {
+    let app = app_or_skip!();
+    let (max_actor, max) = app.user_in("max", Role::Editor, &["ROVER"]).await;
+    let number = app
+        .create_item(
+            &max,
+            json!({ "item_type": "part", "name": "Restored part", "project": "ROVER" }),
+        )
+        .await;
+    let r = app
+        .api(Method::GET, &format!("/api/v1/items/{number}"), &max, None)
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let item_id: uuid::Uuid = r.json()["id"].as_str().unwrap().parse().unwrap();
+    let start = feed_of(&app, &max, None).await;
+    let (watched, _) = feed::watch(&app.pool, None).await.unwrap();
+
+    // an entry as pg_restore brings it from another cluster: a transaction
+    // id ahead of this cluster's counter
+    sqlx::query(
+        "INSERT INTO audit_log (user_id, username, action, entity_type, entity_id, summary,
+                                writer_xid)
+         VALUES ($1, 'max', 'item.update', 'item', $2, 'restored entry',
+                 (pg_snapshot_xmax(pg_current_snapshot())::text::bigint + 1000000)::text::xid8)",
+    )
+    .bind(max_actor.id)
+    .bind(item_id)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    let f = feed_of(&app, &max, Some(&cursor(&start))).await;
+    assert!(subjects(&f).is_empty(), "never new: {f}");
+    let (_, changed) = feed::watch(&app.pool, Some(&watched)).await.unwrap();
+    assert!(!changed, "wakes nobody");
+
+    // the start of the server clears it; the entry itself stays
+    assert_eq!(feed::forget_foreign_xids(&app.pool).await.unwrap(), 1);
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE summary = 'restored entry' AND writer_xid IS NULL",
+    )
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, 1);
+    assert_eq!(feed::forget_foreign_xids(&app.pool).await.unwrap(), 0);
+    app.teardown().await;
+}
+
 /// The next piece of an event stream, within 10 s.
 async fn next_text(body: &mut Pin<Box<Body>>) -> String {
     let frame = tokio::time::timeout(

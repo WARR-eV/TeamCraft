@@ -131,8 +131,22 @@ pub struct Feed {
     pub subjects: Vec<Subject>,
 }
 
+/// The audit entries new to a reader whose last snapshot is bound at `$1`:
+/// written by a transaction that had not started (`>= xmax`) or was still
+/// running (in `xip`) when `$1` was taken – exactly the entries not visible
+/// in `$1` – and with an id below the current snapshot's `xmax`, as every
+/// entry the reader can see has: an entry restored from a backup of another
+/// database cluster can carry an id from this cluster's future
+/// ([`forget_foreign_xids`] clears them at start). Both arms of the `OR` use
+/// the index on `writer_xid`, so a look reads only the new entries, however
+/// long another transaction keeps the snapshot's `xmin` back.
+const NEW_SINCE: &str = "(a.writer_xid >= pg_snapshot_xmax($1::pg_snapshot)
+            OR a.writer_xid = ANY(ARRAY(SELECT pg_snapshot_xip($1::pg_snapshot))))
+           AND a.writer_xid < pg_snapshot_xmax(pg_current_snapshot())";
+
 #[derive(sqlx::FromRow)]
 struct Row {
+    id: i64,
     action: String,
     entity_type: String,
     entity_id: Option<Uuid>,
@@ -198,9 +212,10 @@ pub async fn since(pool: &PgPool, actor: &Actor, since: Option<&str>) -> AppResu
             return Ok(fresh(true));
         }
     };
-    // $1 cursor, $2 hidden groups, $3 admin, $4 actor, $5 limit
-    let rows = sqlx::query_as::<_, Row>(&format!(
-        "SELECT a.action, a.entity_type, a.entity_id,
+    // $1 cursor, $2 hidden groups, $3 admin, $4 actor, $5 limit; no ORDER BY:
+    // the scan stops at the limit, the rows are put in order below
+    let mut rows = sqlx::query_as::<_, Row>(&format!(
+        "SELECT a.id, a.action, a.entity_type, a.entity_id,
                 si.id AS item_id, si.number AS item_number, sr.code AS revision_code,
                 sr.checked_out_by,
                 (SELECT u.display_name FROM users u WHERE u.id = sr.checked_out_by)
@@ -214,10 +229,8 @@ pub async fn since(pool: &PgPool, actor: &Actor, since: Option<&str>) -> AppResu
          LEFT JOIN revisions sr ON a.entity_type = 'revision' AND sr.id = a.entity_id
          LEFT JOIN items si ON si.id = CASE a.entity_type WHEN 'item' THEN a.entity_id
                                                           WHEN 'revision' THEN sr.item_id END
-         WHERE a.writer_xid >= pg_snapshot_xmin($1::pg_snapshot)
-           AND NOT pg_visible_in_snapshot(a.writer_xid, $1::pg_snapshot)
+         WHERE {NEW_SINCE}
            AND ({visible})
-         ORDER BY a.id
          LIMIT $5",
         visible = audit::visible_clause(2, 3, 4),
     ))
@@ -232,6 +245,7 @@ pub async fn since(pool: &PgPool, actor: &Actor, since: Option<&str>) -> AppResu
     if rows.len() > MAX_ROWS {
         return Ok(fresh(true));
     }
+    rows.sort_by_key(|r| r.id);
     Ok(Feed {
         cursor: now_text,
         reset: false,
@@ -294,12 +308,10 @@ pub async fn watch(pool: &PgPool, prev: Option<&Cursor>) -> AppResult<(Cursor, b
             false,
         ),
         Some(prev) => {
-            sqlx::query_as::<_, (String, bool)>(
+            sqlx::query_as::<_, (String, bool)>(&format!(
                 "SELECT pg_current_snapshot()::text,
-                        EXISTS (SELECT 1 FROM audit_log a
-                                WHERE a.writer_xid >= pg_snapshot_xmin($1::pg_snapshot)
-                                  AND NOT pg_visible_in_snapshot(a.writer_xid, $1::pg_snapshot))",
-            )
+                        EXISTS (SELECT 1 FROM audit_log a WHERE {NEW_SINCE})"
+            ))
             .bind(prev.text())
             .fetch_one(pool)
             .await?
@@ -311,6 +323,33 @@ pub async fn watch(pool: &PgPool, prev: Option<&Cursor>) -> AppResult<(Cursor, b
         ))
     })?;
     Ok((now, changed))
+}
+
+/// Clears the transaction ids of audit entries that come from another
+/// database cluster: a backup restored with `pg_restore` (src/backup.rs)
+/// keeps `writer_xid` as the old cluster counted, and an id from this
+/// cluster's future would make the entry look new again and again. Run by
+/// the watcher when the server starts; returns how many entries it cleared.
+/// The entries stay as they are otherwise – they are only never part of a
+/// feed, like those written before migration 0081.
+///
+/// # Invariants
+///
+/// * **Permission:** none – start-up housekeeping, no actor.
+/// * **Data:** only `writer_xid` of entries whose id is not below the
+///   current snapshot's `xmax` (no transaction of this cluster can have
+///   written them); nothing else of the audit log changes.
+/// * **Audit:** none – the column is bookkeeping of the feed, not part of
+///   the audit trail.
+/// * **Atomic:** one statement.
+pub async fn forget_foreign_xids(pool: &PgPool) -> AppResult<u64> {
+    let done = sqlx::query(
+        "UPDATE audit_log SET writer_xid = NULL
+         WHERE writer_xid >= pg_snapshot_xmax(pg_current_snapshot())",
+    )
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected())
 }
 
 #[cfg(test)]
@@ -364,6 +403,7 @@ mod tests {
 
     fn row(kind: &str, id: u128, action: &str) -> Row {
         Row {
+            id: 0,
             action: action.into(),
             entity_type: kind.into(),
             entity_id: Some(Uuid::from_u128(id)),

@@ -305,11 +305,20 @@ pub fn spawn(pool: PgPool, live: Arc<Live>) {
     tokio::spawn(watcher(pool, live));
 }
 
-/// The watcher: the first look takes the snapshot to compare with; then,
-/// while a stream is open, a look per [`TICK`]. Without streams it keeps its
-/// last snapshot, so the first look after a pause still sees what changed
-/// in between. A failing database is logged once per minute.
+/// The watcher: first it clears transaction ids a restored backup brought
+/// from another database cluster (`feed::forget_foreign_xids`); the first
+/// look takes the snapshot to compare with; then, while a stream is open, a
+/// look per [`TICK`]. Without streams it keeps its last snapshot, so the
+/// first look after a pause still sees what changed in between. A failing
+/// database is logged once per minute.
 async fn watcher(pool: PgPool, live: Arc<Live>) {
+    match feed::forget_foreign_xids(&pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(entries = n, "live updates: restored audit entries left out"),
+        Err(e) => {
+            tracing::warn!(error = %e, "live updates: checking restored audit entries failed")
+        }
+    }
     let mut last: Option<Cursor> = None;
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);

@@ -85,9 +85,18 @@ until it ends.
 visible now that were not visible in the cursor snapshot:
 
 ```sql
-WHERE a.writer_xid >= pg_snapshot_xmin($cursor)
-  AND NOT pg_visible_in_snapshot(a.writer_xid, $cursor)
+WHERE (a.writer_xid >= pg_snapshot_xmax($cursor)          -- started after it
+       OR a.writer_xid = ANY(ARRAY(SELECT pg_snapshot_xip($cursor))))  -- running then
+  AND a.writer_xid < pg_snapshot_xmax(pg_current_snapshot())
 ```
+
+That is exactly "not visible in `$cursor`" (the same as
+`NOT pg_visible_in_snapshot(a.writer_xid, $cursor)`), written so that both
+arms use the index on `writer_xid`: a read touches only the new rows, however
+long another transaction keeps `xmin` back. The last line leaves out rows
+whose id is ahead of this cluster's counter – a backup restored with
+`pg_restore` keeps the ids of the cluster it came from; the server clears
+those at start (`feed::forget_foreign_xids`).
 
 * **Nothing missed, nothing twice.** A transaction still running at the last
   read is in the snapshot's in-progress list (`xip`), so its rows show up
@@ -195,4 +204,4 @@ files costs each client one feed request, not 50.
 * [SSE keep-alives and reverse proxies](https://tianpan.co/blog/2026-06-03-the-sse-keepalive-your-reverse-proxy-stripped-between-provider-and-client)
 * PostgreSQL documentation, *Transaction ID and Snapshot Information Functions*
   (`pg_current_xact_id`, `pg_current_snapshot`, `pg_snapshot_xmin`,
-  `pg_visible_in_snapshot`)
+  `pg_snapshot_xmax`, `pg_snapshot_xip`, `pg_visible_in_snapshot`)

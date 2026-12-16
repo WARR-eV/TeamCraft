@@ -174,6 +174,11 @@ const NOT_AUDITED: &[(&str, &str)] = &[
         "housekeeping of expired one-time codes",
     ),
     (
+        "feed::forget_foreign_xids",
+        "start-up housekeeping after a restore: clears the live feed's bookkeeping column \
+         (writer_xid) of entries from another database cluster; the audit trail stays as it was",
+    ),
+    (
         "files::classify_unclassified",
         "background classification of the file format (derived data)",
     ),
