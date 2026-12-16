@@ -74,17 +74,39 @@ export function planLive(event, me, worklist) {
 }
 
 /**
- * The open change order, change request and check-out tabs that show
- * something the plan names as changed: their data is dropped (the tab in
- * front loads again, or shows a notice – live-tabs.js frontAction). After a
- * reset all of them. Revision tabs are left to the stamps (live-tabs.js).
+ * The open change order and change request tabs that show something the
+ * plan names as changed: their data is dropped (the tab in front loads
+ * again, or shows a notice – live-tabs.js frontAction). After a reset all of
+ * them. Revision tabs are left to the stamps (live-tabs.js), the
+ * *Check-outs* tabs to lock-overview.js locksChanged.
  */
 export function staleTabs(tabs, plan) {
   return (tabs || []).filter(function (t) {
     if (!t || !t.data) return false;
     if (t.kind === "change") return plan.reset || plan.changes.indexOf(t.number) >= 0;
     if (t.kind === "request") return plan.reset || plan.requests.indexOf(t.number) >= 0;
-    if (t.kind === "locks") return plan.reset;
     return false;
   });
+}
+
+/**
+ * Adds one plan's tab changes to those gathered for the next round
+ * (GATHER_MS): `into` = {changes, requests, reset}.
+ */
+export function gatherTabs(into, plan) {
+  plan.changes.forEach(function (n) { addOnce(into.changes, n); });
+  plan.requests.forEach(function (n) { addOnce(into.requests, n); });
+  if (plan.reset) into.reset = true;
+  return into;
+}
+
+/** A tab loaded this short a time ago reloads without a toast: the change
+ *  the feed names is most likely the user's own action in it. */
+export var ECHO_MS = 3000;
+
+/** Whether the tab was loaded less than ECHO_MS before `now`. */
+export function freshlyLoaded(tab, now) {
+  if (!tab || typeof tab.loadedAt !== "number") return false;
+  var age = now - tab.loadedAt;
+  return age >= 0 && age < ECHO_MS;
 }

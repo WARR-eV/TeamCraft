@@ -98,6 +98,7 @@ src/domain.rs      pure rules: Role, ItemType, LifecycleState, ChangeStatus, rev
 src/services/      business logic – the only code that writes to the database
                    (explorer.rs: vault explorer listing; projects.rs: self-service groups with managers;
                     references.rs: item and CAD file references; impacts.rs: change propagation to dependents;
+                    feed.rs: the live change feed of #603 – what changed since a snapshot cursor, read from the audit log;
                     notifications.rs: in-app notifications, watch lists, settings – created in the event's transaction;
                     imports.rs: BOM import – one plan for preview and import, one transaction; staged_imports for the web flow;
                     insights.rs: read-only BOM health check and duplicate files;
@@ -188,6 +189,10 @@ src/delivery.rs    e-mail (SMTP via lettre) and Mattermost delivery of notificat
 src/mattermost.rs Mattermost bot client: direct messages only (user lookup, direct channel, post), failure classification
 src/webhooks.rs    outgoing event webhooks: outbox worker (SKIP LOCKED), HMAC signature, backoff, SSRF guard;
                    services/webhooks.rs = admin CRUD + emit() inside the event's transaction
+src/live.rs        live updates (#603): one watcher per instance (audit log every 250 ms while a stream is open) and the
+                   event stream GET /api/v1/feed/stream (ready/change/keep-alive, no data; limits per user and instance);
+                   services/feed.rs = the feed GET /api/v1/feed?since= (snapshot cursor over audit_log.writer_xid, the
+                   reader's rights, subjects only)
 templates/         MiniJinja templates, embedded via include_str!
 static/            web-only CSS (style.css) / JS (app.js), embedded
 shared/            UI files of web UI and desktop app (css/skins.css, css/assistant.css, fonts/, js/viewer.js, js/assistant.js,
@@ -220,6 +225,8 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    list-thumbs.js = row pictures of the *Files* view and the search (lazy, IntersectionObserver, #420),
                    quick-search.js + quick-search-rules.js = live suggestions under the title bar's search field (#583),
                    live-tabs.js = open revision tabs follow the server (stamps of POST /revisions/stamps, timer in shell.js),
+                   live-rules.js + desktop/src/live.rs = live updates (#603): the app holds the server's event stream, asks the
+                   feed and sends `live`; lock marks, tabs, worklist, bell and the CAD add-ins follow (fallback: the feed every 10 s),
                    move-dialog.js + move-rules.js + desktop/src/follow.rs = *Move to…* (files to another folder, preview, Undo; own copies follow, copies moved elsewhere at the next Get – #593),
                    desktop/src/localmove.rs = files of the own check-out moved by hand in the working folder (state moved_locally; the check-in moves them on the server – Move to… refuses checked-out files),
                    crash.js = crash reports; desktop/src/workspace.rs + layout.rs = working folder, park, local changes;

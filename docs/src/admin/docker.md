@@ -124,6 +124,35 @@ while the port is published on loopback (only this computer reaches it), loopbac
 it to the network – there a client could otherwise claim any address. A value set by hand in `.env` is kept; see
 [Client address behind a reverse proxy](configuration.md#client-address-behind-a-reverse-proxy).
 
+### Live updates behind a reverse proxy
+
+The desktop app keeps one long-lived connection open while signed in
+(`GET /api/v1/feed/stream`, server-sent events, #603): the server sends a line
+when something changed and a keep-alive comment every 20 seconds, and ends
+the stream after about 15 minutes. Caddy passes it through as it is. nginx
+buffers responses and closes a connection after 60 seconds without data by
+default; TeamCraft sends `X-Accel-Buffering: no` and its keep-alive lines
+stay under that, so the defaults work. A proxy with a shorter read timeout
+needs more for this route, e.g. with nginx:
+
+```text
+location /api/v1/feed/stream {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+}
+```
+
+A proxy or firewall that cuts the stream anyway costs nothing but speed: the
+app notices it and asks the server every 10 seconds instead, and tries the
+stream again (after 2 seconds, then up to every minute). Each open stream is
+one idle connection on the server (no database connection); a server instance
+takes at most 2 000, a user at most 16. Behind PgBouncer nothing changes: the
+server learns of changes by reading the audit log, not with `LISTEN/NOTIFY`.
+
 ## Upgrade
 
 Run the installer again – it downloads the compose file of the new version,

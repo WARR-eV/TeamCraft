@@ -39,7 +39,8 @@ pub const POLL: Duration = Duration::from_secs(10);
 /// How soon a sign-out, a sign-in or another server is noticed.
 pub const IDLE_CHECK: Duration = Duration::from_secs(2);
 /// A stream that ended after at least this long ended normally (the
-/// server's lifetime, a restart): it is opened again at once.
+/// server's lifetime, a restart, a proxy's time limit): it is opened again
+/// at once.
 pub const HEALTHY: Duration = Duration::from_secs(10);
 /// A server without the feed is asked again after this long (it may be
 /// updated meanwhile).
@@ -356,6 +357,17 @@ fn tell(app: &AppHandle, feed: &Value) {
     }
 }
 
+/// How a stream that was open ended: after it ran for a while, it is opened
+/// again at once and the failures are forgotten; a stream that breaks at
+/// once is tried again later.
+fn broken(ready: bool, started: Instant) -> Ended {
+    if ready && started.elapsed() >= HEALTHY {
+        Ended::Closed
+    } else {
+        Ended::Failed
+    }
+}
+
 /// Holds the event stream until it ends; at `ready` and each `change` the
 /// feed is asked.
 async fn stream(app: &AppHandle, api: &Api, cursor: &mut Option<String>) -> Ended {
@@ -365,6 +377,8 @@ async fn stream(app: &AppHandle, api: &Api, cursor: &mut Option<String>) -> Ende
     let send = api
         .request(Method::GET, &url)
         .header(header::ACCEPT, "text/event-stream")
+        // the events must arrive as they are sent, not in compressed blocks
+        .header(header::ACCEPT_ENCODING, "identity")
         .send();
     let mut resp = match tokio::time::timeout(CONNECT_TIMEOUT, send).await {
         Ok(Ok(r)) => r,
@@ -394,7 +408,7 @@ async fn stream(app: &AppHandle, api: &Api, cursor: &mut Option<String>) -> Ende
                     return Ended::Switched;
                 }
                 if last.elapsed() >= READ_TIMEOUT {
-                    return Ended::Failed;
+                    return broken(ready, started);
                 }
                 continue;
             }
@@ -402,13 +416,12 @@ async fn stream(app: &AppHandle, api: &Api, cursor: &mut Option<String>) -> Ende
         let bytes = match chunk {
             Ok(Some(bytes)) => bytes,
             // the end: normal after a while (the server's lifetime, a
-            // restart), a broken stream when it ends at once
-            Ok(None) if ready && started.elapsed() >= HEALTHY => return Ended::Closed,
-            Ok(None) | Err(_) => return Ended::Failed,
+            // restart, a proxy's time limit), a broken stream at once
+            Ok(None) | Err(_) => return broken(ready, started),
         };
         last = Instant::now();
         let Some(names) = events.push(&bytes) else {
-            return Ended::Failed;
+            return broken(ready, started);
         };
         // several changes in one piece: one look at the feed
         let mut ask = false;

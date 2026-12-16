@@ -466,8 +466,18 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   revision answer; `desktop/ui/js/live-tabs.js`, `checkLiveTabs` in `shell.js`: every 20 s while visible and on
   focus; the tab in front reloads at once or shows *Reload* while a dialog, typing, the 3D viewer or the graph would be
   disturbed). Tests: `tests/concurrency.rs` `revision_stamps_change_with_what_others_do`,
-  `scripts/desktop-live-tabs.test.mjs`. **Left:** polling, no push from the server (WebSocket/SSE); change order and
-  request tabs, the web UI and the navigator lists still load again only on *Refresh*
+  `scripts/desktop-live-tabs.test.mjs`. The polling is now the fallback of the live updates below.
+- [x] Live updates in under 2 s for the desktop app and the CAD add-ins (#603,
+  [research](src/research/live-updates.md)): the server's change feed (`GET /api/v1/feed?since=`, `services::feed`,
+  audit log + `writer_xid`, snapshot cursor, the reader's rights) and its event stream (`GET /api/v1/feed/stream`,
+  `src/live.rs`: one watcher per instance, 16 streams per user, 2 000 per instance); the desktop app holds the stream
+  (`desktop/src/live.rs`, fallback: the feed every 10 s) and follows it: lock marks, revision, change order, change
+  request and check-out tabs, worklist, bell, own check-outs released elsewhere (read-only again), the Inventor panel
+  (`Hub::item_changed`); a checked-out row loses *Move to…*. Tests: `tests/live_updates.rs`, the unit tests of
+  `src/live.rs`, `src/services/feed.rs`, `desktop/src/live.rs`, `scripts/desktop-live-rules.test.mjs`. **Left:** the
+  web UI (one shared stream for all tabs of a browser, then reload or a *Reload* notice per page – the same feed);
+  the navigator lists other than lock marks (new items, renamed files, moved files) still load again only on
+  *Refresh*; the latency measured on a real installation behind nginx
 - [x] Desktop *Local changes*: outdated files no longer vanish at the next scan (#593) – every scan checks every
   tracked file for a newer version (`POST /api/v1/files/current`, `desktop/src/localchanges.rs` `current_versions`,
   `by_version`) and remembers what the server said per revision while its files are unchanged (`remember`,

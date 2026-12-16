@@ -92,11 +92,16 @@ save and asks for the check-out in the TeamCraft window.
 | *Show in TeamCraft* | Opens the revision in the TeamCraft window. |
 
 After each action the panel shows the new state within a few seconds.
+What others do – a check-out, a check-in, a new version of a file you have
+open – shows in the panel within about two seconds too (the desktop app's
+live updates, see *TeamCraft Desktop*); with a server older than the app,
+within a minute.
 
 When someone moves an open file to another folder in TeamCraft (*Move to…*),
 the panel says *Moved on the server to …* with the new place. Close the
-file in Inventor, then *Get latest* moves your copy there – also with your
-changes, if you have it checked out. While Inventor has it open, TeamCraft
+file in Inventor, then *Get latest* moves your copy there – with any changes
+you made to it. A checked-out file cannot be moved in TeamCraft; move your
+own checked-out files in the working folder instead (see *TeamCraft Desktop*). While Inventor has it open, TeamCraft
 leaves the copy where it is, so Inventor's next save is not lost.
 
 A file of your own check-out cannot be moved with *Move to…* – move it in

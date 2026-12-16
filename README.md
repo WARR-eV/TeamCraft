@@ -277,6 +277,9 @@ backups are described under [Enterprise management](#enterprise-management).
       latest* and *Check in selected*; every file is checked for a newer
       version on the server with each scan.
     - ***Park*** of work in progress, and an *Agent* view.
+    - **Live** – what others check out, check in or release shows within
+      about two seconds: lock marks, open tabs, the worklist and the bell
+      follow the server's event stream, and so does the Inventor panel.
     - **Reports and updates** – crash reports the user decides about,
       *Report…* on every error (a reviewed, redacted report with the action
       and its key inputs; nothing is sent without a click) and an update

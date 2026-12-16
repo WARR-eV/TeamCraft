@@ -24,6 +24,7 @@ export function loadChange(tab) {
   if (tab.data) return Promise.resolve(tab.data);
   return api("GET", "/changes/" + enc(tab.number)).then(function (r) {
     tab.data = r;
+    tab.loadedAt = Date.now();
     tab.title = r.change.number + " " + r.change.title;
     renderTabs();
     return r;

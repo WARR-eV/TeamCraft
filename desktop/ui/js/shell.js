@@ -31,7 +31,7 @@ import { newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
 import { initQuickSearch } from "./quick-search.js";
 import { archiveCounts } from "./archive-rules.js";
 import { POLL_MS, changedTabs, focusDue, frontAction, shouldCheck, stampIds } from "./live-tabs.js";
-import { GATHER_MS, planLive, staleTabs } from "./live-rules.js";
+import { GATHER_MS, freshlyLoaded, gatherTabs, planLive, staleTabs } from "./live-rules.js";
 
 // ======================================================================
 // Shell
@@ -983,7 +983,9 @@ function checkLiveTabs(onFocus, soon) {
 /** A tab whose data changed on the server: a tab behind the one in front
  *  drops its data (it loads when shown); the one in front loads again at
  *  once, or shows a notice with *Reload* while that would disturb a dialog,
- *  typing, the 3D viewer or the graph (live-tabs.js frontAction). */
+ *  typing, the 3D viewer or the graph (live-tabs.js frontAction). A tab
+ *  loaded moments ago reloads without the toast: the change is most likely
+ *  the user's own action in it (live-rules.js freshlyLoaded). */
 function tabChanged(t, front) {
   if (t !== front) { t.data = null; return; }
   var body = $("tab-body");
@@ -992,7 +994,7 @@ function tabChanged(t, front) {
     (/^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName) || focused.isContentEditable));
   var dialogOpen = $("dialog-root").children.length > 0;
   if (frontAction(t, { dialogOpen: dialogOpen, typing: typing }) === "reload") {
-    toast(t.title + " – updated from the server");
+    if (!freshlyLoaded(t, Date.now())) toast(t.title + " – updated from the server");
     reloadActive();
   } else if (!body.querySelector(".live-notice")) {
     body.insertBefore(h("p.notice.live-notice", { role: "status" }, [
@@ -1010,6 +1012,7 @@ function tabChanged(t, front) {
  *  released elsewhere make their files in the working folder read-only
  *  again (the Workspace status, as after a check-in in this app). */
 var liveSoon = {};
+var liveStale = { changes: [], requests: [], reset: false };
 function gather(key, fn) {
   if (liveSoon[key]) return;
   liveSoon[key] = setTimeout(function () { liveSoon[key] = null; fn(); }, GATHER_MS);
@@ -1019,9 +1022,15 @@ export function onLive(event) {
   var plan = planLive(event, state.me, state.worklist);
   plan.locks.forEach(function (m) { markLock(m.item, m.code, m.holder, m.holderId); });
   if (plan.locks.length || plan.reset) locksChanged();
-  var front = activeTab();
-  staleTabs(state.tabs, plan).forEach(function (t) { tabChanged(t, front); });
   var session = scanSession;
+  gatherTabs(liveStale, plan);
+  if (liveStale.reset || liveStale.changes.length || liveStale.requests.length) gather("tabs", function () {
+    var due = liveStale;
+    liveStale = { changes: [], requests: [], reset: false };
+    if (session !== scanSession || !state.me) return;
+    var front = activeTab();
+    staleTabs(state.tabs, due).forEach(function (t) { tabChanged(t, front); });
+  });
   plan.lost.forEach(function (l) {
     call("workspace_status", { project: l.project, item: l.item, code: l.code }).catch(function () {});
   });

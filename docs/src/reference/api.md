@@ -313,6 +313,72 @@ renamed** on the server since it was fetched; the desktop app lists it as
 `POST`: `read_only` tokens and the account of a live demo are refused (403)
 like every `POST`; the desktop app then compares revision by revision only.
 
+### Live updates: the feed and its event stream
+
+`GET /feed?since=<cursor>` names **what changed since an earlier answer**
+(#603). The first call, without `since`, only returns the cursor to start
+from; each answer carries the cursor for the next call:
+
+```sh
+curl -s -H "$H" $API/feed
+# {"cursor": "48211:48213:48211", "reset": false, "subjects": []}
+curl -s -H "$H" "$API/feed?since=48211:48213:48211"
+# {"cursor": "48230:48230:", "reset": false, "subjects": [
+#   {"kind": "revision", "id": "0190…", "actions": ["revision.checkout"],
+#    "item_id": "0190…", "item_number": "PRT-000042", "revision_code": "A",
+#    "number": null, "checked_out_by": "0190…", "checked_out_by_name": "Erika"},
+#   {"kind": "change", "id": "0190…", "actions": ["change.submit"],
+#    "item_id": null, "item_number": null, "revision_code": null,
+#    "number": "ECO-000007", "checked_out_by": null, "checked_out_by_name": null}]}
+```
+
+A **subject** is one thing that changed, once per answer, in the order it
+first changed: `kind` is the audit log's entity type (`revision`, `item`,
+`change`, `change_request`, `project`; an administrator also sees `user`,
+`webhook` and the like), `actions` what happened (at most 10, each once),
+`number` the change order's or request's number, and for a revision its
+item, code and the **current** lock holder. The feed never carries an
+entry's summary or details, and it follows the audit log's read rules: a
+subject of a need-to-know group the caller is not in, a change order or
+request the caller may not see, another user's account entries are left
+out. Not logged as a read.
+
+The `cursor` is a PostgreSQL snapshot (`xmin:xmax:xip,…`, opaque for
+clients): an entry written by a transaction that commits late comes with
+the next answer, none comes twice, and a long-running transaction delays
+only its own entries. `reset: true` (with no subjects) means *load what you
+show once*: the cursor is not a snapshot of this database (another server, a
+restored backup), it is older than about 100 000 transactions, or more than
+500 entries changed since.
+
+`GET /feed/stream` is an **event stream** (`text/event-stream`, server-sent
+events) that tells when to ask the feed:
+
+```text
+retry: 5000
+event: ready
+data: {}
+
+event: change
+data: {}
+
+: keep-alive
+```
+
+`ready` comes first (ask the feed then: what changed while connecting),
+`change` within about a quarter of a second of a commit that wrote an audit
+entry anywhere (several close together come as one), a `: keep-alive`
+comment every 20 seconds. It carries **no data** – everything comes from the
+feed with the caller's rights. A stream ends after about 15 minutes (with a
+little jitter) and at a server restart; the client opens it again and asks
+the feed with its cursor, so nothing is missed. At most **16 streams per
+user** (429 with `Retry-After`) and **2 000 per server instance** (503);
+clients then ask the feed on a timer instead. The response carries
+`Cache-Control: no-cache` and `X-Accel-Buffering: no`; a reverse proxy must
+not buffer it ([Docker installation](../admin/docker.md#live-updates-behind-a-reverse-proxy)).
+The desktop app holds one stream while signed in and asks the feed every
+10 seconds when the stream cannot be held.
+
 ### Large files: chunked, resumable uploads
 
 Files of several GB go up in chunks that survive broken connections (similar to the tus protocol;
@@ -703,6 +769,7 @@ decided_at, decision_note, checked_out ("B by Jane Doe" or null), used_in}`.
 | Attributes              | `GET /attributes` (`all=true`: also inactive), `POST /attributes`, `PATCH /attributes/{key}` (admins); values in `attributes` of a revision                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Revisions               | `GET/PATCH /items/{number}/revisions/{code\|latest}`, `checkout`, `checkin`, `cancel-checkout`, `file-status`, `revise`, `obsolete`; `POST /checkouts` (several at once, a result per revision); `POST /revisions/stamps` (whether open revisions changed, see above); `GET /revisions/{id}/thumbnail` – the picture of the main model (see below)                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Worklist                | `GET /worklist` (check-outs, reviews, impacts and `impact_groups`, statistics, `archive_requests_to_decide`, `my_archive_requests`), `POST /worklist/checkin-all`; `GET /activity?limit=&exclude_self=&include=&exclude=` – the recent activity the caller may see (audit entries, newest first, 1–50, default 15, redacted like the web dashboard's *Recent activity*; the desktop Home tab, #513); `exclude_self=true` leaves out the caller's own entries, `include=` / `exclude=` take comma-separated user ids (only / never these people, at most 50 each, `400` for a malformed id) – without them everyone, also for administrators and managers (only the web dashboard hides their own entries by default); the web UI has the same rows as an HTML fragment at `/dashboard/activity` (without `exclude_self` the reader's default) and its people picker at `/users/suggest?q=` (`{"people": [{id, username, display_name, active}]}`, at most 10; deactivated users only for administrators)                                                                                                                                                                                                                                 |
+| Live feed               | `GET /feed?since=` (what changed since a cursor, with the caller's rights), `GET /feed/stream` (server-sent events: `ready`, `change`) – see above                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Users                   | `GET /users/{id}/holdings` – what a user still holds (check-outs, open change orders, pending reviews, change requests, owned items, memberships, tokens), as the caller may see it: administrators, and group managers for the groups they manage; `POST /users/{id}/offboard` `{hand_over_to?: username, release_checkouts?, revoke_tokens?, confirm_no_manager?}` – administrators deactivate a leaver in one step (see [When someone leaves](../admin/users.md#when-someone-leaves))                                                     |
 | Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574), `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                      |
 | Uploads                 | `POST /uploads`, `PATCH/HEAD/GET/DELETE /uploads/{id}`, `POST /uploads/{id}/finish` – chunked, resumable uploads of large files                                                                                                                                                                                                                                                                                                                                                                                                              |

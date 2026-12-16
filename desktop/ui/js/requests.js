@@ -100,6 +100,7 @@ export function loadRequest(tab) {
   if (tab.data) return Promise.resolve(tab.data);
   return api("GET", "/change-requests/" + enc(tab.number)).then(function (r) {
     tab.data = r;
+    tab.loadedAt = Date.now();
     tab.title = r.change_request.number + " " + r.change_request.title;
     renderTabs();
     return r;

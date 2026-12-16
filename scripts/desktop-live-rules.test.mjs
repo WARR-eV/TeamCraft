@@ -95,7 +95,7 @@ test("a reset: everything again", () => {
   assert.equal(p.reset && p.stamps && p.worklist && p.bell, true);
 });
 
-test("stale tabs: the named change orders and requests, every one after a reset", () => {
+test("stale tabs: the named change orders and requests, every one after a reset; Check-outs tabs left to locksChanged", () => {
   const tabs = [
     { kind: "change", number: "ECO-7", data: {} },
     { kind: "change", number: "ECO-8", data: {} },
@@ -111,8 +111,30 @@ test("stale tabs: the named change orders and requests, every one after a reset"
   ] }, me, worklist);
   assert.deepEqual(L.staleTabs(tabs, p).map((t) => t.number || t.code), ["ECO-7", "ECR-3"], "a tab still loading is left alone");
   const reset = L.planLive({ reset: true }, me, worklist);
-  assert.deepEqual(L.staleTabs(tabs, reset).map((t) => t.number || t.code), ["ECO-7", "ECO-8", "ECR-3", "ROVER"]);
+  assert.deepEqual(L.staleTabs(tabs, reset).map((t) => t.number || t.code), ["ECO-7", "ECO-8", "ECR-3"]);
   assert.deepEqual(L.staleTabs(null, p), []);
+});
+
+test("tab changes of several events are gathered into one round", () => {
+  const into = { changes: [], requests: [], reset: false };
+  L.gatherTabs(into, L.planLive({ subjects: [{ kind: "change", id: "c", number: "ECO-7" }] }, me, worklist));
+  L.gatherTabs(into, L.planLive({ subjects: [
+    { kind: "change", id: "c", number: "ECO-7" },
+    { kind: "change_request", id: "q", number: "ECR-3" },
+  ] }, me, worklist));
+  assert.deepEqual(into, { changes: ["ECO-7"], requests: ["ECR-3"], reset: false });
+  L.gatherTabs(into, L.planLive({ reset: true }, me, worklist));
+  assert.equal(into.reset, true);
+});
+
+test("a tab loaded moments ago reloads without a toast", () => {
+  const now = 1_000_000;
+  assert.equal(L.freshlyLoaded({ loadedAt: now - 500 }, now), true);
+  assert.equal(L.freshlyLoaded({ loadedAt: now - L.ECHO_MS }, now), false);
+  assert.equal(L.freshlyLoaded({ loadedAt: now + 5000 }, now), false, "a clock set back: the toast shows");
+  assert.equal(L.freshlyLoaded({}, now), false);
+  assert.equal(L.freshlyLoaded(null, now), false);
+  assert.ok(L.ECHO_MS >= 1000 && L.ECHO_MS <= 5000);
 });
 
 test("a burst is gathered for well under the 2 s goal", () => {

@@ -30,8 +30,38 @@ see the notices in the README.
   checked-out files; the preview lists them as refused (*checked out by
   you – move the file in your working folder*). An older app does not
   notice files moved by hand: they read *missing* and *new* there.
+- **Live updates (#603):** an older desktop app does not open the event
+  stream and follows the server as before (open revision tabs every 20 s,
+  worklist and bell every minute). A new desktop app with an older server
+  finds no `GET /api/v1/feed` and stays with those timers; it asks again
+  every 5 minutes, so an updated server is found without a restart.
 
 ### Added
+
+- **Live updates in TeamCraft Desktop and the CAD add-ins (#603).** What
+  others do shows within about two seconds, without reloading: a check-out,
+  check-in or release on another computer updates the lock marks in the
+  *Files* view at once, and the open revision tabs, change order and change
+  request tabs, the *Check-outs* tab, the worklist count and the bell follow
+  (the tab in front reloads – without the notice right after your own
+  action in it – unless you are typing, a dialog is open or the
+  3D viewer or graph is shown – then *Reload* appears). A file that someone
+  checks out loses its *Move to…* button. Your own check-out released
+  elsewhere (another computer, an administrator) makes its unchanged files
+  in the working folder read-only again. The Inventor panel shows the new
+  state of the open files within a second or two. The app holds one event
+  stream to the server while signed in; behind a proxy that cuts it, it
+  asks every 10 seconds instead. Design and alternatives:
+  [research page](docs/src/research/live-updates.md).
+- **API – live feed (#603):** `GET /api/v1/feed?since=<cursor>` names what
+  changed since an earlier answer's `cursor`, with the caller's read rights
+  (kind, ids, numbers and the current lock holder of a revision – never an
+  entry's summary or details); `reset: true` when the cursor is unknown,
+  older than about 100 000 transactions or more than 500 entries behind.
+  `GET /api/v1/feed/stream` is a `text/event-stream` that says `ready` and
+  `change` (and a keep-alive comment every 20 s) and carries no data; at
+  most 16 streams per user and 2 000 per server instance, each ends after
+  about 15 minutes. Migration 0081 adds `audit_log.writer_xid`.
 
 - **Move the files of your own check-out in the file manager.** Move or drag
   a checked-out file into another folder of its group in Explorer, Finder or

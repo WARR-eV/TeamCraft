@@ -549,20 +549,35 @@ to the previous or next tab, and the arrow keys move between the tabs when
 the tab strip has the focus. The right-click menu of a tab offers *Move to
 start*, *Move to end*, *Close*, *Close others* and *Close tabs to the right*.
 
-**Open revision tabs stay current.** When someone else checks a revision in
-or out, releases it, changes its files or BOM, or makes a new revision of the
-item – on another computer or in the web UI – an open tab of it shows that
-without *Refresh*: while the TeamCraft window is visible, the app asks the
-server every 20 seconds, and when the window gets the focus back, whether
-any open revision changed (one small request for all tabs, not counted as a
-read in the read log of restricted groups). The tab in front loads again at
-once and a short notice says *… – updated from the server*. If that would
-disturb you – a dialog is open, you are typing in the tab, or the 3D viewer
-or the graph is shown – a line *Changed on the server since this tab was
-loaded* with **Reload** appears at the top of the tab instead. Tabs behind it
-load again when you bring them to the front. Changes of a change order or a
-request alone do not count; their tabs load again on *Refresh*. With a server
-older than this app version the tabs are not followed (as before).
+**TeamCraft Desktop is live.** When someone else checks a revision in or
+out, releases it, changes its files or BOM, makes a new revision of the item,
+or works on a change order or a change request – on another computer, in the
+web UI or in a CAD add-in – the app shows it within about two seconds,
+without *Refresh*:
+
+* the lock marks of the files in the *Files* view and the *Check-outs* tabs
+  (a file someone checked out loses its *Move to…* button);
+* open revision, change order and change request tabs;
+* *My Worklist* and its count, and the bell;
+* the Inventor add-in's panel;
+* when your own check-out was cancelled elsewhere (on another computer or by
+  an administrator), the files of it in your working folder become read-only
+  again.
+
+The tab in front loads again at once and a short notice says *… – updated
+from the server* (not after your own action in it). If that would disturb
+you – a dialog is open, you are typing in the tab, or the 3D viewer or the
+graph is shown – a line *Changed on the server since this tab was loaded*
+with **Reload** appears at the top of the tab instead. Tabs behind it load
+again when you bring them to the front.
+
+The app learns about changes over one open connection to the server, which
+carries only a wake-up signal: what changed it then asks with your sign-in,
+so you only ever see what you may see. If that connection cannot be held – a
+proxy in your network cuts it, or the server is busy – the app asks every
+10 seconds instead and keeps trying to connect. Open revision tabs are also
+checked every 20 seconds and when the window gets the focus back. With a
+server older than this app version only these checks run (as before).
 
 ## The toolbar
 
