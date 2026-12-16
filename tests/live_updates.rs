@@ -198,7 +198,7 @@ async fn a_late_commit_is_not_missed_and_a_long_transaction_holds_back_nobody() 
         .api(Method::GET, &format!("/api/v1/items/{first}"), &max, None)
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
-    let first_id: uuid::Uuid = r.json()["id"].as_str().unwrap().parse().unwrap();
+    let first_id: uuid::Uuid = r.json()["item"]["id"].as_str().unwrap().parse().unwrap();
     let start = feed_of(&app, &max, None).await;
 
     // a transaction writes an entry and stays open …
@@ -283,7 +283,7 @@ async fn an_entry_restored_from_another_cluster_never_looks_new() {
         .api(Method::GET, &format!("/api/v1/items/{number}"), &max, None)
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
-    let item_id: uuid::Uuid = r.json()["id"].as_str().unwrap().parse().unwrap();
+    let item_id: uuid::Uuid = r.json()["item"]["id"].as_str().unwrap().parse().unwrap();
     let start = feed_of(&app, &max, None).await;
     let (watched, _) = feed::watch(&app.pool, None).await.unwrap();
 
