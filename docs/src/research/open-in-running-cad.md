@@ -277,11 +277,17 @@ real Windows machine with Inventor.
   a session with that project [F6]. **Tried by hand (2026-12-15):** a
   double-click on an `.ipj` starts Inventor with that project active – also
   when an Inventor already runs, as an **additional** instance, without
-  switching the running one. TeamCraft therefore starts Inventor this way
-  only when none runs (`start_command`, `INVENTOR_START_SCRIPT` in
-  `desktop/src/cadlaunch.rs`), and still checks the active project through
-  COM afterwards (R5). `Inventor.exe <file>` with Inventor running starts another
-  instance (#350).
+  switching the running one. **Tried again (2026-12-16, Inventor 2027):**
+  started by a program, `ipj.exe "<project>"` shows the *Inventor Project
+  Editor* window and starts nothing until the user clicks *Inventor*.
+  TeamCraft therefore starts `Inventor.exe` alone, with no file, and
+  activates the project through COM once Inventor is `Ready`
+  (`DesignProjects.AddExisting`, `Activate`; `start_command`,
+  `INVENTOR_START_SCRIPT` in `desktop/src/cadlaunch.rs`, #607).
+  `Inventor.exe <file>` with Inventor running starts another instance
+  (#350), and it starts with the last active project – so a running
+  Inventor with another project is switched the same way when it has no
+  file open, and with files open the file is not opened (#607).
 * **.NET:** `Marshal.GetActiveObject` is .NET Framework only and missing in
   .NET 5 and later; Microsoft's replacement is P/Invoke of `GetActiveObject`
   (after `CLSIDFromProgID`) [M10], and Autodesk's developer blog gives the

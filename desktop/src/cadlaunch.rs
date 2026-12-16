@@ -31,7 +31,14 @@
 //! the file opens there when that Inventor has the working folder's
 //! Inventor project ([`project_file`]) active – or when the working folder
 //! has none: a new instance would start with the same, last active project
-//! anyway (#483). It opens there as a new document window instead of in a second
+//! anyway (#483). With another project active and **no file open** the
+//! script switches it to the working folder's project first
+//! (`DesignProjects.AddExisting`, `Activate`; [`Running::Switched`], #607);
+//! with files open it is left alone and the file is **not opened**
+//! ([`Reuse::Refused`]) – a second instance would start with that same
+//! project. A working folder without the group's project file gets it from
+//! the server first ([`server_project_for`], `workspace::get_project_file`,
+//! #607). It opens there as a new document window instead of in a second
 //! instance (#350), and the app brings that window to the front itself
 //! (`AllowSetForegroundWindow`, `SetForegroundWindow` on `MainFrameHWND`):
 //! Windows lets only the foreground process – TeamCraft, at the click –
@@ -53,10 +60,10 @@
 //!
 //! **No Inventor running** (Windows): when the working folder has a project
 //! file, `Inventor.exe <file>` would start with whatever project was active
-//! last. Instead Inventor starts with that project ([`start_command`]:
-//! `Bin\ipj.exe <project>`, the `.ipj` association) and
+//! last. Instead `Inventor.exe` starts alone ([`start_command`]; not
+//! `ipj.exe <project>`, which shows the Project Editor window, #607) and
 //! [`INVENTOR_START_SCRIPT`] waits for it, switches the project through the
-//! API if it still differs and nothing is open, and opens the file
+//! API while nothing is open, and opens the file
 //! ([`Reuse::StartWithProject`], [`start_with_project`]); the app does not
 //! wait, a failure is reported on the side.
 //!
@@ -651,20 +658,66 @@ pub const ASK_DEADLINE_SECS: u64 = 14;
 /// does a file outside the working folder (`None` for both).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn project_file(file: &Path, root: &Path) -> Option<PathBuf> {
+    let mut found = nearest_project_files(file, root)?;
+    (found.len() == 1).then(|| found.remove(0))
+}
+
+/// Whether a folder from the file's own up to the working folder `root`
+/// holds a project file at all – one, or several that make it unknown.
+pub fn has_project_file(file: &Path, root: &Path) -> bool {
+    nearest_project_files(file, root).is_some()
+}
+
+/// The project files of the nearest folder, from the file's own up to
+/// `root`, that has any; `None` when none has one or the file is outside.
+fn nearest_project_files(file: &Path, root: &Path) -> Option<Vec<PathBuf>> {
     for dir in file.ancestors().skip(1) {
         if !dir.starts_with(root) {
             return None;
         }
         if let Ok(entries) = std::fs::read_dir(dir) {
-            let mut found = entries.flatten().map(|e| e.path()).filter(|p| {
-                p.is_file()
-                    && p.extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|e| e.eq_ignore_ascii_case(PROJECT_EXTENSION))
-            });
-            if let Some(first) = found.next() {
-                return found.next().is_none().then_some(first);
+            let found: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_file()
+                        && p.extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case(PROJECT_EXTENSION))
+                })
+                .collect();
+            if !found.is_empty() {
+                return Some(found);
             }
+        }
+        if dir == root {
+            return None;
+        }
+    }
+    None
+}
+
+/// The group's project file a working folder without one needs for `file`
+/// (#607): of the project files on the server – each given by the local
+/// folder it belongs in (`dirs`) – the one [`project_file`] would choose
+/// once it is there: the nearest folder, from the file's own up to `root`,
+/// with exactly one. A folder with several makes it unknown, and so does a
+/// file outside the working folder (`None` for both). Folders compare as
+/// the file systems of Windows and macOS do, ignoring case.
+pub fn server_project_for(file: &Path, root: &Path, dirs: &[PathBuf]) -> Option<usize> {
+    let key = |p: &Path| crate::layout::key_of(p.to_string_lossy().trim_end_matches(['/', '\\']));
+    for dir in file.ancestors().skip(1) {
+        if !dir.starts_with(root) {
+            return None;
+        }
+        let wanted = key(dir);
+        let mut here = dirs
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| key(d) == wanted)
+            .map(|(i, _)| i);
+        if let Some(first) = here.next() {
+            return here.next().is_none().then_some(first);
         }
         if dir == root {
             return None;
@@ -685,8 +738,13 @@ pub enum Running {
     Opening(String),
     /// Another installation runs (its install folder).
     OtherVersion(String),
-    /// It has another project active (its project file; empty = none).
+    /// It has another project active (its project file; empty = none) and
+    /// files open, so it was not switched (#607).
     OtherProject(String),
+    /// It had another project active (`from`, empty = none) and no file
+    /// open: it was switched to the working folder's project and opens the
+    /// file (#607); `dir` as in [`Running::Opening`].
+    Switched { dir: String, from: String },
     /// It runs, but could not be asked, with the reason the script found
     /// (see [`running_note`]): `constrained` (PowerShell in Constrained
     /// Language mode), `self-elevated` (TeamCraft runs as administrator),
@@ -719,6 +777,27 @@ pub fn parse_answer(line: &str) -> Option<Running> {
             .or_else(|| rest("unreachable").map(Running::Unreachable))
             .or_else(|| rest("version").map(Running::OtherVersion))
             .or_else(|| rest("project").map(Running::OtherProject)),
+    }
+}
+
+/// The line [`INVENTOR_OPEN_SCRIPT`] prints before `opening` when it
+/// switched the running Inventor to the working folder's project (#607):
+/// `activated <project it had>` (empty = none); `None` for any other line.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn parse_activated(line: &str) -> Option<String> {
+    let line = line.trim();
+    line.strip_prefix("activated")
+        .filter(|r| r.is_empty() || r.starts_with(' '))
+        .map(|r| r.trim().to_string())
+}
+
+/// The answer once the lines before it are known: `opening` after
+/// `activated` is [`Running::Switched`] (#607); any other answer stays.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn after_activation(answer: Running, activated: Option<String>) -> Running {
+    match (answer, activated) {
+        (Running::Opening(dir), Some(from)) => Running::Switched { dir, from },
+        (answer, _) => answer,
     }
 }
 
@@ -765,7 +844,7 @@ pub fn running_note(
 ) -> Option<String> {
     let program = short_name(&wanted.family);
     match running {
-        Running::Nothing | Running::Opening(_) => None,
+        Running::Nothing | Running::Opening(_) | Running::Switched { .. } => None,
         Running::Unreachable(why) => Some(match why.as_str() {
             "constrained" => format!("{program} is running, but Windows PowerShell may only run in Constrained Language mode on this computer (a policy of your organization), so TeamCraft cannot ask it – opened in a new instance."),
             "self-elevated" => format!("{program} is running, but TeamCraft runs as administrator and cannot reach a program started normally – start TeamCraft without “Run as administrator”. Opened in a new instance."),
@@ -921,7 +1000,17 @@ try {
     if ($Project) {
         # one question: no project gives $null, [string] makes it ''
         $active = [string](Ask { $app.DesignProjectManager.ActiveDesignProject.FullFileName } $deadline)
-        if (-not (Same $active $Project)) { Say "project $active"; exit 0 }
+        if (-not (Same $active $Project)) {
+            # #607: a new instance would start with this same, last active
+            # project - switch this one instead, which Inventor allows only
+            # with every document closed; with files open, or when the switch
+            # fails, it stays as it is and the file is not opened
+            if ([int](Ask { $app.Documents.Count } $deadline) -gt 0) { Say "project $active"; exit 0 }
+            try {
+                [void](Ask { $m = $app.DesignProjectManager; $hit = $null; foreach ($p in $m.DesignProjects) { if (Same $p.FullFileName $Project) { $hit = $p } }; if ($null -eq $hit) { $hit = $m.DesignProjects.AddExisting($Project) }; $hit.Activate($true) } $deadline)
+            } catch { Say "project $active"; exit 0 }
+            Say "activated $active"
+        }
     }
     # its main window: the app raises it - the process the user just clicked
     # in may bring a window to the front, a background script may not (#483)
@@ -1122,6 +1211,15 @@ pub enum Reuse {
     /// ready ([`start_with_project`]) – `Inventor.exe <file>` would start
     /// with whatever project was active last.
     StartWithProject(PathBuf),
+    /// The running Inventor had another project active and no file open:
+    /// it was switched to the working folder's project and opens the file
+    /// (#607). `other` as in [`Reuse::Opened`]; `note` says what changed.
+    Switched { other: String, note: String },
+    /// Not opened (#607): the running Inventor has another project active
+    /// and files open, so it cannot be switched – and a new instance would
+    /// start with that same, last active project. The message says what to
+    /// do.
+    Refused(String),
 }
 
 /// What a running instance's answer means for *Check out and open*: the
@@ -1129,15 +1227,62 @@ pub enum Reuse {
 /// with the label of the running installation when it is not `wanted`.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn reuse_after(running: Running, wanted: &Installed, project: Option<&Path>) -> Reuse {
-    match running {
-        Running::Opening(dir) if dir.trim().is_empty() => Reuse::Opened(String::new()),
-        Running::Opening(dir) => Reuse::Opened(running_name(&dir, wanted)),
-        // none runs: a new Inventor gets the working folder's project
-        Running::Nothing if project.is_some() => {
-            Reuse::StartWithProject(project.map(Path::to_path_buf).unwrap_or_default())
+    let label = |dir: &str| {
+        if dir.trim().is_empty() {
+            String::new()
+        } else {
+            running_name(dir, wanted)
         }
-        other => Reuse::NewInstance(running_note(&other, wanted, project).unwrap_or_default()),
+    };
+    match (running, project) {
+        (Running::Opening(dir), _) => Reuse::Opened(label(&dir)),
+        // #607: it had another project and nothing open – switched
+        (Running::Switched { dir, from }, own) => Reuse::Switched {
+            other: label(&dir),
+            note: switched_note(&from, own),
+        },
+        // none runs: a new Inventor gets the working folder's project
+        (Running::Nothing, Some(own)) => Reuse::StartWithProject(own.to_path_buf()),
+        // #607: another project with files open – a new instance would
+        // start with that same, last active project: not opened
+        (Running::OtherProject(active), Some(own)) => Reuse::Refused(refused_note(&active, own)),
+        (other, project) => {
+            Reuse::NewInstance(running_note(&other, wanted, project).unwrap_or_default())
+        }
     }
+}
+
+/// "the project Default" / "no project" for an active project file.
+fn project_words(active: &str) -> String {
+    if active.trim().is_empty() {
+        "no project".to_string()
+    } else {
+        format!("the project {}", last_part(active))
+    }
+}
+
+/// The note after the running Inventor was switched to the working
+/// folder's project (#607).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn switched_note(from: &str, own: Option<&Path>) -> String {
+    let own = own
+        .map(|p| last_part(&p.to_string_lossy()))
+        .unwrap_or_default();
+    format!(
+        "Inventor had {} active and no file open – TeamCraft switched it to the project {own}, the one of this working folder.",
+        project_words(from)
+    )
+}
+
+/// The message when a running Inventor with another project and open
+/// files cannot open the file (#607).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn refused_note(active: &str, own: &Path) -> String {
+    format!(
+        "Not opened: Inventor is running with {}, not {}, and could not be switched to it (Inventor changes its project only with every file closed); a second Inventor would start with the same project. Close the files in Inventor (or Inventor itself), then open the file again.",
+        project_words(active),
+        last_part(&own.to_string_lossy())
+    )
 }
 
 /// How long [`INVENTOR_START_SCRIPT`] waits for an Inventor it started to be
@@ -1145,25 +1290,18 @@ pub fn reuse_after(running: Running, wanted: &Installed, project: Option<&Path>)
 #[cfg_attr(not(windows), allow(dead_code))]
 pub const START_WAIT_SECS: u64 = 240;
 
-/// What starts Inventor with the project file `project` (Windows): the
-/// program the `.ipj` association runs since Inventor 2020.3,
-/// `Bin\ipj.exe "<project>"`, next to `Inventor.exe` – it starts a session
-/// with that project active (research page *Opening a file in the running
-/// CAD program*, section 5, F6; tried by hand: a double-click on the `.ipj`
-/// starts Inventor with that project – a new instance even when one runs,
-/// so it is used only when none runs). Without it (an
-/// older Inventor) `Inventor.exe` alone, and [`INVENTOR_START_SCRIPT`]
-/// activates the project through the API.
+/// What starts Inventor for the project file `project` (Windows):
+/// `Inventor.exe` alone, with no file, so that nothing is open and
+/// [`INVENTOR_START_SCRIPT`] can activate the project through the API
+/// once Inventor is ready. Not `Bin\ipj.exe "<project>"`, the program of
+/// the `.ipj` association: tried with Inventor 2027 (2026-12-16), it shows
+/// the *Inventor Project Editor* window and starts nothing until the user
+/// clicks *Inventor* (#607; research page *Opening a file in the running
+/// CAD program*, section 5).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn start_command(program: &Path, project: &Path) -> (PathBuf, Vec<PathBuf>) {
-    let ipj = program
-        .parent()
-        .map(|bin| bin.join("ipj.exe"))
-        .filter(|p| p.is_file());
-    match ipj {
-        Some(ipj) => (ipj, vec![project.to_path_buf()]),
-        None => (program.to_path_buf(), Vec::new()),
-    }
+    let _ = project;
+    (program.to_path_buf(), Vec::new())
 }
 
 /// The note after *Check out and open* started Inventor with the project.
@@ -1514,13 +1652,17 @@ mod running {
             let pids = pids.clone();
             std::thread::spawn(move || {
                 let mut answered = false;
+                let mut activated = None;
                 let mut failed = Some(failed);
                 for line in std::io::BufReader::new(out).lines() {
                     let Ok(line) = line else { break };
                     if !answered {
-                        if let Some(answer) = parse_answer(&line) {
+                        if let Some(from) = parse_activated(&line) {
+                            // #607: switched to the working folder's project
+                            activated = Some(from);
+                        } else if let Some(answer) = parse_answer(&line) {
                             answered = true;
-                            let _ = tx.send(answer);
+                            let _ = tx.send(after_activation(answer, activated.take()));
                         }
                     } else if let Some(why) = parse_failure(&line) {
                         // after `opening`: the app already answered, so the
@@ -1930,6 +2072,103 @@ mod tests {
     }
 
     #[test]
+    fn a_project_file_of_any_kind_is_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("TeamCraft");
+        let part = root.join("G").join("Design").join("Arm").join("arm.ipt");
+        touch(&part);
+        assert!(!has_project_file(&part, &root));
+        // two in one folder: unknown for project_file, but there (#607:
+        // nothing is fetched then)
+        touch(&root.join("G").join("Design").join("A.ipj"));
+        touch(&root.join("G").join("Design").join("B.ipj"));
+        assert_eq!(project_file(&part, &root), None);
+        assert!(has_project_file(&part, &root));
+        // above the working folder does not count
+        touch(&dir.path().join("Above.ipj"));
+        assert!(!has_project_file(
+            &dir.path().join("x").join("y.ipt"),
+            &root
+        ));
+    }
+
+    #[test]
+    fn the_servers_project_file_is_chosen_as_a_local_one_would_be() {
+        let root = PathBuf::from("/w/TeamCraft-plm.example.org");
+        let part = root
+            .join("GRAKSLER")
+            .join("GRAKSLER")
+            .join("Design")
+            .join("Bremse")
+            .join("actuationbracket.iam");
+        let design = root.join("GRAKSLER").join("GRAKSLER").join("Design");
+        // the group's project file in a folder above the file (#607)
+        assert_eq!(server_project_for(&part, &root, &[design.clone()]), Some(0));
+        // the folder named in another case, as the server may send it
+        let upper = root.join("GRAKSLER").join("GRAKSLER").join("DESIGN");
+        assert_eq!(server_project_for(&part, &root, &[upper]), Some(0));
+        // a nearer one wins; one of another branch does not count
+        let bremse = design.join("Bremse");
+        let other = design.join("Fahrwerk");
+        assert_eq!(
+            server_project_for(
+                &part,
+                &root,
+                &[design.clone(), other.clone(), bremse.clone()]
+            ),
+            Some(2)
+        );
+        assert_eq!(server_project_for(&part, &root, &[other]), None);
+        // two in the nearest folder that has any: unknown, as for local ones
+        assert_eq!(
+            server_project_for(&part, &root, &[bremse.clone(), bremse, design.clone()]),
+            None
+        );
+        // at the top of the working folder, and nothing above it
+        assert_eq!(server_project_for(&part, &root, &[root.clone()]), Some(0));
+        assert_eq!(
+            server_project_for(&part, &root, &[PathBuf::from("/w")]),
+            None
+        );
+        // a file outside the working folder, and no project files at all
+        assert_eq!(
+            server_project_for(Path::new("/elsewhere/a.iam"), &root, &[design]),
+            None
+        );
+        assert_eq!(server_project_for(&part, &root, &[]), None);
+    }
+
+    #[test]
+    fn a_switch_before_opening_is_read() {
+        assert_eq!(
+            parse_activated(r"activated C:\x\Default.ipj").as_deref(),
+            Some(r"C:\x\Default.ipj")
+        );
+        assert_eq!(parse_activated("activated \r").as_deref(), Some(""));
+        assert_eq!(parse_activated("activatedx"), None);
+        assert_eq!(parse_activated("opening"), None);
+        // `opening` after it is a switch; any other answer stays as it is
+        assert_eq!(
+            after_activation(
+                Running::Opening(String::new()),
+                Some(r"C:\x\Default.ipj".into())
+            ),
+            Running::Switched {
+                dir: String::new(),
+                from: r"C:\x\Default.ipj".into()
+            }
+        );
+        assert_eq!(
+            after_activation(Running::Opening(String::new()), None),
+            Running::Opening(String::new())
+        );
+        assert_eq!(
+            after_activation(Running::Nothing, Some(String::new())),
+            Running::Nothing
+        );
+    }
+
+    #[test]
     fn the_running_inventor_answers_are_read() {
         assert_eq!(parse_answer("none\r"), Some(Running::Nothing));
         assert_eq!(
@@ -2047,6 +2286,10 @@ mod tests {
                 "unreachable starting",
                 "version $dir",
                 "project $active",
+                // #607: another project and no file open - switched, said
+                // before the answer; a switch that failed is the same answer
+                "project $active",
+                "activated $active",
                 "unreachable busy",
                 "opening$where",
                 // after the answer: the window to raise, a failure to open
@@ -2056,6 +2299,13 @@ mod tests {
         );
         let (answers, after) = says.split_at(says.len() - 2);
         for said in answers {
+            if said.starts_with("activated") {
+                // not an answer: the note before `opening` (#607)
+                let line = said.replace("$active", r"C:\p.ipj");
+                assert_eq!(parse_answer(&line), None);
+                assert_eq!(parse_activated(&line).as_deref(), Some(r"C:\p.ipj"));
+                continue;
+            }
             for place in ["", r" C:\x"] {
                 let line = said
                     .replace("$dir", r"C:\x")
@@ -2169,9 +2419,14 @@ mod tests {
             }
         }
         // no other variable keeps one of Inventor's objects ($ready and
-        // $hwnd hold a yes/no and a number)
+        // $hwnd hold a yes/no and a number); inside one Ask block, as in the
+        // project switch (#607), a variable lives only for that question
         for line in script[rot..].lines() {
-            let held = line.trim_start().split_once(" = ").map(|(v, _)| v);
+            let held = line
+                .trim_start()
+                .split_once(" = ")
+                .map(|(v, _)| v)
+                .filter(|v| v.starts_with('$'));
             if let Some(var) = held.filter(|_| line.contains("Ask {")) {
                 assert!(
                     ["$dir", "$active", "$doc", "$ready", "$hwnd"].contains(&var),
@@ -2197,8 +2452,9 @@ mod tests {
             asked += 1;
             assert!(line.contains("} $deadline"), "no deadline: {line}");
         }
-        // Visible, Ready, InstallPath, the active project, the main window
-        assert_eq!(asked, 5);
+        // Visible, Ready, InstallPath, the active project, the open documents
+        // and the switch to the working folder's project (#607), the main window
+        assert_eq!(asked, 7);
     }
 
     /// The questions before the answer stop at the deadline, which leaves
@@ -2687,16 +2943,58 @@ mod tests {
             reuse_after(Running::Nothing, &wanted, None),
             Reuse::NewInstance(String::new())
         );
-        // one runs with another project: not switched behind the user's back
+        // one runs with another project and files open (#607): not opened –
+        // a second instance would start with that same, last active project
         assert_eq!(
             reuse_after(
                 Running::OtherProject(r"C:\x\Default.ipj".into()),
                 &wanted,
                 Some(&ipj)
             ),
-            Reuse::NewInstance(
-                "Inventor is running with the project Default, not Graksler 4.3 – opened in a new instance."
+            Reuse::Refused(
+                "Not opened: Inventor is running with the project Default, not Graksler 4.3, and could not be switched to it (Inventor changes its project only with every file closed); a second Inventor would start with the same project. Close the files in Inventor (or Inventor itself), then open the file again."
                     .into()
+            )
+        );
+        assert!(refused_note("", &ipj).contains("running with no project, not Graksler 4.3"));
+        // one ran with another project and nothing open: the script switched
+        // it, and the note says so (#607)
+        assert_eq!(
+            reuse_after(
+                Running::Switched {
+                    dir: String::new(),
+                    from: r"C:\x\Default.ipj".into()
+                },
+                &wanted,
+                Some(&ipj)
+            ),
+            Reuse::Switched {
+                other: String::new(),
+                note: "Inventor had the project Default active and no file open – TeamCraft switched it to the project Graksler 4.3, the one of this working folder."
+                    .into()
+            }
+        );
+        // switched in another installation (the group pins no version)
+        assert_eq!(
+            reuse_after(
+                Running::Switched {
+                    dir: r"C:\Program Files\Autodesk\Inventor 2025\".into(),
+                    from: String::new()
+                },
+                &wanted,
+                Some(&ipj)
+            ),
+            Reuse::Switched {
+                other: "Inventor 2025".into(),
+                note: "Inventor had no project active and no file open – TeamCraft switched it to the project Graksler 4.3, the one of this working folder."
+                    .into()
+            }
+        );
+        // without a project file to compare nothing is refused
+        assert_eq!(
+            reuse_after(Running::OtherProject(String::new()), &wanted, None),
+            Reuse::NewInstance(
+                "Inventor is running with no project – opened in a new instance.".into()
             )
         );
         // a script that could not run says so; no project switch is tried
@@ -2711,22 +3009,17 @@ mod tests {
     }
 
     #[test]
-    fn inventor_starts_through_ipj_exe_when_it_is_there() {
+    fn inventor_starts_alone_never_through_the_project_editor() {
         let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("Inventor 2026").join("Bin");
+        let bin = dir.path().join("Inventor 2027").join("Bin");
         std::fs::create_dir_all(&bin).unwrap();
         let program = bin.join("Inventor.exe");
         touch(&program);
         let ipj = dir.path().join("work").join("Rover.ipj");
-        // an older Inventor without ipj.exe: Inventor alone, the script
-        // activates the project
-        assert_eq!(start_command(&program, &ipj), (program.clone(), Vec::new()));
-        // since 2020.3: the program of the .ipj association, with the project
+        // ipj.exe next to it shows the Project Editor window (#607): Inventor
+        // starts alone, with no file, and the script activates the project
         touch(&bin.join("ipj.exe"));
-        assert_eq!(
-            start_command(&program, &ipj),
-            (bin.join("ipj.exe"), vec![ipj.clone()])
-        );
+        assert_eq!(start_command(&program, &ipj), (program.clone(), Vec::new()));
     }
 
     #[test]

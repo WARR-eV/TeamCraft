@@ -187,6 +187,17 @@ see the notices in the README.
 
 ### Fixed
 
+- **Desktop – *Check out and open* uses the working folder's Inventor
+  project (#607):** a working folder without the group's `.ipj` (one where
+  only this item was checked out) now gets it from the server first, so
+  Inventor no longer opens the file with whatever project it had. A running
+  Inventor with another project and no file open is switched to the working
+  folder's project; with files open the file is not opened and the message
+  says why (before, a second Inventor started – with the same, wrong
+  project). With no Inventor running, `Inventor.exe` starts alone and the
+  project is set through the API: `ipj.exe <project>` showed the *Inventor
+  Project Editor* window instead of starting Inventor.
+
 - **Desktop – open revision tabs follow the server:** a tab kept what it had
   loaded, so a check-in, check-out, release or new revision made by someone
   else on another computer stayed invisible until the tab was reloaded by

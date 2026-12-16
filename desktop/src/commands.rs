@@ -2647,6 +2647,25 @@ pub async fn workspace_open_cad(
         tokio::task::spawn_blocking(move || cadlaunch::plan(cadlaunch::installed(), &wish))
             .await
             .map_err(|e| ApiError::local(format!("The program could not be chosen: {e}")))?;
+    // #607: *Check out and open* gets an item and what it uses, not the
+    // group's Inventor project file – without it Inventor would open the file
+    // with whatever project it has. Get it first; a failure is only a note.
+    let mut got_project = String::new();
+    if let (Some(program), Some(code)) = (plan.program.as_ref(), project.as_deref()) {
+        let projects = cadlaunch::runner(&program.family).is_some_and(|r| r.projects);
+        if projects && !cadlaunch::has_project_file(&path, &root) {
+            got_project = match workspace::get_project_file(&api, &root, code, &path).await {
+                Ok(Some(name)) => format!("Got the group's Inventor project file {name}."),
+                Ok(None) => String::new(),
+                Err(e) => format!("The group's Inventor project file could not be got: {e}."),
+            };
+        }
+    }
+    let with_project_note = |note: String| match (got_project.is_empty(), note.is_empty()) {
+        (true, _) => note,
+        (false, true) => got_project.clone(),
+        (false, false) => format!("{got_project} {note}"),
+    };
     if let Some(program) = plan.program.clone() {
         // an Inventor that already runs with this working folder's project
         // (#350), or a running SOLIDWORKS (#557), opens the file as a new
@@ -2667,11 +2686,23 @@ pub async fn workspace_open_cad(
             }
         };
         let failed = report();
+        let running_root = root.clone();
         let reuse = tokio::task::spawn_blocking(move || {
-            cadlaunch::open_in_running(&asked, &file_path, &root, any_version, failed)
+            cadlaunch::open_in_running(&asked, &file_path, &running_root, any_version, failed)
         })
         .await
         .unwrap_or(cadlaunch::Reuse::NewInstance(String::new()));
+        let opened_in = |plan: &mut cadlaunch::OpenPlan, other: String| {
+            plan.reused = true;
+            if !other.is_empty() {
+                // another installed version the user runs opened it
+                plan.reason = format!(
+                    "{other} was already running – it opened the file (the project group asks for no version; {} would have started otherwise).",
+                    plan.label
+                );
+                plan.label = other;
+            }
+        };
         match reuse {
             // no Inventor runs: start it with the working folder's project
             // and open the file once it is ready – `Inventor.exe <file>`
@@ -2679,25 +2710,33 @@ pub async fn workspace_open_cad(
             cadlaunch::Reuse::StartWithProject(ipj) => {
                 match cadlaunch::start_with_project(&program, &path, &ipj, report()) {
                     Ok(()) => {
-                        plan.note = cadlaunch::start_note(&ipj);
+                        plan.note = with_project_note(cadlaunch::start_note(&ipj));
                         return Ok(plan);
                     }
-                    Err(e) => plan.note = format!("{e} – started without choosing the project."),
+                    Err(e) => {
+                        plan.note = with_project_note(format!(
+                            "{e} – started without choosing the project."
+                        ))
+                    }
                 }
             }
             cadlaunch::Reuse::Opened(other) => {
-                plan.reused = true;
-                if !other.is_empty() {
-                    // another installed version the user runs opened it
-                    plan.reason = format!(
-                        "{other} was already running – it opened the file (the project group asks for no version; {} would have started otherwise).",
-                        plan.label
-                    );
-                    plan.label = other;
-                }
+                opened_in(&mut plan, other);
+                plan.note = with_project_note(String::new());
                 return Ok(plan);
             }
-            cadlaunch::Reuse::NewInstance(note) => plan.note = note,
+            // #607: switched to the working folder's project, then opened
+            cadlaunch::Reuse::Switched { other, note } => {
+                opened_in(&mut plan, other);
+                plan.note = with_project_note(note);
+                return Ok(plan);
+            }
+            // #607: another project with files open – opening it in a second
+            // Inventor would use that same project, so it is not opened
+            cadlaunch::Reuse::Refused(message) => {
+                return Err(ApiError::local(with_project_note(message)));
+            }
+            cadlaunch::Reuse::NewInstance(note) => plan.note = with_project_note(note),
         }
         match cadlaunch::launch(&program, &path) {
             Ok(()) => return Ok(plan),

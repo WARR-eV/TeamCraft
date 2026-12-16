@@ -658,6 +658,75 @@ pub async fn download_revision(
     Ok(report)
 }
 
+/// The group's Inventor project file for `file` when the working folder has
+/// none (#607): *Check out and open* gets an item and what it uses, not the
+/// `.ipj` – a file of another item, often the top assembly – so Inventor
+/// would open the file with whatever project it has. Asks the group's CAD
+/// setup (`GET /projects/{code}/cad-setup`), chooses the project file as a
+/// local one would be chosen ([`crate::cadlaunch::server_project_for`]) and
+/// gets just that file, with the rules of every Get (a place taken by
+/// another file is never overwritten). Its name when it is in the working
+/// folder afterwards; `None` when the group has none for this file.
+pub async fn get_project_file(
+    api: &Api,
+    root: &Path,
+    project: &str,
+    file: &Path,
+) -> Result<Option<String>, ApiError> {
+    let setup = api
+        .json(
+            Method::GET,
+            &format!("/projects/{}/cad-setup", enc(project)),
+            None,
+        )
+        .await?;
+    // (folder, filename, item number, revision code)
+    let listed: Vec<(String, String, String, String)> = setup["project_files"]
+        .as_array()
+        .map(|files| {
+            files
+                .iter()
+                .filter_map(|f| {
+                    Some((
+                        f["folder"].as_str().unwrap_or("").to_string(),
+                        f["filename"].as_str()?.to_string(),
+                        f["item_number"].as_str()?.to_string(),
+                        f["code"].as_str()?.to_string(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let dirs: Vec<PathBuf> = listed
+        .iter()
+        .map(|(folder, ..)| root.join(layout::local_dir_rel(Some(project), folder)))
+        .collect();
+    let Some(at) = crate::cadlaunch::server_project_for(file, root, &dirs) else {
+        return Ok(None);
+    };
+    let (folder, filename, item, code) = &listed[at];
+    let rev = revision_files(api, Some(project), item, code).await?;
+    let Some(wanted) = rev.files.into_iter().find(|f| {
+        f.filename.eq_ignore_ascii_case(filename)
+            && layout::key_of(&f.folder) == layout::key_of(folder)
+    }) else {
+        return Ok(None);
+    };
+    let report = fetch(
+        api,
+        root,
+        std::slice::from_ref(&wanted),
+        &AtomicBool::new(false),
+        &mut |_: &Progress| {},
+    )
+    .await?;
+    let there = root.join(wanted.rel());
+    Ok(
+        (report.clashes.is_empty() && report.failed.is_empty() && there.is_file())
+            .then(|| wanted.filename.clone()),
+    )
+}
+
 /// "Get": the revision with its BOM resolved by a revision rule (`latest`
 /// or `released`) and the CAD files its files reference – only what is
 /// missing or outdated is downloaded.
