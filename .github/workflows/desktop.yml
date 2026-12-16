@@ -131,6 +131,10 @@ jobs:
       # lock marks, tabs, worklist, bell, own check-outs released elsewhere
       - name: Test the live update rules
         run: node scripts/desktop-live-rules.test.mjs
+      # the web UI's live updates (static/live.js): which pages a change makes
+      # out of date, and when they load again by themselves
+      - name: Test the web live update rules
+        run: node scripts/web-live-rules.test.mjs
       # the neighbours of the Graph sub-tab – the assemblies whose BOM uses
       # the item included (#518) – and its notes (#519)
       - name: Test the Graph rules

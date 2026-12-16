@@ -1,7 +1,8 @@
 //! Live updates (#603): the change feed `GET /api/v1/feed?since=` names what
 //! changed since a cursor – with the reader's rights, nothing missed when
 //! transactions commit late, nothing held back by a long transaction – and
-//! the stream `GET /api/v1/feed/stream` says when to ask it.
+//! the stream `GET /api/v1/feed/stream` says when to ask it; a web page asks
+//! `GET /live/feed` from the cursor it was rendered with.
 
 mod common;
 
@@ -115,6 +116,7 @@ async fn the_feed_names_what_changed_since_the_cursor() {
     assert_eq!(r["checked_out_by"], max_actor.id.to_string());
     assert_eq!(r["checked_out_by_name"], "max (test)");
     assert!(r["item_id"].is_string() && r["id"].is_string(), "{r}");
+    assert_eq!(r["project_code"], "ROVER", "{r}");
     assert!(
         r.get("summary").is_none() && r.get("details").is_none(),
         "subjects only: {r}"
@@ -401,5 +403,94 @@ async fn the_watcher_sees_every_commit() {
     assert!(changed, "the new item's entries");
     let (_, changed) = feed::watch(&app.pool, Some(&after)).await.unwrap();
     assert!(!changed, "each change wakes once");
+    app.teardown().await;
+}
+
+/// The cursor a web page was rendered with (`<meta name="tc-live">`).
+fn page_cursor(html: &str) -> String {
+    let start = html
+        .find(r#"<meta name="tc-live" content=""#)
+        .expect("a signed-in page carries its live cursor")
+        + r#"<meta name="tc-live" content=""#.len();
+    let end = start + html[start..].find('"').unwrap();
+    html[start..end].to_string()
+}
+
+/// The web UI asks the same feed with the browser session: from the cursor
+/// the page was rendered with, which already covers the user's own change
+/// that led to the page, so the page does not load again for it.
+#[tokio::test]
+async fn a_web_page_asks_the_feed_from_its_own_cursor() {
+    let app = app_or_skip!();
+    let (_, max) = app.user_in("max", Role::Editor, &["ROVER"]).await;
+    let (_, erika) = app.user_in("erika", Role::Viewer, &["ROVER"]).await;
+    let cookie = app.login("erika").await;
+    let mine = app
+        .create_item(
+            &max,
+            json!({ "item_type": "part", "name": "Before the page", "project": "ROVER" }),
+        )
+        .await;
+
+    let page = app.get_page("/", Some(&cookie)).await;
+    assert_eq!(page.status, StatusCode::OK);
+    let html = page.text();
+    assert!(
+        html.contains(r#"<script src="/static/live.js?v="#),
+        "{html}"
+    );
+    let at_page = page_cursor(&html);
+
+    // nothing after the page: nothing named – the change before it is on it
+    let r = app
+        .get_page(&format!("/live/feed?since={at_page}"), Some(&cookie))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        r.headers.get(header::CACHE_CONTROL).unwrap(),
+        "no-store",
+        "never cached"
+    );
+    let f = r.json();
+    assert!(
+        !subjects(&f)
+            .iter()
+            .any(|x| x["item_number"] == mine.as_str()),
+        "{f}"
+    );
+    // the bell of the page header, with its texts
+    assert!(f["bell"]["unread"].is_i64(), "{f}");
+    assert!(
+        f["bell"]["title"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("Notifications")),
+        "{f}"
+    );
+
+    // a change after the page is named, with its group
+    let later = app
+        .create_item(
+            &max,
+            json!({ "item_type": "part", "name": "After the page", "project": "ROVER" }),
+        )
+        .await;
+    let r = app
+        .get_page(&format!("/live/feed?since={at_page}"), Some(&cookie))
+        .await;
+    let f = r.json();
+    let s = subjects(&f);
+    let named = about(&s, "item", &later);
+    assert_eq!(named.len(), 1, "{f}");
+    assert_eq!(named[0]["project_code"], "ROVER");
+    assert!(!s.iter().any(|x| x["item_number"] == mine.as_str()), "{f}");
+    // the same answer the REST API gives the same user
+    let api = feed_of(&app, &erika, Some(&at_page)).await;
+    assert_eq!(api["subjects"], f["subjects"]);
+
+    // signed out: a 401 the script stops at, no login page
+    for path in ["/live/feed", "/live/stream"] {
+        let r = app.get_page(path, None).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}: {}", r.text());
+    }
     app.teardown().await;
 }

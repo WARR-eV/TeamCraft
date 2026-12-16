@@ -110,6 +110,9 @@ pub struct Subject {
     /// Items and revisions: the item.
     pub item_id: Option<Uuid>,
     pub item_number: Option<String>,
+    /// Items and revisions: the code of the item's project group (a page
+    /// that lists a group follows it: the web UI's vault folder).
+    pub project_code: Option<String>,
     /// Revisions: the revision's code.
     pub revision_code: Option<String>,
     /// Change orders and change requests: their number.
@@ -152,6 +155,7 @@ struct Row {
     entity_id: Option<Uuid>,
     item_id: Option<Uuid>,
     item_number: Option<String>,
+    project_code: Option<String>,
     revision_code: Option<String>,
     checked_out_by: Option<Uuid>,
     checked_out_by_name: Option<String>,
@@ -164,6 +168,25 @@ async fn snapshot(conn: &mut sqlx::PgConnection) -> AppResult<String> {
     Ok(
         sqlx::query_scalar::<_, String>("SELECT pg_current_snapshot()::text")
             .fetch_one(&mut *conn)
+            .await?,
+    )
+}
+
+/// The current snapshot as a cursor to start from. The web UI takes it
+/// before a page reads its data (`web::WebCtx`): the page's later
+/// `GET /live/feed?since=` then names every change the page may not show
+/// yet – at most one more, from a transaction that committed between the
+/// two, but never one less.
+///
+/// # Invariants
+///
+/// * **Permission:** none – a snapshot names transaction ids only, nothing
+///   of any entry.
+/// * **Audit:** none – reads nothing.
+pub async fn cursor_now(pool: &PgPool) -> AppResult<String> {
+    Ok(
+        sqlx::query_scalar::<_, String>("SELECT pg_current_snapshot()::text")
+            .fetch_one(pool)
             .await?,
     )
 }
@@ -217,6 +240,7 @@ pub async fn since(pool: &PgPool, actor: &Actor, since: Option<&str>) -> AppResu
     let mut rows = sqlx::query_as::<_, Row>(&format!(
         "SELECT a.id, a.action, a.entity_type, a.entity_id,
                 si.id AS item_id, si.number AS item_number, sr.code AS revision_code,
+                (SELECT p.code FROM projects p WHERE p.id = si.project_id) AS project_code,
                 sr.checked_out_by,
                 (SELECT u.display_name FROM users u WHERE u.id = sr.checked_out_by)
                   AS checked_out_by_name,
@@ -272,6 +296,7 @@ fn subjects(rows: Vec<Row>) -> Vec<Subject> {
                     actions: Vec::new(),
                     item_id: row.item_id,
                     item_number: row.item_number,
+                    project_code: row.project_code,
                     revision_code: row.revision_code,
                     checked_out_by: row.checked_out_by,
                     checked_out_by_name: row.checked_out_by_name,
@@ -409,6 +434,7 @@ mod tests {
             entity_id: Some(Uuid::from_u128(id)),
             item_id: None,
             item_number: None,
+            project_code: None,
             revision_code: None,
             checked_out_by: None,
             checked_out_by_name: None,

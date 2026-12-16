@@ -9,7 +9,7 @@
     list per holder. Read-only – locks are released on the revision page. -#}
 <div class="page-head">
   <div>
-    <h1>Check-outs: {{ overview.project_code }}</h1>
+    <h1 data-live-project="{{ overview.project_code }}">Check-outs: {{ overview.project_code }}</h1>
     <p class="subtitle">Who has what checked out in {{ overview.project_name }} right now –
       {{ overview.total }} revision{% if overview.total != 1 %}s{% endif %} held by {{ overview.holders|length }} {% if overview.holders|length == 1 %}person{% else %}people{% endif %}.
       A lock is released on the revision page (<em>Cancel check-out</em>, or <em>Release with reason</em> as a manager).</p>
@@ -63,7 +63,7 @@
     <thead><tr><th scope="col">Revision</th><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Checked out</th></tr></thead>
     <tbody>
     {% for l in h.locks %}
-      <tr>
+      <tr data-live-item="{{ l.item_number }}">
         <td><a class="mono" href="/revisions/{{ l.revision_id }}">{{ l.item_number }}/{{ l.code }}</a></td>
         <td>{{ l.name }}</td>
         <td>{{ l.item_type|label }}</td>

@@ -26,6 +26,7 @@ mod formats;
 mod imports;
 mod interchange;
 mod items;
+mod live_updates;
 mod mass;
 mod notifications;
 mod personal;
@@ -321,6 +322,9 @@ pub fn router(state: &AppState) -> Router<AppState> {
             post(simulations::reject_proposal),
         )
         .route("/notifications", get(notifications::page))
+        // live updates (#603): static/live.js
+        .route("/live/feed", get(live_updates::feed_since))
+        .route("/live/stream", get(live_updates::stream))
         .route("/notifications/read-all", post(notifications::read_all))
         .route("/notifications/{id}/open", get(notifications::open))
         .route("/notifications/{id}/read", post(notifications::read_one))
@@ -612,6 +616,10 @@ pub struct WebCtx {
     pub here: String,
     /// The page language (#379): from `Accept-Language`, English by default.
     pub lang: &'static str,
+    /// Live updates (#603): the feed cursor of a `GET` page, taken here –
+    /// before the handler reads the page's data – so `static/live.js` asks
+    /// `GET /live/feed?since=` for exactly what changed after.
+    pub live_cursor: Option<String>,
 }
 
 impl FromRequestParts<AppState> for WebCtx {
@@ -622,6 +630,12 @@ impl FromRequestParts<AppState> for WebCtx {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let WebUser(me) = WebUser::from_request_parts(parts, state).await?;
+        // first, before anything of the page is read – the bell included
+        let live_cursor = if parts.method == Method::GET {
+            Some(crate::services::feed::cursor_now(&state.db).await?)
+        } else {
+            None
+        };
         let unread = crate::services::notifications::unread_count(&state.db, &me).await?;
         let branding = crate::services::branding::current(&state.db).await?;
         Ok(WebCtx {
@@ -639,6 +653,7 @@ impl FromRequestParts<AppState> for WebCtx {
                 .get(axum::http::header::ACCEPT_LANGUAGE)
                 .and_then(|v| v.to_str().ok())
                 .map_or("en", crate::i18n::negotiate),
+            live_cursor,
         })
     }
 }
@@ -730,6 +745,7 @@ pub(crate) fn render(
         map.insert("here".into(), json!(ctx.here));
         map.insert("branding".into(), json!(ctx.branding));
         map.insert("lang".into(), json!(ctx.lang));
+        map.insert("live_cursor".into(), json!(ctx.live_cursor));
         map.insert(
             "assistant_enabled".into(),
             json!(crate::services::assistant::enabled(st)),
@@ -981,12 +997,14 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
 
 /// Paths whose errors stay JSON: the viewer fetches preview meshes itself and
 /// shows the JSON error message; so do the chunked upload of app.js (a 401
-/// too, it then asks to sign in) and the assistant.
+/// too, it then asks to sign in), the assistant and the live updates
+/// (static/live.js stops at a 401 instead of reading the login page).
 fn keeps_json_errors(path: &str) -> bool {
     path.ends_with("/mesh")
         || path == "/uploads"
         || path.starts_with("/uploads/")
         || path.starts_with("/assistant/")
+        || path.starts_with("/live/")
 }
 
 /// Whether an error page offers *Details for a bug report* (#381): only for

@@ -191,7 +191,7 @@
     <thead><tr><th scope="col">Revision</th><th scope="col">Name</th><th scope="col">State</th><th scope="col">On release</th>{% if can.modify %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}</tr></thead>
     <tbody>
     {% for i in items %}
-      <tr>
+      <tr{% if not i.restricted %} data-live-item="{{ i.item_number }}"{% endif %}>
         <td class="mono nowrap">{% if i.restricted %}{{ m.restricted() }}{% else %}<a href="/revisions/{{ i.revision_id }}">{{ i.item_number }}/{{ i.code }}</a>{% endif %}</td>
         <td>{{ i.name }}</td>
         <td>{% if not i.restricted %}{{ m.badge(i.state) }}{% endif %}{% if i.checked_out_by_name %} {{ m.lock(i.checked_out_by_name) }}{% endif %}</td>

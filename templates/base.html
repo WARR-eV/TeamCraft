@@ -24,6 +24,11 @@
   <link rel="stylesheet" href="/static/shared/css/components.css?v={{ assets }}">
   {%- endif %}
   <script src="/static/app.js?v={{ assets }}" defer></script>
+  {%- if me and live_cursor %}
+  {#- live updates (#603): the feed cursor taken before this page was read #}
+  <meta name="tc-live" content="{{ live_cursor }}" data-changed="{{ t("live.changed") }}" data-reload="{{ t("live.reload") }}" data-updated="{{ t("live.updated") }}">
+  <script src="/static/live.js?v={{ assets }}" defer></script>
+  {%- endif %}
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to the main content</a>

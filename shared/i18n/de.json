@@ -134,5 +134,8 @@
   "onboarding.card.hide": "Ausblenden",
   "onboarding.card.hide.label": "„Erste Schritte“ ausblenden",
   "onboarding.card.hide.title": "Diese Karte für diese Verbindung ausblenden – „Help → Getting Started…“ öffnet den Assistenten weiterhin.",
-  "onboarding.card.hidden": "„Erste Schritte“ ist ausgeblendet – „Help → Getting Started…“ öffnet es wieder."
+  "onboarding.card.hidden": "„Erste Schritte“ ist ausgeblendet – „Help → Getting Started…“ öffnet es wieder.",
+  "live.changed": "Seit dem Laden dieser Seite auf dem Server geändert.",
+  "live.reload": "Neu laden",
+  "live.updated": "Vom Server aktualisiert"
 }

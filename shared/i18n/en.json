@@ -134,5 +134,8 @@
   "onboarding.card.hide": "Hide",
   "onboarding.card.hide.label": "Hide Getting started",
   "onboarding.card.hide.title": "Hide this card for this connection – Help → Getting Started… still opens the wizard.",
-  "onboarding.card.hidden": "Getting started is hidden – Help → Getting Started… opens it again."
+  "onboarding.card.hidden": "Getting started is hidden – Help → Getting Started… opens it again.",
+  "live.changed": "Changed on the server since this page was loaded.",
+  "live.reload": "Reload",
+  "live.updated": "Updated from the server"
 }

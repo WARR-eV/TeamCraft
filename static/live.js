@@ -1,0 +1,472 @@
+// TeamCraft – live updates of the web UI (#603, docs/src/research/live-updates.md).
+//
+// A signed-in page carries <meta name="tc-live" content="<cursor>">: the
+// feed cursor the server took before it read the page's data
+// (src/web/mod.rs WebCtx). When something changes, the page asks
+// GET /live/feed?since=<cursor> what changed – with the user's own rights –
+// and, when it names something the page shows, loads the page again: at
+// once when that disturbs nothing, else it shows a line with *Reload*. The
+// bell in the header follows every answer.
+//
+// One event stream per browser (GET /live/stream, wake-ups only, no data):
+// the tabs elect one holder with the Web Locks API and pass its wake-ups on
+// over a BroadcastChannel. Without both (an old browser; plain HTTP outside
+// localhost has no Web Locks) a visible page asks the feed every 10 s
+// instead – never one stream per tab, which would use up the browser's six
+// connections to the server over HTTP/1.1.
+//
+// The rules are pure functions (TeamCraftLiveRules), tested by
+// scripts/web-live-rules.test.mjs; the page wiring below needs a document.
+(function (root) {
+  "use strict";
+
+  // ---- rules ---------------------------------------------------------------
+
+  /** Changes this close together are one look at the feed (a Check in all). */
+  var GATHER_MS = 300;
+  /** How often a visible page asks the feed while no stream runs. */
+  var POLL_MS = 10000;
+  /** How often a visible page asks the feed while a stream runs (a safety net). */
+  var SAFETY_MS = 60000;
+  /** A page is not loaded again sooner than this after it was loaded. */
+  var RELOAD_GAP_MS = 3000;
+  /** How often a changed page looks whether it can load again now. */
+  var RECHECK_MS = 2000;
+  /** Pauses before the stream is opened again after it failed. */
+  var BACKOFF_MS = [2000, 5000, 15000, 30000, 60000];
+
+  /** Page kinds that show a whole project group (data-tc-project). */
+  var GROUP_PAGES = ["vault", "project"];
+  /** Views of the vault that list check-outs across the groups. */
+  var LOCK_VIEWS = ["locked", "mine"];
+
+  /** Page kinds whose content is every subject of a kind (lists, activity). */
+  var KIND_PAGES = {
+    dashboard: null, // every subject: the recent activity
+    changes: ["change"],
+    requests: ["change_request"],
+    projects: ["project"]
+  };
+
+  function addOnce(list, value) {
+    if (typeof value === "string" && value && list.indexOf(value) < 0) list.push(value);
+  }
+
+  /**
+   * What a page shows, from what its markup declares: `page` = {kind, view,
+   * project, item, change, request, rows, items, changes, requests,
+   * projects} (the data-tc-* of <main>, the item numbers of its data-tc-row
+   * rows and the data-live-* markers). Returns {kind, items, changes,
+   * requests, projects, locks}: `projects` = groups shown whole (a vault
+   * folder, a group's check-outs), `locks` = check-outs across the groups.
+   */
+  function watchOf(page) {
+    var p = page || {};
+    var kind = typeof p.kind === "string" ? p.kind : "";
+    var w = { kind: kind, items: [], changes: [], requests: [], projects: [], locks: false };
+    addOnce(w.items, p.item);
+    addOnce(w.changes, p.change);
+    addOnce(w.requests, p.request);
+    if (GROUP_PAGES.indexOf(kind) >= 0) addOnce(w.projects, p.project);
+    w.locks = kind === "vault" && LOCK_VIEWS.indexOf(p.view) >= 0;
+    (p.rows || []).forEach(function (v) { addOnce(w.items, v); });
+    (p.items || []).forEach(function (v) { addOnce(w.items, v); });
+    (p.changes || []).forEach(function (v) { addOnce(w.changes, v); });
+    (p.requests || []).forEach(function (v) { addOnce(w.requests, v); });
+    (p.projects || []).forEach(function (v) { addOnce(w.projects, v); });
+    return w;
+  }
+
+  /** Whether one subject of the feed is something the page shows. */
+  function shows(watch, s) {
+    if (!s || typeof s.kind !== "string") return false;
+    if (Object.prototype.hasOwnProperty.call(KIND_PAGES, watch.kind)) {
+      var kinds = KIND_PAGES[watch.kind];
+      if (kinds === null || kinds.indexOf(s.kind) >= 0) return true;
+    }
+    if (s.item_number && watch.items.indexOf(s.item_number) >= 0) return true;
+    var itemish = s.kind === "item" || s.kind === "revision";
+    if (itemish && s.project_code && watch.projects.indexOf(s.project_code) >= 0) return true;
+    if (watch.locks && s.kind === "revision") return true;
+    if (s.kind === "change" && s.number && watch.changes.indexOf(s.number) >= 0) return true;
+    if (s.kind === "change_request" && s.number && watch.requests.indexOf(s.number) >= 0) return true;
+    return false;
+  }
+
+  /**
+   * Whether a feed answer makes the page out of date: a reset (the feed
+   * could not catch up), a subject the page shows, or – on the
+   * notifications page – another number of unread notifications than the
+   * page was drawn with (`unread`).
+   */
+  function outdated(watch, feed, unread) {
+    if (!feed || typeof feed !== "object") return false;
+    if (feed.reset === true) return true;
+    if (watch.kind === "notifications" && feed.bell && typeof feed.bell.unread === "number" &&
+        feed.bell.unread !== unread) return true;
+    return (Array.isArray(feed.subjects) ? feed.subjects : []).some(function (s) { return shows(watch, s); });
+  }
+
+  /**
+   * What to do with an out-of-date page now: `later` while it is hidden
+   * (it loads when shown), `notice` while loading would lose or disturb
+   * something – text typed into a form, a form on its way, an upload, an
+   * open dialog or menu, the assistant, a 3D view the user turned, a text
+   * selection, the keyboard in a field – else `reload`.
+   */
+  function action(state) {
+    var s = state || {};
+    if (!s.visible) return "later";
+    if (s.dirty || s.busy || s.typing || s.dialog || s.assistant || s.viewer || s.selecting) return "notice";
+    return "reload";
+  }
+
+  /** How long to wait before loading a page again that was loaded at `loadedAt`. */
+  function reloadDelay(loadedAt, now) {
+    var age = now - loadedAt;
+    if (!(age >= 0)) return 0; // a clock set back
+    return Math.max(0, RELOAD_GAP_MS - age);
+  }
+
+  /** The pause before the stream is opened again after `failures` failures. */
+  function backoff(failures) {
+    var n = Math.max(0, Math.min(failures | 0, BACKOFF_MS.length - 1));
+    return BACKOFF_MS[n];
+  }
+
+  /** How often a visible page asks the feed by itself. */
+  function pollEvery(streamUp) {
+    return streamUp ? SAFETY_MS : POLL_MS;
+  }
+
+  /** A cursor as the server writes it ("xmin:xmax:xip,…"), within its length limit. */
+  function cursorOk(c) {
+    return typeof c === "string" && c.length > 0 && c.length <= 8192 && /^[0-9]+:[0-9]+:[0-9,]*$/.test(c);
+  }
+
+  root.TeamCraftLiveRules = {
+    GATHER_MS: GATHER_MS, POLL_MS: POLL_MS, SAFETY_MS: SAFETY_MS, RELOAD_GAP_MS: RELOAD_GAP_MS,
+    RECHECK_MS: RECHECK_MS, watchOf: watchOf, outdated: outdated, action: action,
+    reloadDelay: reloadDelay, backoff: backoff, pollEvery: pollEvery, cursorOk: cursorOk
+  };
+
+  // ---- the page --------------------------------------------------------------
+
+  if (typeof document === "undefined") return;
+  var meta = document.querySelector('meta[name="tc-live"]');
+  var cursor = meta && meta.getAttribute("content");
+  if (!cursorOk(cursor) || typeof fetch !== "function") return;
+
+  var TEXT = {
+    changed: meta.getAttribute("data-changed") || "Changed on the server since this page was loaded.",
+    reload: meta.getAttribute("data-reload") || "Reload",
+    updated: meta.getAttribute("data-updated") || "Updated from the server"
+  };
+  var UPDATED_KEY = "tc.live.updated";
+  var CHANNEL = "tc-live";
+  var LOCK = "tc-live-stream";
+  var here = location.pathname + location.search;
+  var loadedAt = Date.now();
+
+  var stopped = false;
+  var stale = false;
+  var dirty = false;
+  var viewerTurned = false;
+  var checking = false, again = false, gatherTimer = 0, pollTimer = 0, staleTimer = 0;
+  var streamUp = false;
+  var channel = null, leading = null, lockAbort = null, stream = null, failures = 0, retryTimer = 0;
+  // every start() is a new generation: a lock granted to an older one (a
+  // request still queued when the page left) is given back at once
+  var generation = 0;
+  var shared = typeof BroadcastChannel === "function" && !!(navigator.locks && navigator.locks.request);
+
+  function bellLink() { return document.querySelector('a.bell[href="/notifications"]'); }
+  function unreadShown() {
+    var count = document.querySelector('a.bell[href="/notifications"] .bell-count');
+    var n = count ? parseInt(count.textContent, 10) : 0;
+    return isNaN(n) ? 0 : n;
+  }
+  var unreadAtLoad = unreadShown();
+
+  function readPage() {
+    var main = document.getElementById("main");
+    var d = (main && main.dataset) || {};
+    var page = { kind: d.tcKind, view: d.tcView, project: d.tcProject, item: d.tcItem,
+      change: d.tcChange, request: d.tcRequest, rows: [], items: [], changes: [], requests: [], projects: [] };
+    function collect(selector, attr, into) {
+      Array.prototype.forEach.call(document.querySelectorAll(selector), function (el) {
+        into.push(el.getAttribute(attr));
+      });
+    }
+    if (main) {
+      Array.prototype.forEach.call(main.querySelectorAll("[data-tc-row]"), function (el) {
+        page.rows.push(el.getAttribute("data-tc-row"));
+      });
+    }
+    collect("[data-live-item]", "data-live-item", page.items);
+    collect("[data-live-change]", "data-live-change", page.changes);
+    collect("[data-live-request]", "data-live-request", page.requests);
+    collect("[data-live-project]", "data-live-project", page.projects);
+    return watchOf(page);
+  }
+  var watch = readPage();
+
+  // ---- what loading again would disturb ----
+
+  document.addEventListener("input", function (e) { if (isField(e.target)) dirty = true; }, true);
+  document.addEventListener("change", function (e) { if (isField(e.target)) dirty = true; }, true);
+  ["pointerdown", "wheel", "keydown"].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+      if (e.target && e.target.closest && e.target.closest(".viewer-stage")) viewerTurned = true;
+    }, true);
+  });
+
+  function isField(el) {
+    return !!(el && el.tagName && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable));
+  }
+
+  function pageState() {
+    var focused = document.activeElement;
+    var toggle = document.getElementById("assistant-toggle");
+    var selection = window.getSelection ? String(window.getSelection() || "") : "";
+    return {
+      visible: document.visibilityState !== "hidden",
+      dirty: dirty,
+      busy: !!document.querySelector('form[aria-busy="true"], .upload-progress'),
+      typing: isField(focused),
+      dialog: !!document.querySelector("dialog[open], details.menu[open]"),
+      assistant: !!(toggle && toggle.getAttribute("aria-expanded") === "true"),
+      viewer: viewerTurned,
+      selecting: selection.length > 0
+    };
+  }
+
+  // ---- the page out of date ----
+
+  function showNotice() {
+    var main = document.getElementById("main");
+    if (!main || main.querySelector(".live-notice")) return;
+    var box = document.createElement("div");
+    box.className = "flash flash-info live-notice";
+    box.setAttribute("role", "status");
+    var glyph = document.createElement("span");
+    glyph.className = "glyph";
+    glyph.setAttribute("aria-hidden", "true");
+    glyph.textContent = "i";
+    var text = document.createElement("span");
+    text.textContent = TEXT.changed;
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "small";
+    button.textContent = TEXT.reload;
+    button.addEventListener("click", function () { reload(false); });
+    box.appendChild(glyph);
+    box.appendChild(text);
+    box.appendChild(button);
+    main.insertBefore(box, main.firstChild);
+  }
+
+  function reload(told) {
+    if (told) {
+      try { window.sessionStorage.setItem(UPDATED_KEY, here); } catch (e) { /* storage blocked */ }
+    }
+    stop();
+    location.reload();
+  }
+
+  /** The page is out of date: load it again when that disturbs nothing. */
+  function settle() {
+    clearTimeout(staleTimer);
+    staleTimer = 0;
+    if (stopped || !stale) return;
+    var todo = action(pageState());
+    if (todo === "later") return; // visibilitychange calls again
+    var wait = reloadDelay(loadedAt, Date.now());
+    if (todo === "reload" && wait === 0) { reload(true); return; }
+    if (todo === "notice") showNotice();
+    staleTimer = setTimeout(settle, todo === "reload" ? wait : RECHECK_MS);
+  }
+
+  function updateBell(bell) {
+    var link = bellLink();
+    if (!link || !bell || typeof bell.unread !== "number") return;
+    if (bell.unread === unreadShown()) return;
+    link.classList.toggle("has-unread", bell.unread > 0);
+    if (typeof bell.title === "string") link.setAttribute("title", bell.title);
+    if (typeof bell.label === "string") link.setAttribute("aria-label", bell.label);
+    var count = link.querySelector(".bell-count");
+    if (bell.unread > 0) {
+      if (!count) {
+        count = document.createElement("span");
+        count.className = "bell-count";
+        link.appendChild(count);
+      }
+      count.textContent = String(bell.unread);
+    } else if (count) {
+      count.remove();
+    }
+  }
+
+  // ---- asking the feed ----
+
+  function check() {
+    gatherTimer = 0;
+    if (stopped) return;
+    if (document.visibilityState === "hidden") { again = true; return; } // when shown
+    if (checking) { again = true; return; }
+    checking = true;
+    again = false;
+    fetch("/live/feed?since=" + encodeURIComponent(cursor), {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    }).then(function (r) {
+      if (r.status === 401) { stop(); return null; } // signed out
+      if (!r.ok) return null;
+      return r.json();
+    }).then(function (feed) {
+      if (!feed || stopped) return;
+      updateBell(feed.bell);
+      if (outdated(watch, feed, unreadAtLoad)) stale = true;
+      if (cursorOk(feed.cursor)) cursor = feed.cursor;
+      if (stale) settle();
+    }, function () { /* the next wake-up or poll tries again */ }).then(function () {
+      checking = false;
+      if (again && !stopped && document.visibilityState !== "hidden") wake();
+    });
+  }
+
+  function wake() {
+    if (stopped || gatherTimer) return;
+    gatherTimer = setTimeout(check, GATHER_MS);
+  }
+
+  function schedulePoll() {
+    clearTimeout(pollTimer);
+    if (stopped) return;
+    pollTimer = setTimeout(function () {
+      if (document.visibilityState !== "hidden") wake();
+      schedulePoll();
+    }, pollEvery(streamUp));
+  }
+
+  function setUp(up) {
+    if (streamUp === up) return;
+    streamUp = up;
+    schedulePoll();
+  }
+
+  // ---- the one stream of the browser ----
+
+  function tell(message) {
+    if (channel) {
+      try { channel.postMessage(message); } catch (e) { /* closed */ }
+    }
+  }
+
+  function openStream() {
+    if (stopped || stream) return;
+    var es;
+    try { es = new EventSource("/live/stream"); } catch (e) { retry(); return; }
+    stream = es;
+    function changed() { tell({ t: "change" }); wake(); }
+    es.addEventListener("ready", function () {
+      failures = 0;
+      setUp(true);
+      tell({ t: "state", up: true });
+      changed(); // caught up after (re)connecting
+    });
+    es.addEventListener("change", changed);
+    es.onerror = function () {
+      setUp(false);
+      tell({ t: "state", up: false });
+      // CONNECTING: the browser opens it again itself (the server's retry:)
+      if (es.readyState === 2) { // CLOSED: refused (busy, signed out, a proxy)
+        es.close();
+        if (stream === es) stream = null;
+        retry();
+      }
+    };
+  }
+
+  function retry() {
+    clearTimeout(retryTimer);
+    if (stopped) return;
+    retryTimer = setTimeout(openStream, backoff(failures));
+    failures += 1;
+  }
+
+  function lead() {
+    var mine = generation;
+    lockAbort = typeof AbortController === "function" ? new AbortController() : null;
+    var options = lockAbort ? { signal: lockAbort.signal } : {};
+    navigator.locks.request(LOCK, options, function () {
+      if (stopped || mine !== generation) return null;
+      return new Promise(function (release) {
+        leading = release;
+        openStream();
+      });
+    }).catch(function () { /* given up: the page left */ });
+  }
+
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(gatherTimer);
+    clearTimeout(pollTimer);
+    clearTimeout(retryTimer);
+    clearTimeout(staleTimer);
+    if (stream) { stream.close(); stream = null; }
+    if (lockAbort) { lockAbort.abort(); lockAbort = null; }
+    if (leading) { tell({ t: "state", up: false }); leading(); leading = null; }
+    if (channel) { channel.close(); channel = null; }
+    streamUp = false;
+  }
+
+  function start() {
+    stopped = false;
+    generation += 1;
+    failures = 0;
+    if (shared) {
+      channel = new BroadcastChannel(CHANNEL);
+      channel.onmessage = function (e) {
+        var m = e.data || {};
+        if (m.t === "change") wake();
+        else if (m.t === "state") setUp(m.up === true);
+        else if (m.t === "hello" && leading) tell({ t: "state", up: streamUp });
+      };
+      tell({ t: "hello" });
+      lead();
+    }
+    schedulePoll();
+    wake(); // anything since the page was drawn (a page from the cache)
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden" || stopped) return;
+    wake();
+    if (stale) settle();
+  });
+  // leaving: free the stream for another tab; back from the cache: again
+  window.addEventListener("pagehide", stop);
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted || !stopped) return;
+    start();
+    if (stale) settle();
+  });
+
+  // after a reload of our own: say so for a moment
+  try {
+    if (window.sessionStorage.getItem(UPDATED_KEY) === here) {
+      window.sessionStorage.removeItem(UPDATED_KEY);
+      var note = document.createElement("div");
+      note.className = "live-updated";
+      note.setAttribute("role", "status");
+      note.textContent = TEXT.updated;
+      document.body.appendChild(note);
+      setTimeout(function () { note.remove(); }, 2500);
+    }
+  } catch (e) { /* storage blocked */ }
+
+  start();
+})(typeof window !== "undefined" ? window : globalThis);

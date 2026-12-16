@@ -54,6 +54,7 @@ macro_rules! assets {
 static LISTED: &[Asset] = assets![
     "/static/style.css" => "static/style.css", CSS;
     "/static/app.js" => "static/app.js", JS;
+    "/static/live.js" => "static/live.js", JS;
     "/static/media/logos/TeamCraft_Icon.svg" => "media/logos/TeamCraft_Icon.svg", SVG;
     "/static/media/logos/TeamCraft_Logo_Blue.svg" => "media/logos/TeamCraft_Logo_Blue.svg", SVG;
     "/static/media/logos/TeamCraft_Logo_White.svg" => "media/logos/TeamCraft_Logo_White.svg", SVG;

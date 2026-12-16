@@ -944,6 +944,20 @@ details.menu > summary.button::marker { content: ""; }
   details.menu[open] > .menu-pop { animation-name: fade-in; }
 }
 @keyframes fade-in { from { opacity: 0; } }
+/* live updates (#603, static/live.js): the page changed on the server; the
+   short note after it loaded again by itself */
+.live-notice { align-items: center; }
+.live-notice button { margin-left: auto; }
+.live-updated {
+  position: fixed; left: 50%; bottom: var(--space-4); z-index: 50; transform: translateX(-50%);
+  padding: var(--space-2) var(--space-3); max-width: calc(100vw - 2 * var(--space-4));
+  color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-pop);
+  animation: fade-in 200ms var(--ease-out);
+}
+@media (max-width: 600px) {
+  .live-updated { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+}
 
 /* Release readiness of a change: one status line above the dependencies. */
 .readiness {
