@@ -2103,7 +2103,10 @@ mod tests {
             .join("actuationbracket.iam");
         let design = root.join("GRAKSLER").join("GRAKSLER").join("Design");
         // the group's project file in a folder above the file (#607)
-        assert_eq!(server_project_for(&part, &root, &[design.clone()]), Some(0));
+        assert_eq!(
+            server_project_for(&part, &root, std::slice::from_ref(&design)),
+            Some(0)
+        );
         // the folder named in another case, as the server may send it
         let upper = root.join("GRAKSLER").join("GRAKSLER").join("DESIGN");
         assert_eq!(server_project_for(&part, &root, &[upper]), Some(0));
@@ -2125,7 +2128,10 @@ mod tests {
             None
         );
         // at the top of the working folder, and nothing above it
-        assert_eq!(server_project_for(&part, &root, &[root.clone()]), Some(0));
+        assert_eq!(
+            server_project_for(&part, &root, std::slice::from_ref(&root)),
+            Some(0)
+        );
         assert_eq!(
             server_project_for(&part, &root, &[PathBuf::from("/w")]),
             None
