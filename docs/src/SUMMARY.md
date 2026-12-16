@@ -76,6 +76,7 @@
     - [3D preview of CATIA V5 parts](research/catia-cgr-preview.md)
     - [3D preview of CATIA V5 products](research/catia-product-structure.md)
     - [Instance counts of Inventor assemblies](research/inventor-instance-counts.md)
+    - [Model states and design views of Inventor files](research/inventor-model-states.md)
     - [Crash reports from the desktop app](research/crash-reporting.md)
     - [Mass properties from exported meshes](research/mass-properties.md)
     - [3D preview of Fusion designs](research/fusion-ogs-preview.md)

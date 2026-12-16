@@ -877,6 +877,12 @@ needs an issue with a reason first (see *Direction*).
 
 #### Core data, CAD and vault
 
+- [ ] Inventor **model states** (BOM per model state, with a switch) and **design views** (switch in the 3D viewer).
+  Research: `docs/src/research/inventor-model-states.md` – the model state table (names, suppressed occurrence ids)
+  is in `UFRxDoc`, design views of Inventor 2027 assemblies in `DesignViewSegment`. Blocked on test files: the
+  public corpus has only `[Primary]`, so a second model state and the model state each occurrence places are not
+  known (the page lists the five files needed). Meanwhile the BOM from CAD follows the model state active at the
+  last save, without saying so. Possible now: switching design views of Inventor 2027 assemblies.
 - [ ] Move files to other folders without a check-out. Done: desktop *Move to…* (file row icon, `Ctrl/Cmd+click` picks
   several, right-click menu) with the preview of exactly the folder typed, all or nothing, *Undo*, the own working
   folder follows (`desktop/src/follow.rs`), the item folder follows its files (`POST /api/v1/files/move`,
