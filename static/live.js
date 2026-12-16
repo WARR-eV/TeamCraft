@@ -439,8 +439,8 @@
   /**
    * Asks whether items the feed named fall into this list now (its own
    * filter and page, the user's rights); out of date when one does. Resolves
-   * to whether the server answered (a refusal – 4xx – is an answer too: the
-   * page cannot be asked about); never rejects.
+   * to whether the server answered (a refusal – 400, 403, 404 – is an answer
+   * too: the page cannot be asked about); never rejects.
    */
   function askList(ids) {
     var page = location.pathname + location.search;
@@ -451,7 +451,9 @@
     }).then(function (r) {
       if (r.status === 401) { stop(); return { matches: [] }; } // signed out
       if (r.ok) return r.json();
-      return r.status >= 400 && r.status < 500 ? { matches: [] } : null;
+      // a refusal of the question itself is an answer; busy (429), timed
+      // out (408) or a server error is not
+      return [400, 403, 404].indexOf(r.status) >= 0 ? { matches: [] } : null;
     }).then(function (answer) {
       if (!answer || !Array.isArray(answer.matches)) return false;
       if (answer.matches.length && !stopped) {
