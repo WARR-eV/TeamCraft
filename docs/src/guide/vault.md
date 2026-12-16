@@ -158,16 +158,18 @@ moment:
 | Item and search lists | the items listed |
 | Change order, change request | the change order or request and its affected items |
 | Change orders, Change requests, Project groups | every change of that kind |
-| Dashboard | everything in *Recent activity* |
+| Dashboard | items, revisions, change orders, requests and groups in *Recent activity* – at most every 10 seconds |
 | Notifications | a new or read notification |
 
 The bell in the header follows every change, on every page.
 
-A page never loads again under your hands: while you type into a form, a
-form is being sent or a file uploaded, a dialog, menu or the assistant is
-open, you turned the 3D view or you selected text, it shows *Changed on the
-server since this page was loaded* with **Reload** instead. A tab in the
-background loads when you come back to it. Your own actions never count as
+A page never loads again under your hands: while a form holds text you
+typed (a search or filter field does not count), a dialog, menu or the
+assistant is open, you turned the 3D view or you selected text, it shows
+*Changed on the server since this page was loaded* with **Reload** instead.
+While a form is being sent or a file uploaded it waits – the page that
+follows shows the change. A tab in the background loads when you come back
+to it. Your own actions never count as
 a change – the page after your click already shows them.
 
 All tabs of a browser share one connection to the server. Over plain HTTP

@@ -83,7 +83,14 @@ test("change orders and requests by their number", () => {
 });
 
 test("lists and the dashboard follow every subject of their kind", () => {
-  assert.equal(L.outdated(L.watchOf({ kind: "dashboard" }), feed([{ kind: "user", id: "u" }]), 0), true);
+  const dashboard = L.watchOf({ kind: "dashboard" });
+  for (const s of [rev("P-1", "A"), item("P-2"), change("ECO-1"), request("ECR-1"), { kind: "project", id: "p" }]) {
+    assert.equal(L.outdated(dashboard, feed([s]), 0), true, s.kind);
+  }
+  for (const kind of ["assistant", "user", "webhook", "branding"]) {
+    assert.equal(L.outdated(dashboard, feed([{ kind: kind, id: "x" }]), 0), false,
+      kind + ": not what the dashboard is about (every question to the assistant writes one)");
+  }
   const changes = L.watchOf({ kind: "changes" });
   assert.equal(L.outdated(changes, feed([change("ECO-9")]), 0), true);
   assert.equal(L.outdated(changes, feed([request("ECR-9"), rev("P-9", "A")]), 0), false);
@@ -129,10 +136,33 @@ test("loading again: later while hidden, a notice while it would disturb, else a
     assistant: false, viewer: false, selecting: false };
   assert.equal(L.action(calm), "reload");
   assert.equal(L.action(Object.assign({}, calm, { visible: false, dirty: true })), "later");
-  for (const k of ["dirty", "busy", "typing", "dialog", "assistant", "viewer", "selecting"]) {
+  for (const k of ["dirty", "typing", "dialog", "assistant", "viewer", "selecting"]) {
     assert.equal(L.action(Object.assign({}, calm, { [k]: true })), "notice", k);
   }
+  assert.equal(L.action(Object.assign({}, calm, { busy: true })), "wait",
+    "a form on its way or an upload: the next page shows it, no notice about one's own upload");
+  assert.equal(L.action(Object.assign({}, calm, { busy: true, dirty: true })), "wait");
   assert.equal(L.action(null), "later");
+});
+
+test("typed text counts only while it differs from the page as drawn", () => {
+  const post = { method: "post" };
+  const text = (value, defaultValue, form) => ({ tagName: "INPUT", type: "text", value, defaultValue, form });
+  assert.equal(L.changedFromDefault(text("abc", "", post)), true);
+  assert.equal(L.changedFromDefault(text("", "", post)), false, "typed and emptied again");
+  assert.equal(L.changedFromDefault(text("abc", "", { method: "get" })), false, "a search or filter");
+  assert.equal(L.changedFromDefault(text("abc", "", null)), true, "a field outside a form");
+  assert.equal(L.changedFromDefault({ tagName: "TEXTAREA", value: "x", defaultValue: "", form: post }), true);
+  assert.equal(L.changedFromDefault({ tagName: "INPUT", type: "checkbox", checked: true, defaultChecked: false, form: post }), true);
+  assert.equal(L.changedFromDefault({ tagName: "INPUT", type: "radio", checked: true, defaultChecked: true, form: post }), false);
+  assert.equal(L.changedFromDefault({ tagName: "INPUT", type: "file", value: "C:\\fakepath\\a.step", defaultValue: "",
+    files: [{}], form: post }), true);
+  assert.equal(L.changedFromDefault({ tagName: "INPUT", type: "file", files: [], form: post }), false);
+  const options = (a, b) => [{ selected: a, defaultSelected: true }, { selected: b, defaultSelected: false }];
+  assert.equal(L.changedFromDefault({ tagName: "SELECT", options: options(true, false), form: post }), false);
+  assert.equal(L.changedFromDefault({ tagName: "SELECT", options: options(false, true), form: post }), true);
+  assert.equal(L.changedFromDefault(null), false);
+  assert.equal(L.changedFromDefault({ tagName: "DIV", form: post }), false);
 });
 
 test("a page is not loaded again right after it was loaded", () => {
@@ -141,6 +171,10 @@ test("a page is not loaded again right after it was loaded", () => {
   assert.equal(L.reloadDelay(1000, 999999), 0);
   assert.equal(L.reloadDelay(5000, 1000), 0, "a clock set back");
   assert.ok(L.RELOAD_GAP_MS > 0 && L.RELOAD_GAP_MS <= 3000);
+  assert.equal(L.reloadDelay(1000, 1000, 10000), 10000, "a gap of its own");
+  assert.equal(L.gapFor("dashboard"), L.BROAD_GAP_MS, "the dashboard changes with everything");
+  assert.equal(L.gapFor("revision"), L.RELOAD_GAP_MS);
+  assert.ok(L.BROAD_GAP_MS > L.RELOAD_GAP_MS && L.BROAD_GAP_MS <= 15000);
 });
 
 test("the stream is tried again ever later; the feed is asked often without it", () => {

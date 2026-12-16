@@ -183,12 +183,16 @@ user and per server, so they cannot exhaust the server's connections.
   request (`data-tc-*` of `<main>`), the item numbers of its rows
   (`data-tc-row`, `data-live-item`), its group (`project_code` of item and
   revision subjects, for vault folders and group pages), every revision on the
-  check-out views, every subject of a kind on the lists and the dashboard,
-  and on the notifications page another unread count. It reloads at once
-  only when that disturbs nothing – no typed text, no form on its way, no
-  open dialog, menu or assistant, no turned 3D view, no text selection, the
-  page visible – else it shows a *Reload* line; never sooner than 3 s after
-  it was loaded. Lists that are not bound to a group (all items, search)
+  check-out views, every subject of a kind on the lists, items, revisions,
+  changes, requests and groups on the dashboard (not the audit entry every
+  question to the assistant writes), and on the notifications page another
+  unread count. It reloads at once only when that disturbs nothing – no
+  typed text that differs from the page as drawn in a form that is not a
+  GET search, no open dialog, menu or assistant, no turned 3D view, no text
+  selection, the page visible – else it shows a *Reload* line; while a form
+  is on its way or an upload runs it waits without a line (the change may be
+  the upload's own, and the next page shows it). Never sooner than 3 s after
+  it was loaded, the dashboard not sooner than 10 s. Lists that are not bound to a group (all items, search)
   follow the items they show, not new items.
 
 ## Deployment

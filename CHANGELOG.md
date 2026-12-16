@@ -62,11 +62,12 @@ see the notices in the README.
   what the page shows – a revision, a BOM, a change order, a change request,
   a row of a list, a vault folder, a group's check-outs, the dashboard –
   the page loads again within about a second, and says so for a moment
-  (*Updated from the server*). While you type into a form, a form is on its
-  way, a dialog, menu or the assistant is open, the 3D view was turned or
-  text is selected, it shows *Changed on the server since this page was
-  loaded* with a *Reload* button instead. A tab in the background loads
-  when you return to it. The bell in the header follows every change. Your
+  (*Updated from the server*). While a form holds text you typed, a dialog,
+  menu or the assistant is open, the 3D view was turned or text is
+  selected, it shows *Changed on the server since this page was loaded*
+  with a *Reload* button instead; while a form is being sent or a file
+  uploaded it waits. A tab in the background loads when you return to it;
+  the dashboard loads at most every 10 seconds. The bell in the header follows every change. Your
   own actions never count as a change. All tabs of a browser share one
   connection to the server; over plain HTTP (no Web Locks in the browser)
   each visible page asks every 10 seconds instead.

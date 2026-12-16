@@ -30,6 +30,8 @@
   var SAFETY_MS = 60000;
   /** A page is not loaded again sooner than this after it was loaded. */
   var RELOAD_GAP_MS = 3000;
+  /** The same for pages about everything (the dashboard): busy servers change it all the time. */
+  var BROAD_GAP_MS = 10000;
   /** How often a changed page looks whether it can load again now. */
   var RECHECK_MS = 2000;
   /** Pauses before the stream is opened again after it failed. */
@@ -40,9 +42,14 @@
   /** Views of the vault that list check-outs across the groups. */
   var LOCK_VIEWS = ["locked", "mine"];
 
+  /** What the dashboard is about: the parts, changes and groups of its activity. */
+  var WORK_KINDS = ["item", "revision", "change", "change_request", "project"];
+
   /** Page kinds whose content is every subject of a kind (lists, activity). */
   var KIND_PAGES = {
-    dashboard: null, // every subject: the recent activity
+    // the recent activity – not the assistant's or the account's own
+    // entries, which every question to the assistant writes
+    dashboard: WORK_KINDS,
     changes: ["change"],
     requests: ["change_request"],
     projects: ["project"]
@@ -80,10 +87,8 @@
   /** Whether one subject of the feed is something the page shows. */
   function shows(watch, s) {
     if (!s || typeof s.kind !== "string") return false;
-    if (Object.prototype.hasOwnProperty.call(KIND_PAGES, watch.kind)) {
-      var kinds = KIND_PAGES[watch.kind];
-      if (kinds === null || kinds.indexOf(s.kind) >= 0) return true;
-    }
+    if (Object.prototype.hasOwnProperty.call(KIND_PAGES, watch.kind) &&
+        KIND_PAGES[watch.kind].indexOf(s.kind) >= 0) return true;
     if (s.item_number && watch.items.indexOf(s.item_number) >= 0) return true;
     var itemish = s.kind === "item" || s.kind === "revision";
     if (itemish && s.project_code && watch.projects.indexOf(s.project_code) >= 0) return true;
@@ -109,23 +114,56 @@
 
   /**
    * What to do with an out-of-date page now: `later` while it is hidden
-   * (it loads when shown), `notice` while loading would lose or disturb
-   * something – text typed into a form, a form on its way, an upload, an
-   * open dialog or menu, the assistant, a 3D view the user turned, a text
-   * selection, the keyboard in a field – else `reload`.
+   * (it loads when shown); `wait` – quietly – while a form of the page is
+   * on its way or its upload runs (the page that follows shows the change;
+   * the change may well be the upload's own); `notice` while loading would
+   * lose or disturb something – text typed into a form, an open dialog or
+   * menu, the assistant, a 3D view the user turned, a text selection, the
+   * keyboard in a field – else `reload`.
    */
   function action(state) {
     var s = state || {};
     if (!s.visible) return "later";
-    if (s.dirty || s.busy || s.typing || s.dialog || s.assistant || s.viewer || s.selecting) return "notice";
+    if (s.busy) return "wait";
+    if (s.dirty || s.typing || s.dialog || s.assistant || s.viewer || s.selecting) return "notice";
     return "reload";
   }
 
-  /** How long to wait before loading a page again that was loaded at `loadedAt`. */
-  function reloadDelay(loadedAt, now) {
+  /** The least time between two loads of a page of this kind. */
+  function gapFor(kind) {
+    return kind === "dashboard" ? BROAD_GAP_MS : RELOAD_GAP_MS;
+  }
+
+  /**
+   * How long to wait before loading a page again that was loaded at
+   * `loadedAt`, at least `gap` ms (default RELOAD_GAP_MS) after it.
+   */
+  function reloadDelay(loadedAt, now, gap) {
     var age = now - loadedAt;
     if (!(age >= 0)) return 0; // a clock set back
-    return Math.max(0, RELOAD_GAP_MS - age);
+    return Math.max(0, (typeof gap === "number" ? gap : RELOAD_GAP_MS) - age);
+  }
+
+  /**
+   * Whether a form field holds something else than the page was drawn with
+   * (typed text, a ticked box, another option): loading again would lose it.
+   * A field typed into and emptied again, or a search in a GET form, loses
+   * nothing worth a notice. `el` = {tagName, type, value, defaultValue,
+   * checked, defaultChecked, options, form: {method}} as the DOM has them.
+   */
+  function changedFromDefault(el) {
+    if (!el || typeof el.tagName !== "string") return false;
+    var form = el.form;
+    if (form && String(form.method || "get").toLowerCase() === "get") return false;
+    var tag = el.tagName.toUpperCase();
+    var type = String(el.type || "").toLowerCase();
+    if (tag === "INPUT" && (type === "checkbox" || type === "radio")) return el.checked !== el.defaultChecked;
+    if (tag === "INPUT" && type === "file") return !!(el.files && el.files.length);
+    if (tag === "SELECT") {
+      return Array.prototype.some.call(el.options || [], function (o) { return o.selected !== o.defaultSelected; });
+    }
+    if (tag === "INPUT" || tag === "TEXTAREA") return el.value !== el.defaultValue;
+    return false;
   }
 
   /** The pause before the stream is opened again after `failures` failures. */
@@ -146,8 +184,9 @@
 
   root.TeamCraftLiveRules = {
     GATHER_MS: GATHER_MS, POLL_MS: POLL_MS, SAFETY_MS: SAFETY_MS, RELOAD_GAP_MS: RELOAD_GAP_MS,
-    RECHECK_MS: RECHECK_MS, watchOf: watchOf, outdated: outdated, action: action,
-    reloadDelay: reloadDelay, backoff: backoff, pollEvery: pollEvery, cursorOk: cursorOk
+    BROAD_GAP_MS: BROAD_GAP_MS, RECHECK_MS: RECHECK_MS, watchOf: watchOf, outdated: outdated,
+    action: action, gapFor: gapFor, reloadDelay: reloadDelay, backoff: backoff, pollEvery: pollEvery,
+    cursorOk: cursorOk, changedFromDefault: changedFromDefault
   };
 
   // ---- the page --------------------------------------------------------------
@@ -170,7 +209,8 @@
 
   var stopped = false;
   var stale = false;
-  var dirty = false;
+  var touched = []; // fields typed into; dirty while one differs from the page as drawn
+  var contentEdited = false;
   var viewerTurned = false;
   var checking = false, again = false, gatherTimer = 0, pollTimer = 0, staleTimer = 0;
   var streamUp = false;
@@ -213,8 +253,19 @@
 
   // ---- what loading again would disturb ----
 
-  document.addEventListener("input", function (e) { if (isField(e.target)) dirty = true; }, true);
-  document.addEventListener("change", function (e) { if (isField(e.target)) dirty = true; }, true);
+  function touch(e) {
+    var el = e.target;
+    if (!isField(el)) return;
+    if (el.isContentEditable) contentEdited = true;
+    else if (touched.indexOf(el) < 0) touched.push(el);
+  }
+  document.addEventListener("input", touch, true);
+  document.addEventListener("change", touch, true);
+
+  function dirty() {
+    if (contentEdited) return true;
+    return touched.some(function (el) { return el.isConnected !== false && changedFromDefault(el); });
+  }
   ["pointerdown", "wheel", "keydown"].forEach(function (type) {
     document.addEventListener(type, function (e) {
       if (e.target && e.target.closest && e.target.closest(".viewer-stage")) viewerTurned = true;
@@ -231,7 +282,7 @@
     var selection = window.getSelection ? String(window.getSelection() || "") : "";
     return {
       visible: document.visibilityState !== "hidden",
-      dirty: dirty,
+      dirty: dirty(),
       busy: !!document.querySelector('form[aria-busy="true"], .upload-progress'),
       typing: isField(focused),
       dialog: !!document.querySelector("dialog[open], details.menu[open]"),
@@ -281,7 +332,7 @@
     if (stopped || !stale) return;
     var todo = action(pageState());
     if (todo === "later") return; // visibilitychange calls again
-    var wait = reloadDelay(loadedAt, Date.now());
+    var wait = reloadDelay(loadedAt, Date.now(), gapFor(watch.kind));
     if (todo === "reload" && wait === 0) { reload(true); return; }
     if (todo === "notice") showNotice();
     staleTimer = setTimeout(settle, todo === "reload" ? wait : RECHECK_MS);
