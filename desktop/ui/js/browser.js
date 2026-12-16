@@ -263,8 +263,9 @@ function entryNode(p, path, e, opts) {
     h("span.label", null, [h("span.fname", { text: entryName(e) }), h("span.dim.mono", { text: " " + entryRevision(e) })]),
     h("span.meta", null, meta)
   ], function (ev) {
-    // Ctrl/Cmd+click picks the file for Move to… instead of opening it
-    if (movable && ev && (ev.ctrlKey || ev.metaKey)) {
+    // Ctrl/Cmd+click picks the file for Move to… instead of opening it –
+    // not once somebody checked it out meanwhile (markLock)
+    if (movable && !node.classList.contains("checked-out") && ev && (ev.ctrlKey || ev.metaKey)) {
       if (picked.files[e.file_id]) delete picked.files[e.file_id];
       else picked.files[e.file_id] = file;
       node.classList.toggle("picked", !!picked.files[e.file_id]);
@@ -355,5 +356,17 @@ export function markLock(item, code, holder, holderId) {
     var old = meta.querySelector(".lock-owner");
     if (old) old.remove();
     if (holder) meta.appendChild(lockOwner(holder, isMineLock(e, state.me)));
+    // checked out now (also by somebody else, live feed #603): no Move to…
+    // for it any more (services::moves refuses it); a release shows the
+    // button again when the folder is drawn anew
+    if (holder) {
+      var move = meta.querySelector(".row-move");
+      if (move) move.remove();
+      if (node.dataset.file && picked.files[node.dataset.file]) {
+        delete picked.files[node.dataset.file];
+        node.classList.remove("picked");
+        node.setAttribute("aria-selected", "false");
+      }
+    }
   });
 }

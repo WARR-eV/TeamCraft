@@ -14,7 +14,7 @@
 import { $, TAURI, call, errorText, h, invoke, setStatus, state, toast } from "./core.js";
 import { applySkin } from "./skins.js";
 import { checkServerVersion, initConnect, showConnect, startLocalServer, tryLocalServer } from "./connect.js";
-import { checkUpdateNow, enterShell, initShell, onPackageProgress, refreshWorklistCount, uploadLine } from "./shell.js";
+import { checkUpdateNow, enterShell, initShell, onLive, onPackageProgress, refreshWorklistCount, uploadLine } from "./shell.js";
 import { selectView } from "./navigator.js";
 import { activeTab, reloadActive } from "./tabs.js";
 import { agent, onAgentEvent, openAgent } from "./agent.js";
@@ -147,6 +147,9 @@ export function boot() {
   // Pack and Go: progress dialog with Cancel
   TAURI.event.listen("package-progress", function (e) { onPackageProgress(e.payload || {}); });
   TAURI.event.listen("agent", function (e) { onAgentEvent(e.payload); });
+  // live updates (#603): the server's feed named changes (src/live.rs) –
+  // tabs, worklist, bell and lock marks follow within a second or two
+  TAURI.event.listen("live", function (e) { onLive(e.payload); });
   TAURI.event.listen("workspace-progress", function (e) { onGetProgress(e.payload); });
   // a parallel instance found dead after the start (src/crash.rs)
   TAURI.event.listen("crash-reports", function () { checkCrashReports(); });

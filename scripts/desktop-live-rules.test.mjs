@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: MPL-2.0
+// Unit tests of desktop/ui/js/live-rules.js: what the desktop app does when
+// the server's live feed names changes (#603) – which tabs, lists and marks
+// follow. Plain Node.js, no packages; run by the CI job `ui`:
+//
+//   node scripts/desktop-live-rules.test.mjs
+//
+// The module sits in a folder without package.json, so it is imported as a
+// data: URL module instead of by path.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/live-rules.js");
+const L = await import("data:text/javascript;base64," + Buffer.from(fs.readFileSync(file, "utf8")).toString("base64"));
+
+let n = 0;
+function test(name, fn) { fn(); n++; console.log("ok - " + name); }
+
+const me = { id: "u-me" };
+const rev = (item, code, holderId, holder, actions) => ({
+  kind: "revision", id: "r-" + item + code, actions: actions || ["revision.checkout"],
+  item_id: "i-" + item, item_number: item, revision_code: code,
+  number: null, checked_out_by: holderId || null, checked_out_by_name: holder || null,
+});
+const worklist = { checkouts: [{ id: "r-P-1A", item_number: "P-1", code: "A", project_code: "ROVER" }] };
+
+test("nothing without a user or an event", () => {
+  const empty = L.planLive({ subjects: [rev("P-2", "A", "u-x", "Erika")] }, null, worklist);
+  assert.equal(empty.stamps || empty.worklist || empty.bell, false);
+  assert.deepEqual(empty.locks, []);
+  assert.equal(L.planLive(null, me, worklist).bell, false);
+  assert.equal(L.planLive({ subjects: [] }, me, worklist).bell, false, "no subjects: nothing to do");
+});
+
+test("somebody else's check-out: lock mark and stamps, not the worklist", () => {
+  const p = L.planLive({ subjects: [rev("P-2", "B", "u-erika", "Erika")] }, me, worklist);
+  assert.equal(p.stamps, true);
+  assert.equal(p.bell, true);
+  assert.equal(p.worklist, false);
+  assert.deepEqual(p.locks, [{ item: "P-2", code: "B", holder: "Erika", holderId: "u-erika" }]);
+  assert.deepEqual(p.lost, []);
+});
+
+test("a release shows as a lock mark without holder", () => {
+  const p = L.planLive({ subjects: [rev("P-2", "B", null, null, ["revision.checkin"])] }, me, worklist);
+  assert.deepEqual(p.locks, [{ item: "P-2", code: "B", holder: null, holderId: null }]);
+});
+
+test("my own check-out from another computer: the worklist follows", () => {
+  const p = L.planLive({ subjects: [rev("P-3", "A", "u-me", "Me")] }, me, worklist);
+  assert.equal(p.worklist, true);
+  assert.deepEqual(p.lost, []);
+});
+
+test("my check-out released elsewhere: the working folder follows once", () => {
+  const p = L.planLive({ subjects: [
+    rev("P-1", "A", null, null, ["revision.checkout_forced_release"]),
+    rev("P-1", "A", "u-erika", "Erika"),
+  ] }, me, worklist);
+  assert.equal(p.worklist, true);
+  assert.deepEqual(p.lost, [{ project: "ROVER", item: "P-1", code: "A" }]);
+  assert.equal(p.locks.length, 1, "one mark per revision: the first answer row");
+  const still = L.planLive({ subjects: [rev("P-1", "A", "u-me", "Me", ["file.upload"])] }, me, worklist);
+  assert.deepEqual(still.lost, [], "still mine: nothing lost");
+});
+
+test("change orders and requests: their tabs and the worklist", () => {
+  const p = L.planLive({ subjects: [
+    { kind: "change", id: "c1", actions: ["change.submit"], number: "ECO-7" },
+    { kind: "change", id: "c1", actions: ["change.review"], number: "ECO-7" },
+    { kind: "change_request", id: "q1", actions: ["change_request.assign"], number: "ECR-3" },
+  ] }, me, worklist);
+  assert.deepEqual(p.changes, ["ECO-7"]);
+  assert.deepEqual(p.requests, ["ECR-3"]);
+  assert.equal(p.worklist, true);
+  assert.equal(p.stamps, false, "no revision named");
+});
+
+test("an item: the revision tabs ask for their stamps", () => {
+  const p = L.planLive({ subjects: [{ kind: "item", id: "i1", actions: ["item.update"], item_number: "P-9" }] }, me, worklist);
+  assert.equal(p.stamps, true);
+  assert.deepEqual(p.locks, []);
+});
+
+test("other kinds only ring the bell", () => {
+  const p = L.planLive({ subjects: [{ kind: "project", id: "g1", actions: ["project.update"] }, { bogus: true }, null] }, me, worklist);
+  assert.equal(p.bell, true);
+  assert.equal(p.stamps || p.worklist, false);
+});
+
+test("a reset: everything again", () => {
+  const p = L.planLive({ reset: true, subjects: [] }, me, worklist);
+  assert.equal(p.reset && p.stamps && p.worklist && p.bell, true);
+});
+
+test("stale tabs: the named change orders and requests, every one after a reset", () => {
+  const tabs = [
+    { kind: "change", number: "ECO-7", data: {} },
+    { kind: "change", number: "ECO-8", data: {} },
+    { kind: "change", number: "ECO-9", data: null },
+    { kind: "request", number: "ECR-3", data: {} },
+    { kind: "locks", code: "ROVER", data: {} },
+    { kind: "revision", number: "P-1", code: "A", data: {} },
+  ];
+  const p = L.planLive({ subjects: [
+    { kind: "change", id: "c", number: "ECO-7" },
+    { kind: "change", id: "c9", number: "ECO-9" },
+    { kind: "change_request", id: "q", number: "ECR-3" },
+  ] }, me, worklist);
+  assert.deepEqual(L.staleTabs(tabs, p).map((t) => t.number || t.code), ["ECO-7", "ECR-3"], "a tab still loading is left alone");
+  const reset = L.planLive({ reset: true }, me, worklist);
+  assert.deepEqual(L.staleTabs(tabs, reset).map((t) => t.number || t.code), ["ECO-7", "ECO-8", "ECR-3", "ROVER"]);
+  assert.deepEqual(L.staleTabs(null, p), []);
+});
+
+test("a burst is gathered for well under the 2 s goal", () => {
+  assert.ok(L.GATHER_MS > 0 && L.GATHER_MS <= 500);
+});
+
+console.log(n + " tests passed");

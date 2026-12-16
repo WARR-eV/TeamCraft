@@ -127,6 +127,10 @@ jobs:
       # which changed, reload at once or a notice
       - name: Test the live revision tab rules
         run: node scripts/desktop-live-tabs.test.mjs
+      # live updates (#603): what the server's feed changes in the app –
+      # lock marks, tabs, worklist, bell, own check-outs released elsewhere
+      - name: Test the live update rules
+        run: node scripts/desktop-live-rules.test.mjs
       # the neighbours of the Graph sub-tab – the assemblies whose BOM uses
       # the item included (#518) – and its notes (#519)
       - name: Test the Graph rules

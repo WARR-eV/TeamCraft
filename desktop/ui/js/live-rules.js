@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MPL-2.0
+// TeamCraft Desktop – live updates (#603): what the user interface does when
+// the server's live feed names changes. The app's Rust side holds the
+// server's event stream and asks the feed (desktop/src/live.rs); it sends
+// the event `live` = {reset, subjects}. These are the pure rules (no DOM, no
+// server calls), checked by scripts/desktop-live-rules.test.mjs; shell.js
+// applies them.
+//
+// A subject is one thing that changed, as the server names it
+// (services::feed::Subject): {kind, id, actions, item_id, item_number,
+// revision_code, number, checked_out_by, checked_out_by_name}. The feed only
+// names what the user may see.
+
+/** Changes this close together are taken as one (a Check in all). */
+export var GATHER_MS = 300;
+
+/** Kinds of tabs that show one change order or change request. */
+var NUMBERED = { change: "change", change_request: "request" };
+
+function addOnce(list, value) {
+  if (list.indexOf(value) < 0) list.push(value);
+}
+
+/**
+ * What one `live` event asks for. `me` = the signed-in user ({id}) or null,
+ * `worklist` = the last worklist (its `checkouts`: the user's own
+ * check-outs with item_number, code, project_code). Returns
+ *
+ * * `stamps`: ask for the stamps of the open revision tabs (live-tabs.js);
+ * * `worklist`: get the worklist again (own check-outs, reviews, requests);
+ * * `bell`: look for new notifications;
+ * * `locks`: [{item, code, holder, holderId}] – the lock marks in the lists;
+ * * `lost`: [{project, item, code}] – the user's own check-outs released
+ *   elsewhere (another computer, an administrator): the working folder's
+ *   files of them become read-only again;
+ * * `changes`, `requests`: numbers of change orders and requests whose tabs
+ *   load again;
+ * * `reset`: the feed could not catch up – every tab loads again.
+ */
+export function planLive(event, me, worklist) {
+  var plan = { stamps: false, worklist: false, bell: false, locks: [], lost: [], changes: [], requests: [], reset: false };
+  if (!me || !event) return plan;
+  if (event.reset) {
+    plan.reset = plan.stamps = plan.worklist = plan.bell = true;
+    return plan;
+  }
+  var mine = (worklist && worklist.checkouts) || [];
+  var seenLock = {};
+  (event.subjects || []).forEach(function (s) {
+    if (!s || typeof s.kind !== "string") return;
+    plan.bell = true;
+    if (s.kind === "revision" || s.kind === "item") plan.stamps = true;
+    if (s.kind === "revision" && s.item_number && s.revision_code) {
+      var key = s.item_number + "\u0000" + s.revision_code;
+      var holderId = s.checked_out_by || null;
+      if (!seenLock[key]) {
+        seenLock[key] = true;
+        plan.locks.push({ item: s.item_number, code: s.revision_code, holder: s.checked_out_by_name || null, holderId: holderId });
+      }
+      var held = mine.filter(function (c) { return c.item_number === s.item_number && c.code === s.revision_code; })[0];
+      if (holderId === me.id || held) plan.worklist = true;
+      if (held && holderId !== me.id && !plan.lost.some(function (l) { return l.item === s.item_number && l.code === s.revision_code; })) {
+        plan.lost.push({ project: held.project_code || null, item: s.item_number, code: s.revision_code });
+      }
+    }
+    var tabKind = NUMBERED[s.kind];
+    if (tabKind && s.number) {
+      addOnce(tabKind === "change" ? plan.changes : plan.requests, s.number);
+      // reviews and requests assigned to the user live in the worklist
+      plan.worklist = true;
+    }
+  });
+  return plan;
+}
+
+/**
+ * The open change order, change request and check-out tabs that show
+ * something the plan names as changed: their data is dropped (the tab in
+ * front loads again, or shows a notice – live-tabs.js frontAction). After a
+ * reset all of them. Revision tabs are left to the stamps (live-tabs.js).
+ */
+export function staleTabs(tabs, plan) {
+  return (tabs || []).filter(function (t) {
+    if (!t || !t.data) return false;
+    if (t.kind === "change") return plan.reset || plan.changes.indexOf(t.number) >= 0;
+    if (t.kind === "request") return plan.reset || plan.requests.indexOf(t.number) >= 0;
+    if (t.kind === "locks") return plan.reset;
+    return false;
+  });
+}

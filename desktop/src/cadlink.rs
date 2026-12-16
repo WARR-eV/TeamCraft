@@ -669,6 +669,8 @@ struct Inner {
     clients: BTreeMap<u64, Client>,
     dirty: BTreeSet<String>,
     dirty_revisions: BTreeSet<(String, String)>,
+    /// Item numbers (lowercase) whose revisions all are looked at again.
+    dirty_items: BTreeSet<String>,
     all: bool,
 }
 
@@ -751,6 +753,19 @@ impl Hub {
         inner
             .dirty_revisions
             .insert((item.to_lowercase(), revision.to_lowercase()));
+        drop(inner);
+        self.wake.notify_one();
+    }
+
+    /// Looks again at the watched files of every revision of an item soon
+    /// (the server's live feed, src/live.rs, named the item: a new revision,
+    /// a changed name or state).
+    pub fn item_changed(&self, item: &str) {
+        let mut inner = self.lock();
+        if inner.clients.is_empty() {
+            return;
+        }
+        inner.dirty_items.insert(item.to_lowercase());
         drop(inner);
         self.wake.notify_one();
     }
@@ -848,15 +863,17 @@ impl Hub {
             .collect();
         let dirty = std::mem::take(&mut inner.dirty);
         let revisions = std::mem::take(&mut inner.dirty_revisions);
+        let items = std::mem::take(&mut inner.dirty_items);
         let all = std::mem::take(&mut inner.all);
         drop(inner);
         watched
             .into_iter()
             .filter(|p| {
                 all || dirty.contains(p)
-                    || (!revisions.is_empty()
+                    || ((!revisions.is_empty() || !items.is_empty())
                         && matches!(locate(root, state, p), Located::Tracked(e)
-                            if revisions.contains(&(e.item.to_lowercase(), e.revision.to_lowercase()))))
+                            if items.contains(&e.item.to_lowercase())
+                                || revisions.contains(&(e.item.to_lowercase(), e.revision.to_lowercase()))))
             })
             .collect()
     }
@@ -1894,6 +1911,11 @@ mod tests {
         hub.take_work(&state, &root);
         hub.revision_changed("prt-000042", "a");
         assert_eq!(hub.take_work(&state, &root), vec![tracked.clone()]);
+        // the live feed names the item (src/live.rs): every revision of it
+        hub.item_changed("PRT-000042");
+        assert_eq!(hub.take_work(&state, &root), vec![tracked.clone()]);
+        hub.item_changed("prt-999999");
+        assert!(hub.take_work(&state, &root).is_empty(), "another item");
         // a Get with the structure: every watched file again
         hub.files_changed();
         let mut all = hub.take_work(&state, &root);
