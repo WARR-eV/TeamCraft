@@ -94,13 +94,15 @@ fn filter_of(q: &ListQuery) -> items::ItemFilter {
     }
 }
 
-/// The search of the item list at `uri` (`/items?…`, as the browser shows
-/// it), for the live updates of the page (#603, `super::live_updates`):
-/// `None` for a query string the page itself would refuse.
-pub(super) fn list_filter_of(uri: &axum::http::Uri) -> Option<items::ItemFilter> {
-    Query::<ListQuery>::try_from_uri(uri)
-        .ok()
-        .map(|Query(q)| filter_of(&q))
+/// The search and the page of the item list at `uri` (`/items?…`, as the
+/// browser shows it), for the live updates of the page (#603,
+/// `super::live_updates`): `None` for a query string the page itself would
+/// refuse.
+pub(super) fn list_filter_of(uri: &axum::http::Uri) -> Option<(items::ItemFilter, Page)> {
+    Query::<ListQuery>::try_from_uri(uri).ok().map(|Query(q)| {
+        let page = Page::from_page_number(Some(q.page.unwrap_or(1).max(1)), PER_PAGE);
+        (filter_of(&q), page)
+    })
 }
 
 pub async fn list(

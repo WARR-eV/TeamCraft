@@ -155,7 +155,7 @@ moment:
 | Vault folder, project group | every item of the group – new ones too |
 | Vault *My check-outs*, *All check-outs* | every check-out and check-in |
 | A group's *Check-outs* | the items listed and every item of the group |
-| *Items* (with its filters and search), the vault's search, *Favorites*, *Items without project group* | the items listed, and every changed item that now falls into the list – a new one, or one a release brought into *State: Released* |
+| *Items* (with its filters and search), the vault's search, *Favorites*, *Items without project group* | the items listed, and every changed item that now lands on the page you see – a new one, or one a release brought into *State: Released* |
 | Change order, change request | the change order or request and its affected items |
 | Change orders, Change requests, Project groups | every change of that kind |
 | Dashboard | items, revisions, change orders, requests and groups in *Recent activity* – at most every 10 seconds |

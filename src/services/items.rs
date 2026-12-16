@@ -418,31 +418,42 @@ pub async fn search(
 /// Most items one [`matching`] call checks.
 pub const MATCHING_MAX: usize = 50;
 
-/// Which of `ids` the item list of `filter` shows now, with the actor's
-/// read rights – the same query as [`search`], narrowed to those items. The
-/// live updates of a list page ask it for the items the change feed named
-/// that the page does not show yet (#603): a new item, or one that a change
-/// brought into the filter. At most [`MATCHING_MAX`] ids are checked.
+/// Which of `ids` the page `page` of the item list of `filter` shows now,
+/// with the actor's read rights – the live updates of a list page ask it for
+/// the items the change feed named that the page does not show yet (#603):
+/// a new item, or one that a change brought into the filter, counts only
+/// when it lands on this very page. First the filter narrowed to those
+/// items ([`ItemFilter::only`], cheap); only when one falls into it, the
+/// page's own query ([`search`]). At most [`MATCHING_MAX`] ids are checked.
 pub async fn matching(
     pool: &PgPool,
     actor: &Actor,
     filter: &ItemFilter,
+    page: Page,
     ids: &[Uuid],
 ) -> AppResult<Vec<Uuid>> {
     let ids: Vec<Uuid> = ids.iter().copied().take(MATCHING_MAX).collect();
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let filter = ItemFilter {
+    let narrowed = ItemFilter {
         only: Some(ids.clone()),
         ..filter.clone()
     };
-    let page = Page {
+    let all = Page {
         limit: i64::try_from(ids.len()).unwrap_or(1),
         offset: 0,
     };
-    let (rows, _) = search(pool, actor, &filter, page).await?;
-    Ok(rows.into_iter().map(|r| r.id).collect())
+    let (rows, _) = search(pool, actor, &narrowed, all).await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (shown, _) = search(pool, actor, filter, page).await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| r.id)
+        .filter(|id| shown.iter().any(|s| s.id == *id))
+        .collect())
 }
 
 /// Fills the main thumbnail of each row's latest revision, in one query for

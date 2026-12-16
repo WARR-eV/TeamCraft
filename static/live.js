@@ -419,8 +419,13 @@
         ask = listCandidates(watch, feed);
         if (ask === null) { stale = true; ask = []; } // too many to ask about
       }
-      if (cursorOk(feed.cursor)) cursor = feed.cursor;
-      if (ask.length) return askList(ask);
+      var next = cursorOk(feed.cursor) ? feed.cursor : cursor;
+      if (ask.length) {
+        // the cursor moves on once the question is answered: a lost answer
+        // (no network, a server error) is asked again from the same cursor
+        return askList(ask).then(function (answered) { if (answered) cursor = next; });
+      }
+      cursor = next;
       if (stale) settle();
       return null;
     }, function () { /* the next wake-up or poll tries again */ }).then(done, done);
@@ -433,8 +438,9 @@
 
   /**
    * Asks whether items the feed named fall into this list now (its own
-   * filter, the user's rights); out of date when one does. Never rejects: a
-   * failed question waits for the next change.
+   * filter and page, the user's rights); out of date when one does. Resolves
+   * to whether the server answered (a refusal – 4xx – is an answer too: the
+   * page cannot be asked about); never rejects.
    */
   function askList(ids) {
     var page = location.pathname + location.search;
@@ -443,13 +449,17 @@
       cache: "no-store",
       headers: { "Accept": "application/json" }
     }).then(function (r) {
-      if (r.status === 401) { stop(); return null; } // signed out
-      return r.ok ? r.json() : null;
+      if (r.status === 401) { stop(); return { matches: [] }; } // signed out
+      if (r.ok) return r.json();
+      return r.status >= 400 && r.status < 500 ? { matches: [] } : null;
     }).then(function (answer) {
-      if (stopped || !answer || !Array.isArray(answer.matches) || !answer.matches.length) return;
-      stale = true;
-      settle();
-    }).catch(function () { /* the next change asks again */ });
+      if (!answer || !Array.isArray(answer.matches)) return false;
+      if (answer.matches.length && !stopped) {
+        stale = true;
+        settle();
+      }
+      return true;
+    }).catch(function () { return false; /* asked again at the next wake-up */ });
   }
 
   function wake() {

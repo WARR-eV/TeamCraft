@@ -555,11 +555,15 @@ async fn a_list_page_asks_which_changed_items_fall_into_it() {
         "never cached"
     );
     assert_eq!(matched(&r.json()), vec![pid.to_string()]);
-    // a search by name, on any page of the list
+    // a search by name – on the page it lands on, not on another page
+    let r = app
+        .get_page(&ask("/items?q=Live+drawing"), Some(&cookie))
+        .await;
+    assert_eq!(matched(&r.json()), vec![did.to_string()]);
     let r = app
         .get_page(&ask("/items?q=Live+drawing&page=3"), Some(&cookie))
         .await;
-    assert_eq!(matched(&r.json()), vec![did.to_string()]);
+    assert!(matched(&r.json()).is_empty(), "{}", r.text());
     let r = app
         .get_page(&ask("/items?q=nothing%20like%20it"), Some(&cookie))
         .await;

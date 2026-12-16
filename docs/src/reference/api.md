@@ -390,9 +390,9 @@ and `GET /live/stream` is the event stream above, with the same limits.
 `GET /live/matches?page=<path and query>&ids=<item ids>` answers
 `{"matches": [<item id>, …]}`: which of the items (at most 50,
 comma-separated) the list page `page` – `/items?…` or `/vault?…` as the
-browser shows it, nothing else – lists now, with the user's read rights and
-the page's own query (`items::search` with its filters, the vault folder or
-search); a filter the page itself would refuse matches nothing, a hidden group
+browser shows it, nothing else – lists now on that very page, with the
+user's read rights and the page's own query (`items::search` with its filters
+and page number, the vault folder or search with its limit of 500 rows); a filter the page itself would refuse matches nothing, a hidden group
 answers `404`. A list bound to no group asks it for the items the feed named
 that it does not show yet. Signed out, all three answer `401` with a JSON
 error instead of the sign-in page. Every signed-in page carries the cursor

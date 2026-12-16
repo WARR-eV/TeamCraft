@@ -198,9 +198,13 @@ user and per server, so they cannot exhaust the server's connections.
   filter: they ask `GET /live/matches` with their own path and query string
   and the item ids the feed named that they do not show (at most 50, else
   they simply load again). The server answers with the page's own query –
-  `items::search` with `ItemFilter::only`, `explorer::matching` – and the
-  reader's rights, so a new item, or one a change brought into the filter,
-  shows within the same second, and nothing hidden is confirmed.
+  `items::search` with `ItemFilter::only` first (cheap), then, only when an
+  item falls into the filter, the page's own page of rows; `explorer::matching`
+  the same over the vault's listing and its limit – and the reader's rights,
+  so a new item, or one a change brought into the filter, shows within the
+  same second, an item that matches but lands on another page reloads
+  nothing, and nothing hidden is confirmed. A question that gets no answer
+  (network, server error) keeps the page's cursor, so it is asked again.
 
 ## Deployment
 

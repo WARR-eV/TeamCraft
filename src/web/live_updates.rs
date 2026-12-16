@@ -147,9 +147,9 @@ fn list_page(page: &str) -> AppResult<Uri> {
 }
 
 /// `GET /live/matches?page=<list page>&ids=<item ids>`: which of the items
-/// the list page shows now, with the user's read rights – the page's own
-/// query (`items::search` with its filter, `explorer::list` with its
-/// folder), narrowed to those items. A list page asks it for the items the
+/// the list page shows now – on that very page of the list – with the user's
+/// read rights and the page's own query (`items::search` with its filter and
+/// page number, `explorer::list` with its folder and limit). A list page asks it for the items the
 /// feed named that it does not show yet: a new one, or one a change brought
 /// into its filter. A filter the page itself would refuse matches nothing.
 /// Not logged as a read; never cached.
@@ -162,7 +162,7 @@ pub(super) async fn matches(
     let uri = list_page(&q.page)?;
     let matches = if uri.path() == "/items" {
         match super::items::list_filter_of(&uri) {
-            Some(filter) => match items::matching(&st.db, &me, &filter, &ids).await {
+            Some((filter, page)) => match items::matching(&st.db, &me, &filter, page, &ids).await {
                 Ok(found) => found,
                 // a search value that does not fit its attribute: no rows
                 Err(e) if super::is_user_error(&e) => Vec::new(),

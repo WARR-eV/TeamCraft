@@ -71,9 +71,9 @@ see the notices in the README.
   own actions never count as a change. Lists bound to no group – *Items*
   with its filters and search, the vault's search, *Favorites* and *Items
   without project group* – also show a new item, or one a change brought
-  into the filter (a release for *State: Released*): the page asks the
-  server whether the changed items fall into its own filter, with your read
-  rights. All tabs of a browser share one connection to the server; over
+  into the filter (a release for *State: Released*), when it lands on the
+  page you see: the page asks the server whether the changed items fall
+  into its own filter and page, with your read rights. All tabs of a browser share one connection to the server; over
   plain HTTP (no Web Locks in the browser) each visible page asks every 10
   seconds instead.
 - **API – live feed (#603):** `GET /api/v1/feed?since=<cursor>` names what

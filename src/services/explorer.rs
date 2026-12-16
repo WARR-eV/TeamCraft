@@ -194,8 +194,9 @@ pub async fn list(
 }
 
 /// Which of `ids` (items) the listing shows now, with the actor's read
-/// rights – the conditions of [`list`], narrowed to those items (the live
-/// updates of the vault's lists, #603). At most
+/// rights – the conditions of [`list`] narrowed to those items (cheap), and
+/// only when one falls into them, within its first [`LIMIT`] rows as `list`
+/// orders them (the live updates of the vault's lists, #603). At most
 /// [`crate::services::items::MATCHING_MAX`] ids are checked; like `list`, a
 /// hidden or unknown project group answers "not found".
 pub async fn matching(
@@ -214,12 +215,27 @@ pub async fn matching(
         return Ok(Vec::new());
     }
     let (sql, id, pattern) = listing_sql(pool, actor, listing, query).await?;
-    let sql = format!("SELECT DISTINCT m.item_id FROM ({sql} AND i.id = ANY($4::uuid[])) m");
-    Ok(sqlx::query_scalar::<_, Uuid>(&sql)
+    let narrowed = format!("SELECT DISTINCT m.item_id FROM ({sql} AND i.id = ANY($4::uuid[])) m");
+    let found: Vec<Uuid> = sqlx::query_scalar(&narrowed)
         .bind(id)
         .bind(&pattern)
         .bind(&actor.hidden_projects)
         .bind(&ids)
+        .fetch_all(pool)
+        .await?;
+    if found.is_empty() {
+        return Ok(found);
+    }
+    // the rows `list` shows: a long listing ends at LIMIT
+    let shown = format!(
+        "SELECT DISTINCT m.item_id FROM ({sql} ORDER BY i.number LIMIT {LIMIT}) m
+         WHERE m.item_id = ANY($4::uuid[])"
+    );
+    Ok(sqlx::query_scalar::<_, Uuid>(&shown)
+        .bind(id)
+        .bind(&pattern)
+        .bind(&actor.hidden_projects)
+        .bind(&found)
         .fetch_all(pool)
         .await?)
 }
