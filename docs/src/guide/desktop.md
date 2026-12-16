@@ -565,7 +565,8 @@ without *Refresh*:
   again.
 
 The tab in front loads again at once and a short notice says *… – updated
-from the server* (not after your own action in it). If that would disturb
+from the server* (not when the tab was loaded less than three seconds before –
+that is usually your own action in it). If that would disturb
 you – a dialog is open, you are typing in the tab, or the 3D viewer or the
 graph is shown – a line *Changed on the server since this tab was loaded*
 with **Reload** appears at the top of the tab instead. Tabs behind it load

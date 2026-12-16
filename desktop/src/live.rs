@@ -357,10 +357,10 @@ fn tell(app: &AppHandle, feed: &Value) {
     }
 }
 
-/// How a stream that was open ended: after it ran for a while, it is opened
-/// again at once and the failures are forgotten; a stream that breaks at
-/// once is tried again later.
-fn broken(ready: bool, started: Instant) -> Ended {
+/// How a stream that was open ended (closed or broken): after it ran for a
+/// while, it is opened again at once and the failures are forgotten; a
+/// stream that ends at once is tried again later.
+fn ended(ready: bool, started: Instant) -> Ended {
     if ready && started.elapsed() >= HEALTHY {
         Ended::Closed
     } else {
@@ -407,8 +407,10 @@ async fn stream(app: &AppHandle, api: &Api, cursor: &mut Option<String>) -> Ende
                 if !still(app, api) {
                     return Ended::Switched;
                 }
+                // silent: a proxy that holds the events back or a laptop
+                // that slept – the feed is asked every POLL meanwhile
                 if last.elapsed() >= READ_TIMEOUT {
-                    return broken(ready, started);
+                    return Ended::Failed;
                 }
                 continue;
             }
@@ -417,11 +419,12 @@ async fn stream(app: &AppHandle, api: &Api, cursor: &mut Option<String>) -> Ende
             Ok(Some(bytes)) => bytes,
             // the end: normal after a while (the server's lifetime, a
             // restart, a proxy's time limit), a broken stream at once
-            Ok(None) | Err(_) => return broken(ready, started),
+            Ok(None) | Err(_) => return ended(ready, started),
         };
         last = Instant::now();
+        // not an event stream (a proxy's page): tried again later
         let Some(names) = events.push(&bytes) else {
-            return broken(ready, started);
+            return Ended::Failed;
         };
         // several changes in one piece: one look at the feed
         let mut ask = false;

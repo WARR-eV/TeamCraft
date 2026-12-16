@@ -43,8 +43,8 @@ see the notices in the README.
   check-in or release on another computer updates the lock marks in the
   *Files* view at once, and the open revision tabs, change order and change
   request tabs, the *Check-outs* tab, the worklist count and the bell follow
-  (the tab in front reloads – without the notice right after your own
-  action in it – unless you are typing, a dialog is open or the
+  (the tab in front reloads – without the notice when it was loaded only
+  moments before, usually by your own action in it – unless you are typing, a dialog is open or the
   3D viewer or graph is shown – then *Reload* appears). A file that someone
   checks out loses its *Move to…* button. Your own check-out released
   elsewhere (another computer, an administrator) makes its unchanged files

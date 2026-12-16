@@ -1017,6 +1017,15 @@ function gather(key, fn) {
   if (liveSoon[key]) return;
   liveSoon[key] = setTimeout(function () { liveSoon[key] = null; fn(); }, GATHER_MS);
 }
+/** A sign-out (forgetWorklist): the live rounds still waiting are dropped,
+ *  so the next user's first changes start a round of their own. */
+function forgetLive() {
+  Object.keys(liveSoon).forEach(function (k) {
+    if (liveSoon[k]) clearTimeout(liveSoon[k]);
+    liveSoon[k] = null;
+  });
+  liveStale = { changes: [], requests: [], reset: false };
+}
 export function onLive(event) {
   if (!state.me) return;
   var plan = planLive(event, state.me, state.worklist);
@@ -1080,6 +1089,7 @@ var scanSession = 0;
 export function forgetWorklist() {
   dropPending(worklistOrder);
   scanSession++;
+  forgetLive();
   newFilesScan = null;
   localChangesScan = null;
   localDrops = [];
