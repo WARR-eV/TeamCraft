@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::{render, WebCtx};
 use crate::{
+    auth::Actor,
     error::{AppError, AppResult},
     preview::PreviewFormat,
     services::{
@@ -30,27 +31,59 @@ pub struct ExplorerQuery {
     q: String,
 }
 
-pub async fn show(
-    State(st): State<AppState>,
-    ctx: WebCtx,
-    Query(query): Query<ExplorerQuery>,
-) -> AppResult<Response> {
+/// The search text and folder of a vault page: `search` for a text without
+/// a folder, `mine` for neither.
+fn text_and_folder(query: &ExplorerQuery) -> (String, String) {
     let q = query.q.trim().to_string();
     let folder = match query.folder.as_deref().map(str::trim) {
         Some("") | None if !q.is_empty() => "search".to_string(),
         Some("") | None => "mine".to_string(),
         Some(f) => f.to_string(),
     };
-    let listing = match folder.as_str() {
-        "mine" => Listing::CheckedOutBy(ctx.me.id),
-        "favorites" => Listing::Favorites(ctx.me.id),
+    (q, folder)
+}
+
+/// The listing of a folder for `me`; an unknown folder is a bad request.
+fn listing_of<'a>(folder: &str, q: &'a str, me: &Actor) -> AppResult<Listing<'a>> {
+    Ok(match folder {
+        "mine" => Listing::CheckedOutBy(me.id),
+        "favorites" => Listing::Favorites(me.id),
         "locked" => Listing::AllCheckedOut,
         "none" => Listing::Unassigned,
-        "search" => Listing::Search(&q),
+        "search" => Listing::Search(q),
         id => Listing::Project(
             Uuid::parse_str(id).map_err(|_| AppError::BadRequest("Unknown folder.".into()))?,
         ),
+    })
+}
+
+/// Which of `ids` the vault page at `uri` (`/vault?…`, as the browser
+/// shows it) lists now, with `me`'s rights – for the live updates of the
+/// page (#603, `super::live_updates`). Nothing for a query string the page
+/// itself would refuse.
+pub(super) async fn matching(
+    st: &AppState,
+    me: &Actor,
+    uri: &axum::http::Uri,
+    ids: &[Uuid],
+) -> AppResult<Vec<Uuid>> {
+    let Ok(Query(query)) = Query::<ExplorerQuery>::try_from_uri(uri) else {
+        return Ok(Vec::new());
     };
+    let (q, folder) = text_and_folder(&query);
+    let Ok(listing) = listing_of(&folder, &q, me) else {
+        return Ok(Vec::new());
+    };
+    explorer::matching(&st.db, me, listing, &q, ids).await
+}
+
+pub async fn show(
+    State(st): State<AppState>,
+    ctx: WebCtx,
+    Query(query): Query<ExplorerQuery>,
+) -> AppResult<Response> {
+    let (q, folder) = text_and_folder(&query);
+    let listing = listing_of(&folder, &q, &ctx.me)?;
     // an empty project group offers New item / Import BOM only to who may
     // create items in it: a CAD editor who is a member, or an administrator
     // (#423) – not to every CAD editor who can see the group

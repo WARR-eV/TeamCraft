@@ -68,9 +68,14 @@ see the notices in the README.
   with a *Reload* button instead; while a form is being sent or a file
   uploaded it waits. A tab in the background loads when you return to it;
   the dashboard loads at most every 10 seconds. The bell in the header follows every change. Your
-  own actions never count as a change. All tabs of a browser share one
-  connection to the server; over plain HTTP (no Web Locks in the browser)
-  each visible page asks every 10 seconds instead.
+  own actions never count as a change. Lists bound to no group – *Items*
+  with its filters and search, the vault's search, *Favorites* and *Items
+  without project group* – also show a new item, or one a change brought
+  into the filter (a release for *State: Released*): the page asks the
+  server whether the changed items fall into its own filter, with your read
+  rights. All tabs of a browser share one connection to the server; over
+  plain HTTP (no Web Locks in the browser) each visible page asks every 10
+  seconds instead.
 - **API – live feed (#603):** `GET /api/v1/feed?since=<cursor>` names what
   changed since an earlier answer's `cursor`, with the caller's read rights
   (kind, ids, numbers and the current lock holder of a revision – never an
@@ -82,7 +87,9 @@ see the notices in the README.
   about 15 minutes. Migration 0081 adds `audit_log.writer_xid`. Item and
   revision subjects name their item's group (`project_code`). The web UI
   reads the same feed and stream with its cookie session at
-  `GET /live/feed` (plus the bell's unread count) and `GET /live/stream`.
+  `GET /live/feed` (plus the bell's unread count) and `GET /live/stream`;
+  `GET /live/matches?page=&ids=` says which of up to 50 items a list page
+  (`/items?…`, `/vault?…`) shows now.
 
 - **Move the files of your own check-out in the file manager.** Move or drag
   a checked-out file into another folder of its group in Explorer, Finder or

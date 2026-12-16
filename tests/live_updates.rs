@@ -494,3 +494,116 @@ async fn a_web_page_asks_the_feed_from_its_own_cursor() {
     }
     app.teardown().await;
 }
+
+/// The id of the item numbered `number`.
+async fn item_id(app: &common::TestApp, number: &str) -> uuid::Uuid {
+    sqlx::query_scalar("SELECT id FROM items WHERE number = $1")
+        .bind(number)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap()
+}
+
+/// The ids a `GET /live/matches` answer names, in order of their text.
+fn matched(answer: &Value) -> Vec<String> {
+    let mut ids: Vec<String> = answer["matches"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{answer}"))
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// A list that is not bound to a group (the item list and search, the
+/// vault's search and items without a group) asks which changed items fall
+/// into it: its own filter, the same query as the page, with the reader's
+/// rights.
+#[tokio::test]
+async fn a_list_page_asks_which_changed_items_fall_into_it() {
+    let app = app_or_skip!();
+    let (_, max) = app.user_in("max", Role::Editor, &["ROVER"]).await;
+    app.user_in("erika", Role::Viewer, &["ROVER"]).await;
+    let cookie = app.login("erika").await;
+    let part = app
+        .create_item(
+            &max,
+            json!({ "item_type": "part", "name": "Live bracket", "project": "ROVER" }),
+        )
+        .await;
+    let doc = app
+        .create_item(
+            &max,
+            json!({ "item_type": "document", "name": "Live drawing", "project": "ROVER" }),
+        )
+        .await;
+    let (pid, did) = (item_id(&app, &part).await, item_id(&app, &doc).await);
+    let ask = |page: &str| {
+        format!(
+            "/live/matches?page={}&ids={pid},{did}",
+            teamcraft::util::pct_encode(page)
+        )
+    };
+
+    // the item list with a type filter: only the part
+    let r = app.get_page(&ask("/items?type=part"), Some(&cookie)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        r.headers.get(header::CACHE_CONTROL).unwrap(),
+        "no-store",
+        "never cached"
+    );
+    assert_eq!(matched(&r.json()), vec![pid.to_string()]);
+    // a search by name, on any page of the list
+    let r = app
+        .get_page(&ask("/items?q=Live+drawing&page=3"), Some(&cookie))
+        .await;
+    assert_eq!(matched(&r.json()), vec![did.to_string()]);
+    let r = app
+        .get_page(&ask("/items?q=nothing%20like%20it"), Some(&cookie))
+        .await;
+    assert!(matched(&r.json()).is_empty());
+    // all items: both
+    let mut both = vec![pid.to_string(), did.to_string()];
+    both.sort();
+    let r = app.get_page(&ask("/items"), Some(&cookie)).await;
+    assert_eq!(matched(&r.json()), both);
+
+    // the vault's search
+    let r = app.get_page(&ask("/vault?q=Live"), Some(&cookie)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(matched(&r.json()), both);
+    let r = app
+        .get_page(&ask("/vault?folder=search&q=bracket"), Some(&cookie))
+        .await;
+    assert_eq!(matched(&r.json()), vec![pid.to_string()]);
+    // items without a group: none of them – until the part has no group
+    let r = app
+        .get_page(&ask("/vault?folder=none"), Some(&cookie))
+        .await;
+    assert!(matched(&r.json()).is_empty(), "{}", r.text());
+    sqlx::query("UPDATE items SET project_id = NULL WHERE number = $1")
+        .bind(&part)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    let r = app
+        .get_page(&ask("/vault?folder=none"), Some(&cookie))
+        .await;
+    assert_eq!(matched(&r.json()), vec![pid.to_string()]);
+
+    // only the list pages of this server, only item ids
+    for uri in [
+        "/live/matches?page=%2Fchanges&ids=".to_string(),
+        "/live/matches?page=https%3A%2F%2Fevil.example%2Fitems&ids=".to_string(),
+        format!("/live/matches?page=%2Fitems&ids={pid},nope"),
+    ] {
+        let r = app.get_page(&uri, Some(&cookie)).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{uri}: {}", r.text());
+    }
+    // signed out: a 401 the script stops at, no login page
+    let r = app.get_page(&ask("/items"), None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.text());
+    app.teardown().await;
+}

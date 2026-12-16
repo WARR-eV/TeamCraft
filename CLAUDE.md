@@ -117,7 +117,7 @@ src/services/      business logic – the only code that writes to the database
                     active manager, season.rs = season handover per group)
 src/web/           HTML handlers (cookie sessions, flash messages, CSRF origin check, error pages,
                    explorer.rs = /vault, auth_pages.rs incl. first-start /setup, imports.rs = BOM import,
-                   live_updates.rs = /live/feed + /live/stream of the live pages; WebCtx takes the page's feed cursor
+                   live_updates.rs = /live/feed + /live/stream + /live/matches of the live pages; WebCtx takes the page's feed cursor
                    first, before anything of the page is read)
 src/api/           JSON REST API (bearer tokens only, never cookies)
 src/mcp/           MCP server at POST /api/v1/mcp (stateless JSON-RPC, bearer PAT); tools.rs = tool table, results,

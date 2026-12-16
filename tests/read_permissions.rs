@@ -1417,6 +1417,31 @@ async fn outsiders_see_nothing_of_a_restricted_group() {
             // (a filter form shows the value typed in)
             assert_clean_echoing(who, &uri, &r, &markers, &sent_of(&uri));
         }
+        // the live updates of a list never say that a hidden item falls into
+        // it (#603): the id is the caller's own, the answer must be empty
+        for page in [
+            format!("/items?q={hid}"),
+            format!("/vault?q={hid}"),
+            format!("/vault?folder=search&q={hid}"),
+            "/vault?folder=none".to_string(),
+            format!("/vault?folder={}", hidden_base.group_id),
+        ] {
+            let uri = format!(
+                "/live/matches?page={}&ids={}",
+                teamcraft::util::pct_encode(&page),
+                hidden_base.item_id
+            );
+            let r = app.get_page(&uri, Some(&cookie)).await;
+            assert!(
+                r.status == StatusCode::OK || r.status == StatusCode::NOT_FOUND,
+                "{who}: {uri} {}",
+                r.text()
+            );
+            if r.status == StatusCode::OK {
+                assert_eq!(r.json()["matches"], json!([]), "{who}: {uri}");
+            }
+            assert_clean_echoing(who, &uri, &r, &markers, &[]);
+        }
     }
 
     // --- MCP: every tool and prompt --------------------------------------------

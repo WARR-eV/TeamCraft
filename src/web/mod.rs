@@ -325,6 +325,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         // live updates (#603): static/live.js
         .route("/live/feed", get(live_updates::feed_since))
         .route("/live/stream", get(live_updates::stream))
+        .route("/live/matches", get(live_updates::matches))
         .route("/notifications/read-all", post(notifications::read_all))
         .route("/notifications/{id}/open", get(notifications::open))
         .route("/notifications/{id}/read", post(notifications::read_one))

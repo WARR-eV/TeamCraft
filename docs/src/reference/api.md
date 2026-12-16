@@ -387,10 +387,18 @@ part of `/api/v1`; GET only): `GET /live/feed?since=<cursor>` answers like
 `/api/v1/feed` plus `bell` – the unread notification count and the bell's
 title and label in the browser's language – with `Cache-Control: no-store`,
 and `GET /live/stream` is the event stream above, with the same limits.
-Signed out, both answer `401` with a JSON error instead of the sign-in page.
-Every signed-in page carries the cursor the server took before it read the
-page (`<meta name="tc-live">`), so a page asks from its own state and the
-user's own action is never reported back as a change.
+`GET /live/matches?page=<path and query>&ids=<item ids>` answers
+`{"matches": [<item id>, …]}`: which of the items (at most 50,
+comma-separated) the list page `page` – `/items?…` or `/vault?…` as the
+browser shows it, nothing else – lists now, with the user's read rights and
+the page's own query (`items::search` with its filters, the vault folder or
+search); a filter the page itself would refuse matches nothing, a hidden group
+answers `404`. A list bound to no group asks it for the items the feed named
+that it does not show yet. Signed out, all three answer `401` with a JSON
+error instead of the sign-in page. Every signed-in page carries the cursor
+the server took before it read the page (`<meta name="tc-live">`), so a page
+asks from its own state and the user's own action is never reported back as
+a change.
 
 ### Large files: chunked, resumable uploads
 

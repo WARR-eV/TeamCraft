@@ -77,6 +77,7 @@ pub(super) async fn list_items(
         result: domain::ResultFilter::parse_field(q.result.as_deref())?,
         result_name: q.result_name,
         archived: domain::ArchivedFilter::parse_opt(q.archived.as_deref()),
+        only: None,
     };
     let page = Page::new(q.limit, q.offset);
     let (rows, total) = items::search(&st.db, &me, &filter, page).await?;

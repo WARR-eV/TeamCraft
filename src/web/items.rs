@@ -71,12 +71,10 @@ fn classifications() -> Value {
         .collect::<Vec<_>>())
 }
 
-pub async fn list(
-    State(st): State<AppState>,
-    ctx: WebCtx,
-    Query(q): Query<ListQuery>,
-) -> AppResult<Response> {
-    let filter = items::ItemFilter {
+/// The search of the item list for its query string – one rule for the page
+/// and for its live updates ([`list_filter_of`]).
+fn filter_of(q: &ListQuery) -> items::ItemFilter {
+    items::ItemFilter {
         query: q.q.clone(),
         item_type: q.item_type.as_deref().and_then(ItemType::parse),
         project_id: parse_opt_uuid("Project", q.project.as_deref()).unwrap_or(None),
@@ -92,7 +90,25 @@ pub async fn list(
         result: q.result.as_deref().and_then(domain::ResultFilter::parse),
         result_name: q.result_name.clone(),
         archived: domain::ArchivedFilter::parse_opt(q.archived.as_deref()),
-    };
+        only: None,
+    }
+}
+
+/// The search of the item list at `uri` (`/items?…`, as the browser shows
+/// it), for the live updates of the page (#603, `super::live_updates`):
+/// `None` for a query string the page itself would refuse.
+pub(super) fn list_filter_of(uri: &axum::http::Uri) -> Option<items::ItemFilter> {
+    Query::<ListQuery>::try_from_uri(uri)
+        .ok()
+        .map(|Query(q)| filter_of(&q))
+}
+
+pub async fn list(
+    State(st): State<AppState>,
+    ctx: WebCtx,
+    Query(q): Query<ListQuery>,
+) -> AppResult<Response> {
+    let filter = filter_of(&q);
     let page_no = q.page.unwrap_or(1).max(1);
     // A search value that does not fit the attribute (e.g. "abc" for a
     // number) is shown above the empty result instead of an error page.

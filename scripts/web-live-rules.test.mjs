@@ -46,8 +46,9 @@ test("what a page shows: its object, its rows and markers, each once", () => {
   const w = L.watchOf({ kind: "bom", item: "ASM-1", rows: ["PRT-1", "PRT-2", "PRT-1", "", null],
     items: ["PRT-3"], changes: ["ECO-1"], requests: ["ECR-1"] });
   assert.deepEqual(plain(w), { kind: "bom", items: ["ASM-1", "PRT-1", "PRT-2", "PRT-3"], changes: ["ECO-1"],
-    requests: ["ECR-1"], projects: [], locks: false });
-  assert.deepEqual(plain(L.watchOf(null)), { kind: "", items: [], changes: [], requests: [], projects: [], locks: false });
+    requests: ["ECR-1"], projects: [], locks: false, list: false });
+  assert.deepEqual(plain(L.watchOf(null)), { kind: "", items: [], changes: [], requests: [], projects: [], locks: false,
+    list: false });
 });
 
 test("a group is watched whole only on a group page", () => {
@@ -112,6 +113,37 @@ test("a group page follows its group's items and revisions", () => {
   const locked = L.watchOf({ kind: "vault", view: "locked" });
   assert.equal(L.outdated(locked, feed([rev("P-7", "A", "MARS")]), 0), true, "any check-out");
   assert.equal(L.outdated(locked, feed([item("P-7", "MARS")]), 0), false);
+});
+
+test("lists bound to no group ask about the changed items they do not show", () => {
+  for (const page of [{ kind: "items" }, { kind: "search" }, { kind: "vault", view: "search" },
+    { kind: "vault", view: "favorites" }, { kind: "vault", view: "none" }]) {
+    assert.equal(L.watchOf(page).list, true, JSON.stringify(page));
+  }
+  for (const page of [{ kind: "vault", view: "project", project: "ROVER" }, { kind: "vault", view: "mine" },
+    { kind: "vault", view: "locked" }, { kind: "revision", item: "P-1" }, { kind: "dashboard" }, { kind: "changes" }]) {
+    assert.equal(L.watchOf(page).list, false, JSON.stringify(page));
+  }
+  const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
+  const s = (kind, n, number) => ({ kind, id: "x", item_id: id(n), item_number: number });
+  const list = L.watchOf({ kind: "items", rows: ["P-1"] });
+  assert.deepEqual(plain(L.listCandidates(list, feed([
+    s("revision", 1, "P-1"), // shown: the page is out of date anyway
+    s("item", 2, "P-2"), s("revision", 2, "P-2"), // the same item once
+    s("revision", 3, "P-3"),
+    { kind: "change", id: "c", item_id: id(4), number: "ECO-1" }, // not an item
+    { kind: "item", id: "i", item_id: "i-P-5", item_number: "P-5" }, // not an id
+    null,
+  ]))), [id(2), id(3)]);
+  assert.deepEqual(plain(L.listCandidates(L.watchOf({ kind: "revision", item: "P-9" }), feed([s("item", 2, "P-2")]))), [],
+    "other pages ask nothing");
+  assert.deepEqual(plain(L.listCandidates(list, { subjects: "x" })), []);
+  const many = [];
+  for (let n = 10; n < 10 + L.MATCH_MAX; n++) many.push(s("item", n, "P-" + n));
+  assert.equal(L.listCandidates(list, feed(many)).length, L.MATCH_MAX, "as many as one question takes");
+  many.push(s("item", 999, "P-999"));
+  assert.equal(L.listCandidates(list, feed(many)), null, "more: the page loads again instead");
+  assert.equal(L.MATCH_MAX, 50, "the server's limit (items::MATCHING_MAX)");
 });
 
 test("the notifications page follows the bell; a reset makes every page out of date", () => {

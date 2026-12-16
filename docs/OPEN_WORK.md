@@ -482,9 +482,11 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   `BroadcastChannel`; plain HTTP: the feed every 10 s), asks `GET /live/feed` (`src/web/live_updates.rs`, plus the
   bell) and reloads a page whose item, change, request, rows, group (`project_code` of feed subjects) or kind changed –
   at once when nothing is disturbed, else a *Reload* line; the bell follows. Tests: `tests/live_updates.rs`
-  `a_web_page_asks_the_feed_from_its_own_cursor`, `scripts/web-live-rules.test.mjs`. **Left:** lists not bound to a
-  group (all items, search) show new items only after a reload; tried in a real browser with two users; the latency
-  measured behind nginx
+  `a_web_page_asks_the_feed_from_its_own_cursor`, `scripts/web-live-rules.test.mjs`. Lists bound to no group (*Items*, its
+  search, the vault's search, favorites, items without a group) ask `GET /live/matches` whether changed items fall
+  into their own filter (`items::matching` over `ItemFilter::only`, `explorer::matching`; tests:
+  `a_list_page_asks_which_changed_items_fall_into_it`, `tests/read_permissions.rs`). **Left:** tried in a real browser
+  with two users; the latency measured behind nginx
 - [x] Desktop *Local changes*: outdated files no longer vanish at the next scan (#593) – every scan checks every
   tracked file for a newer version (`POST /api/v1/files/current`, `desktop/src/localchanges.rs` `current_versions`,
   `by_version`) and remembers what the server said per revision while its files are unchanged (`remember`,

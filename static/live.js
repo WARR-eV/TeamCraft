@@ -41,6 +41,16 @@
   var GROUP_PAGES = ["vault", "project"];
   /** Views of the vault that list check-outs across the groups. */
   var LOCK_VIEWS = ["locked", "mine"];
+  /**
+   * Lists bound to no group: the item list and its search, and the vault's
+   * search, favorites and items without a group. They ask the server
+   * (GET /live/matches) whether changed items they do not show fall into
+   * them now – a new item, or one a change brought into the filter.
+   */
+  var LIST_KINDS = ["items", "search"];
+  var LIST_VIEWS = ["search", "favorites", "none"];
+  /** Most items one question about a list names (the server's limit); more: load again. */
+  var MATCH_MAX = 50;
 
   /** What the dashboard is about: the parts, changes and groups of its activity. */
   var WORK_KINDS = ["item", "revision", "change", "change_request", "project"];
@@ -64,8 +74,9 @@
    * project, item, change, request, rows, items, changes, requests,
    * projects} (the data-tc-* of <main>, the item numbers of its data-tc-row
    * rows and the data-live-* markers). Returns {kind, items, changes,
-   * requests, projects, locks}: `projects` = groups shown whole (a vault
-   * folder, a group's check-outs), `locks` = check-outs across the groups.
+   * requests, projects, locks, list}: `projects` = groups shown whole (a
+   * vault folder, a group's check-outs), `locks` = check-outs across the
+   * groups, `list` = a list bound to no group (see LIST_KINDS).
    */
   function watchOf(page) {
     var p = page || {};
@@ -76,6 +87,7 @@
     addOnce(w.requests, p.request);
     if (GROUP_PAGES.indexOf(kind) >= 0) addOnce(w.projects, p.project);
     w.locks = kind === "vault" && LOCK_VIEWS.indexOf(p.view) >= 0;
+    w.list = LIST_KINDS.indexOf(kind) >= 0 || (kind === "vault" && LIST_VIEWS.indexOf(p.view) >= 0);
     (p.rows || []).forEach(function (v) { addOnce(w.items, v); });
     (p.items || []).forEach(function (v) { addOnce(w.items, v); });
     (p.changes || []).forEach(function (v) { addOnce(w.changes, v); });
@@ -110,6 +122,27 @@
     if (watch.kind === "notifications" && feed.bell && typeof feed.bell.unread === "number" &&
         feed.bell.unread !== unread) return true;
     return (Array.isArray(feed.subjects) ? feed.subjects : []).some(function (s) { return shows(watch, s); });
+  }
+
+  /**
+   * The items a list page bound to no group asks the server about after a
+   * feed answer that did not make it out of date: the items and revisions
+   * named whose item it does not show – their item ids, each once. `null`
+   * when there are more than MATCH_MAX (the page simply loads again); an
+   * empty list for other pages.
+   */
+  function listCandidates(watch, feed) {
+    if (!watch || !watch.list || !feed || !Array.isArray(feed.subjects)) return [];
+    var ids = [];
+    for (var i = 0; i < feed.subjects.length; i++) {
+      var s = feed.subjects[i];
+      if (!s || (s.kind !== "item" && s.kind !== "revision")) continue;
+      if (typeof s.item_id !== "string" || !/^[0-9a-fA-F-]{36}$/.test(s.item_id)) continue;
+      if (s.item_number && watch.items.indexOf(s.item_number) >= 0) continue;
+      addOnce(ids, s.item_id);
+      if (ids.length > MATCH_MAX) return null;
+    }
+    return ids;
   }
 
   /**
@@ -186,7 +219,8 @@
     GATHER_MS: GATHER_MS, POLL_MS: POLL_MS, SAFETY_MS: SAFETY_MS, RELOAD_GAP_MS: RELOAD_GAP_MS,
     BROAD_GAP_MS: BROAD_GAP_MS, RECHECK_MS: RECHECK_MS, watchOf: watchOf, outdated: outdated,
     action: action, gapFor: gapFor, reloadDelay: reloadDelay, backoff: backoff, pollEvery: pollEvery,
-    cursorOk: cursorOk, changedFromDefault: changedFromDefault
+    cursorOk: cursorOk, changedFromDefault: changedFromDefault, listCandidates: listCandidates,
+    MATCH_MAX: MATCH_MAX
   };
 
   // ---- the page --------------------------------------------------------------
@@ -376,15 +410,46 @@
       if (!r.ok) return null;
       return r.json();
     }).then(function (feed) {
-      if (!feed || stopped) return;
+      if (!feed || stopped) return null;
       updateBell(feed.bell);
-      if (outdated(watch, feed, unreadAtLoad)) stale = true;
+      var ask = [];
+      if (outdated(watch, feed, unreadAtLoad)) {
+        stale = true;
+      } else if (!stale) {
+        ask = listCandidates(watch, feed);
+        if (ask === null) { stale = true; ask = []; } // too many to ask about
+      }
       if (cursorOk(feed.cursor)) cursor = feed.cursor;
+      if (ask.length) return askList(ask);
       if (stale) settle();
-    }, function () { /* the next wake-up or poll tries again */ }).then(function () {
+      return null;
+    }, function () { /* the next wake-up or poll tries again */ }).then(done, done);
+    // whatever happened: the next change may ask again
+    function done() {
       checking = false;
       if (again && !stopped && document.visibilityState !== "hidden") wake();
-    });
+    }
+  }
+
+  /**
+   * Asks whether items the feed named fall into this list now (its own
+   * filter, the user's rights); out of date when one does. Never rejects: a
+   * failed question waits for the next change.
+   */
+  function askList(ids) {
+    var page = location.pathname + location.search;
+    return fetch("/live/matches?page=" + encodeURIComponent(page) + "&ids=" + ids.join(","), {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    }).then(function (r) {
+      if (r.status === 401) { stop(); return null; } // signed out
+      return r.ok ? r.json() : null;
+    }).then(function (answer) {
+      if (stopped || !answer || !Array.isArray(answer.matches) || !answer.matches.length) return;
+      stale = true;
+      settle();
+    }).catch(function () { /* the next change asks again */ });
   }
 
   function wake() {

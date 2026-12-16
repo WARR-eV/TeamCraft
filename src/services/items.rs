@@ -50,6 +50,9 @@ pub struct ItemFilter {
     pub result_name: Option<String>,
     /// Archived items: left out by default (`domain::ArchivedFilter`).
     pub archived: domain::ArchivedFilter,
+    /// Only these items (`None`: all): which of some items a list shows,
+    /// for the live updates of a list page ([`matching`]).
+    pub only: Option<Vec<Uuid>>,
 }
 
 impl ItemFilter {
@@ -73,8 +76,9 @@ impl ItemFilter {
             && blank(&self.attribute)
             && self.result.is_none()
             && blank(&self.result_name)
-            && self.archived == domain::ArchivedFilter::Exclude)
-            .then_some(query)
+            && self.archived == domain::ArchivedFilter::Exclude
+            && self.only.is_none())
+        .then_some(query)
     }
 }
 
@@ -138,7 +142,8 @@ pub async fn search(
     // ("SolidWorks", "NX", "STEP"), $7 = formats of the CAD program filter,
     // $8/$9 = limit/offset, $10 = the actor's hidden project groups,
     // $11 = classification, $12–$16 = attribute key, LIKE pattern, yes/no,
-    // min, max, $17 = result filter, $18 = LIKE pattern of a result name.
+    // min, max, $17 = result filter, $18 = LIKE pattern of a result name,
+    // $19 = only these item ids (`ItemFilter::only`).
     // A match is any of: item number, name/description/material or a custom
     // attribute value (substring or full-text), a file name, the extracted
     // text of the current version of a file of the latest revision, or a file
@@ -208,7 +213,8 @@ pub async fn search(
                AND ($16::float8 IS NULL OR CASE WHEN jsonb_typeof(lr.attributes -> $12) = 'number'
                     THEN (lr.attributes ->> $12)::float8 <= $16 ELSE FALSE END)))
           AND ($17::text IS NULL AND $18::text IS NULL OR EXISTS (
-                SELECT 1 FROM simulation_results sr WHERE sr.revision_id = lr.id AND {result_match}))"
+                SELECT 1 FROM simulation_results sr WHERE sr.revision_id = lr.id AND {result_match}))
+          AND ($19::uuid[] IS NULL OR i.id = ANY($19::uuid[]))"
     );
     let columns = format!(
         "i.id, i.number, i.item_type, i.unit, p.code AS project_code, i.created_at,
@@ -243,6 +249,8 @@ pub async fn search(
         WHERE cf.format = ANY($7::text[])";
     const ATTRIBUTE_CANDIDATES: &str =
         "SELECT cr.item_id FROM revisions cr WHERE cr.attributes ? $12";
+    // a handful of items (ItemFilter::only): never the page of all items
+    const ONLY_CANDIDATES: &str = "SELECT unnest($19::uuid[])";
     let result_candidates = format!(
         "SELECT cr.item_id FROM simulation_results sr JOIN revisions cr ON cr.id = sr.revision_id
          WHERE {result_match}"
@@ -291,6 +299,9 @@ pub async fn search(
     }
     if result_state.is_some() || result_pattern.is_some() {
         narrow.push(&result_candidates);
+    }
+    if filter.only.is_some() {
+        narrow.push(ONLY_CANDIDATES);
     }
     let candidates: String = narrow
         .iter()
@@ -346,6 +357,7 @@ pub async fn search(
         .bind(attr_max)
         .bind(result_state)
         .bind(&result_pattern)
+        .bind(&filter.only)
         .fetch_all(pool)
         .await?;
     // The window total is there whenever the page has rows; a page behind
@@ -391,8 +403,9 @@ pub async fn search(
             .bind(attr_bool)
             .bind(attr_min)
             .bind(attr_max)
-        .bind(result_state)
-        .bind(&result_pattern)
+            .bind(result_state)
+            .bind(&result_pattern)
+            .bind(&filter.only)
             .fetch_one(pool)
             .await?
         }
@@ -400,6 +413,36 @@ pub async fn search(
     let mut items: Vec<ItemSummary> = rows.into_iter().map(|r| r.item).collect();
     with_thumbnails(pool, &mut items).await?;
     Ok((items, total))
+}
+
+/// Most items one [`matching`] call checks.
+pub const MATCHING_MAX: usize = 50;
+
+/// Which of `ids` the item list of `filter` shows now, with the actor's
+/// read rights – the same query as [`search`], narrowed to those items. The
+/// live updates of a list page ask it for the items the change feed named
+/// that the page does not show yet (#603): a new item, or one that a change
+/// brought into the filter. At most [`MATCHING_MAX`] ids are checked.
+pub async fn matching(
+    pool: &PgPool,
+    actor: &Actor,
+    filter: &ItemFilter,
+    ids: &[Uuid],
+) -> AppResult<Vec<Uuid>> {
+    let ids: Vec<Uuid> = ids.iter().copied().take(MATCHING_MAX).collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let filter = ItemFilter {
+        only: Some(ids.clone()),
+        ..filter.clone()
+    };
+    let page = Page {
+        limit: i64::try_from(ids.len()).unwrap_or(1),
+        offset: 0,
+    };
+    let (rows, _) = search(pool, actor, &filter, page).await?;
+    Ok(rows.into_iter().map(|r| r.id).collect())
 }
 
 /// Fills the main thumbnail of each row's latest revision, in one query for

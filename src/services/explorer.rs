@@ -99,15 +99,16 @@ const SELECT: &str =
     FROM items i
     LEFT JOIN projects p ON p.id = i.project_id";
 
-/// Entries of a folder the actor may see, filtered by `query` (number or
-/// name, may be empty). Every listing shows only items the actor may read;
-/// a hidden project group answers "not found".
-pub async fn list(
+/// The query of a listing up to its common conditions: `$1` = the listing's
+/// id (group or user), `$2` = LIKE pattern of `query` (empty: none), `$3` =
+/// the actor's hidden groups. One rule for [`list`] and [`matching`]; a
+/// hidden or unknown project group answers "not found".
+async fn listing_sql(
     pool: &PgPool,
     actor: &Actor,
     listing: Listing<'_>,
     query: &str,
-) -> AppResult<Vec<Entry>> {
+) -> AppResult<(String, Option<Uuid>, String)> {
     if let Listing::Project(id) = listing {
         // unknown and hidden groups answer alike (no existence oracle)
         let exists: bool =
@@ -157,10 +158,23 @@ pub async fn list(
         ),
     };
     let sql = format!(
-        "{sql} AND ($2 = '' OR i.number ILIKE $2 OR r.name ILIKE $2) AND {}
-         ORDER BY i.number LIMIT {LIMIT}",
+        "{sql} AND ($2 = '' OR i.number ILIKE $2 OR r.name ILIKE $2) AND {}",
         access::item_visible("i", 3)
     );
+    Ok((sql, id, pattern))
+}
+
+/// Entries of a folder the actor may see, filtered by `query` (number or
+/// name, may be empty). Every listing shows only items the actor may read;
+/// a hidden project group answers "not found".
+pub async fn list(
+    pool: &PgPool,
+    actor: &Actor,
+    listing: Listing<'_>,
+    query: &str,
+) -> AppResult<Vec<Entry>> {
+    let (sql, id, pattern) = listing_sql(pool, actor, listing, query).await?;
+    let sql = format!("{sql} ORDER BY i.number LIMIT {LIMIT}");
     let mut entries = sqlx::query_as::<_, Entry>(&sql)
         .bind(id)
         .bind(&pattern)
@@ -177,4 +191,35 @@ pub async fn list(
         }
     }
     Ok(entries)
+}
+
+/// Which of `ids` (items) the listing shows now, with the actor's read
+/// rights – the conditions of [`list`], narrowed to those items (the live
+/// updates of the vault's lists, #603). At most
+/// [`crate::services::items::MATCHING_MAX`] ids are checked; like `list`, a
+/// hidden or unknown project group answers "not found".
+pub async fn matching(
+    pool: &PgPool,
+    actor: &Actor,
+    listing: Listing<'_>,
+    query: &str,
+    ids: &[Uuid],
+) -> AppResult<Vec<Uuid>> {
+    let ids: Vec<Uuid> = ids
+        .iter()
+        .copied()
+        .take(crate::services::items::MATCHING_MAX)
+        .collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (sql, id, pattern) = listing_sql(pool, actor, listing, query).await?;
+    let sql = format!("SELECT DISTINCT m.item_id FROM ({sql} AND i.id = ANY($4::uuid[])) m");
+    Ok(sqlx::query_scalar::<_, Uuid>(&sql)
+        .bind(id)
+        .bind(&pattern)
+        .bind(&actor.hidden_projects)
+        .bind(&ids)
+        .fetch_all(pool)
+        .await?)
 }
