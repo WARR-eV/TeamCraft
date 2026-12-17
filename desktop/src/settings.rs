@@ -188,7 +188,7 @@ pub struct Settings {
     /// every call; everything else always asks.
     #[serde(default)]
     pub agent_ask_read_only: bool,
-    /// Look for a newer release on GitHub (at most once a day); `None` = on.
+    /// Look for a newer release on GitHub (at most once an hour); `None` = on.
     pub update_check: Option<bool>,
     /// When checking out an assembly: also get its parts (read-only); `None` = on.
     pub checkout_parts: Option<bool>,

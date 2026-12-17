@@ -13,6 +13,15 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Changed
+
+- Desktop app: the update check runs more often. The app asks GitHub for a
+  newer release at most once an hour instead of once a day (a running app
+  looks again every 30 minutes instead of every 6 hours, from the last
+  answer). It is still off with *Settings → Updates* or the policy
+  `CheckForUpdates = 0`, and one request an hour stays far below GitHub's
+  limit for requests without a token.
+
 ## [0.2.20] - 2026-12-17
 
 ### Mixed versions

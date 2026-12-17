@@ -147,7 +147,7 @@ feature milestone – the features in *What works* are enough; what is missing i
 *Clients and packaging*
 
 - [ ] Flatpak on Flathub with offline cargo sources; AUR packages published. Done: the desktop app's update notice
-  (daily GitHub release check, opt-out; an update window with a checksum-verified download, #377 – no silent
+  (hourly GitHub release check, opt-out; an update window with a checksum-verified download, #377 – no silent
   auto-update). Binaries and installers stay **unsigned**
   (no code signing or notarisation): the checksums
   in `SHA256SUMS.txt` and the build provenance are the verification, and the docs explain the first start past

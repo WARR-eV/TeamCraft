@@ -156,7 +156,7 @@ export function openSettings() {
     h("h3", { text: t("settings.updates") }),
     h("label.check", null, [updateCheck, "Tell me when a new version is out"]),
     managedNote("update_check"),
-    h("p.hint", { text: "Asks GitHub for the latest TeamCraft release at most once a day and shows a link in the status bar. Nothing is downloaded or installed by the app." }),
+    h("p.hint", { text: "Asks GitHub for the latest TeamCraft release at most once an hour and shows a link in the status bar. Nothing is downloaded or installed by the app." }),
     h("h3", { text: "Privacy" }),
     h("label.check", null, [usageReport, "Send an anonymous usage report to my TeamCraft server"]),
     managedNote("usage_statistics"),

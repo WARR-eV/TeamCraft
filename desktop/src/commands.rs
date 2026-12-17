@@ -145,7 +145,7 @@ pub struct Session {
     pub zoom: f64,
     /// Where the token is kept: `file` makes the UI warn (no OS keychain).
     pub token_storage: Option<TokenStorage>,
-    /// The daily check for a newer release is switched on.
+    /// The regular check for a newer release is switched on.
     pub update_check: bool,
     /// Check-out of an assembly also gets its parts.
     pub checkout_parts: bool,
@@ -1270,9 +1270,9 @@ pub struct UpdateNotice {
     pub current: &'static str,
 }
 
-/// Looks for a newer release – on GitHub at most once a day, otherwise from
+/// Looks for a newer release – on GitHub at most once an hour, otherwise from
 /// the last answer – unless the user switched the check off. Failures (no
-/// network, rate limit) show no notice; the next try is a day later.
+/// network, rate limit) show no notice; the next try is an hour later.
 #[tauri::command]
 pub async fn check_update(state: State<'_, AppState>) -> CmdResult<Option<UpdateNotice>> {
     let s = snapshot(&state);
@@ -1361,7 +1361,7 @@ pub struct UpdateCheck {
     pub newer: bool,
 }
 
-/// *Help → Check for updates*: asks GitHub now – also when the daily check
+/// *Help → Check for updates*: asks GitHub now – also when the regular check
 /// is switched off – and says whether a newer release is out (#377).
 #[tauri::command]
 pub async fn check_update_now(state: State<'_, AppState>) -> CmdResult<UpdateCheck> {
@@ -1686,7 +1686,7 @@ pub async fn working_folder_stamp(
         .map_err(|e| ApiError::local(format!("Looking at the working folder stopped: {e}")))
 }
 
-/// Switches the daily release check on or off.
+/// Switches the regular release check on or off.
 #[tauri::command]
 pub fn set_update_check(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
     if policy::current().check_for_updates.is_some() {

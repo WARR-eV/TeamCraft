@@ -211,8 +211,8 @@ export function initUpdateNotice() {
     if (notice) call("dismiss_update", { version: notice.version }).catch(function (e) { toast(errorText(e), "error"); });
   });
   // the app may run for days: look again now and then (Rust asks GitHub
-  // at most once a day)
-  setInterval(function () { if (state.me) checkUpdate(); }, 6 * 3600 * 1000);
+  // at most once an hour)
+  setInterval(function () { if (state.me) checkUpdate(); }, 30 * 60 * 1000);
   // active minutes (#383): a minute counts when the window is in front
   setInterval(function () {
     if (state.me && document.hasFocus()) call("usage_tick").catch(function () {});
@@ -429,7 +429,7 @@ function busyWithTransfer() {
   return transferBusy({ transfers: state.transfers, getVisible: !$("status-get").classList.contains("hidden"), packing: !!packing });
 }
 
-/** *Help → Check for updates*: asks now, also when the daily check is off,
+/** *Help → Check for updates*: asks now, also when the regular check is off,
  *  and says the result. */
 export function checkUpdateNow() {
   setStatus("Looking for a new version …");

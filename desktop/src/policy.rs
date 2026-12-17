@@ -181,7 +181,7 @@ impl Policies {
         }
     }
 
-    /// The daily release check: the policy, else the user's choice (`None` = on).
+    /// The regular release check: the policy, else the user's choice (`None` = on).
     pub fn update_check(&self, user: Option<bool>) -> bool {
         self.check_for_updates.unwrap_or(user != Some(false))
     }

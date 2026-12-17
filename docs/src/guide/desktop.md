@@ -1375,7 +1375,7 @@ regular installers do not show the button.
 
 ## Update notice
 
-Once a day at most, the app asks GitHub for the latest TeamCraft release. If
+Once an hour at most, the app asks GitHub for the latest TeamCraft release. If
 it is newer than your version, the status bar shows a green pill *TeamCraft
 x.y.z is available* (the tooltip names the version you have). A click opens
 the **update window** with the release notes and:
@@ -1428,11 +1428,11 @@ Closing a confirmation (*Replace and restart?*, *Close TeamCraft and
 install?*) with *Esc* or a click beside it counts as *Not now*; *Esc* closes
 only the dialog on top.
 
-*Help → Check for Updates…* asks at once – also when the daily check is off –
+*Help → Check for Updates…* asks at once – also when the regular check is off –
 and says whether you are up to date. A tester's release candidate is told
 about the next candidate of the same version (0.3.0-rc.1 → 0.3.0-rc.2);
 versions are compared by Semantic Versioning, build metadata (`+…`) never
-counts. *Settings → Updates* switches the daily
+counts. *Settings → Updates* switches the regular
 check off (for example on computers without internet access).
 
 ## Support us on Ko-fi

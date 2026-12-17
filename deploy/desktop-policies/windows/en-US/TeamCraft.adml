@@ -13,7 +13,7 @@
       <string id="AllowOtherServers">Allow other servers</string>
       <string id="AllowOtherServers_Explain">Enabled: users may add other servers although "TeamCraft server" is set (it is then only the default). Disabled or not configured: only the configured server can be used.</string>
       <string id="CheckForUpdates">Check for updates</string>
-      <string id="CheckForUpdates_Explain">Enabled: the app looks for a newer release once a day and users cannot switch it off. Disabled: no update checks at all. Not configured: each user chooses (Settings → Updates).</string>
+      <string id="CheckForUpdates_Explain">Enabled: the app looks for a newer release once an hour and users cannot switch it off. Disabled: no update checks at all. Not configured: each user chooses (Settings → Updates).</string>
       <string id="CrashReportPrompt">Offer crash reports for sharing</string>
       <string id="CrashReportPrompt_Explain">Disabled: crash reports are kept on the computer only and never offered for sharing. Enabled: the app always asks after a crash. Not configured: each user chooses (Settings → Crash reports). Reports are never sent without the user opening the issue form.</string>
       <string id="UsageStatistics">Anonymous usage statistics</string>

@@ -157,7 +157,7 @@ Server addresses with plain `http://` to another computer get a warning in the c
 and in *Settings*: the token and all data would cross the network unencrypted (`localhost` and
 loopback addresses are fine).
 
-Update notice: at most once a day the app asks the GitHub releases API
+Update notice: at most once an hour the app asks the GitHub releases API
 (`api.github.com/repos/WARR-eV/TeamCraft/releases?per_page=30`, no redirects, 10 s timeout; not `releases/latest`, which leaves out the pre-releases every 0.x release is – `update::pick_release`, #493) for the latest
 release. A newer version shows a green pill in the status bar (`.status-pill` in `ui/app.css`, next to the orange Ko-fi pill; both shrink in the bar's flex row after the workspace path, never overlap); it opens the **update window** (#377): the
 release notes (`releases/tags/v<version>`), *Update now* (none for `other`, Flatpak and packages), *Skip this version* (= *×*),
@@ -171,7 +171,7 @@ nothing changes. A verified Windows installer starts after a question and the ap
 opens; a portable zip or AppImage replaces the running copy in place after *Replace and restart* (#466: `update_swap` – the zip unpacked by PowerShell `Expand-Archive` into `.teamcraft-update-<pid>` next to the app (per process; a start removes only staging folders older than an hour), only `TeamCraft.exe`, `LICENSE.txt`, `README.txt` and `.teamcraft-portable` one folder deep (a file twice is refused, `update::found_in`), TeamCraft's own old files moved to a free `*.old` name (`*.1.old` … when one is there – never renamed over) and listed in `.teamcraft-moved-aside`, which is all the next start removes; a `README.txt`/`LICENSE.txt` that is not TeamCraft's (by its first line, `update::is_ours`) is left alone; every move undone when one fails; the AppImage copied to `<name>.new` – removed again when the copy fails –, made executable and renamed over `$APPIMAGE`; pure steps in `src/update.rs`, tested), then `update_restart` starts the new copy; an unwritable folder or a failure changes nothing and offers *Show the file*. A failed restart after a good swap offers *Restart now* and *Close TeamCraft* (`quit_app`), and `update_swap` refuses a second swap and one that overlaps a running swap (`SWAPPING`); opened again in that session, the window offers only those two buttons. Only a proven portable folder counts as `windows-portable` (`update::portable_folder`: the `.teamcraft-portable` marker the release workflow puts into the zip, or the zip's `README.txt` first line `TeamCraft Desktop … - portable`); any other Windows folder outside *Program Files*/`AppData\Local` is `other` (an MSI installed elsewhere is never swapped): no asset is offered, the window says to download the new version from the release page. When the offered version does not fit the server, *Update now* asks first and *All releases* opens the release list (`update::release_url`). Flatpak and
 `.deb`/`.rpm` installations show the package-manager way instead. Nothing is downloaded without a
 click, and not while a transfer runs: check-in, park, upload, Get and check-out (each one counted, also when two overlap), *Get project groups*, folder import, *Add files…*, *Moving the workspace*, Pack and Go – counted in `core.js` (`beginTransfer`/`transfer`), decided by `ui/js/update-rules.js` (tested by `scripts/desktop-update-rules.test.mjs`); the check is repeated before the swap, the restart and the installer start. Versions compare by SemVer precedence (`rc.1` < `rc.2` < `rc.10` < the release; build metadata ignored), so a tester hears of the next candidate. *Help → Check for Updates…* asks at once, also with the
-daily check off, and says *up to date* or the error. *Settings → Updates* switches the daily check off.
+regular check off, and says *up to date* or the error. *Settings → Updates* switches the regular check off.
 
 Where the app keeps its data:
 
@@ -224,7 +224,7 @@ src/companions.rs  supplier downloads and the native part saved from them (#564)
 src/discard.rs     Discard my changes (#559): the base version back from the CAD backup folder (OldVersions, by SHA-256)
                    or the server, the user's copy to .teamcraft/recovered/<date>, read-only again
 src/settings.rs    settings.json (incl. the configured agents), the token in the OS keychain (file fallback), http:// check
-src/update.rs      update notice and window: latest GitHub release at most daily, version comparison, install kind,
+src/update.rs      update notice and window: latest GitHub release at most hourly, version comparison, install kind,
                    release file, SHA256SUMS.txt verification of the download (#377)
 src/scprops.rs     item number, revision and name written into a SolidCraft design's properties through solidcraft-cli (#369)
 src/scbridge.rs    the folder shared with the SolidCraft plugin: heartbeat, revision state, the plugin's requests (checked, then the UI)
