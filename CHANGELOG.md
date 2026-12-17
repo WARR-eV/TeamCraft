@@ -25,6 +25,10 @@ see the notices in the README.
   when everything went through a toast replaces the result dialog. *Only
   the others* is gone – *Check in selected* keeps changed check-outs
   checked out.
+- The box *Update the BOM from the CAD file* of *Check in all* and *Check in
+  selected* reads **BOM Update all** when several assemblies are checked in;
+  its tooltip names them and says what it does (one assembly: the label
+  names it, as before).
 - `GET /api/v1/worklist`: each check-out carries its main thumbnail
   (`thumbnail_file_id`, `thumbnail_sha256`). The new desktop app shows a type
   icon instead with an older server.
