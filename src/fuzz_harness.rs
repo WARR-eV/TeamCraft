@@ -73,6 +73,8 @@ pub fn swpart(data: &[u8]) {
 pub fn invpart(data: &[u8]) {
     let _ = crate::mesh::read("inventor-part", data);
     let _ = crate::invplace::components(data);
+    let _ = crate::invplace::design_views(data);
+    let _ = crate::invplace::components_in_view(data, "Default");
     if let Ok(mut ole) = cfb::CompoundFile::open(Cursor::new(data)) {
         for name in ["PmGraphicsSegment", crate::invplace::PLACEMENTS] {
             if let Ok(Some(segment)) = crate::invpart::segment(&mut ole, name, LIMIT) {

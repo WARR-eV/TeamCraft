@@ -13,6 +13,14 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Added
+
+- Inventor 2027 assemblies: every design view is read (`invplace::design_views`:
+  names, the occurrences each one hides, the active one), and an assembly can
+  be composed as another view shows it (`invplace::components_in_view`) â the
+  first step to a design view switch in the 3D viewer
+  (`docs/src/research/inventor-model-states.md`). Not visible yet.
+
 ## [0.2.20] - 2026-12-17
 
 ### Mixed versions
