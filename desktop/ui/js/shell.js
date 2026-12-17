@@ -4,7 +4,7 @@
 
 import { $, ICONS, api, append, badge, call, clear, confirmDialog, dialog, enc, errorText, h, invoke, rememberError, reportLink, run, setStatus, state, svgIcon, toast, tool, transfer } from "./core.js";
 import { checkInAllFailure } from "./report-inputs.js";
-import { bomBoxLabel, bomCheckins, checkinBomText } from "./checkin-bom.js";
+import { bomBoxLabel, bomBoxTitle, bomCheckins, checkinBomText } from "./checkin-bom.js";
 import { installText, misfitQuestion, releasePageArgs, releasePageLabel, serverNote, transferBusy, updateAction } from "./update-rules.js";
 import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { t } from "/static/shared/js/i18n.js";
@@ -803,7 +803,7 @@ export function bomChoiceBox(changed, kinds) {
   var list = bomCheckins(changed, kinds);
   if (!list.length) return null;
   var input = h("input", { type: "checkbox", checked: true });
-  return { input: input, node: h("label.check", null, [input, bomBoxLabel(list, kinds)]) };
+  return { input: input, node: h("label.check", { title: bomBoxTitle(list, kinds) }, [input, bomBoxLabel(list, kinds)]) };
 }
 
 function lines(title, list, cls) {

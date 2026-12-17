@@ -357,7 +357,8 @@ check-outs and reviews, and a **local working folder**:
   To keep changed check-outs checked out, use *Check in selected* under
   *Local changes* instead. When one of them checks in an assembly file,
   the dialog shows **Update the BOM from the CAD file** with the assembly
-  names, ticked by default every time (the same box as in *Check in…*;
+  name â with several assemblies the short **BOM Update all**; its tooltip
+  names them and explains the box â, ticked by default every time (the same box as in *Check in…*;
   *Check in selected* has it too, *Check in and sign out* uses the
   default), and the result lists what changed in each BOM. Before all that,
   *Check in all* and *Check in selected* offer the new parts and assemblies
