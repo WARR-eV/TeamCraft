@@ -43,7 +43,8 @@ on its own (the update check only reads `api.github.com`).
 - **Redaction before writing.** The home directory becomes `~`, URLs become
   `[url]`, and TeamCraft tokens (`tc_pat_…`, `tc_sess_…`) become `[token]`.
   The report never contains the server address, user name, token or file
-  contents. The store keeps at most 20 reports of at most 64 KiB each.
+  contents; it names the desktop and the server version (since 2026-12-17 â
+  a version string only, letters, digits and `.-+`). The store keeps at most 20 reports of at most 64 KiB each.
 - **Start-up prompt.** At the next start a dialog shows the whole report and
   offers three choices:
     - *Report on GitHub*: opens a prefilled new issue at
