@@ -447,21 +447,25 @@ pub async fn server_compat(
 }
 
 /// The version the server says it runs (`GET /api/v1`), for problem reports
-/// (#381); `null` when it does not answer. Needs no sign-in.
+/// (#381); `null` when it does not answer. Needs no sign-in. The UI asks at
+/// every connection (connect.js), so the crash reports of this session name
+/// it too (`crash::set_server_version`).
 #[tauri::command]
 pub async fn server_version(state: State<'_, AppState>) -> CmdResult<Option<String>> {
     let api = api_of(&state)?;
-    let Ok(index) = api.json(Method::GET, "", None).await else {
-        return Ok(None);
+    let version = match api.json(Method::GET, "", None).await {
+        Ok(index) => index["version"]
+            .as_str()
+            .filter(|v| {
+                v.len() <= 32
+                    && v.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
+            })
+            .map(str::to_string),
+        Err(_) => None,
     };
-    Ok(index["version"]
-        .as_str()
-        .filter(|v| {
-            v.len() <= 32
-                && v.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
-        })
-        .map(str::to_string))
+    crate::crash::set_server_version(version.as_deref());
+    Ok(version)
 }
 
 fn store_token(state: &State<'_, AppState>, token: String) -> CmdResult<()> {
