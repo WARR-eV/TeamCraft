@@ -878,6 +878,12 @@ pub struct ChangedRevision {
     pub revision: CheckoutRef,
     /// Files that can be checked in (or parked) as they are: `modified`, `new`.
     pub upload: Vec<String>,
+    /// The files of `upload` that are new (state `new`): the suggested
+    /// comment of *Check in all* says "Added" for them.
+    pub added: Vec<String>,
+    /// The files of `upload` moved to another folder by hand
+    /// (`moved_locally`): "Moved" in the suggested comment.
+    pub moved: Vec<String>,
     /// Files changed locally *and* on the server: they have to be merged in
     /// the Workspace tab first, a check-in would be refused (409).
     pub conflicts: Vec<String>,
@@ -918,11 +924,20 @@ where
             }
         };
         let mut upload = Vec::new();
+        let mut added = Vec::new();
+        let mut moved = Vec::new();
         let mut conflicts = Vec::new();
         for (name, state) in files {
             match state.as_str() {
                 "conflict" => conflicts.push(name),
-                s if is_local_change(s) => upload.push(name),
+                s if is_local_change(s) => {
+                    if s == "new" {
+                        added.push(name.clone());
+                    } else if s == "moved_locally" {
+                        moved.push(name.clone());
+                    }
+                    upload.push(name);
+                }
                 _ => {}
             }
         }
@@ -932,6 +947,8 @@ where
             out.changed.push(ChangedRevision {
                 revision,
                 upload,
+                added,
+                moved,
                 conflicts,
                 paths: Vec::new(),
             });
@@ -1649,6 +1666,7 @@ mod tests {
                     ("b.step", "new"),
                     ("b.drw", "conflict"),
                     ("b.pdf", "missing"),
+                    ("b.ipt", "moved_locally"),
                 ]),
             ),
             (checkout("PRT-3"), Err("server not reachable".into())),
@@ -1661,13 +1679,17 @@ mod tests {
             vec![
                 ChangedRevision {
                     revision: checkout("PRT-2"),
-                    upload: vec!["b.prt".into(), "b.step".into()],
+                    upload: vec!["b.prt".into(), "b.step".into(), "b.ipt".into()],
+                    added: vec!["b.step".into()],
+                    moved: vec!["b.ipt".into()],
                     conflicts: vec!["b.drw".into()],
                     paths: vec![],
                 },
                 ChangedRevision {
                     revision: checkout("PRT-5"),
                     upload: vec![],
+                    added: vec![],
+                    moved: vec![],
                     conflicts: vec!["e.prt".into()],
                     paths: vec![],
                 },
@@ -1692,6 +1714,8 @@ mod tests {
         assert_eq!(json["changed"][0]["item"], "PRT-2");
         assert_eq!(json["changed"][0]["id"], "id-PRT-2");
         assert_eq!(json["changed"][0]["upload"][0], "b.prt");
+        assert_eq!(json["changed"][0]["added"], serde_json::json!([]));
+        assert_eq!(json["changed"][0]["moved"], serde_json::json!([]));
         assert_eq!(json["clean"], serde_json::json!([]));
     }
 
