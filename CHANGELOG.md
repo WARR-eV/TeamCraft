@@ -13,6 +13,8 @@ see the notices in the README.
 
 ## [Unreleased]
 
+## [0.2.20] - 2026-12-17
+
 ### Mixed versions
 
 - **This server, an older desktop app:** works as before. The server only
@@ -2924,7 +2926,8 @@ Changes since the `v0.2.0` tag.
   app keeps the private file and shows a warning. Server addresses with plain
   `http://` to another computer get a warning.
 
-[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.19...HEAD
+[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.20...HEAD
+[0.2.20]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.16...v0.2.17
