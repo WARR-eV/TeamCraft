@@ -1052,6 +1052,50 @@ canvas.viewer-measuring { cursor: crosshair; }
 .dialog h3:first-child { margin-top: 0; }
 .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; flex-wrap: wrap; }
 .dialog .error-text { color: var(--st-danger-fg); margin: 8px 0 0; }
+/* Check in all (checkin-all.js): one line per check-out – picture, name
+   (shortened), *Describe change* – the ones without changes smaller and
+   lighter below; the list scrolls. The dialog's width follows the longest
+   text (set by the script, up to 16:9), then a field wraps into more lines. */
+.dialog.checkin-all { display: flex; flex-direction: column; overflow: hidden; }
+.dialog.checkin-all .ci-body { min-height: 0; display: flex; flex-direction: column; }
+.ci-intro { margin: 0; }
+.ci-list {
+  min-height: 0; max-height: calc(100vh - 260px); overflow-y: auto;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.ci-row {
+  display: grid; grid-template-columns: 30px minmax(0, 200px) minmax(0, 1fr);
+  gap: 10px; align-items: center; min-height: 38px; padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.ci-section > .ci-row:last-child { border-bottom: 0; }
+.ci-section + .ci-section { border-top: 1px solid var(--border); }
+.ci-row .ico { position: relative; width: 28px; height: 28px; display: grid; place-items: center; color: var(--text-dim); }
+.ci-row .ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.ci-row .ico.has-thumb .ico-glyph { visibility: hidden; }
+.ci-row .ico .row-thumb {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; background: #fff; border: 1px solid var(--border); border-radius: 3px;
+}
+.ci-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.ci-comment {
+  min-height: 30px; height: 30px; padding: 4px 8px; resize: none; overflow: hidden;
+  line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.ci-comment::placeholder { color: var(--text-dim); opacity: 1; }
+/* empty: one line, the suggestion cut off with "…" */
+.ci-comment:placeholder-shown { white-space: nowrap; text-overflow: ellipsis; }
+.ci-note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--st-impact-fg); }
+/* the check-outs without changes: less significant */
+.ci-clean-section { background: var(--surface-2); }
+.ci-clean-head { padding: 6px 10px 2px; font-size: 11px; color: var(--text-dim); }
+.ci-row.ci-clean {
+  grid-template-columns: 20px minmax(0, 1fr); gap: 8px; min-height: 26px; padding: 2px 10px;
+  border-bottom: 0; font-size: 12px; color: var(--text-dim);
+}
+.ci-row.ci-clean .ico { width: 20px; height: 20px; opacity: 0.75; }
+.ci-row.ci-clean .ico svg { width: 12px; height: 12px; }
+.ci-row.ci-clean .ci-name { font-weight: 400; }
 
 /* Getting started (#422, js/onboarding.js): the steps on the left, the
    current one on the right; narrow windows stack them. */

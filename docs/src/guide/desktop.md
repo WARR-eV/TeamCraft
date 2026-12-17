@@ -340,11 +340,22 @@ check-outs and reviews, and a **local working folder**:
   files. It runs when the worklist opens or is refreshed, when the app window
   gets the focus back (at most every 15 s) and right after a check-out,
   check-in, park, cancelled check-out or Get. Viewers see the list with *Get latest* and *Folder* only;
-* *Check in all* in the worklist first lists the check-outs with local
-  changes (modified or new files) and offers to **check them in first**
-  with their files; *Only the others* checks in just the check-outs without
-  local changes. Check-outs with a conflict always stay checked out – merge
-  them in their Workspace tab. When one of them checks in an assembly file,
+* *Check in all* in the worklist opens one dialog with every check-out in
+  a line: its picture, its name (shortened when long) and, for each one with
+  changed files (modified, new or moved), a **Describe change** field with a
+  grey suggestion (*Updated Bracket.ipt, added Bracket.step*). A field you
+  leave empty checks in with its suggestion; a longer text makes the dialog
+  wider, up to 16:9, then its line grows to two. *Enter* goes to the next
+  field, *Ctrl+Enter* checks in. Below them, smaller and grey, are the
+  check-outs without changes – their locks are released too. The list
+  scrolls when it is longer than the window. **Check In** checks in each
+  changed check-out with its files and its own comment, then the others;
+  when everything went through, a short message says so instead of a second
+  dialog (a problem or a check-out that stayed checked out still shows the
+  result). Check-outs with a conflict, or whose folder could not be compared,
+  stay checked out – their line says why; merge them in their Workspace tab.
+  To keep changed check-outs checked out, use *Check in selected* under
+  *Local changes* instead. When one of them checks in an assembly file,
   the dialog shows **Update the BOM from the CAD file** with the assembly
   names, ticked by default every time (the same box as in *Check in…*;
   *Check in selected* has it too, *Check in and sign out* uses the

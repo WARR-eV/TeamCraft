@@ -28,6 +28,8 @@ import { checkedInRows, planLocalChanges, withoutRows } from "./local-changes.js
 import { TICK_MS, initialWatch, looseNoticeText, newlyLoose, scanStateText, watchStep } from "./background-scan.js";
 import { maybeStartOnboarding } from "./onboarding.js";
 import { newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
+import { askCheckInAll } from "./checkin-all.js";
+import { checkedInText } from "./checkin-all-rules.js";
 import { initQuickSearch } from "./quick-search.js";
 import { archiveCounts } from "./archive-rules.js";
 import { POLL_MS, changedTabs, focusDue, frontAction, shouldCheck, stampIds } from "./live-tabs.js";
@@ -753,7 +755,9 @@ export function sendLocalChanges(report, park, comment, opts) {
           var name = c.item + "/" + c.code;
           if (c.conflicts.length) { out.kept.push(name + ": conflict in " + c.conflicts.join(", ") + " – merge in its Workspace tab"); return; }
           setStatus((park ? "Parking " : "Checking in ") + name + " …");
-          var args = { project: c.project, item: c.item, code: c.code, files: c.upload, comment: comment };
+          // *Check in all* gives each check-out its own comment (checkin-all.js)
+          var own = opts && opts.comments && opts.comments[c.id];
+          var args = { project: c.project, item: c.item, code: c.code, files: c.upload, comment: own || comment };
           if (!park) args.bomFromReferences = bomFor.indexOf(c) >= 0;
           return call(park ? "workspace_park" : "workspace_checkin", args)
             .then(function (r) {
@@ -842,8 +846,7 @@ export function checkInAll() {
       if (!step) return; // cancelled
       // the new items took their files: compare again, so no check-in sends them
       return (step.created.length ? compare() : Promise.resolve(report)).then(function (now) {
-        if (!atRisk(now)) { releaseClean(checkouts.length, now, null, step); return; }
-        return formatKinds().catch(function () { return {}; }).then(function (kinds) { askCheckInAll(checkouts, now, kinds, step); });
+        return formatKinds().catch(function () { return {}; }).then(function (kinds) { confirmCheckInAll(checkouts, now, kinds, step); });
       });
     });
   }, function () {});
@@ -860,31 +863,26 @@ export function checkinFiles(report) {
   return out;
 }
 
-/** The question of *Check in all* when check-outs hold local changes – with
- *  *Update the BOM from the CAD file* (ticked by default, #407) when one of
- *  them checks in an assembly file. `step` is the result of the new-files
+/** The one dialog of *Check in all* (checkin-all.js): every check-out in a
+ *  line – a *Describe change* field with a grey suggestion for the ones with
+ *  changed files, below them the ones without changes – with *Update the BOM
+ *  from the CAD file* (ticked by default, #407) when one of them checks in an
+ *  assembly file. *Check In* checks the changed ones in with their files and
+ *  comments, then releases the others. `step` is the result of the new-files
  *  step (#561), named in the result. */
-function askCheckInAll(checkouts, report, kinds, step) {
-  var bom = bomChoiceBox(report.changed, kinds);
-  dialog("Local changes before Check in all", h("div.stack", null, [
-    h("p", { text: atRisk(report) + " of your " + checkouts.length + " check-outs have changes in the working folder that are not on the server yet:" }),
-    localChangesList(report),
-    bom ? bom.node : null,
-    h("p.small.muted", { text: "Check them in first: their modified and new files become new versions and their locks are released too. " +
-      "Check-outs with a conflict stay checked out. Only the others: just the check-outs without local changes are released." })
-  ]), [
-    { label: "Cancel", onClick: function (d) { d.close(); } },
-    { label: "Only the others", onClick: function (d) { d.close(); releaseClean(checkouts.length, report, null, step); } },
-    { label: "Check them in first", primary: true, submit: true, onClick: function (d) {
-      d.close();
-      // one transfer from the first upload to the last release (#466)
-      transfer(function () {
-        return sendLocalChanges(report, false, "Checked in with Check in all", { bom: bom ? bom.input.checked : true }).then(function (sent) {
-          return releaseClean(checkouts.length, report, sent, step);
-        });
-      }).catch(function () {});
-    } }
-  ], { wide: true });
+function confirmCheckInAll(checkouts, report, kinds, step) {
+  var bom = report.changed.length ? bomChoiceBox(report.changed, kinds) : null;
+  askCheckInAll(checkouts, report, bom).then(function (answer) {
+    if (!answer) return; // cancelled: nothing checked in
+    if (!report.changed.length) { releaseClean(checkouts.length, report, null, step); return; }
+    // one transfer from the first upload to the last release (#466)
+    transfer(function () {
+      return sendLocalChanges(report, false, "Checked in with Check in all",
+        { bom: bom ? bom.input.checked : true, comments: answer.comments }).then(function (sent) {
+        return releaseClean(checkouts.length, report, sent, step);
+      });
+    }).catch(function () {});
+  });
 }
 
 /** Releases the check-outs without local changes and reports everything. */
@@ -923,6 +921,16 @@ function showReleased(total, report, sent, result, step) {
   var failed = (result.revisions || []).filter(function (o) { return !o.ok; })
     .map(function (o) { return o.item_number + "/" + o.code + ": " + o.error; });
   var released = result.checked_in + (sent ? sent.done.length : 0);
+  // everything went through: a toast, not a second dialog after the first
+  var kept = sent ? sent.kept.length + sent.failed.length : report.changed.length + report.unreadable.length;
+  if (!failed.length && !kept && released === total) {
+    toast(checkedInText(released, step && step.text ? step.text : ""));
+    rescanLocalChanges();
+    rescanNewFiles();
+    refreshWorklistCount().then(function () { renderActive(); }, function () {});
+    if (sent) noticeMissingNewFiles(sent.boms);
+    return;
+  }
   var body = h("div.stack", null, [
     h("p", { text: released + " of " + total + " check-outs checked in – their locks are released." }),
     step && step.text ? h("p", { text: step.text }) : null,

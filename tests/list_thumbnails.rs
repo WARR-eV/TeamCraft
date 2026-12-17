@@ -221,6 +221,33 @@ async fn revision_thumbnail_route_and_list_fields() {
     let r = app.api(Method::GET, "/api/v1/favorites", &eng, None).await;
     assert_eq!(r.json()[0]["thumbnail_file_id"], ipt_id.as_str());
 
+    // the worklist: each check-out with its picture (the desktop's *Check in all*)
+    for number in [&bracket, &plate] {
+        let r = app
+            .api(
+                Method::POST,
+                &format!("/api/v1/items/{number}/revisions/A/checkout"),
+                &eng,
+                None,
+            )
+            .await;
+        assert!(r.status.is_success(), "{number}: {}", r.text());
+    }
+    let r = app.api(Method::GET, "/api/v1/worklist", &eng, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let checkouts = r.json()["checkouts"].as_array().unwrap().clone();
+    let checkout = |number: &str| {
+        checkouts
+            .iter()
+            .find(|c| c["item_number"] == number)
+            .unwrap_or_else(|| panic!("{number} checked out"))
+            .clone()
+    };
+    assert_eq!(checkout(&bracket)["thumbnail_file_id"], ipt_id.as_str());
+    assert!(checkout(&bracket)["thumbnail_sha256"].is_string());
+    assert_eq!(checkout(&bracket)["id"], bracket_rev.as_str());
+    assert!(checkout(&plate)["thumbnail_file_id"].is_null());
+
     // web lists: the item list (also as search results) and the vault explorer
     let thumb = format!("/files/{ipt_id}/thumbnail?v=");
     for page in [
