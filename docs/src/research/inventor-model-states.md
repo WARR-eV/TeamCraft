@@ -154,7 +154,12 @@ suppressed occurrences, member per occurrence, part numbers).
   for. Rows by file **and** model state once the member per occurrence is
   found.
 * Independent of that, possible now: switch between the design views of an
-  Inventor 2027 assembly in the 3D viewer.
+  Inventor 2027 assembly in the 3D viewer. First step (2026-12-17):
+  `invplace::design_views` reads every view of `DesignViewSegment` (name,
+  hidden occurrence ids, the active one) and `invplace::components_in_view`
+  composes an assembly as a chosen view shows it. A file saved before
+  Inventor 2027 (records with titles) gives no other view â its stored
+  visibility is the active view only, and TeamCraft does not guess.
 
 ## Sources
 

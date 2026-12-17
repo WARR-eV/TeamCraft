@@ -44,6 +44,9 @@
 //!   an array of refs) points to its camera and, when it hides components,
 //!   to a section of class `71C22321` (`u32 0, u16`, an array of the hidden
 //!   occurrence ids). The preview leaves out what the active view hides.
+//!   [`design_views`] lists every view (name, hidden occurrences, which one
+//!   is active); [`components_in_view`] composes the assembly as another
+//!   view shows it (#609, the first step to a design view switch).
 //!
 //! Sub-assemblies are files of their own; `services::assemblies` resolves
 //! them and composes the placements, applying the overrides on the way down
@@ -212,8 +215,39 @@ pub fn components(data: &[u8]) -> Option<Vec<Component>> {
     components_in(&mut ole).ok().flatten()
 }
 
+/// The components of an Inventor 2027 assembly as its design view `view`
+/// shows them (instead of the view that was active when it was saved);
+/// `None` when it is no Inventor assembly or has no view of that name. Older
+/// files (records with titles) keep only the visibility of the active view:
+/// `None` for them too – it is never guessed.
+pub fn components_in_view(data: &[u8], view: &str) -> Option<Vec<Component>> {
+    let mut ole = cfb::CompoundFile::open(io::Cursor::new(data)).ok()?;
+    components_as(&mut ole, Some(view)).ok().flatten()
+}
+
+/// The design views of an Inventor 2027 assembly (bytes of the whole file),
+/// in the order of the file's list; `None` when it has no
+/// `DesignViewSegment` of the known shape.
+pub fn design_views(data: &[u8]) -> Option<DesignViews> {
+    let mut ole = cfb::CompoundFile::open(io::Cursor::new(data)).ok()?;
+    let segment = invpart::segment(&mut ole, DESIGN_VIEWS, MAX_SEGMENT)
+        .ok()
+        .flatten()?;
+    let views = read_design_views(&segment);
+    (!views.views.is_empty()).then_some(views)
+}
+
 fn components_in<F: Read + Seek>(
     ole: &mut cfb::CompoundFile<F>,
+) -> io::Result<Option<Vec<Component>>> {
+    components_as(ole, None)
+}
+
+/// The components, hidden as the design view `view` hides them (`None`: the
+/// view that was active when the file was saved).
+fn components_as<F: Read + Seek>(
+    ole: &mut cfb::CompoundFile<F>,
+    view: Option<&str>,
 ) -> io::Result<Option<Vec<Component>>> {
     let Some(segment) = invpart::segment(ole, PLACEMENTS, MAX_SEGMENT)? else {
         return Ok(None);
@@ -230,10 +264,21 @@ fn components_in<F: Read + Seek>(
     // the record form of Inventor 2027 (no titles): the active design view
     // says what is hidden, and flag 0x40 means something else
     let untitled = !occurrences.is_empty() && occurrences.iter().all(|o| !o.titled);
+    if view.is_some() && !untitled {
+        // a chosen view of an older file: its visibility is not stored
+        return Ok(None);
+    }
     let hidden = if untitled {
-        match invpart::segment(ole, DESIGN_VIEWS, MAX_SEGMENT) {
-            Ok(Some(views)) => hidden_in_active_view(&views),
-            _ => HashSet::new(),
+        let views = match invpart::segment(ole, DESIGN_VIEWS, MAX_SEGMENT) {
+            Ok(Some(segment)) => read_design_views(&segment),
+            _ => DesignViews::default(),
+        };
+        match view {
+            Some(name) => match views.hidden(name) {
+                Some(h) => h,
+                None => return Ok(None), // no view of that name
+            },
+            None => views.hidden_in_active(),
         }
     } else {
         HashSet::new()
@@ -278,9 +323,51 @@ fn words(a: invpart::Array) -> Vec<u32> {
         .collect()
 }
 
-/// The occurrence ids the active design view hides (Inventor 2027); empty
-/// when the segment does not have the known shape.
-fn hidden_in_active_view(segment: &invpart::Segment) -> HashSet<u32> {
+/// One design view (view representation) of an Inventor 2027 assembly.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct DesignView {
+    pub name: String,
+    /// The occurrence ids the view hides, in the file's order.
+    pub hidden: Vec<u32>,
+}
+
+/// The design views of an assembly and the name of the active one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct DesignViews {
+    /// The view that was active when the file was saved (`None`: not named).
+    pub active: Option<String>,
+    pub views: Vec<DesignView>,
+}
+
+impl DesignViews {
+    /// The occurrence ids the view `name` hides (all views of that name
+    /// together, as the preview always read them); `None` when there is no
+    /// view of that name.
+    pub fn hidden(&self, name: &str) -> Option<HashSet<u32>> {
+        let mut found = false;
+        let mut ids = HashSet::new();
+        for v in self.views.iter().filter(|v| v.name == name) {
+            found = true;
+            ids.extend(v.hidden.iter().copied());
+        }
+        found.then_some(ids)
+    }
+
+    /// The occurrence ids the active view hides; empty when no view is named
+    /// active or the active one is not there.
+    pub fn hidden_in_active(&self) -> HashSet<u32> {
+        self.active
+            .as_deref()
+            .and_then(|a| self.hidden(a))
+            .unwrap_or_default()
+    }
+}
+
+/// Every design view of the segment (Inventor 2027), in the order of the
+/// segment, each with the occurrence ids it hides, and the name of the
+/// active one (from the list of views). A view whose name cannot be read is
+/// left out; a hidden list of an unknown shape hides nothing.
+fn read_design_views(segment: &invpart::Segment) -> DesignViews {
     let sections: Vec<invpart::Section> = segment.sections().map_while(Result::ok).collect();
     // the list of views: refs to the views, then the name of the active one
     let active = sections
@@ -291,33 +378,32 @@ fn hidden_in_active_view(segment: &invpart::Segment) -> HashSet<u32> {
             c.array(segment)?;
             text(s.payload, c.at, MAX_TEXT).map(|(name, _)| name)
         });
-    let mut hidden = HashSet::new();
-    let Some(active) = active else {
-        return hidden;
+    let mut out = DesignViews {
+        active,
+        views: Vec::new(),
     };
     for view in sections.iter().filter(|s| s.class == VIEW) {
         let Some((name, at)) = text(view.payload, 6, MAX_TEXT) else {
             continue;
         };
-        if name != active {
-            continue;
-        }
-        let Some(refs) = invpart::Cursor::new(view.payload, at).array(segment) else {
-            continue;
-        };
-        for r in words(refs) {
-            let list = usize::try_from(r & 0x7FFF_FFFF)
-                .ok()
-                .and_then(|i| i.checked_sub(1))
-                .and_then(|i| sections.get(i))
-                .filter(|s| s.class == VIEW_HIDDEN);
-            let ids = list.and_then(|s| invpart::Cursor::new(s.payload, 6).array(segment));
-            if let Some(ids) = ids.filter(|a| invpart::is_u32(a.elem) && a.count <= MAX_HIDDEN) {
-                hidden.extend(words(ids));
+        let mut hidden = Vec::new();
+        if let Some(refs) = invpart::Cursor::new(view.payload, at).array(segment) {
+            for r in words(refs) {
+                let list = usize::try_from(r & 0x7FFF_FFFF)
+                    .ok()
+                    .and_then(|i| i.checked_sub(1))
+                    .and_then(|i| sections.get(i))
+                    .filter(|s| s.class == VIEW_HIDDEN);
+                let ids = list.and_then(|s| invpart::Cursor::new(s.payload, 6).array(segment));
+                if let Some(ids) = ids.filter(|a| invpart::is_u32(a.elem) && a.count <= MAX_HIDDEN)
+                {
+                    hidden.extend(words(ids));
+                }
             }
         }
+        out.views.push(DesignView { name, hidden });
     }
-    hidden
+    out
 }
 
 /// The file name of a stored (Windows or Unix) path.
@@ -988,6 +1074,53 @@ mod tests {
     }
 
     #[test]
+    fn every_design_view_is_listed_with_what_it_hides() {
+        let file = assembly_2027(Some(design_views(&[1], &[3])));
+        let views = design_views(&file).unwrap();
+        assert_eq!(views.active.as_deref(), Some("Front"));
+        assert_eq!(
+            views.views,
+            vec![
+                DesignView {
+                    name: "Default".into(),
+                    hidden: vec![1]
+                },
+                DesignView {
+                    name: "Front".into(),
+                    hidden: vec![3]
+                },
+            ]
+        );
+        assert_eq!(views.hidden_in_active(), HashSet::from([3]));
+        assert_eq!(views.hidden("Default"), Some(HashSet::from([1])));
+        assert_eq!(views.hidden("Missing"), None);
+        // no design views: nothing to list
+        assert_eq!(design_views(&assembly_2027(None)), None);
+        // not an Inventor file at all
+        assert_eq!(design_views(b"not a compound file"), None);
+    }
+
+    #[test]
+    fn an_assembly_is_composed_as_another_design_view_shows_it() {
+        let file = assembly_2027(Some(design_views(&[1], &[3])));
+        // saved with "Front" active (hides 3): the preview as before
+        assert_eq!(ids(&components(&file).unwrap()), [1, 2]);
+        // the same file as "Default" shows it: 1 hidden, 3 shown
+        assert_eq!(ids(&components_in_view(&file, "Default").unwrap()), [2, 3]);
+        assert_eq!(ids(&components_in_view(&file, "Front").unwrap()), [1, 2]);
+        // a view the file does not have: nothing is guessed
+        assert!(components_in_view(&file, "Top").is_none());
+        // a damaged list never panics; the views it still names are read
+        let mut views = design_views(&[1], &[3]);
+        views[0].1.truncate(9);
+        let damaged = assembly_2027(Some(views));
+        if let Some(v) = design_views(&damaged) {
+            assert!(v.active.is_none(), "{v:?}");
+        }
+        assert_eq!(ids(&components(&damaged).unwrap()), [1, 2, 3]);
+    }
+
+    #[test]
     fn titled_records_keep_flag_0x40_as_hidden() {
         // records with titles (up to Inventor 2022): the flag decides, the
         // design views are not read
@@ -1017,6 +1150,8 @@ mod tests {
             &[("/UFRxDoc", doc)],
         );
         assert_eq!(ids(&components(&bytes).unwrap()), [1, 3]);
+        // another view of such a file: its visibility is not stored
+        assert!(components_in_view(&bytes, "Default").is_none());
     }
 
     #[test]
