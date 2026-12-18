@@ -218,13 +218,14 @@ export function revisionCheckin(rev, chosen) {
 /**
  * What a selection (`ticked`: row key → true) allows, one entry per
  * revision: `checkout` (revisions to check out, keeping the files), `get`
- * (revisions to get), and `checkin` in the shape of the Check in all report
+ * (revisions to get), `discard` (the rows to put back) with `discardRevs`
+ * (their revisions), and `checkin` in the shape of the Check in all report
  * (`{changed: [{project, item, code, upload, added, conflicts}], unreadable:
  * []}`, for `sendLocalChanges`; see revisionCheckin – a chosen file takes
  * every changed file of its revision along).
  */
 export function selectionActions(plan, ticked) {
-  var out = { checkout: [], get: [], checkin: { changed: [], unreadable: [] }, discard: [], rows: 0 };
+  var out = { checkout: [], get: [], checkin: { changed: [], unreadable: [] }, discard: [], discardRevs: [], rows: 0 };
   plan.items.forEach(function (it) {
     it.revisions.forEach(function (rev) {
       var chosen = rev.rows.filter(function (r) { return ticked && ticked[r.key]; });
@@ -233,7 +234,9 @@ export function selectionActions(plan, ticked) {
       var ref = { project: rev.project || null, item: rev.item, code: rev.code };
       if (chosen.some(function (r) { return r.actions.indexOf("checkout") >= 0; })) out.checkout.push(ref);
       if (chosen.some(function (r) { return r.actions.indexOf("get") >= 0; })) out.get.push(ref);
-      chosen.forEach(function (r) { if (r.actions.indexOf("discard") >= 0) out.discard.push(r); });
+      var discard = chosen.filter(function (r) { return r.actions.indexOf("discard") >= 0; });
+      out.discard = out.discard.concat(discard);
+      if (discard.length) out.discardRevs.push(ref);
       var c = revisionCheckin(rev, chosen);
       if (c) out.checkin.changed.push(c);
     });
@@ -474,4 +477,30 @@ export function discardedRows(paths) {
   var done = {};
   (paths || []).forEach(function (p) { done[String(p).replace(/\\/g, "/").toLowerCase()] = true; });
   return function (rev, row) { return !!done[String(row.path || "").replace(/\\/g, "/").toLowerCase()]; };
+}
+
+// ------------------------------------------------ rows taken out before the scan (#578)
+//
+// A click that takes care of rows (Discard changes, a check-in) takes them
+// out of the list at once – long before the next scan of the working folder
+// confirms it. Each such **drop** is `{ drop(rev, row), pending, at }`:
+// `pending` while its work still runs (the rows are hidden, not yet gone),
+// then settled with `at`, a number of the same counter as the start of a
+// scan (shell.js). A scan that began before a drop settled may still have
+// seen the files: the drop applies to it. A scan that began after it did not.
+
+/** The drops a scan begun at `started` still needs: every pending one and
+ *  every one settled after it began. */
+export function liveDrops(drops, started) {
+  return (drops || []).filter(function (d) { return d.pending || d.at > started; });
+}
+
+/** The plan *Local changes* shows: the scan's `base` (begun at `started`)
+ *  without the rows of its live drops. */
+export function shownLocalPlan(base, drops, started) {
+  var live = liveDrops(drops, started);
+  if (!live.length) return base;
+  return withoutRows(base, function (rev, row) {
+    return live.some(function (d) { return d.drop(rev, row); });
+  });
 }

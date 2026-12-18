@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/local-changes.js");
 const {
-  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localMatches, localUnsure, pickCounts, pickKeys, toggleGroup, withoutRows, localRevKey, localRowActions, localRowButtons, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
+  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, liveDrops, localAsOfText, localComparedText, localCoverageText, localMatches, localUnsure, pickCounts, pickKeys, shownLocalPlan, toggleGroup, withoutRows, localRevKey, localRowActions, localRowButtons, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
 let passed = 0;
@@ -325,6 +325,41 @@ test("right after Discard changes the files put back leave the list", () => {
   assert.equal(after.count, 4);
   assert.equal(after.withoutCheckout, 0);
   assert.equal(withoutRows(plan, discardedRows([])).count, 6);
+});
+
+test("Discard changes of ticked rows names their revisions (the task's scope)", () => {
+  const plan = mixed();
+  const sel = selectionActions(plan, applyPick(plan.items, "loose"));
+  assert.deepEqual(sel.discardRevs.map((r) => r.item).sort(), ["PRT-1", "PRT-3"]);
+  assert.deepEqual(selectionActions(plan, {}).discardRevs, []);
+  // a revision whose ticked rows cannot be discarded is not named
+  const outdatedOnly = {};
+  plan.items[0].revisions[0].rows.filter((r) => r.state === "outdated").forEach((r) => { outdatedOnly[r.key] = true; });
+  assert.deepEqual(selectionActions(plan, outdatedOnly).discardRevs, []);
+});
+
+test("a row discarded by a click leaves at once – also from scans on their way – until it is settled or released", () => {
+  const base = mixed();
+  const bolzen = discardedRows(["ROVER/Design/Bolzen.ipt"]);
+  // the click: pending – hidden from every scan, however old or new
+  const pending = { drop: bolzen, pending: true, at: 0 };
+  assert.equal(shownLocalPlan(base, [pending], 5).count, 5);
+  assert.equal(shownLocalPlan(base, [pending], 999).count, 5, "a scan that began after the click still saw the file");
+  assert.deepEqual(liveDrops([pending], 999), [pending], "kept until it settled");
+  // settled at 7: scans begun before still need it, scans begun after do not
+  const settled = { drop: bolzen, pending: false, at: 7 };
+  assert.equal(shownLocalPlan(base, [settled], 6).count, 5);
+  assert.deepEqual(liveDrops([settled], 6), [settled]);
+  assert.equal(shownLocalPlan(base, [settled], 7).count, 6, "a scan begun after it saw the file put back");
+  assert.deepEqual(liveDrops([settled], 7), []);
+  // released (it failed): no drop – the row is back
+  assert.equal(shownLocalPlan(base, [], 5), base, "no drop: the scan as it came");
+  // several drops at once, one pass
+  const platte = { drop: discardedRows(["ROVER/Elektronik/Platte.ipt"]), pending: true, at: 0 };
+  const both = shownLocalPlan(base, [pending, platte], 5);
+  assert.equal(both.count, 4);
+  assert.equal(both.withoutCheckout, 0);
+  assert.equal(base.count, 6, "the scan's plan itself is not changed");
 });
 
 test("#593: revisions not compared yet are counted, also when nothing is listed", () => {

@@ -455,6 +455,13 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 
 **Fixes**
 
+- [x] Desktop: the UI answers every click at once, also during slow work – a task list in the status bar
+  (`desktop/ui/js/tasks.js`, rules in `task-rules.js`, `scripts/desktop-task-rules.test.mjs`): scopes per revision or
+  the whole working folder, one Get and one upload at a time, holds for the dialog flows (check-in, *Check in all*,
+  sign-out, working folder, server), duplicates refused; *Discard changes* takes its rows out at the click
+  (`liveDrops`/`shownLocalPlan` in `local-changes.js`, `scripts/desktop-local-changes.test.mjs`). Left: the manual check
+  in the installed app on each OS (quick ↶ clicks on many rows, Get + Discard of one revision, sign-out while a Get runs)
+
 - [ ] Reference scan: false references in real files – NX parts fixed (stream container, `src/nxpart.rs`); noise in
   JT files fixed (binary bytes around a name, `tests/cad_fixtures.rs`); the STEP header export name (`FILE_NAME`) is
   a second name of the file for references of other files, used only where no file has the name itself (migration

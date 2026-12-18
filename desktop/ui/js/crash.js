@@ -20,7 +20,8 @@ export function initCrashWatch() {
     record(err, e.filename ? e.filename.replace(/^.*\/js\//, "js/") + ":" + e.lineno + ":" + e.colno : "");
   });
   window.addEventListener("unhandledrejection", function (e) {
-    if (e.reason instanceof Error) record(e.reason, "unhandled promise rejection");
+    // an AbortError is a task that did not run or a click that added nothing (task-rules.js): no crash
+    if (e.reason instanceof Error && e.reason.name !== "AbortError") record(e.reason, "unhandled promise rejection");
   });
 }
 

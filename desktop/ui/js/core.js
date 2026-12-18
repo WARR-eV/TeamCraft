@@ -7,6 +7,7 @@ import { agent } from "./agent.js";
 import { projectItems } from "./group-sync.js";
 import { label } from "/static/shared/js/format.js";
 import { failureOf, recentErrorsAfter } from "./report-inputs.js";
+import { isAbort } from "./task-rules.js";
 
 export var TAURI = window.__TAURI__;
 export var invoke = TAURI.core.invoke;
@@ -432,6 +433,8 @@ export function enc(s) { return encodeURIComponent(s); }
  * `inputs` (optional): the key inputs of the action as [[name, value], …]
  * (or a function returning them) – names and short values only, never file
  * contents or item data; they go into a *Report…* of the error (#381).
+ * A task removed from the task list before it ran (an AbortError,
+ * task-rules.js) is no error: no toast.
  */
 export function run(statusText, fn, inputs) {
   setStatus(statusText + " …");
@@ -440,7 +443,7 @@ export function run(statusText, fn, inputs) {
     return v;
   }, function (err) {
     setStatus("");
-    toast(errorText(err), "error", statusText, inputs);
+    if (!isAbort(err)) toast(errorText(err), "error", statusText, inputs);
     throw err;
   });
 }

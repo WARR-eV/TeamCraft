@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/get-rules.js");
 const src = fs.readFileSync(file, "utf8");
-const { addDownload, getSizeText, groupsGetResult, incompleteGet, mergeGotGroups, notOpenedText, rememberGroups } = await import(
+const { addDownload, checkoutSummary, downloadParts, downloadSummary, getSizeText, groupsGetResult, incompleteGet, mergeGotGroups, notOpenedText, rememberGroups } = await import(
   "data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
@@ -179,6 +179,23 @@ test("the size line of Get project groups (#422)", () => {
   const empty = { items: 0, latest_files: 0, latest_bytes: 0, released_items: 0, released_files: 0, released_bytes: 0 };
   assert.equal(getSizeText([empty], "latest", mb), "The chosen group has no items yet.");
   assert.equal(getSizeText([empty, empty], "released", mb), "The chosen groups have no items yet.");
+});
+
+
+test("the result line of a Get in the task list: its counts, in order", () => {
+  const r = { ...done, downloaded: ["a", "b"], up_to_date: 5, kept: ["c"], moved: ["d"], restricted_lines: 0 };
+  assert.deepEqual(downloadParts(r), ["2 file(s) copied", "1 file(s) moved to their new place", "5 up to date", "1 locally modified file(s) kept"]);
+  assert.equal(downloadSummary(r), "2 file(s) copied · 1 file(s) moved to their new place · 5 up to date · 1 locally modified file(s) kept");
+  assert.deepEqual(downloadParts({ ...done, cancelled: true, failed: ["x"], clashes: [{}], restricted_lines: 2 }),
+    ["Stopped", "1 name clash(es)", "1 failed", "2 restricted line(s) skipped – items of project groups you are not a member of"]);
+  assert.equal(downloadSummary({ ...done, downloaded: [] }), "The working folder is up to date");
+  assert.deepEqual(downloadParts(null), []);
+});
+
+test("the result line of a check-out: the backend's sentence, else the counts of its Get", () => {
+  assert.equal(checkoutSummary({ ...done, summary: "Checked out with 4 parts" }), "Checked out with 4 parts");
+  assert.equal(checkoutSummary({ ...done, downloaded: ["a"] }), "1 file(s) copied");
+  assert.equal(checkoutSummary(null), "The working folder is up to date");
 });
 
 console.log(`${n} tests passed`);
