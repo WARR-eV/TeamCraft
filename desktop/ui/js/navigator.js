@@ -6,13 +6,13 @@ import { $, ICONS, api, append, badge, call, clear, dialog, enc, errorNotice, er
 import { fmtDate, label } from "/static/shared/js/format.js";
 import { canSeeLocks, openLockOverview } from "./lock-overview.js";
 import { openCadSetup } from "./cad-setup.js";
-import { CHECK_IN_ALL_TITLE, bomChoiceBox, canEdit, canEditProject, checkInAll, checkinFiles, fetchWorklist, refreshWorklistCount, reloadProjects, renderNotifications, paintScanState, rescanLocalChanges, rescanNewFiles, scanLocalChanges, scanNewFiles, sendLocalChanges, showWorklistCount, workingFolderScans } from "./shell.js";
+import { CHECK_IN_ALL_TITLE, bomChoiceBox, canEdit, canEditProject, checkInAll, checkinFiles, dropLocalRows, fetchWorklist, refreshWorklistCount, reloadProjects, renderNotifications, paintScanState, rescanLocalChanges, rescanNewFiles, scanLocalChanges, scanNewFiles, sendLocalChanges, showWorklistCount, workingFolderScans } from "./shell.js";
 import { assistantContextChanged } from "./assistant.js";
 import { agent, renderAgentView } from "./agent.js";
 import { openRevision } from "./revision.js";
 import { impactGroups, relationShort, relationText } from "./references.js";
 import { getting, lockAge, reportDownload } from "./workspace.js";
-import { DISCARD_TITLE, LOCAL_PICKS, applyPick, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localRowButtons, localStateMark, localSummaryText, localUnsure, localVersionText, pickCounts, revisionCheckin, selectionActions, toggleGroup, withoutRows } from "./local-changes.js";
+import { DISCARD_TITLE, LOCAL_PICKS, applyPick, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localRowButtons, localStateMark, localSummaryText, localUnsure, localVersionText, outdatedButtonText, outdatedCount, outdatedGets, outdatedOutcome, outdatedToastText, pickCounts, revisionCheckin, selectionActions, toggleGroup, withoutRows } from "./local-changes.js";
 import { openChange } from "./change.js";
 import { openRequest } from "./requests.js";
 import { newItemDialog } from "./dialogs.js";
@@ -568,6 +568,16 @@ function localChangesSection(nav) {
       title: "Tick every file changed without a check-out – Discard changes then puts the server version of all of them back",
       on: { click: function () { pick("loose"); } } }, "Tick all changed without a check-out") : null;
     nav.appendChild(h("p.small.dim", null, [localSummaryText(plan), tickLoose ? " · " : null, tickLoose]));
+    // only while outdated copies exist: all of them up to date in one click –
+    // no confirmation: only unchanged copies are replaced (a file changed
+    // meanwhile is kept by workspace_download), and it is the user's own action
+    var outdated = outdatedGets(plan), outdatedText = outdatedButtonText(outdatedCount(outdated));
+    if (outdatedText) {
+      nav.appendChild(h("div.row", null, [h("button.small.primary", { type: "button",
+        title: "Replace every outdated copy in your working folder with the current version from the server – only unchanged copies; " +
+          "modified files, conflicts and files changed without a check-out are never touched",
+        on: { click: function (ev) { ev.currentTarget.disabled = true; localGetOutdated(outdated); } } }, outdatedText)]));
+    }
     // #578: find by name, path, item or state; tick by kind
     var search = h("input.local-search", { type: "search", placeholder: "Find in local changes…", "aria-label": "Find in local changes",
       value: state.localQuery || "", on: { input: function () { state.localQuery = search.value; drawTree(); } } });
@@ -793,6 +803,31 @@ function localGet(refs) {
       (kept.length ? " – kept your changed " + kept.join(", ") : "") + (failed.length ? ". Failed: " + failed.join("; ") : "."), failed.length ? "error" : null);
     state.localTicked = {};
     refreshWorklistCount();
+  });
+}
+
+/** *Get latest for N outdated files*: the *Get latest* of each revision
+ *  (`workspace_download`), limited to its outdated files (`only`), one
+ *  revision after the other; a failure is collected and the rest runs on.
+ *  The files replaced leave the list at once, then the folder is scanned
+ *  again. */
+function localGetOutdated(gets) {
+  if (!gets.length) return;
+  var results = [], errors = [];
+  gets.reduce(function (chain, g) {
+    return chain.then(function () {
+      setStatus("Getting " + g.item + "/" + g.code + " …");
+      return getting(call("workspace_download", g)).then(function (res) { results.push({ get: g, res: res }); },
+        function (err) { errors.push({ get: g, error: errorText(err) }); });
+    });
+  }, Promise.resolve()).then(function () {
+    setStatus("");
+    var outcome = outdatedOutcome(results, errors);
+    toast(outdatedToastText(outcome), outcome.problems.length ? "error" : null);
+    dropLocalRows(outcome.drop);
+    state.localTicked = {};
+    refreshWorklistCount();
+    rescanLocalChanges();
   });
 }
 

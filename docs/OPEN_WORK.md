@@ -487,6 +487,11 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   into their own filter (`items::matching` over `ItemFilter::only`, `explorer::matching`; tests:
   `a_list_page_asks_which_changed_items_fall_into_it`, `tests/read_permissions.rs`). **Left:** tried in a real browser
   with two users; the latency measured behind nginx
+- [x] Desktop *Local changes*: *Get latest for N outdated files* – one click replaces every outdated, unchanged copy
+  in the working folder, shown only while there are any. The per-row *Get latest* (`workspace_download`) with an
+  optional `only` list (`workspace::only_files`), rules `outdatedGets` / `outdatedOutcome` in
+  `desktop/ui/js/local-changes.js`. Tests: `scripts/desktop-local-changes.test.mjs`, `workspace.rs`
+  `only_files_keeps_the_named_places`. **Left:** tried in the real app against a server with outdated files
 - [x] Desktop *Local changes*: outdated files no longer vanish at the next scan (#593) – every scan checks every
   tracked file for a newer version (`POST /api/v1/files/current`, `desktop/src/localchanges.rs` `current_versions`,
   `by_version`) and remembers what the server said per revision while its files are unchanged (`remember`,
