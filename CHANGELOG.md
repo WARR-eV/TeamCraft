@@ -13,7 +13,19 @@ see the notices in the README.
 
 ## [Unreleased]
 
-### Changed
+### Added
+
+- Desktop app: **Get latest for N outdated files** in the worklist section
+  *Local changes*. The button is shown only while the working folder holds
+  outdated copies and names how many. One click replaces all of them with the
+  current version from the server, through the same *Get latest* as each row
+  (`workspace_download`, now with an optional `only` list of places, so the
+  other files of a revision are not touched). Only unchanged copies are
+  replaced: modified files, conflicts and files changed without a check-out
+  are never named, and a file changed in the meantime is kept. A failure of
+  one file or revision is collected in the message and the others run on;
+  the replaced rows leave the list at once and the folder is checked again.
+  There is no confirmation, since nothing of the user's is overwritten.
 
 - Desktop app: the update check runs more often. The app asks GitHub for a
   newer release at most once an hour instead of once a day (a running app

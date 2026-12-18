@@ -306,7 +306,17 @@ check-outs and reviews, and a **local working folder**:
   check-out** next to the summary ticks them in one click, so *Discard
   changes* puts all of them back at once (#576). After a check-in, park or
   *Discard changes* the files it took care of leave the list at once; the
-  scan of the folder that follows confirms it (#578). **Discard my changes** – the small ↶ beside the wrench
+  scan of the folder that follows confirms it (#578). While the working
+  folder holds outdated copies, **Get latest for 7 outdated files** (with
+  the actual count) stands under the summary: one click replaces every
+  outdated copy with the current version from the server – the same *Get
+  latest* as on each row, but only for the outdated files, not for other
+  files of their revisions. It never touches a modified file, a conflict or
+  a file changed without a check-out, and a file you changed in the
+  meantime is kept, which is why it asks for no confirmation. If a file
+  cannot be replaced, the message names it and the others are still done;
+  the replaced files leave the list, and the folder is checked again. The
+  button is not shown when nothing is outdated. **Discard my changes** – the small ↶ beside the wrench
   (for a file changed without a check-out it has a frame and is a little
   larger, and *Check out* beside it is only a link: putting the server
   version back is the usual answer to a file saved by mistake), or
