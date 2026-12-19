@@ -412,6 +412,13 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   locally (no CodeQL CLI): whether the `writeln!` output still counts as a logging sink (#21–#23 – if it does,
   dismiss them in the GitHub UI as false positive, "admin CLI echoes the account names the operator asked for") and
   whether the path-injection barrier model (#160/#161) closed its 16 alerts
+- [x] CodeQL `rust/unsafe-deserialization` #70–#75 (2026-12-19, branch `security`): the six places that parse
+  request bytes themselves (release a check-out, check-in all, file status, upload finish, mark read, create change
+  from a request, MCP) go through `api::bounded_json_body` (1 MiB, 413) – a barrier in
+  `.github/codeql/extensions/teamcraft-models/models/json-body.model.yml`; one real finding: *Check in all* looked
+  up every listed id on its own (~50 000 queries for a 2 MB body), now one query. Left: check that the six alerts
+  close after the CodeQL run on `main` – if the barrier row does not match (no CodeQL CLI here to test it), dismiss
+  them in the GitHub UI as "won't fix: bounded, plain structs" with a link to the threat model row
 - [x] Dependabot for Cargo (server, desktop app, SolidCraft plugin) and GitHub Actions (`.github/dependabot.yml`,
   5-day cooldown), its pull requests squash-merged once all checks are green
   (`.github/workflows/dependabot-merge.yml`) – docs/src/dev/ci.md, "Dependency updates". Left: a `Cargo.lock` for
