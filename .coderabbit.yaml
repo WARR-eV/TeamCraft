@@ -1,0 +1,101 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit reviews pull requests of outside contributors on its own,
+# security first; maintainers start it with a `@coderabbitai review` comment.
+# The review rules per area are in .coderabbit/instructions/, the pre-merge
+# checks in .coderabbit/pre-merge-checks/ (docs/src/dev/ci.md, "Automated
+# security review"). A pull request from a fork is reviewed with this file and
+# .coderabbit/ as they are on main, never with its own copy – so a fork cannot
+# add its author to ignore_usernames.
+
+language: en-GB
+# max. 250 characters
+tone_instructions: >-
+  Be brief. Summary: a few bullet points. Each comment: the problem, why it
+  matters, the fix – a few lines, no long explanations, tables or diagrams.
+  Lead with security. No style nits – CI runs rustfmt and clippy.
+
+reviews:
+  profile: assertive
+  # short comments, no multi-page blocks
+  sequence_diagrams: false
+  collapse_walkthrough: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+    # everyone with write access to the repository: no automatic review for
+    # their pull requests (the skip is silent), `@coderabbitai review` starts
+    # one. Keep in step with Settings → Collaborators.
+    ignore_usernames:
+      - WARR-eV
+      - rudalabs
+      - Sebagrei
+      - Seba7705
+      - Seppstone
+  # context for the security risk rating of a pull request (max. 3000 characters)
+  security_risk_instructions: |
+    TeamCraft is a self-hosted PLM server (Rust, axum, sqlx, PostgreSQL) with a
+    web UI, a REST API, an MCP server and an LLM assistant, plus a desktop app
+    (Tauri) and CAD add-ins (C#) that run on engineers' computers.
+    Internet-facing behind a reverse proxy: the web UI (cookie sessions, CSRF
+    origin check), /api/v1 (bearer tokens only) and /api/v1/mcp.
+    Untrusted: every request; every uploaded file (CAD, mesh, PDF, spreadsheets
+    – bounded readers or an isolated child process); all text in the database
+    (descriptions, comments, file text – it reaches the LLM and can carry
+    prompt injection); the server's answers as seen by the desktop app;
+    messages from CAD add-ins and plugins.
+    Access control lives in src/services: Actor::require,
+    revisions::ensure_editable and the access::* SQL guards of restricted
+    project groups; handlers stay thin. Every SQL value is a bind parameter.
+    Highest risk: src/auth.rs, src/oidc.rs, src/services/access.rs,
+    src/services/users.rs, src/mcp/, src/assistant.rs, src/llm/,
+    src/webhooks.rs (SSRF guard), src/vault.rs, src/preview.rs, the file
+    parsers, migrations/, desktop/src/ (PowerShell scripts, paths from the
+    server, the local pipe), .github/workflows/, Cargo.lock, vendor/.
+    Threat model: docs/src/dev/threat-model.md.
+  tools:
+    # scanners beside the AI review – on by default, listed so that turning
+    # one off is a visible change
+    gitleaks:
+      enabled: true
+    trufflehog:
+      enabled: true
+    semgrep:
+      enabled: true
+    osvScanner:
+      enabled: true
+    actionlint:
+      enabled: true
+    shellcheck:
+      enabled: true
+    hadolint:
+      enabled: true
+    checkov:
+      enabled: true
+    # waits for the GitHub checks and reads their results and logs: CodeQL,
+    # Dependency review, cargo deny
+    github-checks:
+      enabled: true
+    # prose and Markdown style are not what this review is for
+    languagetool:
+      enabled: false
+    markdownlint:
+      enabled: false
+
+chat:
+  # limits comment chat to organisation members – only on repositories of an
+  # organisation; WARR-eV is a personal account, so for now anyone can talk
+  # to CodeRabbit in comments. Kept for a move to an organisation.
+  allow_non_org_members: false
+
+knowledge_base:
+  learnings:
+    scope: local
+  code_guidelines:
+    enabled: true
+    # read on top of the defaults (CLAUDE.md among them)
+    filePatterns:
+      - SECURITY.md
+      - CONTRIBUTING.md
+      - docs/src/dev/threat-model.md

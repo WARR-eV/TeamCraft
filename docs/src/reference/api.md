@@ -616,6 +616,8 @@ group answers 404, items of hidden groups are never counted):
 in all of my check-outs – or the listed ones – **without new files**, one
 transaction and one audit record per revision. The answer lists every
 revision with `ok` and `error`, plus `checked_in`, `failed` and a `summary`.
+A listed revision I have not checked out is reported once with an error;
+ids of revisions that do not exist or that I may not see are left out.
 
 ### Duplicates of new files: check and guard
 
@@ -1056,3 +1058,11 @@ curl -s -X POST -H "$H" -H "Content-Type: application/json" $API/webhooks -d '{
 
 Errors are JSON: `{"error": {"code": "conflict", "message": "…"}}` with the
 matching HTTP status (400, 401, 403, 404, 409, 413, 500).
+
+JSON request bodies are at most 2 MB; the optional bodies the server reads
+itself – `cancel-checkout`, `worklist/checkin-all`, `file-status`,
+`uploads/{id}/finish`, `notifications/read`,
+`change-requests/{number}/create-change` and the MCP endpoint – at most
+1 MiB, checked before they are parsed (413 `payload_too_large`; on the MCP
+endpoint a JSON-RPC error). File uploads (`TEAMCRAFT_MAX_UPLOAD_MB`), imports
+and attachments have their own limits.

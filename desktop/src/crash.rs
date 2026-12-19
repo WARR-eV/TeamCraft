@@ -46,6 +46,11 @@ static STORE: OnceLock<PathBuf> = OnceLock::new();
 static HOME: OnceLock<Option<String>> = OnceLock::new();
 static SESSION: OnceLock<PathBuf> = OnceLock::new();
 static UI_ERRORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The version of the server the app is connected to (`set_server_version`).
+static SERVER_VERSION: Mutex<Option<String>> = Mutex::new(None);
+/// The *Started* line of this session's marker (the marker is rewritten when
+/// the server version becomes known).
+static SESSION_STARTED: OnceLock<String> = OnceLock::new();
 
 /// The report folder, once [`open`] ran.
 pub fn store_dir() -> Option<&'static Path> {
@@ -95,7 +100,14 @@ pub fn install_panic_hook() {
             let body = format!(
                 "Thread: {thread}\nLocation: {location}\nMessage: {message}\n\nBacktrace:\n{backtrace}"
             );
-            let _ = write_report(dir, "panic", "The app panicked (Rust)", &body);
+            let server = server_version_now();
+            let _ = write_report(
+                dir,
+                "panic",
+                "The app panicked (Rust)",
+                &body,
+                server.as_deref(),
+            );
         }
         previous(info);
     }));
@@ -115,13 +127,10 @@ pub fn start_session(dir: &Path, on_late_report: impl Fn() + Send + 'static) {
         std::process::id(),
         now_millis()
     ));
+    let started = SESSION_STARTED.get_or_init(|| iso_time(now_secs()));
     let _ = fs::write(
         &marker,
-        format!(
-            "Started: {}\nVersion: {}\n",
-            iso_time(now_secs()),
-            env!("CARGO_PKG_VERSION")
-        ),
+        marker_text(started, server_version_now().as_deref()),
     );
     let _ = SESSION.set(marker.clone());
     let dir = dir.to_path_buf();
@@ -153,6 +162,61 @@ pub fn end_session() {
     if let Some(marker) = SESSION.get() {
         let _ = fs::remove_file(marker);
     }
+}
+
+/// The version of the server the app is connected to, as `GET /api/v1` says
+/// (`commands::server_version`, asked at every connection) – `None` when it
+/// did not answer. Every report of this session names it, and so does the
+/// session marker: a session that ends unexpectedly is reported with the
+/// server it was connected to.
+pub fn set_server_version(version: Option<&str>) {
+    let clean = version.map(clean_version).filter(|v| !v.is_empty());
+    *SERVER_VERSION.lock().unwrap_or_else(|e| e.into_inner()) = clean.clone();
+    if let (Some(marker), Some(started)) = (SESSION.get(), SESSION_STARTED.get()) {
+        let _ = fs::write(marker, marker_text(started, clean.as_deref()));
+    }
+}
+
+fn server_version_now() -> Option<String> {
+    SERVER_VERSION
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+/// A version as a report may show it: letters, digits and `.-+`, at most 32.
+fn clean_version(v: &str) -> String {
+    v.trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || ".-+".contains(*c))
+        .take(32)
+        .collect()
+}
+
+fn marker_text(started: &str, server: Option<&str>) -> String {
+    format!(
+        "Started: {started}\nVersion: {}\n{}\n",
+        env!("CARGO_PKG_VERSION"),
+        server_line(server)
+    )
+}
+
+/// The line of a report or marker that names the server's version.
+fn server_line(server: Option<&str>) -> String {
+    match server {
+        Some(v) => format!("Server version: {v}"),
+        None => "Server version: not known (not connected, or the server did not say)".into(),
+    }
+}
+
+/// The server version a session marker names (older markers name none).
+fn marker_server(marker: &str) -> Option<String> {
+    marker
+        .lines()
+        .find_map(|l| l.strip_prefix("Server version: "))
+        .filter(|v| !v.starts_with("not known"))
+        .map(clean_version)
+        .filter(|v| !v.is_empty())
 }
 
 fn touch(marker: &Path) {
@@ -211,11 +275,13 @@ fn report_if_stale(dir: &Path, marker: &Path, now: SystemTime) -> bool {
                 .unwrap_or(0)
         )
     );
+    // the server of the session that crashed, not of this one (not connected yet)
     let _ = write_report(
         dir,
         "unexpected-exit",
         "The previous session ended unexpectedly",
         &body,
+        marker_server(&started).as_deref(),
     );
     let _ = fs::remove_file(marker);
     true
@@ -251,6 +317,7 @@ pub fn record_ui_error(dir: &Path, message: &str, stack: &str, source: &str) -> 
         "ui-error",
         "Uncaught errors in the user interface",
         &body,
+        server_version_now().as_deref(),
     )
     .is_ok()
 }
@@ -339,7 +406,13 @@ fn report_files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn write_report(dir: &Path, kind: &str, title: &str, body: &str) -> std::io::Result<PathBuf> {
+fn write_report(
+    dir: &Path,
+    kind: &str,
+    title: &str,
+    body: &str,
+    server: Option<&str>,
+) -> std::io::Result<PathBuf> {
     // time first (the names sort by age), then a counter: two reports written
     // in the same millisecond (two dead sessions at start) must not overwrite
     // each other
@@ -350,6 +423,7 @@ fn write_report(dir: &Path, kind: &str, title: &str, body: &str) -> std::io::Res
         kind,
         title,
         body,
+        server,
     )
 }
 
@@ -363,13 +437,15 @@ fn write_named(
     kind: &str,
     title: &str,
     body: &str,
+    server: Option<&str>,
 ) -> std::io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let home = HOME.get().cloned().flatten();
     let text = format!(
-        "TeamCraft Desktop crash report\nKind: {kind}\nTime: {}\nVersion: {}\nSystem: {} ({})\n\n{title}\n\n{}\n",
+        "TeamCraft Desktop crash report\nKind: {kind}\nTime: {}\nDesktop version: {}\n{}\nSystem: {} ({})\n\n{title}\n\n{}\n",
         iso_time(now_secs()),
         env!("CARGO_PKG_VERSION"),
+        server_line(server),
         std::env::consts::OS,
         std::env::consts::ARCH,
         redact(body, home.as_deref())
@@ -527,7 +603,14 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         let big = "x".repeat(MAX_REPORT_BYTES * 2);
-        let p = write_report(dir, "panic", "The app panicked (Rust)", &big).unwrap();
+        let p = write_report(
+            dir,
+            "panic",
+            "The app panicked (Rust)",
+            &big,
+            Some("0.2.20"),
+        )
+        .unwrap();
         assert!(fs::metadata(&p).unwrap().len() as usize <= MAX_REPORT_BYTES);
         let pending_now = pending(dir);
         assert_eq!(pending_now.len(), 1);
@@ -535,8 +618,12 @@ mod tests {
         assert!(pending_now[0]
             .text
             .starts_with("TeamCraft Desktop crash report\nKind: panic\n"));
+        assert!(pending_now[0].text.contains(&format!(
+            "\nDesktop version: {}\nServer version: 0.2.20\n",
+            env!("CARGO_PKG_VERSION")
+        )));
         for i in 0..(MAX_REPORTS + 5) {
-            write_named(dir, &format!("9{i:04}-panic"), "panic", "t", "b").unwrap();
+            write_named(dir, &format!("9{i:04}-panic"), "panic", "t", "b", None).unwrap();
         }
         assert_eq!(pending(dir).len(), MAX_REPORTS, "the oldest are pruned");
         // a running session's marker survives a discard
@@ -552,7 +639,11 @@ mod tests {
         let dir = tmp.path();
         let stale = dir.join("session-11-1.running");
         let fresh = dir.join("session-22-2.running");
-        fs::write(&stale, "Started: 2026-11-10T08:00:00Z\nVersion: 0.2.7\n").unwrap();
+        fs::write(
+            &stale,
+            "Started: 2026-11-10T08:00:00Z\nVersion: 0.2.7\nServer version: 0.2.19\n",
+        )
+        .unwrap();
         fs::write(&fresh, "Started: now\n").unwrap();
         let old = SystemTime::now() - Duration::from_secs(600);
         fs::OpenOptions::new()
@@ -568,10 +659,31 @@ mod tests {
         assert_eq!(reports.len(), 1);
         assert_eq!(reports[0].kind, "unexpected-exit");
         assert!(reports[0].text.contains("Started: 2026-11-10T08:00:00Z"));
+        assert!(
+            reports[0].text.contains("\nServer version: 0.2.19\n"),
+            "the server of the session that crashed"
+        );
         // the fresh one, checked again later when it has not been refreshed
         let later = SystemTime::now() + STALE_AFTER + Duration::from_secs(1);
         assert!(report_if_stale(dir, &fresh, later));
         assert_eq!(pending(dir).len(), 2);
+    }
+
+    #[test]
+    fn the_server_version_is_cleaned_and_read_back_from_a_marker() {
+        assert_eq!(clean_version(" 0.2.20 "), "0.2.20");
+        assert_eq!(clean_version("0.2.20<b>"), "0.2.20b");
+        assert_eq!(clean_version(&"9".repeat(100)).len(), 32);
+        let marker = marker_text("2026-12-17T10:00:00Z", Some("0.2.20"));
+        assert!(marker.contains("\nServer version: 0.2.20\n"), "{marker}");
+        assert_eq!(marker_server(&marker).as_deref(), Some("0.2.20"));
+        assert_eq!(marker_server(&marker_text("t", None)), None);
+        assert!(marker_text("t", None).contains("Server version: not known"));
+        assert_eq!(
+            marker_server("Started: t\nVersion: 0.2.7\n"),
+            None,
+            "a marker of an older app names no server"
+        );
     }
 
     #[test]

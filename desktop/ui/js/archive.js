@@ -13,6 +13,8 @@ import { activeTab, renderActive } from "./tabs.js";
 import { openRevision } from "./revision.js";
 import { drawWorklist, rowIcon, sectionTitle } from "./navigator.js";
 import { archiveCounts, decidesRequests, decision, deletePlan, latestCode, localSummary, requesterName, suggestDelete, trashButton, usedText } from "./archive-rules.js";
+import { queueTask, whenTasksIdle } from "./tasks.js";
+import { ALL_SCOPE, isAbort, taskKey } from "./task-rules.js";
 
 /** The archive state of an item for the signed-in user (`GET
  *  /items/{n}/archive`); null against a server without the archive. */
@@ -272,16 +274,23 @@ export function deleteLocalDialog(items, lead) {
     box ? h("label.check", null, [box, plan.changedText]) : null,
     h("p.small.dim", { text: "Only files TeamCraft copied are touched; other files in these folders stay. Get no longer copies archived items." })
   ]);
-  dialog(items.length === 1 ? "Delete " + items[0].item + " locally" : "Delete " + items.length + " archived items locally", body, [
+  var dialogTitle = items.length === 1 ? "Delete " + items[0].item + " locally" : "Delete " + items.length + " archived items locally";
+  dialog(dialogTitle, body, [
     { label: "Cancel", onClick: function (dl) { dl.close(); } },
     { label: "Delete locally", danger: true, submit: true, onClick: function (dl) {
-      dialogBusy(dl, true);
-      call("archived_local_delete", { items: plan.items, includeModified: !!(box && box.checked) }).then(function (res) {
-        dl.close();
-        toast(res.summary + ".", res.kept.length || res.not_archived.length ? "info" : undefined);
-        rescanLocalChanges();
+      var includeModified = !!(box && box.checked);
+      dl.close();
+      // a task of the list: after the Gets before it, which may write these files
+      queueTask({
+        title: dialogTitle, key: taskKey.apply(null, ["delete-local"].concat(plan.items.slice().sort())),
+        lane: "free", scope: ALL_SCOPE, detail: "Deleting the local copies …",
+        describe: function (res) { return res.summary; },
+        run: function () { return call("archived_local_delete", { items: plan.items, includeModified: includeModified }); }
+      }).then(function (res) {
+        if (res.kept.length || res.not_archived.length) toast(res.summary + ".", "info");
         scanArchivedLocal(true).then(redrawArchiveWorklist, function () {});
-      }, function (err) { dialogBusy(dl, false); dl.fail(err); });
+      }, function (err) { if (!isAbort(err)) toast(errorText(err), "error", dialogTitle); });
+      whenTasksIdle("local-changes", rescanLocalChanges);
     } }
   ], { inputs: [["items", String(plan.items.length)], ["changed", String(plan.changed)]] });
 }

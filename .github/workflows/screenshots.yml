@@ -49,7 +49,7 @@ jobs:
       TEAMCRAFT_PUBLIC_URL: http://127.0.0.1:8080
       TEAMCRAFT_INSTANCE_NAME: TeamCraft
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Desktop app and capture dependencies
         run: |
           sudo apt-get update
@@ -105,7 +105,7 @@ jobs:
         if: failure()
         run: tail -n 200 "$RUNNER_TEMP/teamcraft.log"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: screenshots
           path: ${{ runner.temp }}/screenshots/*.png

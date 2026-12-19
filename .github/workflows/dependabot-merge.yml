@@ -1,0 +1,74 @@
+# Dependabot's pull requests are squash-merged once every check on their
+# latest commit has passed or was skipped, "CI result" among them
+# (docs/src/dev/ci.md, "Dependency updates"). Runs when a workflow of a
+# Dependabot pull request finishes, and every hour for a check that finished
+# last (CodeRabbit). A pull request with a commit by anyone else is left to a
+# maintainer. Never checks out or runs code of a pull request: it reads only
+# numbers, commit hashes, logins and check states, never titles or text.
+name: Dependabot merge
+on:
+  workflow_run:
+    # every workflow that runs on pull requests: the one that finishes last
+    # triggers the merge
+    workflows:
+      - CI
+      - Desktop app
+      - CodeQL Advanced
+      - Mutation testing
+      - CAD add-ins
+      - SolidCraft plugin
+      - Docs
+      - Release
+      - Screenshots
+      - Dependency review
+      - Security review
+      - CodeRabbit guard
+    types: [completed]
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+  statuses: read
+concurrency:
+  group: dependabot-merge
+  cancel-in-progress: false
+jobs:
+  merge:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Merge the Dependabot pull requests whose checks are green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          for pr in $(gh pr list --author 'app/dependabot' --state open --json number --jq '.[].number'); do
+            info=$(gh pr view "$pr" --json isDraft,headRefOid,commits) || continue
+            head=$(jq -r '.headRefOid' <<<"$info")
+            if [ "$(jq '.isDraft' <<<"$info")" != false ]; then
+              echo "#$pr: draft"; continue
+            fi
+            others=$(jq '[.commits[].authors[].login | select(. != "dependabot[bot]")] | length' <<<"$info")
+            if [ "$others" != 0 ]; then
+              echo "#$pr: has commits by someone else, left to a maintainer"; continue
+            fi
+            checks=$(gh pr checks "$pr" --json name,bucket 2>/dev/null) || true
+            if [ -z "$checks" ]; then
+              echo "#$pr: no checks yet"; continue
+            fi
+            open=$(jq '[.[] | select(.bucket != "pass" and .bucket != "skipping")] | length' <<<"$checks")
+            ci=$(jq '[.[] | select(.name == "CI result" and .bucket == "pass")] | length' <<<"$checks")
+            if [ "$open" != 0 ] || [ "$ci" = 0 ]; then
+              echo "#$pr: checks not all green yet"; continue
+            fi
+            if gh pr merge "$pr" --squash --match-head-commit "$head"; then
+              echo "#$pr: merged"
+            else
+              echo "::warning::Dependabot pull request #$pr could not be merged (conflict, or a change to workflow files that the workflow token may not merge) – left to a maintainer"
+            fi
+          done

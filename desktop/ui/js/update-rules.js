@@ -72,10 +72,10 @@ export function misfitQuestion(compat, version) {
 /**
  * Does a check-in, park, upload or download run, so the app must not be
  * replaced or closed now? `s.transfers`: the count of running transfers
- * (core.js beginTransfer); `s.getVisible`: the Get progress in the status
- * bar; `s.packing`: a Pack and Go runs. Status lines of dialogs do not
+ * (core.js beginTransfer); `s.tasks`: an entry of the status bar's task
+ * list waits or runs (tasks.js); `s.packing`: a Pack and Go runs. Status lines of dialogs do not
  * count – a hint or a finished report is no transfer.
  */
 export function transferBusy(s) {
-  return !!(s && ((s.transfers || 0) > 0 || s.getVisible || s.packing));
+  return !!(s && ((s.transfers || 0) > 0 || s.tasks || s.packing));
 }

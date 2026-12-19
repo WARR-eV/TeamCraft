@@ -126,13 +126,107 @@ git diff --name-only origin/main... | bash scripts/ci-changes.sh --files
 bash scripts/ci-changes.sh --self-test
 ```
 
-Mutation testing, the release builds, the screenshots and the two plugin
-workflows keep their own path filters (`.github/workflows/mutants.yml`,
-`release.yml`, `screenshots.yml`; `solidcraft-plugin.yml` for
+Mutation testing, the release builds, the screenshots, the dependency review
+and the two plugin workflows keep their own path filters
+(`.github/workflows/mutants.yml`, `release.yml`, `screenshots.yml`,
+`dependency-review.yml`; `solidcraft-plugin.yml` for
 `plugins/solidcraft/`, `cad-addins.yml` for `plugins/cad-addins/` – the
 add-ins' core and Windows parts built and tested with the .NET 8 SDK on
 Linux, the Inventor shell not, since CI has no Inventor);
 fuzzing and the scale check run on a schedule only.
+
+## Automated security review
+
+Two AI reviewers check pull requests, security first, and read the results
+of CodeQL and the dependency review. They add to the
+maintainers' review, CodeQL, `cargo deny` and the guard tests; they replace
+none of them.
+
+* **CodeRabbit** (GitHub app) reviews every pull request of an outside
+  contributor that is not a draft, in short comments (a summary of a few
+  bullet points, a few lines per finding, no diagrams). Pull requests of the
+  people with write access (`reviews.auto_review.ignore_usernames`, kept in
+  step with the collaborators) get no automatic review and no notice: a
+  comment `@coderabbitai review` starts one. Settings: `.coderabbit.yaml`.
+  Review rules per area:
+  `.coderabbit/instructions/` (security first, SQL, assistant and MCP, web
+  and API, file readers, outbound requests, desktop and add-ins, CI and
+  dependencies). Pre-merge checks, all *warning* for now:
+  `.coderabbit/pre-merge-checks/` (no secrets, security guards intact, no
+  injection, no prompt injection, no hidden changes, workflows and
+  dependencies). Both are Markdown files with front matter
+  ([CodeRabbit: instruction and check documents](https://docs.coderabbit.ai/configuration/documents)).
+  Scanners run beside it: Gitleaks, TruffleHog, Semgrep, OSV-Scanner,
+  actionlint, ShellCheck, Hadolint and Checkov. It waits for the GitHub
+  checks and reads their results and logs, so a failing *CodeQL*,
+  *Dependency review* or `cargo deny` check is part of its review. A pull
+  request from a fork is reviewed with the configuration on `main`, never
+  with its own copy, so it cannot add its author to the list. The words
+  `@coderabbitai ignore` in a pull request's description skip the automatic
+  review, and CodeRabbit has no setting against it: the *CodeRabbit guard*
+  check (`.github/workflows/coderabbit-guard.yml`) fails an outside pull
+  request whose description holds them, also inside an HTML comment that
+  the page does not show. Anyone can talk to CodeRabbit in comments –
+  `chat.allow_non_org_members: false` only works for repositories of an
+  organisation, and `WARR-eV` is a personal account – so an outsider's
+  replies to CodeRabbit do not settle a finding. An outside pull request
+  without a CodeRabbit review gets a `@coderabbitai review` from a
+  maintainer.
+* **Claude security review** (`.github/workflows/security-review.yml`,
+  [claude-code-security-review](https://github.com/anthropics/claude-code-security-review))
+  runs for pull requests from branches of this
+  repository only: GitHub gives fork pull requests no secrets. The project
+  rules it adds to its own: `.github/security-scan-instructions.txt`, plus
+  the open CodeQL alerts of the pull request and the open Dependabot alerts
+  of the dependency files it changes – by number, rule or package and place
+  only, and Claude names them by number only, since its comments are
+  public. A separate job reads the alerts (it waits up to 25 minutes for the
+  CodeQL run of the commit); the job that runs the action – taken from its
+  `main` branch, with the key – can only read the code and comment, never
+  read the alerts itself. It needs the repository secret `CLAUDE_API_KEY` – an Anthropic
+  API key used for this repository only, with a low monthly spend limit,
+  since anyone with write access can read the secret through a workflow.
+  Without the secret the job skips its steps and stays green, with a notice.
+* **Dependency review** (`.github/workflows/dependency-review.yml`,
+  [dependency-review-action](https://github.com/actions/dependency-review-action))
+  fails a pull request that adds a dependency with a known vulnerability –
+  the GitHub Advisory Database that Dependabot uses. It runs when Cargo
+  files, workflows or the add-ins' project files change; licences stay
+  `cargo deny`'s job. It needs the dependency graph (*Settings → Code
+  security*, on by default for public repositories).
+
+A change to these files changes what the reviewers look for, and both flag
+it. Their comments are public: a serious finding moves to a private
+advisory ([SECURITY.md](https://github.com/WARR-eV/TeamCraft/blob/main/SECURITY.md)).
+Repository settings that go with them: *Actions → General → Require
+approval for all external contributors*, and under *Code security* secret
+scanning with push protection, Dependabot alerts and private vulnerability
+reporting.
+
+## Dependency updates
+
+Dependabot (`.github/dependabot.yml`) proposes updates once a week: the Rust
+dependencies of the server (`/`), the desktop app (`/desktop`) and the
+SolidCraft plugin (`/plugins/solidcraft`), minor and patch updates grouped
+in one pull request, plus the GitHub Actions in one group. A release is
+proposed only once it is 5 days old (`cooldown`), so a hijacked or broken
+release is usually found and yanked before it can merge itself; security
+updates are not held back.
+
+Its pull requests merge themselves (`.github/workflows/dependabot-merge.yml`,
+squash merge): when every check on the pull request's latest commit has
+passed or was skipped, *CI result* among them. The workflow runs when a
+workflow of a Dependabot pull request finishes, and every hour for a check
+that finished last (CodeRabbit); it never checks out the pull request's code.
+Left to a maintainer: a pull request with a commit by anyone else, a draft,
+one with a failing or cancelled check (also an advisory one – re-run it), a
+merge conflict (Dependabot rebases its pull request by itself) and possibly
+updates of the GitHub Actions, which the workflow token may not be allowed to
+merge since they change workflow files. A merge by the workflow token starts
+no workflow on `main`: the next push or the weekly run checks that commit.
+An update is an outside change like any other – a new release of a crate can
+carry a vulnerability or worse; CI, `cargo deny`, CodeQL and the dependency
+review are the gate.
 
 ## Scale check
 

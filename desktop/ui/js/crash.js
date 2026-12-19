@@ -20,7 +20,8 @@ export function initCrashWatch() {
     record(err, e.filename ? e.filename.replace(/^.*\/js\//, "js/") + ":" + e.lineno + ":" + e.colno : "");
   });
   window.addEventListener("unhandledrejection", function (e) {
-    if (e.reason instanceof Error) record(e.reason, "unhandled promise rejection");
+    // an AbortError is a task that did not run or a click that added nothing (task-rules.js): no crash
+    if (e.reason instanceof Error && e.reason.name !== "AbortError") record(e.reason, "unhandled promise rejection");
   });
 }
 
@@ -82,7 +83,7 @@ function crashDialog(r) {
   }
   dialog(crashed ? "TeamCraft closed unexpectedly" : "TeamCraft ran into an error", h("div.stack", null, [
     h("p", { text: summary(r.kinds) + " You can share the report with the TeamCraft developers so they can find and fix the cause." }),
-    h("p.hint", { text: "Nothing is sent automatically. “Report on GitHub” opens a new issue in your browser with the text below – you review it and submit it yourself (a GitHub account is needed); the full text is also copied to the clipboard. The report holds the app version, the operating system and the error. Your home folder, server addresses and tokens are removed, and no item data or files are included." }),
+    h("p.hint", { text: "Nothing is sent automatically. “Report on GitHub” opens a new issue in your browser with the text below – you review it and submit it yourself (a GitHub account is needed); the full text is also copied to the clipboard. The report holds the app version, the server version, the operating system and the error. Your home folder, server addresses and tokens are removed, and no item data or files are included." }),
     area,
     h("label.check", null, [never, "Don't ask again after a crash (Settings → Crash reports)"])
   ]), [
