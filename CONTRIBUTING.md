@@ -29,8 +29,7 @@ How to build, run and test TeamCraft from source is in the README under
    per install type for each release candidate.
 5. **Security is the strictest part.** Pull requests from people outside the
    maintainers get a strict security and vulnerability review, with an
-   automated first pass by CodeRabbit
-   ([Automated security review](docs/src/dev/ci.md#automated-security-review)).
+   automated first pass by CodeRabbit ([Automated security review](docs/src/dev/ci.md#automated-security-review)).
    A pull request that tries to sneak a vulnerability into TeamCraft is
    closed without discussion.
 
@@ -181,8 +180,7 @@ data goes into a `seed_*` function of the script, which
 
 [Architecture](docs/src/reference/architecture.md) gives an overview of the
 code base. The rules that matter most – guard tests catch most of the others
-and say what to change
-([what they check](docs/src/dev/ci.md#what-the-guard-tests-check)):
+and say what to change ([what they check](docs/src/dev/ci.md#what-the-guard-tests-check)):
 
 * **All writes go through `src/services/`.** A service function checks the
   permissions, locks the rows it changes (`SELECT … FOR UPDATE`), validates

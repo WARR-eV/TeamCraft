@@ -295,7 +295,7 @@ plugins/cad-addins add-ins for CAD programs (C#, .NET 8; Autodesk Inventor 2025+
 * **What to work on:** `docs/OPEN_WORK.md`, section *Direction* – proofing (tests,
   fuzzing, CI gates) and structure (module splits, guard tests) before new features;
   without a request from the user, pick the next task from its sections 1 and 2.
-* **Project status:** no stable release yet – only `0.x` pre-releases
-  (`Cargo.toml` is at `0.2.20`). Keep the work-in-progress / no-warranty notices
+* **Project status:** no stable release yet – only `0.x` pre-releases (`Cargo.toml` is at `0.2.20`). Keep the
+  work-in-progress / no-warranty notices
   in the README, `docs/src/index.md`, the web footer and the desktop *About*
   dialog until the user asks for a stable release.
