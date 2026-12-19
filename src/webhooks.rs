@@ -471,7 +471,7 @@ fn claim_sql(filter: &str) -> String {
 /// Marks the pending deliveries the webhook may no longer read as failed
 /// (see [`WITHHELD`]); returns how many.
 async fn withhold(pool: &PgPool) -> AppResult<u64> {
-    Ok(sqlx::query(&format!(
+    Ok(sqlx::query(sql!(
         "UPDATE webhook_deliveries d
          SET status = 'failed', last_error = $1, updated_at = now()
          FROM webhooks w

@@ -77,7 +77,7 @@ pub async fn redact_all(
         if changes.is_empty() || (actor.is_admin() && actor.hidden_projects.is_empty()) {
             changes
         } else {
-            sqlx::query_scalar(&format!(
+            sqlx::query_scalar(sql!(
                 "SELECT c.id FROM changes c WHERE c.id = ANY($1) AND {}",
                 access::change_visible("c", 2, 3)
             ))
@@ -102,7 +102,7 @@ pub async fn redact_all(
 /// An impact as stored, without a read check (the caller checks; the
 /// audit trail names the real source).
 async fn fetch(conn: &mut PgConnection, id: Uuid) -> AppResult<Impact> {
-    let impact = sqlx::query_as::<_, Impact>(&format!("{IMPACT_SELECT} WHERE im.id = $1"))
+    let impact = sqlx::query_as::<_, Impact>(sql!("{IMPACT_SELECT} WHERE im.id = $1"))
         .bind(id)
         .fetch_optional(&mut *conn)
         .await?
@@ -132,7 +132,7 @@ pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Impact> {
 /// Sources the actor may not see are redacted.
 pub async fn for_item(pool: &PgPool, actor: &Actor, item_id: Uuid) -> AppResult<Vec<Impact>> {
     let mut conn = pool.acquire().await?;
-    let rows = sqlx::query_as::<_, Impact>(&format!(
+    let rows = sqlx::query_as::<_, Impact>(sql!(
         "({IMPACT_SELECT} WHERE im.item_id = $1 AND im.resolved_at IS NULL ORDER BY im.created_at DESC)
          UNION ALL
          ({IMPACT_SELECT} WHERE im.item_id = $1 AND im.resolved_at IS NOT NULL
@@ -155,7 +155,7 @@ pub async fn open_for(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Impact>> {
     }
     let mut conn = pool.acquire().await?;
     let projects: Vec<Uuid> = actor.projects.to_vec();
-    let rows = sqlx::query_as::<_, Impact>(&format!(
+    let rows = sqlx::query_as::<_, Impact>(sql!(
         "{IMPACT_SELECT} WHERE im.resolved_at IS NULL AND ($1 OR i.project_id = ANY($2))
            AND {}
          ORDER BY im.created_at DESC LIMIT 200",
@@ -346,7 +346,7 @@ pub async fn acknowledge_all(
     .execute(&mut *tx)
     .await?;
     // Unredacted for the audit entries; the answer is redacted below.
-    let acknowledged = sqlx::query_as::<_, Impact>(&format!(
+    let acknowledged = sqlx::query_as::<_, Impact>(sql!(
         "{IMPACT_SELECT} WHERE im.id = ANY($1) ORDER BY si.number, im.id"
     ))
     .bind(&ids)
@@ -961,7 +961,7 @@ pub async fn analysis(
         item_id: Uuid,
         visible: bool,
     }
-    let roots = sqlx::query_as::<_, Root>(&format!(
+    let roots = sqlx::query_as::<_, Root>(sql!(
         "SELECT r.id AS revision_id, r.item_id, {} AS visible
          FROM revisions r JOIN items i ON i.id = r.item_id
          WHERE r.id = ANY($1)",
@@ -990,7 +990,7 @@ pub async fn analysis(
     }
     let file_referrers = async {
         Ok::<_, AppError>(
-            sqlx::query_as::<_, FileReferrer>(&format!(
+            sqlx::query_as::<_, FileReferrer>(sql!(
                 "SELECT DISTINCT ON (sf.revision_id, i.number) sf.revision_id AS source_revision_id,
                         i.id AS item_id
                  FROM files sf

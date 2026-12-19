@@ -237,7 +237,7 @@ pub async fn since(pool: &PgPool, actor: &Actor, since: Option<&str>) -> AppResu
     };
     // $1 cursor, $2 hidden groups, $3 admin, $4 actor, $5 limit; no ORDER BY:
     // the scan stops at the limit, the rows are put in order below
-    let mut rows = sqlx::query_as::<_, Row>(&format!(
+    let mut rows = sqlx::query_as::<_, Row>(sql!(
         "SELECT a.id, a.action, a.entity_type, a.entity_id,
                 si.id AS item_id, si.number AS item_number, sr.code AS revision_code,
                 (SELECT p.code FROM projects p WHERE p.id = si.project_id) AS project_code,
@@ -333,7 +333,7 @@ pub async fn watch(pool: &PgPool, prev: Option<&Cursor>) -> AppResult<(Cursor, b
             false,
         ),
         Some(prev) => {
-            sqlx::query_as::<_, (String, bool)>(&format!(
+            sqlx::query_as::<_, (String, bool)>(sql!(
                 "SELECT pg_current_snapshot()::text,
                         EXISTS (SELECT 1 FROM audit_log a WHERE {NEW_SINCE})"
             ))

@@ -296,7 +296,7 @@ async fn is_confidential(conn: &mut PgConnection, notice: &Notice) -> AppResult<
         .fetch_one(&mut *conn)
         .await?;
     if let Some((mentions, _, _)) = &notice.redacted {
-        confidential |= sqlx::query_scalar::<_, bool>(&format!(
+        confidential |= sqlx::query_scalar::<_, bool>(sql!(
             "SELECT EXISTS(SELECT 1 FROM items i JOIN projects p ON p.id = i.project_id
                            WHERE i.id = ANY($1) AND {restricted})
                  OR EXISTS(SELECT 1 FROM change_items ci JOIN revisions r ON r.id = ci.revision_id
@@ -360,7 +360,7 @@ pub(crate) async fn notify(
     };
     let mut created = 0;
     for (condition, title, body, stored) in variants {
-        created += sqlx::query(&format!(
+        created += sqlx::query(sql!(
             "INSERT INTO notifications (id, user_id, kind, title, body, link, subject_type, subject_ref,
                                         actor_name, email_state, chat_state, confidential,
                                         subject_kind, subject_id, mentioned_items, mentioned_changes,
@@ -489,7 +489,7 @@ pub async fn list(
     unread_only: bool,
     limit: i64,
 ) -> AppResult<Vec<Notification>> {
-    Ok(sqlx::query_as::<_, Notification>(&format!(
+    Ok(sqlx::query_as::<_, Notification>(sql!(
         "SELECT {NOTIFICATION_COLUMNS} FROM notifications
          WHERE user_id = $1 AND (NOT $2 OR read_at IS NULL) AND {}
          ORDER BY created_at DESC LIMIT $3",
@@ -506,7 +506,7 @@ pub async fn list(
 /// Unread notifications the actor may still read (a group restricted
 /// since, or a lost membership, hides the older ones).
 pub async fn unread_count(pool: &PgPool, actor: &Actor) -> AppResult<i64> {
-    Ok(sqlx::query_scalar::<_, i64>(&format!(
+    Ok(sqlx::query_scalar::<_, i64>(sql!(
         "SELECT COUNT(*) FROM notifications WHERE user_id = $1 AND read_at IS NULL AND {}",
         visible_to(1, 2)
     ))
@@ -555,7 +555,7 @@ pub(crate) async fn resolve_review_requests(
 
 /// Marks one notification of the actor as read and returns it (for its link).
 pub async fn open(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Notification> {
-    sqlx::query_as::<_, Notification>(&format!(
+    sqlx::query_as::<_, Notification>(sql!(
         "UPDATE notifications SET read_at = COALESCE(read_at, now())
          WHERE id = $1 AND user_id = $2 AND {} RETURNING {NOTIFICATION_COLUMNS}",
         visible_to(2, 3)
@@ -758,7 +758,7 @@ pub async fn set_watch(
     // Hidden objects give the same "not found" as missing ones.
     let exists = match entity_type {
         "item" => {
-            sqlx::query_scalar::<_, bool>(&format!(
+            sqlx::query_scalar::<_, bool>(sql!(
                 "SELECT EXISTS(SELECT 1 FROM items i WHERE i.id = $1 AND {})",
                 access::item_visible("i", 2)
             ))
@@ -825,7 +825,7 @@ pub struct Watched {
 /// What the actor watches – only what it may still read (the watches of
 /// objects it lost access to stay and come back with the access).
 pub async fn watched(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Watched>> {
-    Ok(sqlx::query_as::<_, Watched>(&format!(
+    Ok(sqlx::query_as::<_, Watched>(sql!(
         "SELECT 'item' AS entity_type, i.id AS entity_id, i.number, lr.name, lr.state,
                 '/revisions/' || lr.id AS link, lr.code AS revision_code
          FROM watches w JOIN items i ON i.id = w.entity_id

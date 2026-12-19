@@ -629,7 +629,7 @@ async fn counts(app: &common::TestApp) -> Vec<(String, i64)> {
         } else {
             ""
         };
-        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {t}{filter}"))
+        let n: i64 = sqlx::query_scalar(teamcraft::sql!("SELECT COUNT(*) FROM {t}{filter}"))
             .fetch_one(&app.pool)
             .await
             .expect("count");
@@ -2578,7 +2578,7 @@ async fn second_review_round_leaks_are_closed() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
     let group_id = app.project_id(&code).await;
     // the stored flag is stale; delivery evaluates it again
-    let flags: Vec<(bool, bool)> = sqlx::query_as(&format!(
+    let flags: Vec<(bool, bool)> = sqlx::query_as(teamcraft::sql!(
         "SELECT n.confidential, {} FROM notifications n JOIN users u ON u.id = n.user_id
          WHERE u.username = 'vera' AND n.title LIKE '%' || $1 || '%'",
         teamcraft::services::notifications::restricted_now_sql("n")

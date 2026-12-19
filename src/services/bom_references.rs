@@ -777,7 +777,7 @@ async fn lines_not_in(
     parent_revision_id: Uuid,
     children: &[Uuid],
 ) -> AppResult<Vec<String>> {
-    Ok(sqlx::query_scalar::<_, String>(&format!(
+    Ok(sqlx::query_scalar::<_, String>(sql!(
         "SELECT DISTINCT i.number
          FROM bom_lines bl
          JOIN items i ON i.id = bl.child_item_id

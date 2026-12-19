@@ -246,7 +246,7 @@ async fn open_requests(
     column: &'static str,
     scope: Option<&[Uuid]>,
 ) -> AppResult<Vec<HeldRequest>> {
-    Ok(sqlx::query_as::<_, HeldRequest>(&format!(
+    Ok(sqlx::query_as::<_, HeldRequest>(sql!(
         "SELECT r.id, r.number, r.title, r.status, COUNT(*) OVER () AS total
          FROM change_requests r
          WHERE r.{column} = $1 AND r.status IN ('new', 'in_triage', 'accepted', 'deferred')
@@ -305,7 +305,7 @@ pub async fn holdings(pool: &PgPool, actor: &Actor, user_id: Uuid) -> AppResult<
     };
     let user = users::get(pool, user_id).await?;
 
-    let checkouts = sqlx::query_as::<_, HeldRevision>(&format!(
+    let checkouts = sqlx::query_as::<_, HeldRevision>(sql!(
         "SELECT r.id AS revision_id, i.number AS item_number, r.code, r.name,
                 p.code AS project_code, r.checked_out_at, COUNT(*) OVER () AS total
          FROM revisions r JOIN items i ON i.id = r.item_id
@@ -338,7 +338,7 @@ pub async fn holdings(pool: &PgPool, actor: &Actor, user_id: Uuid) -> AppResult<
         Vec::new()
     };
 
-    let authored_changes = sqlx::query_as::<_, HeldChange>(&format!(
+    let authored_changes = sqlx::query_as::<_, HeldChange>(sql!(
         "SELECT c.id, c.number, c.title, c.status, COUNT(*) OVER () AS total
          FROM changes c
          WHERE c.created_by = $1 AND c.status IN ('draft', 'in_review', 'rejected')
@@ -355,7 +355,7 @@ pub async fn holdings(pool: &PgPool, actor: &Actor, user_id: Uuid) -> AppResult<
     .fetch_all(pool)
     .await?;
 
-    let pending_reviews = sqlx::query_as::<_, HeldChange>(&format!(
+    let pending_reviews = sqlx::query_as::<_, HeldChange>(sql!(
         "SELECT c.id, c.number, c.title, c.status, COUNT(*) OVER () AS total
          FROM change_reviews rv JOIN changes c ON c.id = rv.change_id
          WHERE rv.reviewer_id = $1 AND rv.decision = 'pending'
@@ -378,7 +378,7 @@ pub async fn holdings(pool: &PgPool, actor: &Actor, user_id: Uuid) -> AppResult<
     let raised_requests =
         open_requests(pool, actor, user_id, "requested_by", scope.as_deref()).await?;
 
-    let owned_items = sqlx::query_as::<_, HeldItem>(&format!(
+    let owned_items = sqlx::query_as::<_, HeldItem>(sql!(
         "SELECT i.id, i.number,
                 COALESCE((SELECT lr.name FROM revisions lr WHERE lr.item_id = i.id
                           ORDER BY lr.seq DESC LIMIT 1), '') AS name,

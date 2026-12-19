@@ -158,7 +158,7 @@ pub async fn record(
 ) -> AppResult<Option<BuildRecord>> {
     revisions::get(pool, actor, revision_id).await?;
     Ok(
-        sqlx::query_as::<_, BuildRecord>(&format!("{RECORD_SELECT} WHERE rec.revision_id = $1"))
+        sqlx::query_as::<_, BuildRecord>(sql!("{RECORD_SELECT} WHERE rec.revision_id = $1"))
             .bind(revision_id)
             .fetch_optional(pool)
             .await?
@@ -542,7 +542,7 @@ pub async fn deviations(
     revision_id: Uuid,
 ) -> AppResult<Vec<Deviation>> {
     revisions::get(pool, actor, revision_id).await?;
-    Ok(sqlx::query_as::<_, Deviation>(&format!(
+    Ok(sqlx::query_as::<_, Deviation>(sql!(
         "{DEVIATION_SELECT} WHERE d.revision_id = $1 ORDER BY d.position, d.created_at"
     ))
     .bind(revision_id)
@@ -551,7 +551,7 @@ pub async fn deviations(
 }
 
 pub async fn get_deviation(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Deviation> {
-    let d = sqlx::query_as::<_, Deviation>(&format!("{DEVIATION_SELECT} WHERE d.id = $1"))
+    let d = sqlx::query_as::<_, Deviation>(sql!("{DEVIATION_SELECT} WHERE d.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -732,7 +732,7 @@ pub async fn patch_deviation(
     let located = get_deviation(pool, actor, id).await?;
     let mut tx = pool.begin().await?;
     let rev = lock_editable(&mut tx, actor, located.revision_id).await?;
-    let existing = sqlx::query_as::<_, Deviation>(&format!(
+    let existing = sqlx::query_as::<_, Deviation>(sql!(
         "{DEVIATION_SELECT} WHERE d.id = $1 AND d.revision_id = $2"
     ))
     .bind(id)
@@ -1114,7 +1114,7 @@ pub async fn built_units(
 ) -> AppResult<(Vec<BuiltUnit>, i64)> {
     items::get(pool, actor, design_item_id).await?;
     let latest = "ar.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = ar.item_id)";
-    let rows = sqlx::query_as::<_, BuiltUnit>(&format!(
+    let rows = sqlx::query_as::<_, BuiltUnit>(sql!(
         "SELECT ai.id AS unit_item_id, ai.number AS unit_number, ar.id AS unit_revision_id,
                 ar.code AS unit_code, ar.state AS unit_state, ar.name AS unit_name,
                 rec.serial_number, rec.built_on, dr.id AS design_revision_id,
@@ -1155,7 +1155,7 @@ pub async fn built_units(
         u
     })
     .collect();
-    let hidden = sqlx::query_scalar::<_, i64>(&format!(
+    let hidden = sqlx::query_scalar::<_, i64>(sql!(
         "SELECT COUNT(*) FROM as_built_records rec
          JOIN revisions ar ON ar.id = rec.revision_id
          JOIN items ai ON ai.id = ar.item_id

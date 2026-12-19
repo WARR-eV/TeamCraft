@@ -290,7 +290,7 @@ pub async fn list(
     let visible = visible_clause(6, 7, 8);
     // the count has no limit and offset: hidden groups, admin and actor are $4..$6
     let count_visible = visible_clause(4, 5, 6);
-    let entries = sqlx::query_as::<_, AuditEntry>(&format!(
+    let entries = sqlx::query_as::<_, AuditEntry>(sql!(
         "SELECT {cols} FROM audit_log a {joins}
          WHERE {filter_sql} AND ({visible})
          ORDER BY a.at DESC, a.id DESC LIMIT $4 OFFSET $5",
@@ -306,7 +306,7 @@ pub async fn list(
     .bind(actor.id)
     .fetch_all(pool)
     .await?;
-    let total = sqlx::query_scalar::<_, i64>(&format!(
+    let total = sqlx::query_scalar::<_, i64>(sql!(
         "SELECT COUNT(*) FROM audit_log a {joins} WHERE {filter_sql} AND ({count_visible})"
     ))
     .bind(filter.entity_type.as_deref())
@@ -483,7 +483,7 @@ pub async fn for_entities(
     ids: &[Uuid],
     limit: i64,
 ) -> AppResult<Vec<AuditEntry>> {
-    let entries = sqlx::query_as::<_, AuditEntry>(&format!(
+    let entries = sqlx::query_as::<_, AuditEntry>(sql!(
         "SELECT {} FROM audit_log a WHERE a.entity_id = ANY($1)
          ORDER BY a.at DESC, a.id DESC LIMIT $2",
         columns(3, 4)
@@ -594,7 +594,7 @@ pub async fn recent(
     limit: i64,
     filter: &ActivityFilter,
 ) -> AppResult<Vec<AuditEntry>> {
-    let entries = sqlx::query_as::<_, AuditEntry>(&format!(
+    let entries = sqlx::query_as::<_, AuditEntry>(sql!(
         "SELECT {cols}
          FROM audit_log a
          LEFT JOIN revisions sr ON a.entity_type = 'revision' AND sr.id = a.entity_id

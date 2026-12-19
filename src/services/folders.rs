@@ -124,7 +124,7 @@ pub async fn level(
     // An item without files counts in its own folder (items.folder).
     // Folders created on purpose (project_folders) count with 0 files, so an
     // empty one is listed too.
-    let mut folders = sqlx::query_as::<_, SubFolder>(&format!(
+    let mut folders = sqlx::query_as::<_, SubFolder>(sql!(
         "SELECT sub.name, SUM(sub.n)::bigint AS files
          FROM (SELECT split_part(CASE WHEN $3 = '' THEN p.folder
                                       ELSE substr(p.folder, length($3) + 2) END, '/', 1) AS name,
@@ -165,7 +165,7 @@ pub async fn level(
         entry: Entry,
         total: i64,
     }
-    let rows = sqlx::query_as::<_, Counted>(&format!(
+    let rows = sqlx::query_as::<_, Counted>(sql!(
         "SELECT e.*, COUNT(*) OVER () AS total
          FROM (SELECT f.id AS file_id, f.filename, f.size_bytes, COALESCE(f.format, '') AS format,
                       f.sha256,
@@ -210,7 +210,7 @@ pub async fn level(
     // the folders of the project files; a file stored before its format was
     // known is found by its extension
     let project_folders = if folder.is_empty() {
-        sqlx::query_scalar::<_, String>(&format!(
+        sqlx::query_scalar::<_, String>(sql!(
             "SELECT f.folder
              FROM items i {LATEST}
              JOIN files f ON f.revision_id = lr.id
@@ -265,7 +265,7 @@ pub async fn group_size(pool: &PgPool, actor: &Actor, project_id: Uuid) -> AppRe
     )?;
     // archived items are not part of the group's daily files
     let visible = format!("{} AND i.archived_at IS NULL", access::item_visible("i", 2));
-    Ok(sqlx::query_as::<_, GroupSize>(&format!(
+    Ok(sqlx::query_as::<_, GroupSize>(sql!(
         "WITH g AS (
              SELECT (SELECT r.id FROM revisions r WHERE r.item_id = i.id
                      ORDER BY r.seq DESC LIMIT 1) AS latest,
@@ -323,7 +323,7 @@ pub async fn project_files(
     )?;
     // archived items are not part of the group's daily files
     let visible = format!("{} AND i.archived_at IS NULL", access::item_visible("i", 2));
-    Ok(sqlx::query_as::<_, ProjectFile>(&format!(
+    Ok(sqlx::query_as::<_, ProjectFile>(sql!(
         "SELECT f.filename, f.folder, i.number AS item_number, lr.code, lr.state
          FROM items i {LATEST}
          JOIN files f ON f.revision_id = lr.id
@@ -450,7 +450,7 @@ pub async fn all(pool: &PgPool, actor: &Actor, project_id: Uuid) -> AppResult<Ve
         AppError::not_found("Project group not found."),
     )?;
     let visible = access::item_visible("i", 2);
-    let leaves = sqlx::query_scalar::<_, String>(&format!(
+    let leaves = sqlx::query_scalar::<_, String>(sql!(
         "SELECT DISTINCT p.folder
          FROM (SELECT f.folder FROM items i {LATEST} JOIN files f ON f.revision_id = lr.id
                WHERE i.project_id = $1 AND {visible}

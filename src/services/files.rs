@@ -490,7 +490,7 @@ fn with_format(mut file: FileRecord) -> FileRecord {
 }
 
 pub(crate) async fn list_unchecked(pool: &PgPool, revision_id: Uuid) -> AppResult<Vec<FileRecord>> {
-    Ok(sqlx::query_as::<_, FileRecord>(&format!(
+    Ok(sqlx::query_as::<_, FileRecord>(sql!(
         "{FILE_SELECT} WHERE f.revision_id = $1 ORDER BY lower(f.filename), f.uploaded_at"
     ))
     .bind(revision_id)
@@ -528,7 +528,7 @@ pub async fn list_many(pool: &PgPool, revision_ids: &[Uuid]) -> AppResult<Vec<Fi
     if revision_ids.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(sqlx::query_as::<_, FileRecord>(&format!(
+    Ok(sqlx::query_as::<_, FileRecord>(sql!(
         "{FILE_SELECT} WHERE f.revision_id = ANY($1)
          ORDER BY f.revision_id, lower(f.folder), lower(f.filename)"
     ))
@@ -554,7 +554,7 @@ pub async fn list_many_by_revision(
 }
 
 pub(crate) async fn get_unchecked(pool: &PgPool, id: Uuid) -> AppResult<FileRecord> {
-    sqlx::query_as::<_, FileRecord>(&format!("{FILE_SELECT} WHERE f.id = $1"))
+    sqlx::query_as::<_, FileRecord>(sql!("{FILE_SELECT} WHERE f.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -624,7 +624,7 @@ pub(crate) async fn versions_unchecked(
     pool: &PgPool,
     file_id: Uuid,
 ) -> AppResult<Vec<FileVersion>> {
-    Ok(sqlx::query_as::<_, FileVersion>(&format!(
+    Ok(sqlx::query_as::<_, FileVersion>(sql!(
         "{VERSION_SELECT} WHERE v.file_id = $1 ORDER BY v.version DESC"
     ))
     .bind(file_id)
@@ -634,7 +634,7 @@ pub(crate) async fn versions_unchecked(
 
 /// All versions of all files of a revision, newest first.
 pub async fn versions_of_revision(pool: &PgPool, revision_id: Uuid) -> AppResult<Vec<FileVersion>> {
-    Ok(sqlx::query_as::<_, FileVersion>(&format!(
+    Ok(sqlx::query_as::<_, FileVersion>(sql!(
         "{VERSION_SELECT} JOIN files f ON f.id = v.file_id
          WHERE f.revision_id = $1 ORDER BY v.file_id, v.version DESC"
     ))
@@ -714,7 +714,7 @@ pub async fn current_versions(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(sqlx::query_as::<_, CurrentVersion>(&format!(
+    Ok(sqlx::query_as::<_, CurrentVersion>(sql!(
         "SELECT f.id, f.current_version AS version, f.sha256, f.folder, f.filename
          FROM files f
          JOIN revisions r ON r.id = f.revision_id
@@ -1577,7 +1577,7 @@ pub async fn restore_version(
     let mut tx = pool.begin().await?;
     let rev = revisions::lock(&mut tx, file.revision_id).await?;
     revisions::ensure_editable(&rev, actor)?;
-    let old = sqlx::query_as::<_, FileVersion>(&format!(
+    let old = sqlx::query_as::<_, FileVersion>(sql!(
         "{VERSION_SELECT} WHERE v.file_id = $1 AND v.version = $2"
     ))
     .bind(file_id)

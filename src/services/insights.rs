@@ -113,7 +113,7 @@ pub async fn bom_health(
     .await?
     .into_iter()
     .collect();
-    let checked_out: HashMap<Uuid, String> = sqlx::query_as::<_, Revision>(&format!(
+    let checked_out: HashMap<Uuid, String> = sqlx::query_as::<_, Revision>(sql!(
         "{} WHERE r.id = ANY($1) AND r.checked_out_by IS NOT NULL",
         revisions::REVISION_SELECT
     ))
@@ -253,7 +253,7 @@ pub async fn duplicate_files(
     if let Some(id) = revision_id {
         revisions::get(pool, actor, id).await?;
     }
-    Ok(sqlx::query_as::<_, DuplicateFile>(&format!(
+    Ok(sqlx::query_as::<_, DuplicateFile>(sql!(
         "WITH latest AS (
              SELECT f.sha256, f.filename, f.size_bytes, i.number AS item_number, r.item_id,
                     r.code AS revision_code, r.state AS revision_state

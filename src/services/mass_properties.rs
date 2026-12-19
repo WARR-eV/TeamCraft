@@ -87,7 +87,7 @@ const MATERIAL_COLUMNS: &str = "id, name, density_kg_m3, notes, created_at, upda
 
 /// The material library, by name (every signed-in user may read it).
 pub async fn materials(pool: &PgPool) -> AppResult<Vec<Material>> {
-    Ok(sqlx::query_as::<_, Material>(&format!(
+    Ok(sqlx::query_as::<_, Material>(sql!(
         "SELECT {MATERIAL_COLUMNS} FROM materials ORDER BY lower(name)"
     ))
     .fetch_all(pool)
@@ -95,7 +95,7 @@ pub async fn materials(pool: &PgPool) -> AppResult<Vec<Material>> {
 }
 
 pub async fn material(pool: &PgPool, id: Uuid) -> AppResult<Material> {
-    sqlx::query_as::<_, Material>(&format!(
+    sqlx::query_as::<_, Material>(sql!(
         "SELECT {MATERIAL_COLUMNS} FROM materials WHERE id = $1"
     ))
     .bind(id)
@@ -152,7 +152,7 @@ pub async fn create_material(
     actor.require(Role::Admin)?;
     let input = input.validated()?;
     let mut tx = pool.begin().await?;
-    let m = sqlx::query_as::<_, Material>(&format!(
+    let m = sqlx::query_as::<_, Material>(sql!(
         "INSERT INTO materials (id, name, density_kg_m3, notes, created_by)
          VALUES ($1, $2, $3, $4, $5) RETURNING {MATERIAL_COLUMNS}"
     ))
@@ -202,14 +202,14 @@ pub async fn update_material(
     actor.require(Role::Admin)?;
     let input = input.validated()?;
     let mut tx = pool.begin().await?;
-    let old = sqlx::query_as::<_, Material>(&format!(
+    let old = sqlx::query_as::<_, Material>(sql!(
         "SELECT {MATERIAL_COLUMNS} FROM materials WHERE id = $1 FOR UPDATE"
     ))
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found("Material not found."))?;
-    let m = sqlx::query_as::<_, Material>(&format!(
+    let m = sqlx::query_as::<_, Material>(sql!(
         "UPDATE materials SET name = $2, density_kg_m3 = $3, notes = $4, updated_at = now()
          WHERE id = $1 RETURNING {MATERIAL_COLUMNS}"
     ))
@@ -254,7 +254,7 @@ pub async fn update_material(
 pub async fn delete_material(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Material> {
     actor.require(Role::Admin)?;
     let mut tx = pool.begin().await?;
-    let m = sqlx::query_as::<_, Material>(&format!(
+    let m = sqlx::query_as::<_, Material>(sql!(
         "SELECT {MATERIAL_COLUMNS} FROM materials WHERE id = $1 FOR UPDATE"
     ))
     .bind(id)
@@ -321,7 +321,7 @@ impl GeometryFile {
 }
 
 async fn settings_of(pool: &PgPool, ids: &[Uuid]) -> AppResult<HashMap<Uuid, MassSettings>> {
-    let rows = sqlx::query_as::<_, MassSettings>(&format!(
+    let rows = sqlx::query_as::<_, MassSettings>(sql!(
         "SELECT {SETTINGS_COLUMNS} FROM revision_mass WHERE revision_id = ANY($1)"
     ))
     .bind(ids)
@@ -446,7 +446,7 @@ async fn material_named(pool: &PgPool, name: &str) -> AppResult<Option<Material>
     if name.trim().is_empty() {
         return Ok(None);
     }
-    Ok(sqlx::query_as::<_, Material>(&format!(
+    Ok(sqlx::query_as::<_, Material>(sql!(
         "SELECT {MATERIAL_COLUMNS} FROM materials WHERE lower(name) = lower($1)"
     ))
     .bind(name.trim())

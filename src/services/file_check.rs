@@ -240,7 +240,7 @@ pub async fn check(
     let current = current_files(&access::item_visible("i", 2));
     // per checked file w: the file at its place (sp), then the matches of the
     // three kinds, each in its own order (pos)
-    let matches = sqlx::query_as::<_, Match>(&format!(
+    let matches = sqlx::query_as::<_, Match>(sql!(
         "SELECT w.ord, m.kind, m.item_number, m.code, m.name, m.folder, m.filename
          FROM unnest($3::text[], $4::text[], $5::text[]) WITH ORDINALITY AS w(folder, name, sha256, ord)
          LEFT JOIN LATERAL (
@@ -394,7 +394,7 @@ async fn ensure_no_clash(
     folder: &str,
     guard: ClashGuard,
 ) -> AppResult<()> {
-    let clash = sqlx::query_as::<_, Clash>(&format!(
+    let clash = sqlx::query_as::<_, Clash>(sql!(
         "SELECT i.number AS item_number, r.code, f.folder,
                 lower(f.folder) = lower($4) AS same_folder
          FROM {}

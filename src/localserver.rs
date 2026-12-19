@@ -512,7 +512,7 @@ impl Cluster {
                 .await?;
         if !exists {
             // the name is a constant: no quoting needed
-            sqlx::query(&format!("CREATE DATABASE {DB_NAME}"))
+            sqlx::query(sql!("CREATE DATABASE {DB_NAME}"))
                 .execute(&mut conn)
                 .await
                 .context("cannot create the database")?;

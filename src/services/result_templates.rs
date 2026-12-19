@@ -33,7 +33,7 @@ pub async fn list(
     project_id: Uuid,
 ) -> AppResult<Vec<ResultTemplate>> {
     access::ensure_visible(actor, Some(project_id), access::not_found_project())?;
-    Ok(sqlx::query_as::<_, ResultTemplate>(&format!(
+    Ok(sqlx::query_as::<_, ResultTemplate>(sql!(
         "{SELECT} WHERE project_id = $1 ORDER BY lower(name), lower(load_case)"
     ))
     .bind(project_id)
@@ -43,7 +43,7 @@ pub async fn list(
 
 /// One template, if the actor may see its group.
 pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<ResultTemplate> {
-    let t = sqlx::query_as::<_, ResultTemplate>(&format!("{SELECT} WHERE id = $1"))
+    let t = sqlx::query_as::<_, ResultTemplate>(sql!("{SELECT} WHERE id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -58,7 +58,7 @@ pub(crate) async fn enabled_for(
     conn: &mut PgConnection,
     project_id: Uuid,
 ) -> AppResult<Vec<ResultTemplate>> {
-    Ok(sqlx::query_as::<_, ResultTemplate>(&format!(
+    Ok(sqlx::query_as::<_, ResultTemplate>(sql!(
         "{SELECT} WHERE project_id = $1 AND enabled ORDER BY lower(name), lower(load_case)"
     ))
     .bind(project_id)

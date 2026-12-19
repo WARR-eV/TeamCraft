@@ -212,7 +212,7 @@ async fn ensure_project(
 
 pub async fn list(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Webhook>> {
     actor.require(Role::Admin)?;
-    Ok(sqlx::query_as::<_, Webhook>(&format!(
+    Ok(sqlx::query_as::<_, Webhook>(sql!(
         "{WEBHOOK_SELECT} ORDER BY lower(w.name), w.created_at"
     ))
     .fetch_all(pool)
@@ -225,7 +225,7 @@ pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Webhook> {
 }
 
 async fn fetch(pool: &PgPool, id: Uuid) -> AppResult<Webhook> {
-    sqlx::query_as::<_, Webhook>(&format!("{WEBHOOK_SELECT} WHERE w.id = $1"))
+    sqlx::query_as::<_, Webhook>(sql!("{WEBHOOK_SELECT} WHERE w.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -545,7 +545,7 @@ pub async fn send_test(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Uuid
 pub async fn retry(pool: &PgPool, actor: &Actor, delivery_id: Uuid) -> AppResult<Delivery> {
     actor.require(Role::Admin)?;
     let mut tx = pool.begin().await?;
-    let row = sqlx::query_as::<_, (Uuid, String, String, bool)>(&format!(
+    let row = sqlx::query_as::<_, (Uuid, String, String, bool)>(sql!(
         "SELECT d.webhook_id, d.status, w.name, w.active
          FROM webhook_deliveries d JOIN webhooks w ON w.id = d.webhook_id
          WHERE d.id = $1 AND {} FOR UPDATE OF d",
@@ -597,7 +597,7 @@ pub async fn deliveries(
     limit: i64,
 ) -> AppResult<Vec<Delivery>> {
     actor.require(Role::Admin)?;
-    Ok(sqlx::query_as::<_, Delivery>(&format!(
+    Ok(sqlx::query_as::<_, Delivery>(sql!(
         "{DELIVERY_SELECT} WHERE webhook_id = $1 AND {}
          ORDER BY created_at DESC, id LIMIT $2",
         hook_free(3)
@@ -611,7 +611,7 @@ pub async fn deliveries(
 
 pub async fn get_delivery(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Delivery> {
     actor.require(Role::Admin)?;
-    sqlx::query_as::<_, Delivery>(&format!(
+    sqlx::query_as::<_, Delivery>(sql!(
         "{DELIVERY_SELECT} WHERE id = $1 AND {}",
         hook_free(2)
     ))

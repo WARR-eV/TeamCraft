@@ -124,7 +124,7 @@ pub async fn roots(pool: &PgPool, actor: &Actor, project_id: Uuid, page: Page) -
         Some(project_id),
         AppError::not_found("Project group not found."),
     )?;
-    let rows = sqlx::query_as::<_, Counted>(&format!(
+    let rows = sqlx::query_as::<_, Counted>(sql!(
         "SELECT i.number AS item_number, i.item_type, lr.name, lr.code AS code, lr.state AS state,
                 lr.checked_out_by, u.display_name AS checked_out_by_name, i.unit,
                 (SELECT COUNT(DISTINCT pr.item_id) FROM bom_lines x
@@ -167,7 +167,7 @@ pub async fn children(
     rule: Rule,
     limit: i64,
 ) -> AppResult<Level> {
-    let mut rows = sqlx::query_as::<_, Counted>(&format!(
+    let mut rows = sqlx::query_as::<_, Counted>(sql!(
         "SELECT ci.number AS item_number, ci.item_type, COALESCE(cr.name, '') AS name,
                 cr.code AS code, cr.state AS state, cr.checked_out_by,
                 u.display_name AS checked_out_by_name, ci.unit,

@@ -56,7 +56,7 @@ pub struct Folder {
 /// one query. The check-outs are counted once for all groups (not per
 /// group: that read every checked-out revision once per group).
 pub async fn folders(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Folder>> {
-    Ok(sqlx::query_as::<_, Folder>(&format!(
+    Ok(sqlx::query_as::<_, Folder>(sql!(
         "WITH locked AS (
              SELECT i.project_id, COUNT(*) AS locked
              FROM revisions r JOIN items i ON i.id = r.item_id
