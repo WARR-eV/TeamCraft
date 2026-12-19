@@ -146,6 +146,12 @@ mismatch. A regular release raises the middle number and sets the last one to
 - [ ] Watch `release.yml` for the tag. It builds everything again from the tag,
   runs the install smoke test against the new image, and creates the GitHub
   Release. Every `0.x` version is marked as a pre-release.
+- [ ] If a job failed for a reason outside the code – a runner that lost its
+  network, the registry not showing a just-pushed tag – use *Re-run failed
+  jobs* on the tag's run (`gh run rerun <run id> --failed`) within a day (the
+  image digests are kept one day). It reruns the failed job and the ones that
+  wait for it, such as the GitHub Release. Do not tag again. A failure in the
+  code needs a fix release.
 
 ## 5. Verify the assets
 
@@ -365,7 +371,9 @@ from the `Dockerfile` on an amd64 and an arm64 runner and publishes it:
 `:edge` from `main` (nightly, or *Run workflow* on `main`), `:<version>`,
 `:<major>.<minor>` and `:latest` for a tag (`latest` also for 0.x; the
 workflow would leave it alone for a suffixed version such as `-rc.1`, which
-releases no longer use). A pull request that changes the
+releases no longer use). The manifest job reads the new tag back before
+the GitHub Release is made, and asks ghcr.io again for up to a minute when
+the tag is not visible at once. A pull request that changes the
 `Dockerfile` or `deploy/` builds the image without publishing it. Before
 anything is published, a smoke test runs `deploy/install.sh` with the fresh
 image against PostgreSQL and checks `/readyz`, an administrator, the health
