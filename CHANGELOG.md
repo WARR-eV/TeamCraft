@@ -52,6 +52,8 @@ are the same as in 0.3.0 – read the 0.3.0 notes below for what changed since
 
 0.3.0 closes the first stage of the road map, *Proofing*, and starts the new
 version numbers: from now on every release raises the middle number.
+*Its container images were published, but its release run stopped before the
+GitHub Release – there are no 0.3.0 installers; install 0.3.1.*
 
 ### Mixed versions
 
