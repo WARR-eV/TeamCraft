@@ -694,6 +694,10 @@ impact.
 on this server (`has_checked_in`: a check-in or an upload) – the desktop app
 does not offer *Getting started* to a user who already worked here.
 
+Each row of `checkouts` carries the main thumbnail of the revision when it has
+one (`thumbnail_file_id`, `thumbnail_sha256` – the same fields and rule as the
+item lists, one query for all rows); the desktop's *Check in all* shows it.
+
 `POST /impacts/{id}/acknowledge` (`{"note": "…"}`) resolves one impact;
 `POST /items/{number}/revisions/{code}/impacts/acknowledge`
 (`{"note": "…", "impacts": [id, …]}`) resolves all open impacts on that

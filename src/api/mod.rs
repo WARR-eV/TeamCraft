@@ -1011,6 +1011,21 @@ async fn worklist(State(st): State<AppState>, ApiUser(me): ApiUser) -> AppResult
         crate::services::archive::to_decide(&st.db, &me),
         crate::services::archive::open_by(&st.db, &me),
     )?;
+    // the picture of each check-out (the rows of the desktop's *Check in
+    // all*): one batched query, like the lists (#420)
+    let ids: Vec<Uuid> = checkouts.iter().map(|r| r.id).collect();
+    let thumbs = crate::services::thumbnails::main_for_revisions(&st.db, &ids).await?;
+    let checkouts: Vec<Value> = checkouts
+        .iter()
+        .map(|r| {
+            let mut row = json!(r);
+            if let Some(t) = thumbs.get(&r.id) {
+                row["thumbnail_file_id"] = json!(t.file_id);
+                row["thumbnail_sha256"] = json!(t.sha256);
+            }
+            row
+        })
+        .collect();
     Ok(Json(json!({
         "checkouts": checkouts,
         // the caller has stored a file version here before (#422)

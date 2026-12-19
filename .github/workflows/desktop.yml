@@ -192,6 +192,10 @@ jobs:
       # what the preview showed, Undo, the local copies that follow
       - name: Test the move rules
         run: node scripts/desktop-move-rules.test.mjs
+      # the one dialog of Check in all: its rows, the grey suggestions, the
+      # comments it checks in with, how wide it grows
+      - name: Test the Check in all rules
+        run: node scripts/desktop-checkin-all-rules.test.mjs
       # the CAD archive: the red trash button (what it does and says per
       # role), the archived items still on this computer, Delete locally
       - name: Test the CAD archive rules

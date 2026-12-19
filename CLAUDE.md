@@ -250,6 +250,8 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    desktop/src/workspace.rs + layout.rs = working folder, park, local changes;
                    new-files.js + desktop/src/newfiles.rs = new items from local files, worklist *New on this computer* (#359);
                    local-changes.js + desktop/src/localchanges.rs = worklist *Local changes* over the whole working folder (#416);
+                   checkin-all.js + checkin-all-rules.js = the one dialog of *Check in all* (a line per check-out: picture, name,
+                   *Describe change* with a grey suggestion; the ones without changes below; grows up to 16:9, then wraps);
                    archive.js + archive-rules.js + desktop/src/archived.rs = the CAD archive: trash button, worklist sections
                    *Trash requests to decide*, *My trash requests*, *Archived, still on this computer* (Delete locally);
                    drop.js + drop-rules.js = files dropped from the file manager → *New* / *Add files…* (#418, dragDropEnabled);

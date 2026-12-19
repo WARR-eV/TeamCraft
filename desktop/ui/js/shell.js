@@ -4,7 +4,7 @@
 
 import { $, ICONS, api, append, badge, call, clear, confirmDialog, dialog, enc, errorText, h, invoke, rememberError, reportLink, run, setStatus, state, svgIcon, toast, tool, transfer } from "./core.js";
 import { checkInAllFailure } from "./report-inputs.js";
-import { bomBoxLabel, bomCheckins, checkinBomText } from "./checkin-bom.js";
+import { bomBoxLabel, bomBoxTitle, bomCheckins, checkinBomText } from "./checkin-bom.js";
 import { installText, misfitQuestion, releasePageArgs, releasePageLabel, serverNote, transferBusy, updateAction } from "./update-rules.js";
 import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { t } from "/static/shared/js/i18n.js";
@@ -30,6 +30,8 @@ import { abortError, isAbort, revsScope } from "./task-rules.js";
 import { TICK_MS, initialWatch, looseNoticeText, newlyLoose, scanStateText, watchStep } from "./background-scan.js";
 import { maybeStartOnboarding } from "./onboarding.js";
 import { newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
+import { askCheckInAll } from "./checkin-all.js";
+import { checkedInText } from "./checkin-all-rules.js";
 import { initQuickSearch } from "./quick-search.js";
 import { archiveCounts } from "./archive-rules.js";
 import { POLL_MS, changedTabs, focusDue, frontAction, shouldCheck, stampIds } from "./live-tabs.js";
@@ -760,7 +762,9 @@ export function sendLocalChanges(report, park, comment, opts) {
           if (c.conflicts.length) { out.kept.push(name + ": conflict in " + c.conflicts.join(", ") + " – merge in its Workspace tab"); return; }
           setStatus((park ? "Parking " : "Checking in ") + name + " …");
           if (hold) hold.progress({ fraction: i / report.changed.length, detail: (park ? "Parking " : "Checking in ") + name + " …" });
-          var args = { project: c.project, item: c.item, code: c.code, files: c.upload, comment: comment };
+          // *Check in all* gives each check-out its own comment (checkin-all.js)
+          var own = opts && opts.comments && opts.comments[c.id];
+          var args = { project: c.project, item: c.item, code: c.code, files: c.upload, comment: own || comment };
           if (!park) args.bomFromReferences = bomFor.indexOf(c) >= 0;
           return call(park ? "workspace_park" : "workspace_checkin", args)
             .then(function (r) {
@@ -842,7 +846,7 @@ export function bomChoiceBox(changed, kinds) {
   var list = bomCheckins(changed, kinds);
   if (!list.length) return null;
   var input = h("input", { type: "checkbox", checked: true });
-  return { input: input, node: h("label.check", null, [input, bomBoxLabel(list, kinds)]) };
+  return { input: input, node: h("label.check", { title: bomBoxTitle(list, kinds) }, [input, bomBoxLabel(list, kinds)]) };
 }
 
 function lines(title, list, cls) {
@@ -910,8 +914,7 @@ function checkInAllFlow(checkouts, hold) {
       if (!step) throw abortError("Cancelled");
       // the new items took their files: compare again, so no check-in sends them
       return (step.created.length ? compare() : Promise.resolve(report)).then(function (now) {
-        if (!atRisk(now)) return releaseClean(checkouts.length, now, null, step, hold);
-        return formatKinds().catch(function () { return {}; }).then(function (kinds) { return askCheckInAll(checkouts, now, kinds, step, hold); });
+        return formatKinds().catch(function () { return {}; }).then(function (kinds) { return confirmCheckInAll(checkouts, now, kinds, step, hold); });
       });
     });
   });
@@ -928,38 +931,25 @@ export function checkinFiles(report) {
   return out;
 }
 
-/** The question of *Check in all* when check-outs hold local changes – with
- *  *Update the BOM from the CAD file* (ticked by default, #407) when one of
- *  them checks in an assembly file. `step` is the result of the new-files
- *  step (#561), named in the result. Resolves once the chosen work ended;
- *  closed without a choice: an AbortError. */
-function askCheckInAll(checkouts, report, kinds, step, hold) {
+/** The one dialog of *Check in all* (checkin-all.js): every check-out in a
+ *  line – a *Describe change* field with a grey suggestion for the ones with
+ *  changed files, below them the ones without changes – with *Update the BOM
+ *  from the CAD file* (ticked by default, #407) when one of them checks in an
+ *  assembly file. *Check In* checks the changed ones in with their files and
+ *  comments, then releases the others. `step` is the result of the new-files
+ *  step (#561), named in the result. Resolves with the result line once the
+ *  work ended; closed without *Check In*: an AbortError. */
+function confirmCheckInAll(checkouts, report, kinds, step, hold) {
   hold.progress({ fraction: null, detail: "Waiting for your answer …", idle: true });
-  return new Promise(function (resolve, reject) {
-    var bom = bomChoiceBox(report.changed, kinds);
-    var chosen = false;
-    dialog("Local changes before Check in all", h("div.stack", null, [
-      h("p", { text: atRisk(report) + " of your " + checkouts.length + " check-outs have changes in the working folder that are not on the server yet:" }),
-      localChangesList(report),
-      bom ? bom.node : null,
-      h("p.small.muted", { text: "Check them in first: their modified and new files become new versions and their locks are released too. " +
-        "Check-outs with a conflict stay checked out. Only the others: just the check-outs without local changes are released." })
-    ]), [
-      { label: "Cancel", onClick: function (d) { d.close(); } },
-      { label: "Only the others", onClick: function (d) {
-        chosen = true;
-        d.close();
-        resolve(releaseClean(checkouts.length, report, null, step, hold));
-      } },
-      { label: "Check them in first", primary: true, submit: true, onClick: function (d) {
-        chosen = true;
-        d.close();
-        // the hold counts as a transfer from the first upload to the last release (#466)
-        resolve(sendLocalChanges(report, false, "Checked in with Check in all", { bom: bom ? bom.input.checked : true, hold: hold }).then(function (sent) {
-          return releaseClean(checkouts.length, report, sent, step, hold);
-        }));
-      } }
-    ], { wide: true, onClose: function () { if (!chosen) reject(abortError("Cancelled")); } });
+  var bom = report.changed.length ? bomChoiceBox(report.changed, kinds) : null;
+  return askCheckInAll(checkouts, report, bom).then(function (answer) {
+    if (!answer) throw abortError("Cancelled"); // nothing checked in
+    if (!report.changed.length) return releaseClean(checkouts.length, report, null, step, hold);
+    // the hold counts as a transfer from the first upload to the last release (#466)
+    return sendLocalChanges(report, false, "Checked in with Check in all",
+      { bom: bom ? bom.input.checked : true, comments: answer.comments, hold: hold }).then(function (sent) {
+      return releaseClean(checkouts.length, report, sent, step, hold);
+    });
   });
 }
 
@@ -1002,6 +992,16 @@ function showReleased(total, report, sent, result, step) {
   var failed = (result.revisions || []).filter(function (o) { return !o.ok; })
     .map(function (o) { return o.item_number + "/" + o.code + ": " + o.error; });
   var released = result.checked_in + (sent ? sent.done.length : 0);
+  // everything went through: a toast, not a second dialog after the first
+  var kept = sent ? sent.kept.length + sent.failed.length : report.changed.length + report.unreadable.length;
+  if (!failed.length && !kept && released === total) {
+    toast(checkedInText(released, step && step.text ? step.text : ""));
+    rescanLocalChanges();
+    rescanNewFiles();
+    refreshWorklistCount().then(function () { renderActive(); }, function () {});
+    if (sent) noticeMissingNewFiles(sent.boms);
+    return;
+  }
   var body = h("div.stack", null, [
     h("p", { text: released + " of " + total + " check-outs checked in – their locks are released." }),
     step && step.text ? h("p", { text: step.text }) : null,

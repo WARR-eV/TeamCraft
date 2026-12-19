@@ -13,14 +13,6 @@ see the notices in the README.
 
 ## [Unreleased]
 
-### Changed
-
-- Desktop crash reports (the report the app offers after a crash, an
-  uncaught UI error or a session that ended unexpectedly) name the server
-  version next to the desktop version (*Desktop version*, *Server version*
-  in the header). An unexpected exit names the server of the session that
-  ended. *Report a problem* already named both.
-  
 ### Added
 
 - **Automated security review of pull requests.** CodeRabbit reviews the
@@ -85,6 +77,29 @@ see the notices in the README.
 
 ### Changed
 
+- Desktop *Check in all* opens one dialog with every check-out in a line:
+  its picture, its name and, for each one with changed files, a *Describe
+  change* field with a grey suggestion (*Updated a.ipt, added a.step*) – an
+  empty field checks in with it. Longer text widens the dialog up to 16:9,
+  then the field wraps. The check-outs without changes are listed below,
+  smaller and grey; the list scrolls. Each changed check-out is checked in
+  with its own comment (before, all got "Checked in with Check in all");
+  when everything went through a toast replaces the result dialog. *Only
+  the others* is gone – *Check in selected* keeps changed check-outs
+  checked out. While the dialog is open, *Check in all* waits in the task
+  list for the answer; *Cancel* checks nothing in.
+- The box *Update the BOM from the CAD file* of *Check in all* and *Check in
+  selected* reads **BOM Update all** when several assemblies are checked in;
+  its tooltip names them and says what it does (one assembly: the label
+  names it, as before).
+- `GET /api/v1/worklist`: each check-out carries its main thumbnail
+  (`thumbnail_file_id`, `thumbnail_sha256`). The new desktop app shows a type
+  icon instead with an older server.
+- Desktop crash reports (the report the app offers after a crash, an
+  uncaught UI error or a session that ended unexpectedly) name the server
+  version next to the desktop version (*Desktop version*, *Server version*
+  in the header). An unexpected exit names the server of the session that
+  ended. *Report a problem* already named both.
 - Desktop app: *Discard changes* in *Local changes* takes the rows out at
   the click, before the files are put back – the next row moves up, so ↶ in
   the same place discards the next file, however fast you click; if putting
