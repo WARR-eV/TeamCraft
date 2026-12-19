@@ -66,6 +66,15 @@ export function revViewer(tab, el) {
       }
     }
   }, "Export STL…");
+  // Inventor assemblies: the design views to switch between (filled in once
+  // the server names them; an older server or a file without views: none)
+  var viewSel = previewFormat(current) === "inventor-assembly" ? h("select.small", {
+    hidden: true, "aria-label": "Design view of the assembly",
+    title: "Design view (Inventor): which components are shown. Sub-assemblies show their own active view.",
+    on: { change: function () { tab.viewerView = viewSel.value || null; renderActive(); } }
+  }) : null;
+  if (tab.viewerViewOf !== current.id + "/" + (tab.viewerVersion || "")) tab.viewerView = null;
+  tab.viewerViewOf = current.id + "/" + (tab.viewerVersion || "");
   el.appendChild(h("div.viewer-layout", null, [
     h("div.viewer-files", null, [h("h3", { text: "Models" })].concat(files.map(function (f) {
       return h("button" + (f.id === current.id ? ".active" : ""), {
@@ -73,11 +82,23 @@ export function revViewer(tab, el) {
         on: { click: function () { tab.viewerFile = f.id; tab.viewerVersion = null; renderActive(); } }
       }, f.filename + "  v" + f.version);
     }))),
-    h("div", null, [h("div.viewer-stage", null, [canvas, overlay]), h("div.viewer-bar", null, [status, h("div.row", null, [upBtn, resetBtn, stlBtn])]),
+    h("div", null, [h("div.viewer-stage", null, [canvas, overlay]), h("div.viewer-bar", null, [status, h("div.row", null, [upBtn, resetBtn, viewSel, stlBtn])]),
       h("p.hint", { text: "Drag to rotate, right-drag or Shift + drag to pan (other buttons: the mouse setting below the view), wheel to zoom, arrow keys to turn, double-click to reset." })])
   ]));
   // the server converts the file into a mesh (pure Rust) – the app only draws it
   var versionId = tab.viewerVersion;
+  if (viewSel) {
+    api("GET", versionId ? "/file-versions/" + enc(versionId) + "/design-views" : "/files/" + enc(current.id) + "/design-views").then(function (r) {
+      var views = (r && r.views) || [];
+      if (views.length < 2 || !viewSel.isConnected) return;
+      var chosen = tab.viewerView || r.active;
+      views.forEach(function (v) {
+        viewSel.appendChild(h("option", { value: v.name === r.active ? "" : v.name, selected: v.name === chosen,
+          text: v.name + (v.name === r.active ? " (active)" : "") }));
+      });
+      viewSel.hidden = false;
+    }, function () { /* an older server: no design views */ });
+  }
   // *Report…* of a failed preview (#381): the file, its format and version
   var previewInputs = revisionInputs(tab.data.rev, [["file", current.filename], ["format", previewFormat(current)],
     ["version", versionId ? "older version" : "v" + current.version]]);
@@ -101,7 +122,8 @@ export function revViewer(tab, el) {
         if (link && box) box.append(" ", link);
       },
       load: function () {
-        return invoke("file_bytes", versionId ? { kind: "version-mesh", id: versionId } : { kind: "mesh", id: current.id })
+        var view = tab.viewerView || null;
+        return invoke("file_bytes", versionId ? { kind: "version-mesh", id: versionId, view: view } : { kind: "mesh", id: current.id, view: view })
           .catch(function (e) {
             // only while this viewer is still on screen: a late failure of a viewer already
             // replaced or disposed is not about the preview the user sees

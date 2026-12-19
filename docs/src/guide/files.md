@@ -88,6 +88,16 @@ revision of the item – over the model as a translucent red ghost: red shows
 where the other model sticks out, so added and removed material is visible at
 a glance; sections and measuring work on both.
 
+**Design views of Inventor assemblies:** an assembly saved by Inventor 2027
+with more than one design view (*View representation*) has a *Design view*
+list in the toolbar on the view, in the browser and in the desktop app. It
+starts with the view that was active when the file was saved, marked
+*(active)*; another view shows the assembly without the components that view
+hides. Sub-assemblies always show their own active view, and the BOM does not
+change – design views only change what is visible. Assemblies saved by older
+Inventor releases show only the view active at the last save, without the
+list.
+
 *Add note* pins a note to a point of the model for a design review: click
 the point, write the note. Notes belong to the shown version of the file,
 appear as blue points with a list below the model, and everyone who may read

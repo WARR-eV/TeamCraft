@@ -720,12 +720,15 @@ pub fn assistant_cancel(state: State<'_, AppState>) {
 }
 
 /// Content of a file (`kind` = `file` for the current version or `version`)
-/// as raw bytes – for the 3D viewer.
+/// as raw bytes – for the 3D viewer. `view`: the design view of an Inventor
+/// assembly the preview mesh shows instead of the active one (`mesh` and
+/// `version-mesh` only).
 #[tauri::command]
 pub async fn file_bytes(
     state: State<'_, AppState>,
     kind: String,
     id: String,
+    view: Option<String>,
 ) -> CmdResult<tauri::ipc::Response> {
     let id: String = id
         .chars()
@@ -746,8 +749,22 @@ pub async fn file_bytes(
         "request-attachment" => format!("/change-request-attachments/{id}/content"),
         _ => return Err(ApiError::local("Unknown file kind.")),
     };
+    let path = mesh_path_in_view(path, &kind, view.as_deref());
     let bytes = signed_in_api(&state)?.bytes(&path).await?;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// The mesh path of `file_bytes` with the design view `view` as `?view=`
+/// (meshes only; an empty name is the active view). Dots are encoded too: a
+/// name like `A..B` must not look like `..` to `api::check_path`.
+fn mesh_path_in_view(path: String, kind: &str, view: Option<&str>) -> String {
+    match view {
+        Some(v) if !v.is_empty() && matches!(kind, "mesh" | "version-mesh") => {
+            let name = crate::workspace::enc(v).replace('.', "%2E");
+            format!("{path}?view={name}")
+        }
+        _ => path,
+    }
 }
 
 /// Asks for a target file with the native save dialog (from Rust, so the web
@@ -2007,6 +2024,31 @@ pub fn set_zoom(app: AppHandle, state: State<'_, AppState>, level: f64) -> CmdRe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_design_view_goes_into_the_mesh_path_only() {
+        let mesh = mesh_path_in_view("/files/1/mesh".into(), "mesh", Some("Front & Top..1"));
+        assert_eq!(mesh, "/files/1/mesh?view=Front+%26+Top%2E%2E1");
+        assert!(crate::api::check_path(&mesh).is_ok(), "{mesh}");
+        assert_eq!(
+            mesh_path_in_view(
+                "/file-versions/1/mesh".into(),
+                "version-mesh",
+                Some("Ansicht")
+            ),
+            "/file-versions/1/mesh?view=Ansicht"
+        );
+        assert_eq!(
+            mesh_path_in_view("/files/1/mesh".into(), "mesh", Some("")),
+            "/files/1/mesh",
+            "an empty name: the active view"
+        );
+        assert_eq!(
+            mesh_path_in_view("/files/1/content".into(), "file", Some("Front")),
+            "/files/1/content",
+            "never on other kinds"
+        );
+    }
 
     /// The commands that run on the main thread: `#[tauri::command]` on a
     /// function without `async` (see [`blocking`]). Each is instant and keeps

@@ -798,7 +798,7 @@ decided_at, decision_note, checked_out ("B by Jane Doe" or null), used_in}`.
 | Worklist                | `GET /worklist` (check-outs, reviews, impacts and `impact_groups`, statistics, `archive_requests_to_decide`, `my_archive_requests`), `POST /worklist/checkin-all`; `GET /activity?limit=&exclude_self=&include=&exclude=` – the recent activity the caller may see (audit entries, newest first, 1–50, default 15, redacted like the web dashboard's *Recent activity*; the desktop Home tab, #513); `exclude_self=true` leaves out the caller's own entries, `include=` / `exclude=` take comma-separated user ids (only / never these people, at most 50 each, `400` for a malformed id) – without them everyone, also for administrators and managers (only the web dashboard hides their own entries by default); the web UI has the same rows as an HTML fragment at `/dashboard/activity` (without `exclude_self` the reader's default) and its people picker at `/users/suggest?q=` (`{"people": [{id, username, display_name, active}]}`, at most 10; deactivated users only for administrators)                                                                                                                                                                                                                                 |
 | Live feed               | `GET /feed?since=` (what changed since a cursor, with the caller's rights), `GET /feed/stream` (server-sent events: `ready`, `change`) – see above                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Users                   | `GET /users/{id}/holdings` – what a user still holds (check-outs, open change orders, pending reviews, change requests, owned items, memberships, tokens), as the caller may see it: administrators, and group managers for the groups they manage; `POST /users/{id}/offboard` `{hand_over_to?: username, release_checkouts?, revoke_tokens?, confirm_no_manager?}` – administrators deactivate a leaver in one step (see [When someone leaves](../admin/users.md#when-someone-leaves))                                                     |
-| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574), `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                      |
+| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574; `?view=<name>`: a design view of an Inventor 2027 assembly, see below), `/design-views`, `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                      |
 | Uploads                 | `POST /uploads`, `PATCH/HEAD/GET/DELETE /uploads/{id}`, `POST /uploads/{id}/finish` – chunked, resumable uploads of large files                                                                                                                                                                                                                                                                                                                                                                                                              |
 | BOM                     | `GET/POST …/bom` (`rule=latest\|released\|as_released`, `expand=true`), `PATCH/DELETE /bom-lines/{id}`, `…/package` (Pack and Go ZIP); the expanded tree has `project_id` per line (`null` for restricted placeholders)                                                                                                                                                                                                                                                                                                                      |
 | BOM import              | `POST /bom-imports` (new assembly), `POST …/bom/import` (into a checked-out revision); multipart `file` = CSV/Excel table or STEP assembly, `dry_run=true` returns the plan (with `attribute_columns`, `unused_columns`, per item `classification` and `attributes`)                                                                                                                                                                                                                                                                         |
@@ -856,6 +856,30 @@ row (the server fills them for the whole page in one query):
 
 The image is `GET /files/{thumbnail_file_id}/thumbnail`; `thumbnail_sha256`
 is the cache key (the web pages add it as `?v=`).
+
+### Design views of Inventor assemblies
+
+An Inventor 2027 assembly keeps its design views (*View representations*)
+with the components each of them hides. `GET /files/{id}/design-views` and
+`GET /file-versions/{id}/design-views` (scope `read`, the file's read
+permission) list them:
+
+```json
+{ "active": "Default", "views": [ { "name": "Default", "hidden": 0 }, { "name": "Front", "hidden": 3 } ] }
+```
+
+`active` is the view active at the last save, `hidden` the number of
+components the view hides at the top level. A file with no readable views
+(any other format, Inventor files saved before 2027) answers
+`{ "active": null, "views": [] }`.
+
+`GET /files/{id}/mesh?view=<name>` (and `/file-versions/{id}/mesh?view=`)
+returns the assembly as that view shows it; sub-assemblies keep their own
+active view. The name must be one of the file's views: an empty name, one
+longer than 512 bytes, a view the file does not have or a file that is no
+Inventor assembly answer `400` – a preview is composed and cached only for
+the file's own views. Without `view`, or with the active view, the answer
+is the usual preview.
 
 ### Similar parts
 

@@ -170,8 +170,10 @@ design view (`DesignViewSegment`) lists, and flag `0x40` (there: BOM
 structure *Reference*) is ignored. Their typed arrays name the kind of
 number (element types 4, 8, 14, 16 instead of 0); see
 [Research: Inventor 2026 and later](../research/inventor-zstd-streams.md).
-Not covered: design views other than the saved one, weld beads, drawings
-and presentations.
+The other design views of such a file can be chosen in the 3D viewer
+(`invplace::design_views`, `?view=` on the mesh routes); sub-assemblies
+keep their active view. Not covered: design views of files before Inventor
+2027 (only the saved one is shown), weld beads, drawings and presentations.
 
 Creo parts (`.prt.N`, `src/mesh/creo/`) store no display tessellation. The
 3D preview is tessellated from the B-rep in the `VisibGeom` section: the

@@ -1704,6 +1704,27 @@ mod tests {
             !html.contains("viewer-stl"),
             "no STL export of a point cloud"
         );
+        assert!(!html.contains("viewer-design-view"), "no design views");
+        // design views of an Inventor assembly: a list, the chosen one in the mesh path
+        let mut views = preview("inventor-assembly", true);
+        let more = json!({
+            "design_views": [{ "name": "Default", "hidden": 0 }, { "name": "Front & <Top>", "hidden": 2 }],
+            "active_view": "Default", "chosen_view": "Front & <Top>", "view_param": "Front & <Top>",
+        });
+        for (k, v) in more.as_object().unwrap() {
+            views[k] = v.clone();
+        }
+        let html = render(&env, "files/preview.html", views);
+        assert!(html.contains("id=\"viewer-design-view\""), "{html}");
+        assert!(html.contains("Default (active)"));
+        assert!(
+            html.contains("Front &amp; &lt;Top&gt;</option>"),
+            "names are escaped"
+        );
+        assert!(
+            html.contains("/mesh?view=Front%20%26%20%3CTop%3E\""),
+            "{html}"
+        );
         render(
             &env,
             "revisions/edit.html",
