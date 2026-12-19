@@ -13,6 +13,26 @@ see the notices in the README.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-19
+
+0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its
+container images but stopped before the GitHub Release, so 0.3.1 is the first
+0.3 version with installers and release notes. The server and the desktop app
+are the same as in 0.3.0 – read the 0.3.0 notes below for what changed since
+0.2.20.
+
+### Mixed versions
+
+- **This server, a 0.3.0 desktop app:** works as before, no version notice
+  (both are 0.3). There is no 0.3.0 desktop installer, so this case only
+  arises with a build of the `v0.3.0` tag.
+- **This server, a 0.2 desktop app:** as for 0.3.0 – it works, but shows the
+  version notice (0.2 and 0.3 differ; the sign-in is not blocked). Apps from
+  0.2.14 on offer 0.3.1 as an update.
+- **0.3.1 desktop app, an older server:** with a 0.3.0 server it works as
+  before, no notice; with a 0.2 server see 0.3.0 – the notice, and a type
+  icon instead of each check-out's picture in *Check in all*.
+
 ### Fixed
 
 - Release workflow: the job *image manifest* read the new image tag back
@@ -32,6 +52,8 @@ see the notices in the README.
 
 0.3.0 closes the first stage of the road map, *Proofing*, and starts the new
 version numbers: from now on every release raises the middle number.
+*Its container images were published, but its release run stopped before the
+GitHub Release – there are no 0.3.0 installers; install 0.3.1.*
 
 ### Mixed versions
 
@@ -3136,7 +3158,8 @@ Changes since the `v0.2.0` tag.
   app keeps the private file and shows a warning. Server addresses with plain
   `http://` to another computer get a warning.
 
-[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.20...v0.3.0
 [0.2.20]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.18...v0.2.19
