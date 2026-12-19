@@ -1,10 +1,12 @@
 # yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
 #
-# CodeRabbit reviews every pull request, security first. The review rules per
-# area are in .coderabbit/instructions/, the pre-merge checks in
-# .coderabbit/pre-merge-checks/ (docs/src/dev/ci.md, "Automated security
-# review"). A pull request from a fork is reviewed with this file and
-# .coderabbit/ as they are on main, never with its own copy.
+# CodeRabbit reviews pull requests of outside contributors on its own,
+# security first; maintainers start it with a `@coderabbitai review` comment.
+# The review rules per area are in .coderabbit/instructions/, the pre-merge
+# checks in .coderabbit/pre-merge-checks/ (docs/src/dev/ci.md, "Automated
+# security review"). A pull request from a fork is reviewed with this file and
+# .coderabbit/ as they are on main, never with its own copy – so a fork cannot
+# add its author to ignore_usernames.
 
 language: en-GB
 # max. 250 characters
@@ -22,6 +24,15 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
+    # everyone with write access to the repository: no automatic review for
+    # their pull requests (the skip is silent), `@coderabbitai review` starts
+    # one. Keep in step with Settings → Collaborators.
+    ignore_usernames:
+      - WARR-eV
+      - rudalabs
+      - Sebagrei
+      - Seba7705
+      - Seppstone
   # context for the security risk rating of a pull request (max. 3000 characters)
   security_risk_instructions: |
     TeamCraft is a self-hosted PLM server (Rust, axum, sqlx, PostgreSQL) with a
@@ -73,8 +84,9 @@ reviews:
       enabled: false
 
 chat:
-  # only members of the organisation talk to CodeRabbit in comments: an
-  # outsider cannot steer it or teach it learnings
+  # limits comment chat to organisation members – only on repositories of an
+  # organisation; WARR-eV is a personal account, so for now anyone can talk
+  # to CodeRabbit in comments. Kept for a move to an organisation.
   allow_non_org_members: false
 
 knowledge_base:

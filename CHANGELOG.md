@@ -15,8 +15,9 @@ see the notices in the README.
 
 ### Added
 
-- **Automated security review of pull requests.** CodeRabbit reviews every
-  pull request with security first: `.coderabbit.yaml`, review rules per
+- **Automated security review of pull requests.** CodeRabbit reviews the
+  pull requests of outside contributors with security first (maintainers
+  start it with `@coderabbitai review`): `.coderabbit.yaml`, review rules per
   area in `.coderabbit/instructions/` (SQL injection, prompt injection,
   access control, file readers, SSRF, desktop, CI and dependencies) and six
   pre-merge checks in `.coderabbit/pre-merge-checks/` (warnings for now),
@@ -29,9 +30,8 @@ see the notices in the README.
   pull request and the open Dependabot alerts. A new *Dependency review*
   check (`.github/workflows/dependency-review.yml`) fails a pull request that
   adds a dependency with a known vulnerability. Forks are reviewed with the
-  configuration on `main`, and only members of the organisation can talk to
-  CodeRabbit. Details: *Checks, CI and merging*, "Automated security
-  review".
+  configuration on `main`. Details: *Checks, CI and merging*, "Automated
+  security review".
 - Desktop app: a **task list** in the status bar. Every slow action on the
   working folder – Get, check-out, check-in, park, *Discard changes*, *Cancel check-out*, *Add files…*, *Get project
   groups*, *Add to item*, the

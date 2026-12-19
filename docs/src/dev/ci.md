@@ -142,9 +142,13 @@ of CodeQL and the dependency review. They add to the
 maintainers' review, CodeQL, `cargo deny` and the guard tests; they replace
 none of them.
 
-* **CodeRabbit** (GitHub app) reviews every pull request that is not a
-  draft, in short comments (a summary of a few bullet points, a few lines
-  per finding, no diagrams). Settings: `.coderabbit.yaml`. Review rules per area:
+* **CodeRabbit** (GitHub app) reviews every pull request of an outside
+  contributor that is not a draft, in short comments (a summary of a few
+  bullet points, a few lines per finding, no diagrams). Pull requests of the
+  people with write access (`reviews.auto_review.ignore_usernames`, kept in
+  step with the collaborators) get no automatic review and no notice: a
+  comment `@coderabbitai review` starts one. Settings: `.coderabbit.yaml`.
+  Review rules per area:
   `.coderabbit/instructions/` (security first, SQL, assistant and MCP, web
   and API, file readers, outbound requests, desktop and add-ins, CI and
   dependencies). Pre-merge checks, all *warning* for now:
@@ -155,10 +159,16 @@ none of them.
   Scanners run beside it: Gitleaks, TruffleHog, Semgrep, OSV-Scanner,
   actionlint, ShellCheck, Hadolint and Checkov. It waits for the GitHub
   checks and reads their results and logs, so a failing *CodeQL*,
-  *Dependency review* or `cargo deny` check is part of its review. Only
-  members of the organisation can talk to it in comments, so an outsider
-  cannot steer it or teach it rules. A pull request from a fork is reviewed
-  with the configuration on `main`, never with its own copy.
+  *Dependency review* or `cargo deny` check is part of its review. A pull
+  request from a fork is reviewed with the configuration on `main`, never
+  with its own copy, so it cannot add its author to the list. Two gaps
+  remain: the words `@coderabbitai ignore` in a pull request's description
+  skip the automatic review (CodeRabbit has no setting against it), and
+  anyone can talk to CodeRabbit in comments – `chat.allow_non_org_members:
+  false` only works for repositories of an organisation, and `WARR-eV` is a
+  personal account. An outside pull request without a CodeRabbit review gets
+  a `@coderabbitai review` from a maintainer, and an outsider's replies to
+  CodeRabbit do not settle a finding.
 * **Claude security review** (`.github/workflows/security-review.yml`,
   [claude-code-security-review](https://github.com/anthropics/claude-code-security-review))
   runs for pull requests from branches of this
