@@ -13,6 +13,14 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Changed
+
+- Desktop crash reports (the report the app offers after a crash, an
+  uncaught UI error or a session that ended unexpectedly) name the server
+  version next to the desktop version (*Desktop version*, *Server version*
+  in the header). An unexpected exit names the server of the session that
+  ended. *Report a problem* already named both.
+  
 ### Added
 
 - **Automated security review of pull requests.** CodeRabbit reviews the

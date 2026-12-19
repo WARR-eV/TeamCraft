@@ -83,7 +83,7 @@ function crashDialog(r) {
   }
   dialog(crashed ? "TeamCraft closed unexpectedly" : "TeamCraft ran into an error", h("div.stack", null, [
     h("p", { text: summary(r.kinds) + " You can share the report with the TeamCraft developers so they can find and fix the cause." }),
-    h("p.hint", { text: "Nothing is sent automatically. “Report on GitHub” opens a new issue in your browser with the text below – you review it and submit it yourself (a GitHub account is needed); the full text is also copied to the clipboard. The report holds the app version, the operating system and the error. Your home folder, server addresses and tokens are removed, and no item data or files are included." }),
+    h("p.hint", { text: "Nothing is sent automatically. “Report on GitHub” opens a new issue in your browser with the text below – you review it and submit it yourself (a GitHub account is needed); the full text is also copied to the clipboard. The report holds the app version, the server version, the operating system and the error. Your home folder, server addresses and tokens are removed, and no item data or files are included." }),
     area,
     h("label.check", null, [never, "Don't ask again after a crash (Settings → Crash reports)"])
   ]), [

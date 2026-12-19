@@ -1619,8 +1619,10 @@ interface, or a session that ended without closing normally (for example the
 web view crashed, the app hung and was force-quit, or the computer lost
 power) – it writes a report into the `crash-reports` folder of its settings
 directory. Before the report is written, the home folder (and with it your
-user name), server addresses and sign-in tokens are removed. The report holds
-no item data and no files.
+user name), server addresses and sign-in tokens are removed. The report names
+the version of the app and of the server it was connected to (for a session
+that ended unexpectedly: the server of that session), and holds no item data
+and no files.
 
 At the next start a dialog shows the whole report:
 
