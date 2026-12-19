@@ -30,7 +30,7 @@ hex = "0.4"
 csv = "1"
 calamine = "0.40"
 # QR codes on item labels, rendered as SVG (MIT/Apache-2.0, pure Rust)
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 # Encrypted backups: XChaCha20-Poly1305 in the STREAM construction (RustCrypto, Apache-2.0/MIT)
 chacha20poly1305 = { version = "0.10", features = ["stream"] }
 # Preview images embedded in Inventor / Solid Edge / SolidWorks files (OLE compound files, MIT)
