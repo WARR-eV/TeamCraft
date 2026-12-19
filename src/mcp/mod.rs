@@ -137,8 +137,15 @@ pub async fn http(
         Ok(me) => me,
         Err(e) => return e.into_response(),
     };
-    let reply = match serde_json::from_slice::<Value>(&body) {
-        Err(e) => Some(error(Value::Null, PARSE_ERROR, format!("parse error: {e}"))),
+    // at most api::MAX_JSON_BODY bytes reach the parser
+    let parsed = crate::api::bounded_json_body(&body)
+        .map_err(|e| error(Value::Null, INVALID_REQUEST, e.to_string()))
+        .and_then(|body| {
+            serde_json::from_slice::<Value>(body)
+                .map_err(|e| error(Value::Null, PARSE_ERROR, format!("parse error: {e}")))
+        });
+    let reply = match parsed {
+        Err(refusal) => Some(refusal),
         Ok(Value::Array(batch)) if batch.is_empty() => {
             Some(error(Value::Null, INVALID_REQUEST, "empty batch"))
         }

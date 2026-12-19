@@ -398,6 +398,38 @@ async fn bulk_check_in_releases_every_lock_one_by_one() {
         .await;
     assert_eq!(r.json()["summary"], "Nothing was checked out.");
 
+    // A long list – unknown ids, Erika's revision twice – is looked up in one
+    // query and reports her revision once; a body above 1 MiB is refused
+    // before it is parsed.
+    let mut many: Vec<String> = (0..20_000)
+        .map(|i| format!("00000000-0000-4000-8000-{i:012x}"))
+        .collect();
+    many.push(foreign.clone());
+    many.push(foreign.clone());
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/worklist/checkin-all",
+            &max,
+            Some(json!({ "revisions": many })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["checked_in"], 0);
+    assert_eq!(r.json()["failed"], 1);
+    let too_many: Vec<String> = (0..30_000)
+        .map(|i| format!("00000000-0000-4000-8000-{i:012x}"))
+        .collect();
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/worklist/checkin-all",
+            &max,
+            Some(json!({ "revisions": too_many })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.text());
+
     // One audit record per revision.
     let n: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM audit_log WHERE action = 'revision.checkin'

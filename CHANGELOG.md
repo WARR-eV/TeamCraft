@@ -99,6 +99,12 @@ see the notices in the README.
   export log* sat under the page title since #396 and is back in the table
   *Desktop app ↔ server*; the older copies of *Parsers that run inside the
   server process* and *Panics on hostile bytes* are gone.
+- Security (CodeQL #70–#75): *Check in all* (`POST /api/v1/worklist/checkin-all`)
+  looked up every listed revision id on its own, so one 2 MB body could make
+  the server run about 50 000 queries. The list is now deduplicated and looked
+  up in one query. The optional JSON bodies the API and the MCP endpoint read
+  themselves (release, check in all, file status, upload finish, mark read,
+  `POST /changes`, MCP) are limited to 1 MiB before they are parsed (413).
 
 ## [0.2.20] - 2026-12-17
 

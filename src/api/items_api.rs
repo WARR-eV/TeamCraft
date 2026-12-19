@@ -746,13 +746,7 @@ pub(super) async fn cancel_checkout(
     Path((number, code)): Path<(String, String)>,
     body: axum::body::Bytes,
 ) -> AppResult<Json<Value>> {
-    let reason = if body.iter().all(u8::is_ascii_whitespace) {
-        None
-    } else {
-        serde_json::from_slice::<ReleaseBody>(&body)
-            .map_err(|e| AppError::BadRequest(format!("Invalid JSON: {e}")))?
-            .reason
-    };
+    let reason = optional_json::<ReleaseBody>(&body)?.and_then(|b| b.reason);
     let rev = revision_at(&st, &me, &number, &code).await?;
     Ok(Json(json!(
         revisions::cancel_checkout(&st.db, &me, rev.id, reason.as_deref()).await?
