@@ -804,7 +804,7 @@ real files and belong to section 3 once such files are at hand.
   inside the CAD program (the desktop app already asks before opening). Research page *CAD add-ins: Inventor and
   Siemens NX first* (#425): Inventor MVP (.NET 8, registry-free `.addin`), NX MVP after the author-licence check, both
   over per-user local IPC to the desktop app (protocol `teamcraft.cad` v1); SOLIDWORKS/Solid Edge after Inventor,
-  FreeCAD as the reference add-in for CI. **Inventor add-in, first version, built** (`plugins/cad-addins`, desktop link
+  FreeCAD as the reference add-in for CI. **Inventor add-in, first version, built and briefly tested in Inventor** (2026-12-19, a short manual check, not the full test script; `plugins/cad-addins`, desktop link
   `desktop/src/cadlink.rs`, guide *Inventor add-in*, threat-model entry *CAD add-ins*). Left for Inventor: install and
   update from the desktop app (*Settings → CAD add-ins*, the add-in files in the desktop installer), a machine-wide
   install (the `CadAddins` policy is done: 0 = no link, the add-in says so), a **signed** add-in (Inventor 2027 blocks
