@@ -372,7 +372,8 @@ async fn checked_view(
 /// The parts of the assembly `sha256` (a file of `revision_id` in the
 /// format `format`), or `None` when it is no assembly. `view`: the design
 /// view of an Inventor assembly to show instead of the active one (checked
-/// by [`checked_view`]); sub-assemblies keep their active view.
+/// by `checked_view`: one of the file's own views, else 400); sub-assemblies
+/// keep their active view.
 pub async fn plan(
     st: &AppState,
     actor: &Actor,
