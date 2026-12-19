@@ -27,7 +27,7 @@ base64 = "0.23"
 futures-core = "0.3"
 gethostname = "0.5"
 hex = "0.4"
-rand = "0.8"
+rand = "0.10"
 # gzip: the server compresses the 3D preview meshes for clients that take it (#574)
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "stream", "gzip"] }
 serde = { version = "1", features = ["derive"] }
