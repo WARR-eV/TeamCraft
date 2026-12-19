@@ -32,7 +32,7 @@ jobs:
       run:
         working-directory: plugins/solidcraft
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -53,7 +53,7 @@ jobs:
         run: cargo clippy --release --target wasm32-unknown-unknown -- -D warnings
       - name: Build the package
         run: ./build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: teamcraft-solidcraft-plugin
           path: plugins/solidcraft/target/package/teamcraft
