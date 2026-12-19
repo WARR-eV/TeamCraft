@@ -162,7 +162,8 @@ none of them.
   rules it adds to its own: `.github/security-scan-instructions.txt`. It
   needs the repository secret `CLAUDE_API_KEY` – an Anthropic API key used
   for this repository only, with a low monthly spend limit, since anyone
-  with write access can read the secret through a workflow.
+  with write access can read the secret through a workflow. Without the
+  secret the job skips its steps and stays green, with a notice.
 
 A change to these files changes what the reviewers look for, and both flag
 it. Their comments are public: a serious finding moves to a private
