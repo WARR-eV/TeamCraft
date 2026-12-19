@@ -60,7 +60,7 @@ truck-stepio = "0.3"
 # Text of PDF reports (MIT OR Apache-2.0), only in the isolated `text-extract` process
 pdf_oxide = { version = "0.3", default-features = false, features = ["legacy-crypto"] }
 truck-meshalgo = { version = "0.4", default-features = false, features = ["analyzers", "filters", "tessellation"] }
-rand = "0.8"
+rand = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 # Signature check of OIDC back-channel logout tokens (RS256, ES256); already
 # in the tree through rustls
