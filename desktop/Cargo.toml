@@ -23,7 +23,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 anyhow = "1"
-base64 = "0.22"
+base64 = "0.23"
 futures-core = "0.3"
 gethostname = "0.5"
 hex = "0.4"
