@@ -51,7 +51,7 @@ keyring = { version = "3", features = ["apple-native"] }
 keyring = { version = "3", features = ["windows-native"] }
 # The named pipe of the CAD add-ins (src/cadlink.rs): the user's SID and a
 # security descriptor that admits only the user. The version tokio uses.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading"] }
 
 # The socket of the CAD add-ins (src/cadlink.rs): the user's id for its
 # private folder.
