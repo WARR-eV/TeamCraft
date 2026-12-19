@@ -93,6 +93,10 @@ see the notices in the README.
   full size and pushed the dialog wider than the window (scroll bars, the
   buttons out of reach), and a long working-folder path did not wrap. The
   picture is now the small row thumbnail and long paths wrap.
+- Threat model: the row *STEP export ends the wrong process or leaks the
+  export log* sat under the page title since #396 and is back in the table
+  *Desktop app ↔ server*; the older copies of *Parsers that run inside the
+  server process* and *Panics on hostile bytes* are gone.
 
 ## [0.2.20] - 2026-12-17
 
