@@ -525,10 +525,10 @@ where
 }
 
 /// Most bytes of a JSON body the API reads itself: the optional bodies of
-/// release, check-in all, file status, `uploads/{id}/finish`, mark read,
-/// `change-requests/{number}/create-change` and the MCP endpoint. Checked
-/// before parsing, whatever body limit the route has (axum's default is
-/// 2 MB); uploads and imports are not read this way and keep their own
+/// `cancel-checkout`, check-in all, file status, `uploads/{id}/finish`, mark
+/// read, `change-requests/{number}/create-change` and the MCP endpoint.
+/// Checked before parsing, whatever body limit the route has (axum's default
+/// is 2 MB); uploads and imports are not read this way and keep their own
 /// limits.
 pub(crate) const MAX_JSON_BODY: usize = 1024 * 1024;
 

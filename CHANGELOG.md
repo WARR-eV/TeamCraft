@@ -103,9 +103,9 @@ see the notices in the README.
   looked up every listed revision id on its own, so one 2 MB body could make
   the server run about 50 000 queries. The list is now deduplicated and looked
   up in one query. The optional JSON bodies the API and the MCP endpoint read
-  themselves (release, check in all, file status, upload finish, mark read,
-  create a change order from a change request, MCP) are limited to 1 MiB
-  before they are parsed (413).
+  themselves (release a check-out, check in all, file status, upload finish,
+  mark read, create a change order from a change request, MCP) are limited to
+  1 MiB before they are parsed (413).
 
 ## [0.2.20] - 2026-12-17
 
