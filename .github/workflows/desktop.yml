@@ -143,6 +143,10 @@ jobs:
       # main CAD file (Check out and open after Cancel, #348)
       - name: Test the Get rules
         run: node scripts/desktop-get-rules.test.mjs
+      # the task list of the status bar: what waits for what (scopes, the get
+      # and upload lanes), a button pressed twice runs once, what it shows
+      - name: Test the task list rules
+        run: node scripts/desktop-task-rules.test.mjs
       # which files the check-in exports to STEP: parts and small assemblies
       # only, a large assembly is skipped with the reason (#342)
       - name: Test the STEP export rules

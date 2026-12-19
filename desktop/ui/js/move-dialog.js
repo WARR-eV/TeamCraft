@@ -8,7 +8,9 @@
 // move-rules.js.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { actionToast, api, call, clear, dialog, enc, h, toast } from "./core.js";
+import { actionToast, api, call, clear, dialog, enc, errorText, h, toast } from "./core.js";
+import { queueTask } from "./tasks.js";
+import { ALL_SCOPE, isAbort, taskKey } from "./task-rules.js";
 import { moveButton, moveCount, moveDoneText, moveErrorText, moveFolderClean, moveFolderKnown, moveFolderMatches, moveFollowList, moveFollowText, moveLineText, moveMovable, moveRequest, moveUndo } from "./move-rules.js";
 
 var moveListSeq = 0;
@@ -125,22 +127,33 @@ export function openMoveDialog(code, files, opts) {
   runPreview();
 }
 
-/** After a move (or its Undo): the local copies follow, the list is drawn
- *  again, a toast says what happened – with *Undo* after a move. */
+/** After a move (or its Undo) on the server: the list is drawn again and a
+ *  toast says so at once – with *Undo* after a move –, and the local copies
+ *  follow as a task of the list (tasks.js: after the Gets and discards
+ *  before it, which may write the same files; its line says how it went, a
+ *  copy left at its old place also a message). */
 function moveFinish(done, opts, undoing) {
-  return call("workspace_follow_moves", { moved: moveFollowList(done) })
-    .catch(function () { return []; })
-    .then(function (outcomes) {
-      var local = moveFollowText(outcomes);
-      if (opts.done) opts.done();
-      if (undoing) {
-        toast("Moved back." + (local ? " " + local : ""));
-        return;
-      }
-      actionToast(moveDoneText(done) + (local ? " " + local : ""), "Undo", function () {
-        api("POST", "/files/move", moveUndo(done)).then(function (back) {
-          moveFinish(back, opts, true);
-        }, function (err) { toast(moveErrorText(err), "error", "Undo the move"); });
-      });
+  if (opts.done) opts.done();
+  if (undoing) toast("Moved back.");
+  else {
+    actionToast(moveDoneText(done), "Undo", function () {
+      api("POST", "/files/move", moveUndo(done)).then(function (back) {
+        moveFinish(back, opts, true);
+      }, function (err) { toast(moveErrorText(err), "error", "Undo the move"); });
     });
+  }
+  var moved = moveFollowList(done);
+  if (!moved.length) return;
+  queueTask({
+    title: (undoing ? "Move back " : "Move ") + (moved.length === 1 ? moved[0].filename : moved.length + " files") + " on this computer",
+    key: taskKey.apply(null, ["follow-moves"].concat(moved.map(function (m) { return m.file_id + ">" + m.to; }))),
+    lane: "free", scope: ALL_SCOPE, detail: "Moving the copies in the working folder …",
+    describe: function (outcomes) { return moveFollowText(outcomes) || "No copy on this computer"; },
+    run: function () { return call("workspace_follow_moves", { moved: moved }); }
+  }).then(function (outcomes) {
+    if ((outcomes || []).some(function (o) { return o.result !== "moved" && o.result !== "not_here"; })) toast(moveFollowText(outcomes), "info");
+    if (opts.done) opts.done();
+  }, function (err) {
+    if (!isAbort(err)) toast("Your copies on this computer did not follow: " + errorText(err), "error", "Moving the local copies");
+  });
 }

@@ -437,10 +437,16 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
 /* the workspace path gives way first when the bar gets tight: it shrinks
    much faster than the pills and ends in an ellipsis */
 .status-ws { flex: 0 12 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.status-get { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
-.status-get progress { width: 8rem; height: 6px; accent-color: var(--primary); }
-.status-get-text { overflow: hidden; text-overflow: ellipsis; max-width: 34rem; }
-.status-get button { height: 18px; font-size: 12px; padding: 0 6px; }
+/* The task list (js/tasks.js): the line in the status bar – the running
+   task with its bar and Stop; a click shows or hides the list. */
+.status-tasks { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.status-tasks-toggle {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0;
+  height: 18px; padding: 0 6px; font-size: 12px; color: inherit; background: none; border-color: transparent;
+}
+.status-tasks-bar { flex: none; width: 6rem; height: 6px; accent-color: var(--primary); }
+.status-tasks-text { overflow: hidden; text-overflow: ellipsis; max-width: 34rem; }
+.status-tasks-stop { flex: none; height: 18px; font-size: 12px; padding: 0 6px; }
 /* the server indicator says its state in a word (#513 T21) */
 .status-server::before { content: '●'; color: var(--st-ok-fg); margin-right: 6px; }
 .status-server strong { font-weight: 600; color: var(--text-muted); }
@@ -1114,7 +1120,53 @@ canvas.viewer-measuring { cursor: crosshair; }
   .skin-card:not(.selected):hover { background: var(--bg); border-color: var(--control-border); }
 }
 
-.toasts { position: fixed; right: 16px; bottom: 36px; z-index: 60; display: grid; gap: 8px; width: min(360px, 90vw); }
+/* above the task list while it shows (--tasks-h, js/tasks.js) */
+.toasts { position: fixed; right: 16px; bottom: calc(36px + var(--tasks-h, 0px)); z-index: 60; display: grid; gap: 8px; width: min(360px, 90vw); }
+
+/* The list of tasks (js/tasks.js) above the status bar at the right: one line
+   per task in order – running with its bar and Stop, waiting with ×, finished
+   with ✓ or ! for a few seconds. Fixed, under the dialogs: it never moves the
+   page, and a line is updated in place, never replaced under the pointer. */
+.tasks {
+  position: fixed; right: 16px; bottom: 32px; z-index: 45;
+  display: flex; flex-direction: column;
+  width: min(26rem, calc(100vw - 32px)); max-height: 40vh;
+  font-size: 12px; color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
+}
+.tasks-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: 1px solid var(--border); }
+.tasks-count { flex: 1 1 auto; min-width: 0; color: var(--text-dim); }
+.tasks-list { margin: 0; padding: 4px 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+.task { display: grid; grid-template-columns: 1.2em minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 8px 4px 10px; }
+.task-mark { text-align: center; font-weight: 600; color: var(--text-dim); }
+.task-main { display: grid; gap: 2px; min-width: 0; }
+.task-name, .task-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-detail { color: var(--text-dim); }
+.task-bar { width: 100%; height: 4px; accent-color: var(--primary); }
+.task-act { min-width: 24px; height: 20px; padding: 0 6px; font-size: 12px; }
+.task-act[aria-disabled="true"], .status-tasks-stop[aria-disabled="true"] { opacity: .55; cursor: default; }
+/* kept in the layout: the next line's button never moves under the pointer */
+.task-act.invisible { visibility: hidden; }
+.task-waiting .task-title { color: var(--text-muted); }
+.task-done .task-mark { color: var(--st-ok-fg); }
+.task-failed .task-mark, .task-failed .task-detail { color: var(--st-danger-fg); }
+.task.stopping .task-detail { font-style: italic; }
+.task-running .task-mark::before {
+  content: ""; display: inline-block; width: 8px; height: 8px;
+  border: 2px solid var(--primary); border-right-color: transparent; border-radius: 50%;
+  animation: task-spin 900ms linear infinite;
+}
+@keyframes task-spin { to { transform: rotate(360deg); } }
+/* a task asked for again while it waits or runs: its line flashes */
+.task-flash { animation: task-flash 900ms ease-out; }
+@keyframes task-flash { from { background: var(--selected); } }
+@media (prefers-reduced-motion: reduce) {
+  .task-running .task-mark::before { animation: none; }
+  .task-flash { animation: none; outline: 2px solid var(--primary); outline-offset: -2px; }
+}
 .toast {
   display: flex; gap: 8px; align-items: baseline;
   padding: 10px 12px;

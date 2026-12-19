@@ -80,6 +80,66 @@ pub(crate) fn workspace_root(app: &AppHandle, state: &State<'_, AppState>) -> Pa
         .unwrap_or_else(|| default_workspace(app))
 }
 
+/// Runs the work of a command that can block on the blocking thread pool.
+///
+/// Tauri runs a command without `async` on the main thread, in the order the
+/// calls came: while it works, the window handles no other command, event or
+/// repaint. Work that can wait – the OS keychain (it may wait for the user's
+/// answer to a prompt), the working folder (it may be on a slow or unreachable
+/// network drive), the system's programs (on macOS opening the browser waits
+/// for `open`), the crash store, reading the settings (a connection change
+/// holds them while it talks to the keychain) – runs here: neither on the main thread
+/// nor on a worker of the async runtime, where it would hold up the tasks
+/// queued there (a running Get, the live updates). `what` names the work in
+/// the message of a panic, which only a debug build sees: a release build
+/// aborts on a panic (`panic = "abort"`, the crash hook records it first).
+/// Which commands stay on the main thread, and why:
+/// `tests::MAIN_THREAD_COMMANDS`.
+pub(crate) async fn blocking<T: Send + 'static>(
+    app: AppHandle,
+    what: &'static str,
+    work: impl FnOnce(&AppHandle, &State<'_, AppState>) -> CmdResult<T> + Send + 'static,
+) -> CmdResult<T> {
+    tokio::task::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        work(&app, &state)
+    })
+    .await
+    .map_err(|e| ApiError::local(format!("{what} failed: {e}")))?
+}
+
+/// Opens `url` in the default browser. The call waits until the system took
+/// the address (`open` on macOS, up to 250 ms on Linux): call it through
+/// [`blocking`], as [`open_in_browser`] does.
+fn browse(app: &AppHandle, url: &str) -> CmdResult<()> {
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| ApiError::local(format!("The browser could not be opened: {e}")))
+}
+
+/// [`browse`] off the main thread.
+async fn open_in_browser(app: AppHandle, url: String) -> CmdResult<()> {
+    blocking(app, "Opening the browser", move |app, _| browse(app, &url)).await
+}
+
+/// Opens a file or folder with the system's program (Explorer, Finder, the
+/// CAD program). The call waits for the system too, on Windows for the
+/// program that takes the file: call it through [`blocking`], as
+/// [`open_file`] does.
+fn open_with_system(app: &AppHandle, path: &std::path::Path) -> CmdResult<()> {
+    app.opener()
+        .open_path(path.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| ApiError::local(format!("Could not open {}: {e}", path.display())))
+}
+
+/// [`open_with_system`] off the main thread.
+async fn open_file(app: AppHandle, path: PathBuf) -> CmdResult<()> {
+    blocking(app, "Opening the file", move |app, _| {
+        open_with_system(app, &path)
+    })
+    .await
+}
+
 fn update_settings(
     state: &State<'_, AppState>,
     change: impl FnOnce(&mut Settings),
@@ -145,7 +205,7 @@ pub struct Session {
     pub zoom: f64,
     /// Where the token is kept: `file` makes the UI warn (no OS keychain).
     pub token_storage: Option<TokenStorage>,
-    /// The daily check for a newer release is switched on.
+    /// The regular check for a newer release is switched on.
     pub update_check: bool,
     /// Check-out of an assembly also gets its parts.
     pub checkout_parts: bool,
@@ -175,31 +235,35 @@ pub struct Session {
 }
 
 #[tauri::command]
-pub fn session(app: AppHandle, state: State<'_, AppState>) -> Session {
-    let s = snapshot(&state);
-    let workspace_dir = workspace_root(&app, &state);
-    Session {
-        workspace_exists: workspace_dir.is_dir(),
-        workspace_dir,
-        token_storage: s.token.as_ref().and(s.token_storage),
-        update_check: policy::current().update_check(s.update_check),
-        checkout_parts: s.checkout_parts != Some(false),
-        watch_folder: s.watch_folder != Some(false),
-        report_url: policy::current().report_target(s.report_url.clone()),
-        crash_prompt: policy::current().crash_prompt(s.crash_prompt),
-        donate_tag: policy::current().donate_tag(s.donate_tag),
-        usage_report: policy::current().usage_report(s.usage_report),
-        server_url: s.server_url.clone(),
-        signed_in: s.token.is_some(),
-        skin: s.skin.clone().unwrap_or_else(|| "teamcraft".into()),
-        version: env!("CARGO_PKG_VERSION"),
-        device: crate::device_name(),
-        zoom: s.zoom.unwrap_or(1.0),
-        local_server_available: localserver::sidecar().is_some(),
-        local_server_in_use: local_server_in_use(&s),
-        policy: policy::current().view(),
-        onboarding: profiles::onboarding(&s),
-    }
+pub async fn session(app: AppHandle) -> CmdResult<Session> {
+    // whether the working folder exists: it may be on a network drive
+    blocking(app, "Reading the session", |app, state| {
+        let s = snapshot(state);
+        let workspace_dir = workspace_root(app, state);
+        Ok(Session {
+            workspace_exists: workspace_dir.is_dir(),
+            workspace_dir,
+            token_storage: s.token.as_ref().and(s.token_storage),
+            update_check: policy::current().update_check(s.update_check),
+            checkout_parts: s.checkout_parts != Some(false),
+            watch_folder: s.watch_folder != Some(false),
+            report_url: policy::current().report_target(s.report_url.clone()),
+            crash_prompt: policy::current().crash_prompt(s.crash_prompt),
+            donate_tag: policy::current().donate_tag(s.donate_tag),
+            usage_report: policy::current().usage_report(s.usage_report),
+            server_url: s.server_url.clone(),
+            signed_in: s.token.is_some(),
+            skin: s.skin.clone().unwrap_or_else(|| "teamcraft".into()),
+            version: env!("CARGO_PKG_VERSION"),
+            device: crate::device_name(),
+            zoom: s.zoom.unwrap_or(1.0),
+            local_server_available: localserver::sidecar().is_some(),
+            local_server_in_use: local_server_in_use(&s),
+            policy: policy::current().view(),
+            onboarding: profiles::onboarding(&s),
+        })
+    })
+    .await
 }
 
 /// Whether the configured server is the app's local test server.
@@ -333,53 +397,65 @@ fn change_connection(
 
 /// The saved connections (#322, #323), the active one first.
 #[tauri::command]
-pub fn connections(state: State<'_, AppState>) -> Vec<profiles::ProfileView> {
-    let mut s = state.settings.lock().expect("settings lock");
-    if profiles::ensure_active(&mut s).is_some() {
-        let _ = s.save(&state.config_dir);
-    }
-    profiles::list(&s)
+pub async fn connections(app: AppHandle) -> CmdResult<Vec<profiles::ProfileView>> {
+    blocking(app, "Reading the connections", |_, state| {
+        let mut s = state.settings.lock().expect("settings lock");
+        if profiles::ensure_active(&mut s).is_some() {
+            let _ = s.save(&state.config_dir);
+        }
+        Ok(profiles::list(&s))
+    })
+    .await
 }
 
 /// Switches to a saved connection; the UI reloads afterwards.
 #[tauri::command]
-pub fn switch_connection(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    let target = snapshot(&state)
-        .profiles
-        .iter()
-        .find(|p| p.id == id)
-        .map(|p| p.server_url.clone());
-    if let Some(server) = target {
-        policy::current()
-            .check_server(&server)
-            .map_err(ApiError::local)?;
-    }
-    stop_agent(&state);
-    change_connection(&state, |s, dir, parking| {
-        profiles::switch(s, dir, &settings::OsKeychain, parking, &id)
+pub async fn switch_connection(app: AppHandle, id: String) -> CmdResult<()> {
+    blocking(app, "Switching the connection", move |_, state| {
+        let target = snapshot(state)
+            .profiles
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.server_url.clone());
+        if let Some(server) = target {
+            policy::current()
+                .check_server(&server)
+                .map_err(ApiError::local)?;
+        }
+        stop_agent(state);
+        change_connection(state, |s, dir, parking| {
+            profiles::switch(s, dir, &settings::OsKeychain, parking, &id)
+        })
     })
+    .await
 }
 
 /// Another account on the active server: the current sign-in is kept for
 /// switching back, the new connection starts signed out with a working folder
 /// of its own.
 #[tauri::command]
-pub fn add_account(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
-    let server = snapshot(&state)
-        .server_url
-        .ok_or_else(|| ApiError::local("No TeamCraft server configured."))?;
-    stop_agent(&state);
-    let root = default_workspace(&app);
-    change_connection(&state, |s, dir, parking| {
-        profiles::add(s, dir, &settings::OsKeychain, parking, &server, &root).map(|_| ())
+pub async fn add_account(app: AppHandle) -> CmdResult<()> {
+    blocking(app, "Adding an account", |app, state| {
+        let server = snapshot(state)
+            .server_url
+            .ok_or_else(|| ApiError::local("No TeamCraft server configured."))?;
+        stop_agent(state);
+        let root = default_workspace(app);
+        change_connection(state, |s, dir, parking| {
+            profiles::add(s, dir, &settings::OsKeychain, parking, &server, &root).map(|_| ())
+        })
     })
+    .await
 }
 
 /// Forgets a saved connection that is not active (and its sign-in); its
 /// working folder stays on disk.
 #[tauri::command]
-pub fn remove_connection(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    change_connection(&state, |s, _, parking| profiles::remove(s, parking, &id))
+pub async fn remove_connection(app: AppHandle, id: String) -> CmdResult<()> {
+    blocking(app, "Removing the connection", move |_, state| {
+        change_connection(state, |s, _, parking| profiles::remove(s, parking, &id))
+    })
+    .await
 }
 
 /// Notes the signed-in account on the active connection; the settings are
@@ -481,9 +557,7 @@ pub async fn sign_in_browser(app: AppHandle, state: State<'_, AppState>) -> CmdR
     *state.sign_in_cancel.lock().expect("sign-in lock") = Some(cancel.clone());
     let flow = async {
         let attempt = signin::prepare(&api.base, &crate::device_name()).await?;
-        app.opener()
-            .open_url(attempt.url.clone(), None::<&str>)
-            .map_err(|e| ApiError::local(format!("The browser could not be opened: {e}")))?;
+        open_in_browser(app.clone(), attempt.url.clone()).await?;
         let code = match signin::wait_for_callback(&attempt, &cancel).await? {
             signin::Callback::Code(code) => code,
             signin::Callback::Denied => {
@@ -540,12 +614,15 @@ pub async fn sign_in_token(state: State<'_, AppState>, token: String) -> CmdResu
 }
 
 #[tauri::command]
-pub fn sign_out(state: State<'_, AppState>) -> CmdResult<()> {
-    // the agent works with the token that is about to go
-    stop_agent(&state);
-    let mut s = state.settings.lock().expect("settings lock");
-    s.save_token(&state.config_dir, None)
-        .map_err(|e| ApiError::local(e.to_string()))
+pub async fn sign_out(app: AppHandle) -> CmdResult<()> {
+    blocking(app, "Signing out", |_, state| {
+        // the agent works with the token that is about to go
+        stop_agent(state);
+        let mut s = state.settings.lock().expect("settings lock");
+        s.save_token(&state.config_dir, None)
+            .map_err(|e| ApiError::local(e.to_string()))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -560,13 +637,17 @@ pub fn set_skin(state: State<'_, AppState>, skin: String) -> CmdResult<()> {
 }
 
 #[tauri::command]
-pub fn set_workspace_dir(state: State<'_, AppState>, dir: PathBuf) -> CmdResult<()> {
+pub async fn set_workspace_dir(app: AppHandle, dir: PathBuf) -> CmdResult<()> {
     if !dir.is_absolute() {
         return Err(ApiError::local("Choose an absolute folder."));
     }
-    std::fs::create_dir_all(&dir)?;
-    update_settings(&state, |s| s.workspace_dir = Some(dir))?;
-    Ok(())
+    // the folder may be on a network drive
+    blocking(app, "Setting the working folder", move |_, state| {
+        std::fs::create_dir_all(&dir)?;
+        update_settings(state, |s| s.workspace_dir = Some(dir))?;
+        Ok(())
+    })
+    .await
 }
 
 /// Generic JSON call: `api("GET", "/items?q=x", null)`.
@@ -1205,12 +1286,14 @@ pub async fn workspace_open(
         }
         _ => root,
     };
-    if !target.exists() {
-        std::fs::create_dir_all(&target)?;
-    }
-    app.opener()
-        .open_path(target.to_string_lossy().to_string(), None::<&str>)
-        .map_err(|e| ApiError::local(format!("Could not open {}: {e}", target.display())))
+    // the folder may be on a network drive
+    blocking(app, "Opening the folder", move |app, _| {
+        if !target.exists() {
+            std::fs::create_dir_all(&target)?;
+        }
+        open_with_system(app, &target)
+    })
+    .await
 }
 
 /// Folders of the old layout `<group>/<item>/<revision>/` and what moving
@@ -1255,12 +1338,10 @@ pub async fn workspace_follow_moves(
 
 /// Opens a page of the web UI in the default browser (e.g. `/revisions/<id>`).
 #[tauri::command]
-pub fn open_web(app: AppHandle, state: State<'_, AppState>, path: String) -> CmdResult<()> {
+pub async fn open_web(app: AppHandle, state: State<'_, AppState>, path: String) -> CmdResult<()> {
     api::check_path(&path)?;
     let base = api_of(&state)?.base;
-    app.opener()
-        .open_url(format!("{base}{path}"), None::<&str>)
-        .map_err(|e| ApiError::local(format!("The browser could not be opened: {e}")))
+    open_in_browser(app, format!("{base}{path}")).await
 }
 
 /// A newer release than this app (the update notice).
@@ -1270,9 +1351,9 @@ pub struct UpdateNotice {
     pub current: &'static str,
 }
 
-/// Looks for a newer release – on GitHub at most once a day, otherwise from
+/// Looks for a newer release – on GitHub at most once an hour, otherwise from
 /// the last answer – unless the user switched the check off. Failures (no
-/// network, rate limit) show no notice; the next try is a day later.
+/// network, rate limit) show no notice; the next try is an hour later.
 #[tauri::command]
 pub async fn check_update(state: State<'_, AppState>) -> CmdResult<Option<UpdateNotice>> {
     let s = snapshot(&state);
@@ -1336,12 +1417,10 @@ pub fn guide_url(page: &str) -> Option<&'static str> {
 /// Opens a page of the documentation ([`guide_url`]) in the default browser
 /// – *Getting started* links the administrator page on CAD setup.
 #[tauri::command]
-pub fn open_guide(app: AppHandle, page: String) -> CmdResult<()> {
+pub async fn open_guide(app: AppHandle, page: String) -> CmdResult<()> {
     let url = guide_url(&page)
         .ok_or_else(|| ApiError::local(format!("'{page}' is not a page of the guide.")))?;
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| ApiError::local(format!("The browser could not be opened: {e}")))
+    open_in_browser(app, url.to_string()).await
 }
 
 /// *Remind me later*: no notice for three days (#377).
@@ -1361,7 +1440,7 @@ pub struct UpdateCheck {
     pub newer: bool,
 }
 
-/// *Help → Check for updates*: asks GitHub now – also when the daily check
+/// *Help → Check for updates*: asks GitHub now – also when the regular check
 /// is switched off – and says whether a newer release is out (#377).
 #[tauri::command]
 pub async fn check_update_now(state: State<'_, AppState>) -> CmdResult<UpdateCheck> {
@@ -1686,7 +1765,7 @@ pub async fn working_folder_stamp(
         .map_err(|e| ApiError::local(format!("Looking at the working folder stopped: {e}")))
 }
 
-/// Switches the daily release check on or off.
+/// Switches the regular release check on or off.
 #[tauri::command]
 pub fn set_update_check(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
     if policy::current().check_for_updates.is_some() {
@@ -1710,47 +1789,69 @@ pub struct CrashReports {
     pub ask: bool,
 }
 
+/// The crash commands run off the main thread ([`blocking`]), so two of
+/// them can overlap: they read and change the crash store one at a time – a
+/// second *Report on GitHub* finds the reports gone and opens nothing.
+static CRASH_STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn crash_store() -> std::sync::MutexGuard<'static, ()> {
+    CRASH_STORE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Crash reports stored by an earlier session, or none.
 #[tauri::command]
-pub fn crash_reports(state: State<'_, AppState>) -> Option<CrashReports> {
-    let dir = crate::crash::store_dir()?;
-    let reports = crate::crash::pending(dir);
-    if reports.is_empty() {
-        return None;
-    }
-    Some(CrashReports {
-        count: reports.len(),
-        kinds: reports.iter().map(|r| r.kind.clone()).collect(),
-        text: crate::crash::combined(&reports),
-        ask: policy::current().crash_prompt(snapshot(&state).crash_prompt),
+pub async fn crash_reports(app: AppHandle) -> CmdResult<Option<CrashReports>> {
+    blocking(app, "Reading the crash reports", |_, state| {
+        let _store = crash_store();
+        let Some(dir) = crate::crash::store_dir() else {
+            return Ok(None);
+        };
+        let reports = crate::crash::pending(dir);
+        if reports.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(CrashReports {
+            count: reports.len(),
+            kinds: reports.iter().map(|r| r.kind.clone()).collect(),
+            text: crate::crash::combined(&reports),
+            ask: policy::current().crash_prompt(snapshot(state).crash_prompt),
+        }))
     })
+    .await
 }
 
 /// Opens a prefilled new issue on GitHub with the reports – the user reviews
 /// and submits it there – and removes them here. The address is built from
 /// the stored reports, never from text the web view passes in.
 #[tauri::command]
-pub fn crash_reports_open_issue(app: AppHandle) -> CmdResult<()> {
-    let dir =
-        crate::crash::store_dir().ok_or_else(|| ApiError::local("No crash report is stored."))?;
-    let reports = crate::crash::pending(dir);
-    if reports.is_empty() {
-        return Err(ApiError::local("No crash report is stored."));
-    }
-    let url = crate::crash::issue_url(&crate::crash::combined(&reports));
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| ApiError::local(format!("The browser could not be opened: {e}")))?;
-    crate::crash::discard(dir);
-    Ok(())
+pub async fn crash_reports_open_issue(app: AppHandle) -> CmdResult<()> {
+    blocking(app, "Reporting the crash", |app, _| {
+        let _store = crash_store();
+        let dir = crate::crash::store_dir()
+            .ok_or_else(|| ApiError::local("No crash report is stored."))?;
+        let reports = crate::crash::pending(dir);
+        if reports.is_empty() {
+            return Err(ApiError::local("No crash report is stored."));
+        }
+        let url = crate::crash::issue_url(&crate::crash::combined(&reports));
+        browse(app, &url)?;
+        crate::crash::discard(dir);
+        Ok(())
+    })
+    .await
 }
 
 /// Deletes the stored crash reports without sharing them.
 #[tauri::command]
-pub fn crash_reports_discard() {
-    if let Some(dir) = crate::crash::store_dir() {
-        crate::crash::discard(dir);
-    }
+pub async fn crash_reports_discard(app: AppHandle) -> CmdResult<()> {
+    blocking(app, "Deleting the crash reports", |_, _| {
+        let _store = crash_store();
+        if let Some(dir) = crate::crash::store_dir() {
+            crate::crash::discard(dir);
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// Settings → ask after a crash whether to share the report.
@@ -1766,26 +1867,32 @@ pub fn set_crash_prompt(state: State<'_, AppState>, enabled: bool) -> CmdResult<
 /// An uncaught error of the user interface (js/crash.js); redacted, deduplicated
 /// and capped per session. `true` when it was recorded.
 #[tauri::command]
-pub fn record_ui_error(message: String, stack: Option<String>, source: Option<String>) -> bool {
-    crate::crash::store_dir().is_some_and(|dir| {
-        crate::crash::record_ui_error(
-            dir,
-            &message,
-            stack.as_deref().unwrap_or(""),
-            source.as_deref().unwrap_or(""),
-        )
+pub async fn record_ui_error(
+    app: AppHandle,
+    message: String,
+    stack: Option<String>,
+    source: Option<String>,
+) -> CmdResult<bool> {
+    blocking(app, "Recording the error", move |_, _| {
+        let _store = crash_store();
+        Ok(crate::crash::store_dir().is_some_and(|dir| {
+            crate::crash::record_ui_error(
+                dir,
+                &message,
+                stack.as_deref().unwrap_or(""),
+                source.as_deref().unwrap_or(""),
+            )
+        }))
     })
+    .await
 }
 
 /// Opens the page of the release of `version` in the default browser, or the
 /// list of releases without a (plain) version – addresses of this repository
 /// only (#493).
 #[tauri::command]
-pub fn open_release_page(app: AppHandle, version: Option<String>) -> CmdResult<()> {
-    let url = update::release_url(version.as_deref());
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| ApiError::local(format!("The browser could not be opened: {e}")))
+pub async fn open_release_page(app: AppHandle, version: Option<String>) -> CmdResult<()> {
+    open_in_browser(app, update::release_url(version.as_deref())).await
 }
 
 // ------------------------------------------------------------ Ko-fi tag (#403)
@@ -1798,10 +1905,8 @@ pub const DONATE_URL: &str = "https://ko-fi.com/warr_ev";
 /// browser. The web view cannot pass another address; nothing is sent before
 /// the click and nothing is counted.
 #[tauri::command]
-pub fn open_donate_page(app: AppHandle) -> CmdResult<()> {
-    app.opener()
-        .open_url(DONATE_URL, None::<&str>)
-        .map_err(|e| ApiError::local(format!("The browser could not be opened: {e}")))
+pub async fn open_donate_page(app: AppHandle) -> CmdResult<()> {
+    open_in_browser(app, DONATE_URL.to_string()).await
 }
 
 /// Whether the tag was shown in this run of the app – held in memory only,
@@ -1818,9 +1923,12 @@ fn donate_tag_due_once(enabled: bool, shown: &std::sync::atomic::AtomicBool) -> 
 /// Asked by the main window when it opens (ui/js/shell.js): `true` once per
 /// start of the app while the tag is on.
 #[tauri::command]
-pub fn donate_tag_due(state: State<'_, AppState>) -> bool {
-    let enabled = policy::current().donate_tag(snapshot(&state).donate_tag);
-    donate_tag_due_once(enabled, &DONATE_TAG_SHOWN)
+pub async fn donate_tag_due(app: AppHandle) -> CmdResult<bool> {
+    blocking(app, "Reading the settings", |_, state| {
+        let enabled = policy::current().donate_tag(snapshot(state).donate_tag);
+        Ok(donate_tag_due_once(enabled, &DONATE_TAG_SHOWN))
+    })
+    .await
 }
 
 /// *Settings → Privacy → Send the anonymous usage report* (#473); refused
@@ -1890,6 +1998,113 @@ pub fn set_zoom(app: AppHandle, state: State<'_, AppState>, level: f64) -> CmdRe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The commands that run on the main thread: `#[tauri::command]` on a
+    /// function without `async` (see [`blocking`]). Each is instant and keeps
+    /// the order of the clicks there: the settings switches (two quick toggles
+    /// are stored in the order they were made), the Stop switches (a Stop
+    /// reaches the work at once) and answers from memory alone
+    /// (`server_url_insecure`, `problem_report`, `agent_status`);
+    /// `update_install`, `update_restart` and `quit_app` hand the app over to
+    /// the installer or end it. A command that waits for the keychain, the
+    /// working folder, the browser or the crash store does not belong here, nor
+    /// one that only reads the settings or counts: a connection change holds
+    /// the settings while it talks to the keychain, which may wait for a
+    /// prompt – a settings switch made meanwhile waits for it.
+    const MAIN_THREAD_COMMANDS: &[&str] = &[
+        "agent_status",
+        "agent_stop",
+        "assistant_cancel",
+        "cad_export_cancel",
+        "cancel_package",
+        "cancel_sign_in",
+        "cancel_upload",
+        "dismiss_update",
+        "problem_report",
+        "quit_app",
+        "server_url_insecure",
+        "set_agent_profiles",
+        "set_checkout_parts",
+        "set_crash_prompt",
+        "set_donate_tag",
+        "set_onboarding",
+        "set_report_url",
+        "set_skin",
+        "set_update_check",
+        "set_usage_report",
+        "set_watch_folder",
+        "set_zoom",
+        "update_install",
+        "update_remind_later",
+        "update_restart",
+        "workspace_cancel",
+    ];
+
+    /// Every command without `async` in src/ is one of [`MAIN_THREAD_COMMANDS`],
+    /// and none uses `#[tauri::command(async)]`: that runs its work on a
+    /// worker of the async runtime – blocking work goes through [`blocking`].
+    #[test]
+    fn only_instant_commands_run_on_the_main_thread() {
+        let mut sources = Vec::new();
+        let mut dirs = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).expect("source folder") {
+                let path = entry.expect("entry").path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                    sources.push(path);
+                }
+            }
+        }
+        let mut sync = Vec::new();
+        for path in sources {
+            let text = std::fs::read_to_string(&path).expect("source");
+            let mut lines = text.lines().map(str::trim);
+            while let Some(line) = lines.next() {
+                if !line.starts_with("#[tauri::command") {
+                    continue;
+                }
+                // the whole attribute, also over several lines
+                let mut attribute = line.to_string();
+                while !attribute.contains(']') {
+                    attribute.push_str(lines.next().expect("end of the attribute"));
+                }
+                assert!(
+                    !attribute.contains("async"),
+                    "{}: {attribute} – use `blocking` instead",
+                    path.display()
+                );
+                let item = lines
+                    .by_ref()
+                    .find(|l| !l.is_empty() && !l.starts_with("#[") && !l.starts_with("//"))
+                    .unwrap_or_default();
+                let item = ["pub(crate) ", "pub(super) ", "pub "]
+                    .iter()
+                    .find_map(|v| item.strip_prefix(v))
+                    .unwrap_or(item);
+                if item.starts_with("async fn ") {
+                    continue;
+                }
+                let rest = item.strip_prefix("fn ").unwrap_or_else(|| {
+                    panic!(
+                        "{}: no function after #[tauri::command]: {item}",
+                        path.display()
+                    )
+                });
+                let name = rest.split(['(', '<']).next().unwrap_or_default();
+                sync.push(name.to_string());
+            }
+        }
+        sync.sort();
+        let mut listed: Vec<String> = MAIN_THREAD_COMMANDS.iter().map(|s| s.to_string()).collect();
+        listed.sort();
+        assert_eq!(
+            sync, listed,
+            "a command without `async` runs on the main thread: make it `async` (blocking \
+             work through `blocking`) or, if it is instant and click order matters, list it"
+        );
+    }
 
     /// A setting that could not be saved stays as it was in memory too
     /// (the UI puts its control back): no report counted or sent while the
@@ -2749,9 +2964,7 @@ pub async fn workspace_open_cad(
             }
         }
     }
-    app.opener()
-        .open_path(path.to_string_lossy().to_string(), None::<&str>)
-        .map_err(|e| ApiError::local(format!("Could not open {}: {e}", path.display())))?;
+    open_file(app, path).await?;
     Ok(plan)
 }
 
@@ -2843,8 +3056,11 @@ fn profiles_of(s: &Settings) -> AgentProfiles {
 
 /// The configured agents (Settings → Agents).
 #[tauri::command]
-pub fn agent_profiles(state: State<'_, AppState>) -> AgentProfiles {
-    profiles_of(&snapshot(&state))
+pub async fn agent_profiles(app: AppHandle) -> CmdResult<AgentProfiles> {
+    blocking(app, "Reading the agents", |_, state| {
+        Ok(profiles_of(&snapshot(state)))
+    })
+    .await
 }
 
 /// Most agents the settings hold.
@@ -3399,14 +3615,22 @@ fn gate_usage(
 /// Counts one of the fixed actions the UI performs (unknown names are
 /// ignored).
 #[tauri::command]
-pub fn usage_count(state: State<'_, AppState>, action: String) {
-    usage(&state, |u| u.count(&action));
+pub async fn usage_count(app: AppHandle, action: String) -> CmdResult<()> {
+    blocking(app, "Counting", move |_, state| {
+        usage(state, |u| u.count(&action));
+        Ok(())
+    })
+    .await
 }
 
 /// One more minute with the window in front (the UI asks once a minute).
 #[tauri::command]
-pub fn usage_tick(state: State<'_, AppState>) {
-    usage(&state, |u| u.tick());
+pub async fn usage_tick(app: AppHandle) -> CmdResult<()> {
+    blocking(app, "Counting", |_, state| {
+        usage(state, |u| u.tick());
+        Ok(())
+    })
+    .await
 }
 
 /// Sends a finished day's report to the server the app is signed in to
@@ -3442,11 +3666,14 @@ pub async fn usage_flush(state: State<'_, AppState>) -> CmdResult<()> {
 /// today, a finished one waiting to be sent, and the one sent last – only
 /// `enabled: false` while the report is switched off.
 #[tauri::command]
-pub fn usage_show(state: State<'_, AppState>) -> Value {
-    usage(&state, |_| {});
-    let s = snapshot(&state);
-    let on = policy::current().usage_report(s.usage_report);
-    crate::usage::show(&s.usage, on, crate::usage::package())
+pub async fn usage_show(app: AppHandle) -> CmdResult<Value> {
+    blocking(app, "Reading the usage report", |_, state| {
+        usage(state, |_| {});
+        let s = snapshot(state);
+        let on = policy::current().usage_report(s.usage_report);
+        Ok(crate::usage::show(&s.usage, on, crate::usage::package()))
+    })
+    .await
 }
 // ------------------------------------------------------ report a problem (#381)
 
@@ -3465,7 +3692,7 @@ pub fn problem_report(problem: crate::report::Problem) -> Value {
 /// tracker set under *Settings → Report problems to*. Returns whether the
 /// text had to be cut in the address (the UI then copies the full text).
 #[tauri::command]
-pub fn problem_report_open(
+pub async fn problem_report_open(
     app: AppHandle,
     state: State<'_, AppState>,
     title: String,
@@ -3475,9 +3702,7 @@ pub fn problem_report_open(
         .report_target(snapshot(&state).report_url)
         .unwrap_or_else(|| crate::crash::ISSUE_URL.to_string());
     let (url, cut) = crate::report::form_url(&base, &title, &body).map_err(ApiError::local)?;
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| ApiError::local(format!("The browser could not be opened: {e}")))?;
+    open_in_browser(app, url).await?;
     Ok(cut)
 }
 

@@ -20,6 +20,53 @@ see the notices in the README.
   full size and pushed the dialog wider than the window (scroll bars, the
   buttons out of reach), and a long working-folder path did not wrap. The
   picture is now the small row thumbnail and long paths wrap.
+  
+### Added
+
+- Desktop app: a **task list** in the status bar. Every slow action on the
+  working folder – Get, check-out, check-in, park, *Discard changes*,
+  *Cancel check-out*, *Add files…*, *Get project groups*, *Add to item*, the
+  local copies following *Move to…*, *Delete locally* – is a task: the click
+  answers at once and the work runs in the background. The status bar shows
+  the running task with its progress, *Stop* and how many wait; the list
+  above it shows every task in order – running with *Stop*, waiting with
+  what it waits for and × to take it out, finished with its result for a
+  few seconds (never while the pointer is on the list). Tasks on the same
+  revision run in the order of the clicks; one Get and one upload run at a
+  time; tasks on the whole working folder wait for the tasks before them;
+  everything else runs side by side. A task that waits or runs already is
+  not added again – its line flashes. Changing the working folder, signing
+  out and switching the server or account wait for the running tasks and
+  then drop the ones still waiting. *Check out* takes the lock at the click,
+  also when its files have to wait for their turn. *Import CAD Folder…* and
+  a check-in no longer run their uploads at the same time, so *Cancel* in
+  the check-in dialog always stops its own upload.
+
+### Changed
+
+- Desktop app: *Discard changes* in *Local changes* takes the rows out at
+  the click, before the files are put back – the next row moves up, so ↶ in
+  the same place discards the next file, however fast you click; if putting
+  back fails, the rows come back. Before, quick clicks while a discard was
+  still running could hit the same row again and show errors.
+- Desktop app: *Get project groups* can be closed while it runs; the Get
+  goes on in the task list and its result comes as a message.
+- Desktop app: the update check runs more often. The app asks GitHub for a
+  newer release at most once an hour instead of once a day (a running app
+  looks again every 30 minutes instead of every 6 hours, from the last
+  answer). It is still off with *Settings → Updates* or the policy
+  `CheckForUpdates = 0`, and one request an hour stays far below GitHub's
+  limit for requests without a token.
+- Desktop app: the window no longer stops while the app waits for the
+  operating system. Signing out and switching, adding or removing a
+  connection (the keychain, which can wait for the answer to a prompt),
+  opening a page in the browser or a file or folder with its program, reading
+  the session at start (also with the working folder on a network drive that
+  does not answer), choosing the working folder, ignoring new files, the usage
+  counts and the crash reports run beside the window, without holding up a
+  running Get. Settings switches and *Stop* stay as they were, in the order of
+  the clicks; a settings switch made while a keychain prompt is open still
+  waits for it.
 
 ## [0.2.20] - 2026-12-17
 
