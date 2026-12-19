@@ -218,7 +218,8 @@ deploy/            production Docker install: docker-compose.yml (teamcraft + po
                    .coderabbit/pre-merge-checks/ = checks (warning) – Markdown with front matter; forks are reviewed with main's copy
 .github/workflows/ ci.yml (fmt, clippy, tests on PostgreSQL 16/18, macOS/Windows builds), docs.yml, desktop.yml, scale.yml (manual/weekly scale check, tests/scale.rs),
                    security-review.yml (Claude security review of same-repo PRs, CLAUDE_API_KEY, rules in .github/security-scan-instructions.txt
-                   plus the open CodeQL and Dependabot alerts), dependency-review.yml (vulnerable new dependencies),
+                   plus the PR's open CodeQL alerts and the Dependabot alerts of its changed manifests, read in a separate job –
+                   the action's job only reads code and comments), dependency-review.yml (vulnerable new dependencies),
                    coderabbit-guard.yml (fails an outside PR whose description says `@coderabbitai ignore`),
                    dependabot-merge.yml (squash-merges Dependabot PRs whose checks are all green, CI result among them;
                    config in .github/dependabot.yml, 5-day cooldown),

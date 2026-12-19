@@ -27,7 +27,9 @@ see the notices in the README.
   requests from branches of this repository once the secret
   `CLAUDE_API_KEY` is set (without it, it skips quietly). Both read CodeQL:
   CodeRabbit the results of the checks, Claude the open CodeQL alerts of the
-  pull request and the open Dependabot alerts. A new *Dependency review*
+  pull request and the open Dependabot alerts of the dependency files it
+  changes, read in a separate job and named by number only in its public
+  comments. A new *Dependency review*
   check (`.github/workflows/dependency-review.yml`) fails a pull request that
   adds a dependency with a known vulnerability, and the *CodeRabbit guard*
   check (`.github/workflows/coderabbit-guard.yml`) fails an outside pull
