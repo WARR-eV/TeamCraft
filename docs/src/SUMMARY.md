@@ -69,6 +69,7 @@
 # Research
 
 - [Research notes](research/index.md)
+    - [Version numbers until 1.0 and after](research/version-numbers.md)
     - [Live updates in under 2 seconds](research/live-updates.md)
     - [A hosted live demo](research/live-demo.md)
     - [One download to try TeamCraft on a laptop](research/local-test-server.md)

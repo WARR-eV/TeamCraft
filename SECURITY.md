@@ -2,19 +2,23 @@
 
 ## Supported versions
 
-TeamCraft has **no release yet**. Security fixes go into the `main` branch
-only; there are no maintained release branches.
+TeamCraft has **no stable release yet**: every release before 1.0 is a
+pre-release. Security fixes go into the `main` branch and the latest release
+(as a fix release such as 0.3.1); there are no maintained release branches.
+The [support policy](docs/src/admin/support-policy.md) explains the version
+numbers.
 
-| Version                         | Supported             |
-|---------------------------------|-----------------------|
-| `main` (0.1.x, pre-release)     | yes – fixes land here |
-| older commits, forks, snapshots | no                    |
+| Version                             | Supported                         |
+|-------------------------------------|-----------------------------------|
+| `main`                              | yes – fixes land here first       |
+| the latest release (0.3.x)          | yes – a fix release when needed   |
+| older releases, forks, snapshots    | no – upgrade to the latest release |
 
 TeamCraft has **not had an independent security review**. Until there is a
 stable release:
 
 * run it only on trusted networks, or behind a reverse proxy with TLS;
-* keep it up to date with `main`;
+* keep it up to date with the latest release (or `main`);
 * keep backups of the database and the vault, as described in
   [Operations](docs/src/admin/operations.md#backups).
 

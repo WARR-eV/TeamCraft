@@ -208,8 +208,8 @@ well too.
 | Tag            | Built from                                                     |
 |----------------|----------------------------------------------------------------|
 | `edge`         | `main`, rebuilt every night when it changed                    |
-| `0.2.0`, `0.2` | the release tag `v0.2.0`                                       |
-| `latest`       | the newest release without a suffix such as `-rc.1` – also 0.x |
+| `0.3.0`, `0.3` | the release tag `v0.3.0`; `0.3` moves to a fix release `v0.3.1` |
+| `latest`       | the newest release – also 0.x                                  |
 
 The image is built from the repository's `Dockerfile` by GitHub Actions only (`.github/workflows/release.yml`): a small
 distroless runtime (glibc, CA

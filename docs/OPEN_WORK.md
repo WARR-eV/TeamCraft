@@ -1,12 +1,14 @@
 # Open work
 
 The to-do list of TeamCraft, in order of priority, then what is done, then details on the open features.
-Tick an entry (`[x]`) when it is done and move it to *Done*. Last update: 2026-12-09.
+Tick an entry (`[x]`) when it is done and move it to *Done*. Last update: 2026-12-19.
 
 ## Direction
 
 TeamCraft has more features than proof that they hold up. The next effort – of contributors and of AI agents alike –
-goes into **proofing and structure, not new features**:
+goes into **proofing and structure, not new features**. The first stage of the road map below, *Proofing*, is done
+(0.3.0); the current one is *Real data* (section 3), and sections 1 and 2 keep what is left of proofing and
+structure:
 
 1. **Proofing** – tests that catch real regressions, above all in the processes that must never leave half a state
    behind (migrations, backup/restore, imports, multi-row mutations), fuzzing of every file parser, CI gates.
@@ -32,23 +34,37 @@ silently changed, upgrades between 1.x versions are automatic, the REST API, MCP
 stable (breaking changes only in 2.0), and security issues get fixed releases. 1.0 is a quality milestone, not a
 feature milestone – the features in *What works* are enough; what is missing is proof, stability and operations.
 
-**Milestones** – each is a pre-release with release notes; nothing moves to the next one with an open blocker.
+**Version numbers.** Until 1.0 every release raises the middle number – 0.3.0, 0.4.0, 0.5.0, … – however long a
+stage takes; the last number is only for a fix of the latest release (0.3.1). 1.0.0 is the first release without
+the work-in-progress notices, and from then on the numbers follow Semantic Versioning: 2.0 for a breaking change,
+1.1 for new features, 1.0.1 for fixes. No `-rc` or `-beta` suffixes. Why: research page
+[Version numbers until 1.0 and after](src/research/version-numbers.md).
 
-| Version   | Theme                    | Exit criteria                                                                                                                                                                                                                        |
-|-----------|--------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **0.2**   | Proofing                 | Sections 1 and 2 of the to-do list mostly done: migration, backup, import and atomicity tests, fuzzing of every parser, `cargo deny`, coverage report, branch protection; the large modules split                                    |
-| **0.3**   | Real data                | The CAD-program checks of section 3 with real files (Inventor, Solid Edge, SOLIDWORKS, NX, STEP exports); scale check (#47) with targets met; e-mail/Mattermost against real servers                                                 |
-| **0.5**   | Beta – frozen interfaces | Assistant with OpenAI-compatible providers shipped (its config is part of the freeze); API, MCP tools, config variables and CLI reviewed and frozen (deprecations marked); upgrade path tested from 0.2 on; first outside test teams |
-| **0.9**   | Release candidate        | No known data-loss or security bug; docs complete; one RC per fix round, two weeks without a blocker                                                                                                                                 |
-| **1.0.0** | General availability     | Work-in-progress notices removed (README, docs, web footer, desktop *About*); support policy published                                                                                                                               |
+**Stages** – the road to 1.0 in order. A stage takes as many releases as it needs; the release that completes it
+says so in its notes, and nothing moves to the next stage with an open blocker.
+
+1. **Proofing** – *done, completed with 0.3.0.* Migration, backup, import and atomicity tests, fuzzing of every
+   parser, `cargo deny`, coverage report, the large modules split, and `main` protected: a merge needs a green
+   *CI result*.
+2. **Real data** – *current stage.* The CAD-program checks of section 3 with real files (Inventor, Solid Edge,
+   SOLIDWORKS, NX, STEP exports); the scale check (#47) with its targets met; e-mail and Mattermost against real
+   servers.
+3. **Frozen interfaces (beta)** – the assistant with OpenAI-compatible providers shipped (its configuration is part
+   of the freeze); the REST API, MCP tools, configuration variables and CLI reviewed and frozen, deprecations marked;
+   upgrades tested from 0.2 on; the first outside test teams.
+4. **Release candidates** – no known data-loss or security bug, the docs complete. A candidate is a normal 0.x
+   release; it becomes 1.0.0 when it has run two weeks without a blocker. A fix starts the two weeks again with the
+   next release.
+5. **1.0.0 – general availability** – every GA criterion below ticked, the work-in-progress notices removed (README,
+   docs, web footer, desktop *About*), the support policy published.
 
 **GA criteria** (all must be ticked before 1.0.0)
 
 *Data safety and upgrades*
 
 - [ ] Schema upgrades from every 0.x release since 0.2 and between all 1.x versions are automatic and tested in CI
-  with seeded databases (see *Migrations* in section 1); no edited migrations after 0.5 (`db::EDITED_BEFORE_RELEASE`
-  empty and frozen)
+  with seeded databases (see *Migrations* in section 1); no edited migrations from the stage *Frozen interfaces* on
+  (`db::EDITED_BEFORE_RELEASE` empty and frozen)
 - [ ] Backup/restore tested for every release in CI, including restore of an older version's backup; documented
   restore drill; `teamcraft vault check` finds and reports every inconsistency between database and vault
 - [ ] All multi-row mutations proven all-or-nothing and safe under concurrency (section 1, *Atomic processes*)
@@ -291,7 +307,7 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   files did not arrive is completed by the next run instead of being skipped for good (fixed), none is created
   twice. Open: an item whose *creation* answer was lost (network gone between the server's commit and the app's
   log) is created again on the next run – fixed in code with an idempotency key for `POST /items`
-  (`tests/item_idempotency.rs`) – **database tests written, not yet run against a real database**
+  (`tests/item_idempotency.rs`) – the database tests pass in CI on PostgreSQL 16 and 18
 - [ ] BOM import time grows faster than the number of lines: 1 000 lines 3.9 s, 10 000 lines 101 s on a developer
   machine (2026-11-12, debug build, `ten_thousand_lines_import_in_one_transaction`), about n^1.4. Find the step that
   grows (plan lookups, per-row statements, counters) and make it linear; then lower `MAX_TEN_FOLD_GROWTH` in
@@ -344,10 +360,10 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 - [ ] Move from `chrono` to `jiff` or `time`: chrono is unmaintained (RUSTSEC-2026-0543, ignored in `deny.toml`
   since 2026-11-18). TeamCraft uses it directly (timestamps in 40+ modules, `sqlx` feature `chrono`, `zip` feature
   `chrono`); sqlx and pdf_oxide pull it in too, so the ignore stays until they move as well
-- [ ] Branch protection on `main` (**maintainer action**, needs admin rights): a ruleset with required checks – fmt and
-  clippy, tests on PostgreSQL 16 and 18, build (windows-latest), cargo deny (Cargo.toml), local links and images.
-  None exists today (the API answers 404 for the protection and `[]` for rulesets); that is how #65 and #137 were
-  merged with red database tests
+- [x] Branch protection on `main` (2026-12-19): the ruleset *Protect* on the default branch requires the check
+  *CI result* (the summary of every CI job: green when each passed or was skipped on purpose), forbids deleting
+  `main` and force-pushing to it, and nobody may bypass it. #65 and #137 were merged with red database tests before
+  it existed
 - [x] CI review (2026-11-07, every job checked against its run history, each cut challenged twice): runner minutes
   are free for this public repository, the scarce resource is concurrency (20 jobs, 5 macOS; PR jobs waited up to
   29 min). Done: `timeout-minutes` on every CI job (two runs held a runner for the 6 h default); coverage runs in the
@@ -384,8 +400,8 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   skips a CodeQL language shows a "configuration not found" notice in *Code scanning results*; the release builds
   keep building server and desktop together (each nightly artifact is kept 14 days, so a part built less often
   would expire)
-- [ ] Run `scale.yml` once by hand – its schedule has never fired yet – and make a failing scheduled run open an
-  issue instead of only an e-mail
+- [ ] Make a failing scheduled run of `scale.yml` open an issue instead of only an e-mail. The workflow itself runs:
+  by hand on 2026-12-09 and on schedule on 2026-12-07 and 2026-12-14, all green
 - [x] `fuzz.yml` had never built a single target: the prebuilt `cargo-fuzz` from `taiki-e/install-action` is a musl
   binary, so `cargo fuzz` defaulted `--target` to `x86_64-unknown-linux-musl` (not installed; its static libc the
   sanitizer refuses), and every target failed before fuzzing. The first scheduled run (2026-11-08) failed for this,
@@ -411,17 +427,15 @@ half a state behind. Prefer tests that fail on a real regression over tests that
     - `rust/cleartext-logging` #21–#23 (`teamcraft user create|set-password|list`): the operator's own stdout shows
       account names, never a password. The report is now written with `writeln!` (a closed pipe such as
       `user list | head` is an error, not a panic); #18–#20, #41, #51: assertion messages in `tests/`, excluded.
-- [ ] After the first CodeQL run of `fix/codeql-triage` on `main`, check that all 32 alerts closed. Not verifiable
-  locally (no CodeQL CLI): whether the `writeln!` output still counts as a logging sink (#21–#23 – if it does,
-  dismiss them in the GitHub UI as false positive, "admin CLI echoes the account names the operator asked for") and
-  whether the path-injection barrier model (#160/#161) closed its 16 alerts
+- [x] After the first CodeQL run of `fix/codeql-triage` on `main`, check that all 32 alerts closed – no CodeQL alert
+  is open on 2026-12-19
 - [x] CodeQL `rust/unsafe-deserialization` #70–#75 (2026-12-19, branch `security`): the six places that parse
   request bytes themselves (release a check-out, check-in all, file status, upload finish, mark read, create change
   from a request, MCP) go through `api::bounded_json_body` (1 MiB, 413) – a barrier in
   `.github/codeql/extensions/teamcraft-models/models/json-body.model.yml`; one real finding: *Check in all* looked
-  up every listed id on its own (~50 000 queries for a 2 MB body), now one query. Left: check that the six alerts
-  close after the CodeQL run on `main` – if the barrier row does not match (no CodeQL CLI here to test it), dismiss
-  them in the GitHub UI as "won't fix: bounded, plain structs" with a link to the threat model row
+  up every listed id on its own (~50 000 queries for a 2 MB body), now one query. The barrier row matched: CodeQL
+  closed the six alerts as fixed on 2026-12-19. #76 (the fixed salt of the backup key test vector in
+  `src/backupcrypt.rs`) was dismissed as a false positive
 - [x] Dependabot for Cargo (server, desktop app, SolidCraft plugin) and GitHub Actions (`.github/dependabot.yml`,
   5-day cooldown), its pull requests squash-merged once all checks are green
   (`.github/workflows/dependabot-merge.yml`) – docs/src/dev/ci.md, "Dependency updates". Left: a `Cargo.lock` for
