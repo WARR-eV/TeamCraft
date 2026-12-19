@@ -524,6 +524,46 @@ where
     }
 }
 
+/// Most bytes of a JSON body the API reads itself: the optional bodies of
+/// `cancel-checkout`, check-in all, file status, `uploads/{id}/finish`, mark
+/// read, `change-requests/{number}/create-change` and the MCP endpoint.
+/// Checked before parsing, whatever body limit the route has (axum's default
+/// is 2 MB); uploads and imports are not read this way and keep their own
+/// limits.
+pub const MAX_JSON_BODY: usize = 1024 * 1024;
+
+/// `body` once it is known to be at most [`MAX_JSON_BODY`] bytes (413
+/// otherwise) – the one way raw request bytes reach `serde_json` in the API
+/// and the MCP endpoint. They are read into plain structs or a `Value` (no
+/// trait objects), `serde_json` stops at 128 levels of nesting, and a list
+/// that costs work per entry is bounded or resolved in one query by its
+/// service (`checkouts::check_in_all`, `checkout_many`, `requests::create`).
+///
+/// CodeQL: a barrier for `rust/unsafe-deserialization`
+/// (`.github/codeql/extensions/teamcraft-models/models/json-body.model.yml`
+/// names it by its public path `teamcraft::api::bounded_json_body` – keep
+/// the name, the module and `pub` in step with that row).
+pub fn bounded_json_body(body: &[u8]) -> AppResult<&[u8]> {
+    if body.len() > MAX_JSON_BODY {
+        return Err(AppError::PayloadTooLarge(format!(
+            "The JSON body is larger than {} KiB.",
+            MAX_JSON_BODY / 1024
+        )));
+    }
+    Ok(body)
+}
+
+/// A JSON body that may be missing (`None` for an empty body), at most
+/// [`MAX_JSON_BODY`] bytes.
+pub(crate) fn optional_json<T: DeserializeOwned>(body: &[u8]) -> AppResult<Option<T>> {
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(None);
+    }
+    serde_json::from_slice(bounded_json_body(body)?)
+        .map(Some)
+        .map_err(|e| AppError::BadRequest(format!("Invalid JSON body: {e}")))
+}
+
 /// Distinguishes "field missing" (`None`) from "field is null" (`Some(None)`).
 fn double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
@@ -1117,4 +1157,39 @@ async fn usage_report(
     let report = crate::services::usage::check_report(&report, today)?;
     crate::services::usage::record(&st.db, &report).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_bodies_above_the_limit_are_refused_before_parsing() {
+        assert!(matches!(
+            bounded_json_body(&vec![b'1'; MAX_JSON_BODY + 1]),
+            Err(AppError::PayloadTooLarge(_))
+        ));
+        assert_eq!(bounded_json_body(b"{}").unwrap(), b"{}");
+        // an unfinished document: refused for its size, never parsed
+        let mut body = b"{\"ids\": [".to_vec();
+        body.resize(MAX_JSON_BODY + 1, b' ');
+        assert!(matches!(
+            optional_json::<Value>(&body),
+            Err(AppError::PayloadTooLarge(_))
+        ));
+    }
+
+    #[test]
+    fn optional_json_bodies_may_be_missing() {
+        assert!(optional_json::<Value>(b"").unwrap().is_none());
+        assert!(optional_json::<Value>(b" \r\n\t").unwrap().is_none());
+        assert_eq!(
+            optional_json::<Value>(b"{\"a\": 1}").unwrap(),
+            Some(json!({ "a": 1 }))
+        );
+        assert!(matches!(
+            optional_json::<Value>(b"{"),
+            Err(AppError::BadRequest(_))
+        ));
+    }
 }

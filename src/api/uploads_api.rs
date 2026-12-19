@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::{revision_at, ApiJson};
+use super::{optional_json, revision_at, ApiJson};
 use crate::{
     auth::{Actor, ApiUser},
     domain::BaseVersion,
@@ -242,12 +242,7 @@ pub(super) async fn finish(
     body: axum::body::Bytes,
 ) -> AppResult<Json<Value>> {
     // The body is optional: no body = no comment, no check-in.
-    let body: FinishBody = if body.iter().all(u8::is_ascii_whitespace) {
-        FinishBody::default()
-    } else {
-        serde_json::from_slice(&body)
-            .map_err(|e| AppError::BadRequest(format!("Invalid JSON body: {e}")))?
-    };
+    let body: FinishBody = optional_json(&body)?.unwrap_or_default();
     let options = crate::services::files::CheckInOptions {
         bom_from_references: body.bom_from_references,
     };

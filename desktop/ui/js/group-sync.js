@@ -2,10 +2,12 @@
 // TeamCraft Desktop – Whole project groups locally.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { api, beginTransfer, call, dialog, enc, errorText, field, h, state, toast } from "./core.js";
+import { api, call, dialog, enc, errorText, field, h, state, toast } from "./core.js";
 import { fmtSize, label } from "/static/shared/js/format.js";
 import { addDownload, getSizeText, groupsGetResult, mergeGotGroups, rememberGroups } from "./get-rules.js";
-import { freshProjects } from "./shell.js";
+import { freshProjects, rescanLocalChanges } from "./shell.js";
+import { cancelTask, queueTask, whenTasksIdle } from "./tasks.js";
+import { ALL_SCOPE, isAbort } from "./task-rules.js";
 
 // ------------------------------------------- whole project groups locally
 
@@ -52,13 +54,8 @@ export function rememberGotGroups(list) {
  * empty state starts with the active group (#423); without it, the groups
  * the user is a member of are ticked. */
 export function getProjectsDialog(opts) {
-  if (getRunning) { toast("The last Get project groups is still stopping – try again when it has ended.", "error"); return; }
   freshProjects().then(function () { openGetProjectsDialog(opts); });
 }
-
-/** A Get still runs – also after its dialog was closed while *Stopping…*:
- *  a second Get would race the download that is still ending. */
-var getRunning = false;
 
 export function openGetProjectsDialog(opts) {
   var preselect = opts && opts.project;
@@ -108,91 +105,108 @@ export function openGetProjectsDialog(opts) {
   boxes.forEach(function (b) { b.input.addEventListener("change", showSize); });
   rule.addEventListener("change", showSize);
   showSize();
-  // modal while the Get runs: Escape or a click beside the dialog would hide
-  // it without stopping the Get (only *Stop* stops it)
-  var dopts = { wide: true };
-  dialog("Get project groups", content, [
-    { label: "Close", onClick: function (d) {
-      if (running && !stop) {
-        // *Stop*: the dialog stays open and shows the "Stopped" step once the
-        // download under way has ended (after the piece of the file being
-        // copied); meanwhile *Close* may hide it – the result comes as a toast
-        stop = true;
-        call("workspace_cancel").catch(function () {});
-        dopts.modal = false;
-        buttons(d)[0].textContent = "Close";
-        report.textContent = "Stopping after the file being copied … – Close hides this dialog, the result comes as a message.";
-        return;
-      }
-      d.close();
+  // the Get is a task of the list (tasks.js, get lane): the dialog shows it
+  // in detail and can be closed any time – the Get goes on in the list, the
+  // result then comes as a message; *Stop* here or in the list stops it
+  var dlg = dialog("Get project groups", content, [
+    { label: "Stop", onClick: function (d) {
+      if (!running || stop) return;
+      stop = true;
+      var b = buttons(d);
+      b[0].disabled = true;
+      b[0].textContent = "Stopping …";
+      report.textContent = "Stopping after the file being copied … – Close hides this dialog, the result comes as a message.";
+      cancelTask(GROUPS_KEY);
     } },
+    { label: "Close", onClick: function (d) { d.close(); } },
     {
       label: "Get files", primary: true, submit: true, onClick: function (d) {
-        // also a stopped Get of another dialog that is still ending (#498)
-        if (running || getRunning) return;
+        if (running) return;
         // the result is shown: Enter closes the dialog
         if (finished) { d.close(); return; }
         var codes = boxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.code; });
         if (!codes.length) { d.fail("Choose at least one project group."); return; }
         // the rule of the whole run: changing the select meanwhile changes nothing
         var ruleValue = rule.value;
-        running = true; getRunning = true; stop = false; dopts.modal = true;
+        running = true; stop = false;
         d.clear();
         busy(d, true);
         var done = { items: 0, files: 0, kept: 0, skipped: 0, clashes: 0, errors: [] };
-        report.textContent = "Listing the items …";
-        // a counted transfer: the update window does not replace the app meanwhile (#466)
-        var endTransfer = beginTransfer();
-        Promise.all(codes.map(function (code) {
-          return projectItems(code).then(function (items) { return items.map(function (it) { return { project: code, item: it }; }); });
-        })).then(function (lists) {
-          var jobs = [].concat.apply([], lists);
-          bar.max = Math.max(jobs.length, 1); bar.value = 0; bar.classList.remove("hidden");
-          return jobs.reduce(function (chain, job, i) {
-            return chain.then(function () {
-              if (stop) return;
-              var code = ruleValue === "released" ? job.item.released_code : job.item.latest_code;
-              bar.value = i + 1;
-              report.textContent = "Item " + (i + 1) + " of " + jobs.length + ": " + job.project + " / " + job.item.number;
-              if (!code) { done.skipped++; return; }
-              return call("workspace_download", { project: job.project, item: job.item.number, code: code }).then(function (r) {
-                if (addDownload(done, job.item.number, r)) stop = true;
-              }, function (err) { done.errors.push(job.item.number + ": " + errorText(err)); });
-            });
-          }, Promise.resolve());
-        }).then(function () {
-          endTransfer();
-          running = false; getRunning = false; finished = true; dopts.modal = false;
+        report.textContent = "Waiting for the tasks before it in the list …";
+        queueTask({
+          title: "Get project groups " + codes.join(", "), key: GROUPS_KEY, scope: ALL_SCOPE,
+          // Stop from the list or the status bar: after the file being copied
+          cancel: function () { stop = true; call("workspace_cancel").catch(function () {}); },
+          describe: function (v) { return groupsGetResult(v.done, v.stopped, codes).title; },
+          run: function (ctl) {
+            report.textContent = "Listing the items …";
+            ctl.progress({ fraction: null, detail: "Listing the items …" });
+            return Promise.all(codes.map(function (code) {
+              return projectItems(code).then(function (items) { return items.map(function (it) { return { project: code, item: it }; }); });
+            })).then(function (lists) {
+              var jobs = [].concat.apply([], lists);
+              bar.max = Math.max(jobs.length, 1); bar.value = 0; bar.classList.remove("hidden");
+              return jobs.reduce(function (chain, job, i) {
+                return chain.then(function () {
+                  if (stop) return;
+                  var code = ruleValue === "released" ? job.item.released_code : job.item.latest_code;
+                  var line = "Item " + (i + 1) + " of " + jobs.length + ": " + job.project + " / " + job.item.number;
+                  bar.value = i + 1;
+                  report.textContent = line;
+                  ctl.progress({ fraction: i / jobs.length, detail: line });
+                  if (!code) { done.skipped++; return; }
+                  return call("workspace_download", { project: job.project, item: job.item.number, code: code }).then(function (r) {
+                    if (addDownload(done, job.item.number, r)) stop = true;
+                  }, function (err) { done.errors.push(job.item.number + ": " + errorText(err)); });
+                });
+              }, Promise.resolve());
+            }).then(function () { return { done: done, stopped: stop, cancelled: stop }; });
+          }
+        }).then(function (v) {
+          running = false; finished = true;
           // only a complete copy: no problems, no clashes, the latest revision of every item
-          if (rememberGroups(done, stop, ruleValue)) rememberGotGroups(codes);
-          var result = groupsGetResult(done, stop, codes);
+          if (rememberGroups(v.done, v.stopped, ruleValue)) rememberGotGroups(codes);
+          var result = groupsGetResult(v.done, v.stopped, codes);
           showResult(d, content, result);
-          // closed meanwhile (Stop, then Close): the message carries the problems too
+          // closed meanwhile: the message carries the problems too
           var shown = content.isConnected;
           toast(shown || !result.problems.length ? result.title : result.title + " – " + result.problems.slice(0, 3).join("; ") +
             (result.problems.length > 3 ? " (+" + (result.problems.length - 3) + " more)" : ""), result.outcome === "done" ? null : "error",
             result.outcome === "done" ? undefined : "Getting project groups");
         }, function (err) {
-          endTransfer(); running = false; getRunning = false; dopts.modal = false; busy(d, false);
+          running = false; stop = false; busy(d, false);
+          if (isAbort(err)) {
+            // already in the list (another dialog's Get), or removed before it ran
+            report.textContent = err.duplicate ? "" : "Removed from the list of tasks before it started – nothing was copied.";
+            if (err.duplicate && content.isConnected) d.fail("A Get of project groups is in the list of tasks already – stop it there or wait until it has ended.");
+            return;
+          }
           if (content.isConnected) d.fail(err);
           else toast(errorText(err), "error", "Getting project groups");
         });
+        whenTasksIdle("local-changes", rescanLocalChanges);
       }
     }
-  ], dopts);
+  ], { wide: true });
+  busy(dlg, false);
 }
 
-/** The dialog's buttons: [Close, Get files]. */
+/** The key of *Get project groups* in the task list: one at a time. */
+var GROUPS_KEY = "get-groups";
+
+/** The dialog's buttons: [Stop, Close, Get files]. */
 function buttons(d) { return d.form.querySelectorAll(".dialog-actions button"); }
 
-/** While the files are copied, *Get files* waits, *Close* stops and the
- *  groups and the rule cannot be changed (the run keeps the ones it started with). */
+/** While the files are copied, *Stop* is offered, *Get files* waits and the
+ *  groups and the rule cannot be changed (the run keeps the ones it started
+ *  with); *Close* hides the dialog – the Get goes on in the task list. */
 function busy(d, on) {
   var b = buttons(d);
+  b[0].classList.toggle("hidden", !on);
   b[0].disabled = false;
-  b[0].textContent = on ? "Stop" : "Close";
-  b[1].disabled = on;
-  b[1].textContent = on ? "Getting files…" : "Get files";
+  b[0].textContent = "Stop";
+  b[2].disabled = on;
+  b[2].textContent = on ? "Getting files…" : "Get files";
   d.form.querySelectorAll("select, input").forEach(function (el) { el.disabled = on; });
 }
 
@@ -220,8 +234,8 @@ function showResult(d, content, r) {
   var openFolder = h("button", { type: "button", on: { click: function () {
     call("workspace_open", { project: null, item: null, code: null, file: null }).catch(function (e) { toast(errorText(e), "error"); });
   } } }, "Open working folder");
-  b[1].replaceWith(openFolder);
-  b[0].textContent = "Close";
-  b[0].classList.add("primary");
-  b[0].focus();
+  b[2].replaceWith(openFolder);
+  b[0].classList.add("hidden");
+  b[1].classList.add("primary");
+  b[1].focus();
 }

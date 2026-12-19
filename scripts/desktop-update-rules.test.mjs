@@ -74,10 +74,10 @@ test("Update now asks first when the version misfits the server (#468)", () => {
 });
 
 test("a running transfer blocks the swap; idle status lines do not (#466)", () => {
-  assert.equal(transferBusy({ transfers: 0, getVisible: false, packing: false }), false);
-  assert.equal(transferBusy({ transfers: 1, getVisible: false, packing: false }), true, "a check-in or park");
-  assert.equal(transferBusy({ transfers: 0, getVisible: true, packing: false }), true, "the Get bar");
-  assert.equal(transferBusy({ transfers: 0, getVisible: false, packing: true }), true, "Pack and Go");
+  assert.equal(transferBusy({ transfers: 0, tasks: false, packing: false }), false);
+  assert.equal(transferBusy({ transfers: 1, tasks: false, packing: false }), true, "a check-in or park");
+  assert.equal(transferBusy({ transfers: 0, tasks: true, packing: false }), true, "a task of the list waits or runs");
+  assert.equal(transferBusy({ transfers: 0, tasks: false, packing: true }), true, "Pack and Go");
   assert.equal(transferBusy({}), false);
   assert.equal(transferBusy(null), false);
   // the rule reads no dialog status lines at all: a hint ("Type at least 2

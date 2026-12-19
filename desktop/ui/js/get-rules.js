@@ -33,6 +33,39 @@ export function notOpenedText(filename, why) {
 }
 
 /**
+ * The counts of a Get or check-out (`workspace::Downloaded`) worth naming,
+ * in order: "Stopped", "3 file(s) copied", "2 up to date" … – the toast and
+ * the result dialog of a Get (workspace.js reportDownload) and its line in
+ * the task list (downloadSummary).
+ */
+export function downloadParts(r) {
+  var parts = [];
+  if (!r) return parts;
+  var len = function (list) { return (list || []).length; };
+  if (r.cancelled) parts.push("Stopped");
+  if (len(r.downloaded)) parts.push(len(r.downloaded) + " file(s) copied");
+  // #593: copies left at their old place by a move on the server
+  if (len(r.moved)) parts.push(len(r.moved) + " file(s) moved to their new place");
+  if (r.up_to_date) parts.push(r.up_to_date + " up to date");
+  if (len(r.kept)) parts.push(len(r.kept) + " locally modified file(s) kept");
+  if (len(r.clashes)) parts.push(len(r.clashes) + " name clash(es)");
+  if (len(r.failed)) parts.push(len(r.failed) + " failed");
+  if (r.restricted_lines) parts.push(r.restricted_lines + " restricted line(s) skipped – items of project groups you are not a member of");
+  return parts;
+}
+
+/** The result line of a Get in the task list: its counts, or that the working folder is up to date. */
+export function downloadSummary(r) {
+  var parts = downloadParts(r);
+  return parts.length ? parts.join(" · ") : "The working folder is up to date";
+}
+
+/** The result line of a check-out: the backend's sentence, else the counts of its Get. */
+export function checkoutSummary(r) {
+  return r && r.summary ? r.summary : downloadSummary(r);
+}
+
+/**
  * The end of *Get project groups* (#449), from its tally `done` = `{ items,
  * files, kept, skipped, clashes, errors: [text] }` (see addDownload), whether
  * it was `stopped` and the group codes: `{ outcome, title, lines, problems }`.

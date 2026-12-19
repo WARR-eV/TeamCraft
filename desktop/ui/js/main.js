@@ -9,7 +9,7 @@
 // Every server call goes through the Rust commands (src/commands.rs); data
 // from the server is only ever inserted as text, never as HTML.
 //
-// Modules: core.js, skins.js, connect.js, shell.js, navigator.js, tabs.js, assistant.js, agent.js, revision.js, references.js, workspace.js, change.js, requests.js, dialogs.js, bom-import.js, bom-lines.js, group-sync.js, folder-import.js, settings.js, onboarding-rules.js, onboarding.js, crash.js, drop.js, main.js.
+// Modules: core.js, skins.js, connect.js, shell.js, navigator.js, tabs.js, tasks.js, task-rules.js, assistant.js, agent.js, revision.js, references.js, workspace.js, change.js, requests.js, dialogs.js, bom-import.js, bom-lines.js, group-sync.js, folder-import.js, settings.js, onboarding-rules.js, onboarding.js, crash.js, drop.js, main.js.
 
 import { $, TAURI, call, errorText, h, invoke, setStatus, state, toast } from "./core.js";
 import { applySkin } from "./skins.js";
@@ -18,7 +18,8 @@ import { checkUpdateNow, enterShell, initShell, onLive, onPackageProgress, refre
 import { selectView } from "./navigator.js";
 import { activeTab, reloadActive } from "./tabs.js";
 import { agent, onAgentEvent, openAgent } from "./agent.js";
-import { onGetProgress, openWorkspaceFolder, uploadWatcher } from "./workspace.js";
+import { openWorkspaceFolder, uploadWatcher } from "./workspace.js";
+import { initTasks, onGetProgress } from "./tasks.js";
 import { newItemDialog } from "./dialogs.js";
 import { importBomDialog } from "./bom-import.js";
 import { getProjectsDialog } from "./group-sync.js";
@@ -134,6 +135,8 @@ export function boot() {
   initCrashWatch();
   initConnect();
   initShell();
+  // the task list of the status bar: every Get, check-out, discard … in order
+  initTasks();
   initItemMenu();
   initDrop();
   initZoom();
@@ -163,10 +166,6 @@ export function boot() {
   TAURI.event.listen("cad-open-failed", function (e) {
     var p = e.payload || {};
     toast((p.program || "The program") + " could not open " + (p.file || "the file") + (p.reason ? ": " + p.reason : "."), "error", "Opening in a running CAD program", [["program", p.program], ["file", p.file]]);
-  });
-  $("status-get-cancel").addEventListener("click", function () {
-    $("status-get-text").textContent = "Stopping …";
-    call("workspace_cancel").catch(function () {});
   });
   // translated UI (#379): the saved choice, else the system's language
   // – loaded before the first view draws, so the texts of the catalogs (the

@@ -125,6 +125,23 @@ pub async fn checked_out_by(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Revis
     .await?)
 }
 
+/// The revisions among `ids` the actor may read, in one query however many
+/// ids there are; missing and hidden ones are left out alike. In no
+/// particular order.
+pub async fn visible_among(pool: &PgPool, actor: &Actor, ids: &[Uuid]) -> AppResult<Vec<Revision>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as::<_, Revision>(&format!(
+        "{REVISION_SELECT} WHERE r.id = ANY($1) AND {}",
+        access::item_visible("i", 2)
+    ))
+    .bind(ids)
+    .bind(&actor.hidden_projects)
+    .fetch_all(pool)
+    .await?)
+}
+
 /// Most revision ids one [`stamps`] call takes (400 beyond).
 pub const MAX_STAMPS: usize = 200;
 

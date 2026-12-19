@@ -642,20 +642,41 @@ pub async fn fetch(
 }
 
 /// Copies the current files of one revision into the working folder.
+/// `only`: just the files at these places (relative paths in the working
+/// folder, case and `\` ignored) – *Get latest for N outdated files* of
+/// *Local changes*; the other files of the revision stay as they are. Every
+/// file goes through [`fetch`], so a local change is never overwritten.
+#[allow(clippy::too_many_arguments)]
 pub async fn download_revision(
     api: &Api,
     root: &Path,
     project: Option<&str>,
     item: &str,
     code: &str,
+    only: Option<&[String]>,
     cancel: &AtomicBool,
     progress: &mut (dyn FnMut(&Progress) + Send),
 ) -> Result<Downloaded, ApiError> {
     let rev = revision_files(api, project, item, code).await?;
-    let mut report = fetch(api, root, &rev.files, cancel, progress).await?;
+    let files = only_files(&rev.files, only);
+    let mut report = fetch(api, root, &files, cancel, progress).await?;
     report.dir = main_dir(root, project, &rev.files, &rev.item_folder);
     report.revisions = 1;
     Ok(report)
+}
+
+/// The files of `files` at the places `only` names (all of them for `None`).
+fn only_files(files: &[ServerFile], only: Option<&[String]>) -> Vec<ServerFile> {
+    let Some(paths) = only else {
+        return files.to_vec();
+    };
+    let wanted: std::collections::HashSet<String> =
+        paths.iter().map(|p| layout::key_of(p)).collect();
+    files
+        .iter()
+        .filter(|f| wanted.contains(&layout::key_of(&f.rel())))
+        .cloned()
+        .collect()
 }
 
 /// The group's Inventor project file for `file` when the working folder has
@@ -2557,6 +2578,23 @@ mod tests {
             size: p.content.len() as u64,
             locked_by_me: p.locked,
         }
+    }
+
+    /// *Get latest for N outdated files*: `only` keeps just the files at
+    /// the places named (case and `\` ignored); `None` keeps all of them.
+    #[test]
+    fn only_files_keeps_the_named_places() {
+        let files = vec![
+            server_file(&ASM, 1),
+            server_file(&NEW, 1),
+            server_file(&SAME, 1),
+        ];
+        assert_eq!(only_files(&files, None).len(), 3);
+        let named = [format!("rover\\{}", NEW.file.to_uppercase())];
+        let kept = only_files(&files, Some(&named));
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].filename, NEW.file);
+        assert!(only_files(&files, Some(&[])).is_empty());
     }
 
     fn serving(parts: &[&Part]) -> HashMap<String, Vec<u8>> {

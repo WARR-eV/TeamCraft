@@ -9,7 +9,7 @@ import { installText, misfitQuestion, releasePageArgs, releasePageLabel, serverN
 import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { t } from "/static/shared/js/i18n.js";
 import { checkServerVersion, showConnect, showServerVersion } from "./connect.js";
-import { drawWorklist, navHead, selectView } from "./navigator.js";
+import { drawWorklist, navHead, redrawWorklist, selectView } from "./navigator.js";
 import { activeTab, closeTab, reloadActive, renderActive, renderTabs, tabShortcut } from "./tabs.js";
 import { agent, agentProfiles, applyAiPolicy, localAgentsAllowed, openAgent, schedulePaint, updateAgentControls } from "./agent.js";
 import { openRevision } from "./revision.js";
@@ -24,7 +24,9 @@ import { lockMarks } from "./files-view.js";
 import { acceptSeq, dropPending, droppedAnswer, staleLockTabs, takeSeq } from "./lock-rules.js";
 import { locksChanged } from "./lock-overview.js";
 import { folderGroups, planNewFiles, planNewFolders } from "./new-files.js";
-import { checkedInRows, planLocalChanges, withoutRows } from "./local-changes.js";
+import { checkedInRows, liveDrops, planLocalChanges, shownLocalPlan } from "./local-changes.js";
+import { tasksBusy, withScope } from "./tasks.js";
+import { abortError, isAbort, revsScope } from "./task-rules.js";
 import { TICK_MS, initialWatch, looseNoticeText, newlyLoose, scanStateText, watchStep } from "./background-scan.js";
 import { maybeStartOnboarding } from "./onboarding.js";
 import { newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
@@ -211,8 +213,8 @@ export function initUpdateNotice() {
     if (notice) call("dismiss_update", { version: notice.version }).catch(function (e) { toast(errorText(e), "error"); });
   });
   // the app may run for days: look again now and then (Rust asks GitHub
-  // at most once a day)
-  setInterval(function () { if (state.me) checkUpdate(); }, 6 * 3600 * 1000);
+  // at most once an hour)
+  setInterval(function () { if (state.me) checkUpdate(); }, 30 * 60 * 1000);
   // active minutes (#383): a minute counts when the window is in front
   setInterval(function () {
     if (state.me && document.hasFocus()) call("usage_tick").catch(function () {});
@@ -424,12 +426,12 @@ function confirmQuit() {
 }
 
 /** A check-in, park, upload or download is running: counted ones (core.js
- *  beginTransfer), the Get bar of the status bar and Pack and Go. */
+ *  beginTransfer), the task list of the status bar (tasks.js) and Pack and Go. */
 function busyWithTransfer() {
-  return transferBusy({ transfers: state.transfers, getVisible: !$("status-get").classList.contains("hidden"), packing: !!packing });
+  return transferBusy({ transfers: state.transfers, tasks: tasksBusy(), packing: !!packing });
 }
 
-/** *Help → Check for updates*: asks now, also when the daily check is off,
+/** *Help → Check for updates*: asks now, also when the regular check is off,
  *  and says the result. */
 export function checkUpdateNow() {
   setStatus("Looking for a new version …");
@@ -733,7 +735,9 @@ export function localChangesList(report) {
 /** Checks in (`park` false) or parks (`park` true: new versions, the lock
  * stays) the modified and new files of every check-out with local changes,
  * one after the other. A check-out with a conflict is left alone (the server
- * would refuse it). Resolves with `{done, kept, failed}` (lines of text). */
+ * would refuse it). Resolves with `{done, kept, failed}` (lines of text).
+ * `opts.hold`: the caller holds these revisions (tasks.js) – its line in the
+ * task list shows which one goes up. */
 export function sendLocalChanges(report, park, comment, opts) {
   // boms: the BOM step of each check-in with *Update the BOM* (#407), for the
   // notice about new files it did not find (#561)
@@ -743,16 +747,19 @@ export function sendLocalChanges(report, park, comment, opts) {
   // *Update the BOM from the CAD file* (#407): on unless the user unticked it,
   // never when parking; only for check-ins with an assembly file (bomCheckins)
   var withBom = !park && !(opts && opts.bom === false);
+  // the task list's line of the flow that holds these revisions (tasks.js holdScope)
+  var hold = opts && opts.hold;
   report.unreadable.forEach(function (u) { out.kept.push(u[0].item + "/" + u[0].code + ": could not be compared – " + u[1]); });
   // a counted transfer: the update window does not replace the app meanwhile (#466)
   return transfer(function () {
     return (withBom ? formatKinds().catch(function () { return {}; }) : Promise.resolve({})).then(function (kinds) {
       var bomFor = withBom ? bomCheckins(report.changed, kinds) : [];
-      return report.changed.reduce(function (chain, c) {
+      return report.changed.reduce(function (chain, c, i) {
         return chain.then(function () {
           var name = c.item + "/" + c.code;
           if (c.conflicts.length) { out.kept.push(name + ": conflict in " + c.conflicts.join(", ") + " – merge in its Workspace tab"); return; }
           setStatus((park ? "Parking " : "Checking in ") + name + " …");
+          if (hold) hold.progress({ fraction: i / report.changed.length, detail: (park ? "Parking " : "Checking in ") + name + " …" });
           var args = { project: c.project, item: c.item, code: c.code, files: c.upload, comment: comment };
           if (!park) args.bomFromReferences = bomFor.indexOf(c) >= 0;
           return call(park ? "workspace_park" : "workspace_checkin", args)
@@ -778,18 +785,54 @@ function forgetSent(refs) {
   if (refs.length) dropLocalRows(checkedInRows(refs));
 }
 
-/** Rows taken care of since a scan started (check-in, Discard changes): a
- *  scan that began before them still saw the files and must not bring them
- *  back. `{at, drop}`, pruned once a later scan began. */
-var localDrops = [];
+/** Rows taken out of *Local changes* before a scan confirms it (check-in,
+ *  Discard changes): `{drop, pending, at}` (local-changes.js liveDrops).
+ *  `localSeq` orders the start of the scans and the settling of the drops –
+ *  a counter, so two in the same millisecond keep their order. */
+var localDrops = [], localSeq = 0;
 
-/** Takes the rows `drop(rev, row)` names out of *Local changes* now – and out
- *  of every scan that is still on its way (local-changes.js withoutRows). */
+/** Hides the rows `drop(rev, row)` names from *Local changes* now, while the
+ *  work that takes care of them still waits or runs – and from every scan on
+ *  its way meanwhile. Returns `{ settle(done), release() }`, either once:
+ *  `settle` – the work ended, the rows `done` names stay out (default
+ *  `drop`), the others come back; `release` – it did not happen, all come
+ *  back. After a sign-out both do nothing. */
+export function holdLocalRows(drop) {
+  var d = { drop: drop, pending: true, at: 0 };
+  localDrops.push(d);
+  applyLocalDrops();
+  return {
+    settle: function (done) {
+      if (!d.pending || localDrops.indexOf(d) < 0) return;
+      d.pending = false;
+      d.drop = done || drop;
+      d.at = ++localSeq;
+      applyLocalDrops();
+    },
+    release: function () {
+      var i = localDrops.indexOf(d);
+      if (!d.pending || i < 0) return;
+      localDrops.splice(i, 1);
+      applyLocalDrops();
+    }
+  };
+}
+
+/** Takes the rows `drop(rev, row)` names out of *Local changes* now (their
+ *  work is done) – and out of every scan that is still on its way. */
 export function dropLocalRows(drop) {
-  localDrops.push({ at: Date.now(), drop: drop });
-  if (!state.localChanges) return;
-  state.localChanges.plan = withoutRows(state.localChanges.plan, drop);
+  localDrops.push({ drop: drop, pending: false, at: ++localSeq });
+  applyLocalDrops();
+}
+
+/** The shown plan again from the last scan and the drops; the rail's count
+ *  and the worklist (next frame) follow. */
+function applyLocalDrops() {
+  var lc = state.localChanges;
+  if (!lc) return;
+  lc.plan = shownLocalPlan(lc.base, localDrops, lc.started);
   showWorklistCount();
+  redrawWorklist();
 }
 
 /** The *Update the BOM from the CAD file* box of *Check in all* and *Check in
@@ -830,23 +873,48 @@ export const CHECK_IN_ALL_TITLE = "Check in all your check-outs: the ones withou
  * conflict always stay checked out – merge them one at a time. */
 export function checkInAll() {
   var checkouts = (state.worklist && state.worklist.checkouts) || [];
+  // the check-outs are held from the click to the last release (tasks.js):
+  // a Get or discard of one of them waits, the others go on
+  withScope({ title: "Check in all", key: "checkin-all", lane: "upload",
+    scope: revsScope(checkouts.map(function (r) { return { item: r.item_number, code: r.code }; })),
+    describe: function (line) { return line || ""; } }, function (hold) {
+    // the check-outs as they are now: one released while this waited (Cancel
+    // check-out before it in the list) is not checked in; one taken meanwhile
+    // is outside the held scope and waits for the next Check in all
+    var now = (state.worklist && state.worklist.checkouts) || [];
+    var still = checkouts.filter(function (r) {
+      return now.some(function (c) { return c.item_number === r.item_number && c.code === r.code; });
+    });
+    if (!still.length) return Promise.resolve("No check-outs left to check in");
+    return checkInAllFlow(still, hold);
+  }).catch(function (err) {
+    // shown already: by run() and in the task list
+    if (!isAbort(err)) console.error(err);
+  });
+}
+
+/** The steps of checkInAll while its check-outs are held: resolves with the
+ *  result line once the last one ended, rejects with an AbortError when
+ *  the user cancelled. */
+function checkInAllFlow(checkouts, hold) {
   var compare = function () {
+    hold.progress({ fraction: null, detail: "Comparing " + checkouts.length + " check-outs with the working folder …" });
     return run("Comparing " + checkouts.length + " check-outs with the workspace", function () {
       return checkoutsWithChanges(checkouts);
     });
   };
-  compare().then(function (report) {
+  return compare().then(function (report) {
     // #561: the new files under *New on this computer* first – ticked when a
     // file being checked in uses them, so its BOM finds them
     return newFilesStep(checkinFiles(report)).then(function (step) {
-      if (!step) return; // cancelled
+      if (!step) throw abortError("Cancelled");
       // the new items took their files: compare again, so no check-in sends them
       return (step.created.length ? compare() : Promise.resolve(report)).then(function (now) {
-        if (!atRisk(now)) { releaseClean(checkouts.length, now, null, step); return; }
-        return formatKinds().catch(function () { return {}; }).then(function (kinds) { askCheckInAll(checkouts, now, kinds, step); });
+        if (!atRisk(now)) return releaseClean(checkouts.length, now, null, step, hold);
+        return formatKinds().catch(function () { return {}; }).then(function (kinds) { return askCheckInAll(checkouts, now, kinds, step, hold); });
       });
     });
-  }, function () {});
+  });
 }
 
 /** The files a *Check in all* / *Check in selected* report checks in, as the
@@ -863,32 +931,42 @@ export function checkinFiles(report) {
 /** The question of *Check in all* when check-outs hold local changes – with
  *  *Update the BOM from the CAD file* (ticked by default, #407) when one of
  *  them checks in an assembly file. `step` is the result of the new-files
- *  step (#561), named in the result. */
-function askCheckInAll(checkouts, report, kinds, step) {
-  var bom = bomChoiceBox(report.changed, kinds);
-  dialog("Local changes before Check in all", h("div.stack", null, [
-    h("p", { text: atRisk(report) + " of your " + checkouts.length + " check-outs have changes in the working folder that are not on the server yet:" }),
-    localChangesList(report),
-    bom ? bom.node : null,
-    h("p.small.muted", { text: "Check them in first: their modified and new files become new versions and their locks are released too. " +
-      "Check-outs with a conflict stay checked out. Only the others: just the check-outs without local changes are released." })
-  ]), [
-    { label: "Cancel", onClick: function (d) { d.close(); } },
-    { label: "Only the others", onClick: function (d) { d.close(); releaseClean(checkouts.length, report, null, step); } },
-    { label: "Check them in first", primary: true, submit: true, onClick: function (d) {
-      d.close();
-      // one transfer from the first upload to the last release (#466)
-      transfer(function () {
-        return sendLocalChanges(report, false, "Checked in with Check in all", { bom: bom ? bom.input.checked : true }).then(function (sent) {
-          return releaseClean(checkouts.length, report, sent, step);
-        });
-      }).catch(function () {});
-    } }
-  ], { wide: true });
+ *  step (#561), named in the result. Resolves once the chosen work ended;
+ *  closed without a choice: an AbortError. */
+function askCheckInAll(checkouts, report, kinds, step, hold) {
+  hold.progress({ fraction: null, detail: "Waiting for your answer …", idle: true });
+  return new Promise(function (resolve, reject) {
+    var bom = bomChoiceBox(report.changed, kinds);
+    var chosen = false;
+    dialog("Local changes before Check in all", h("div.stack", null, [
+      h("p", { text: atRisk(report) + " of your " + checkouts.length + " check-outs have changes in the working folder that are not on the server yet:" }),
+      localChangesList(report),
+      bom ? bom.node : null,
+      h("p.small.muted", { text: "Check them in first: their modified and new files become new versions and their locks are released too. " +
+        "Check-outs with a conflict stay checked out. Only the others: just the check-outs without local changes are released." })
+    ]), [
+      { label: "Cancel", onClick: function (d) { d.close(); } },
+      { label: "Only the others", onClick: function (d) {
+        chosen = true;
+        d.close();
+        resolve(releaseClean(checkouts.length, report, null, step, hold));
+      } },
+      { label: "Check them in first", primary: true, submit: true, onClick: function (d) {
+        chosen = true;
+        d.close();
+        // the hold counts as a transfer from the first upload to the last release (#466)
+        resolve(sendLocalChanges(report, false, "Checked in with Check in all", { bom: bom ? bom.input.checked : true, hold: hold }).then(function (sent) {
+          return releaseClean(checkouts.length, report, sent, step, hold);
+        }));
+      } }
+    ], { wide: true, onClose: function () { if (!chosen) reject(abortError("Cancelled")); } });
+  });
 }
 
-/** Releases the check-outs without local changes and reports everything. */
-function releaseClean(total, report, sent, step) {
+/** Releases the check-outs without local changes and reports everything;
+ *  resolves with the result line of the task list. */
+function releaseClean(total, report, sent, step, hold) {
+  hold.progress({ fraction: null, detail: "Releasing " + report.clean.length + " check-outs without local changes …" });
   // a counted transfer until the last revision's files are read-only again (#466)
   return transfer(function () {
     return run("Checking in " + report.clean.length + " check-outs without local changes", function () {
@@ -896,7 +974,8 @@ function releaseClean(total, report, sent, step) {
     });
   }).then(function (result) {
     showReleased(total, report, sent, result, step);
-  }, function () {});
+    return result.checked_in + (sent ? sent.done.length : 0) + " of " + total + " checked in";
+  });
 }
 
 /** POST /worklist/checkin-all for the clean check-outs, then their files
@@ -1193,15 +1272,15 @@ export function scanLocalChanges(force) {
   if (!state.me) { state.localChanges = null; return Promise.resolve(null); }
   if (!force && state.localChanges && Date.now() - state.localChanges.at < 15000) return Promise.resolve(state.localChanges);
   if (localChangesScan) return localChangesScan;
-  var session = scanSession, mine, started = Date.now();
+  var session = scanSession, mine, started = ++localSeq;
   mine = localChangesScan = call("local_changes_scan").then(function (scan) {
     if (localChangesScan === mine) localChangesScan = null;
     if (session !== scanSession) return null; // signed out meanwhile
-    // what was checked in or put back while this scan ran stays out (#578)
-    var plan = planLocalChanges(scan);
-    localDrops.forEach(function (d) { if (d.at >= started) plan = withoutRows(plan, d.drop); });
-    localDrops = localDrops.filter(function (d) { return d.at >= started; });
-    state.localChanges = { at: Date.now(), scan: scan, plan: plan };
+    // what is being discarded, or was checked in or put back while this
+    // scan ran, stays out (#578); `base` is the scan as it came
+    var base = planLocalChanges(scan);
+    localDrops = liveDrops(localDrops, started);
+    state.localChanges = { at: Date.now(), scan: scan, base: base, started: started, plan: shownLocalPlan(base, localDrops, started) };
     // the worklist draws this error in place on every redraw (navigator.js):
     // kept for the report's recent messages here, once per scan
     var errors = state.localChanges.plan.errors || [];

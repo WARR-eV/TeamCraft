@@ -48,7 +48,7 @@ use tauri::{AppHandle, State};
 use crate::{
     addfiles,
     api::ApiError,
-    commands::workspace_root,
+    commands::{blocking, workspace_root},
     companions,
     folderimport::SKIPPED_DIRS,
     layout::{self, STATE_DIR},
@@ -186,12 +186,11 @@ pub async fn new_files_scan(
 /// from the working folder – only while it is still empty (`remove_dir`
 /// refuses anything else) and only inside a project group folder.
 #[tauri::command]
-pub fn new_folder_remove(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    rel: String,
-) -> Result<(), ApiError> {
-    remove_empty_folder(&workspace_root(&app, &state), &rel)
+pub async fn new_folder_remove(app: AppHandle, rel: String) -> Result<(), ApiError> {
+    blocking(app, "Deleting the folder", move |app, state| {
+        remove_empty_folder(&workspace_root(app, state), &rel)
+    })
+    .await
 }
 
 /// [`new_folder_remove`] below `root`.
@@ -220,34 +219,32 @@ pub(crate) fn remove_empty_folder(root: &Path, rel: &str) -> Result<(), ApiError
 /// *Ignore*: hides files (their `rel` from [`new_files_scan`]) from later
 /// scans. Returns the number of ignored files afterwards.
 #[tauri::command]
-pub fn new_files_ignore(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    rels: Vec<String>,
-) -> Result<usize, ApiError> {
-    change_ignored(&workspace_root(&app, &state), &rels, true)
+pub async fn new_files_ignore(app: AppHandle, rels: Vec<String>) -> Result<usize, ApiError> {
+    blocking(app, "Ignoring the files", move |app, state| {
+        change_ignored(&workspace_root(app, state), &rels, true)
+    })
+    .await
 }
 
 /// *Show ignored*: takes files out of the ignore list again. Returns the
 /// number of ignored files afterwards.
 #[tauri::command]
-pub fn new_files_unignore(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    rels: Vec<String>,
-) -> Result<usize, ApiError> {
-    change_ignored(&workspace_root(&app, &state), &rels, false)
+pub async fn new_files_unignore(app: AppHandle, rels: Vec<String>) -> Result<usize, ApiError> {
+    blocking(app, "Showing the files again", move |app, state| {
+        change_ignored(&workspace_root(app, state), &rels, false)
+    })
+    .await
 }
 
 /// The ignore list: the paths in [`layout::key_of`] form (lower case,
 /// composed), sorted.
 #[tauri::command]
-pub fn new_files_ignored(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<Vec<String>, ApiError> {
-    let root = workspace_root(&app, &state);
-    Ok(load_ignored(&root).into_iter().collect())
+pub async fn new_files_ignored(app: AppHandle) -> Result<Vec<String>, ApiError> {
+    blocking(app, "Reading the ignore list", |app, state| {
+        let root = workspace_root(app, state);
+        Ok(load_ignored(&root).into_iter().collect())
+    })
+    .await
 }
 
 /// [`scan_root`] of the working folder with its state, the files added with

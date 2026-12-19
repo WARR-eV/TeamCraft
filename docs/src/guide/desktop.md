@@ -24,7 +24,10 @@ check-outs and reviews, and a **local working folder**:
   *Offline* (the last poll did not reach the server). The bell shows a dot
   for unread notifications (the number is in its tooltip) and stays pressed
   while the notifications are in the navigator; the number on the
-  *Worklist* rail button counts work to do, its tooltip says what (#513);
+  *Worklist* rail button counts work to do, its tooltip says what (#513).
+  While a Get, check-in, *Discard changes* or other work on the working
+  folder waits or runs, the status bar shows it and the **Tasks** list above
+  it shows every task in order – see [Tasks](#tasks);
 * *New* (`Ctrl/Cmd+N`) creates an item together with its files: choose the
   CAD files first, name and type follow from the first one. Files in the
   working folder bring their place (#359): a part saved in the CAD program as
@@ -77,7 +80,10 @@ check-outs and reviews, and a **local working folder**:
   line under the revision choice says what the ticked groups hold (#422):
   *Up to 2.3 GiB: 3 410 files of 1 240 items* – for the released rule with
   the items that have no release and are skipped; files already up to date on
-  this computer are skipped, so the Get copies at most that much;
+  this computer are skipped, so the Get copies at most that much. The Get is
+  a task of the [Tasks](#tasks) list: the dialog shows its progress and
+  *Stop*, and *Close* hides it at any time – the Get goes on in the list and
+  the result comes as a message;
 * the folder icon next to it (*Tools → Import CAD Folder…*) brings an existing CAD folder in:
   scan first (nothing is uploaded), then one item per part or assembly with
   its drawings and exports; every file keeps its folder, so the working
@@ -306,7 +312,23 @@ check-outs and reviews, and a **local working folder**:
   check-out** next to the summary ticks them in one click, so *Discard
   changes* puts all of them back at once (#576). After a check-in, park or
   *Discard changes* the files it took care of leave the list at once; the
-  scan of the folder that follows confirms it (#578). **Discard my changes** – the small ↶ beside the wrench
+  scan of the folder that follows confirms it (#578). *Discard changes*
+  takes its rows out **at the click**, before the files are put back: the
+  next row moves up, so ↶ in the same place discards the next file, however
+  fast you click – the files are put back in the background
+  ([Tasks](#tasks)); if that fails, the rows come back and a message says
+  why. While the working folder holds outdated copies, **Get latest for 7
+  outdated files** (with the actual count) stands under the summary: one
+  click replaces every outdated copy with the current version from the
+  server – the same *Get latest* as on each row, but only for the outdated
+  files, not for other files of their revisions. It never touches a
+  modified file, a conflict or a file changed without a check-out, and a
+  file you changed in the meantime is kept, which is why it asks for no
+  confirmation. The outdated files leave the list at the click; each
+  revision is a *Get* in the [Tasks](#tasks) list. If a file cannot be
+  replaced, it comes back, the message names it and the others are still
+  done; the folder is checked again afterwards. The button is not shown
+  when nothing is outdated. **Discard my changes** – the small ↶ beside the wrench
   (for a file changed without a check-out it has a frame and is a little
   larger, and *Check out* beside it is only a link: putting the server
   version back is the usual answer to a file saved by mistake), or
@@ -1045,6 +1067,86 @@ Autodesk Inventor 2021*) – and offers to make it the group's default
 program (managers of the group and administrators; the import report says
 whether it was set).
 
+## Tasks
+
+The work on the working folder that takes a while – Get, check-out,
+check-in, park, *Discard changes*, *Cancel check-out*, *Add files…*, *Get
+project groups*, the local copies following *Move to…*, *Delete locally* –
+runs as a **task**. A click answers at once: the rows leave the worklist,
+the dialog closes, the task joins the list. The slow part goes on in the
+background, and you can go on clicking.
+
+**The list.** While a task waits or runs, the status bar shows the running
+one with its progress (and *Stop* when it can stop) and how many wait.
+Above it, at the bottom right, the **Tasks** list has one line per task, in
+the order they run:
+
+* a running task shows its progress and *Stop*: a Get stops after the part
+  of the file it is copying; what was copied stays, and the next Get
+  continues there;
+* a waiting task says what it waits for – the task before it that touches
+  the same files (*Waiting for Get PRT-1/A*, *Waiting for Check in PRT-1/A
+  and 1 more*, also an open check-in dialog), or *Waiting for the Get that
+  runs*; × takes it out before it starts;
+* a finished task shows ✓ and its result, – when it was stopped, ! and the
+  reason when it failed. Finished lines leave after a few seconds (a failure
+  after 20 seconds) – but not while the pointer is on the list, so the line
+  under the pointer stays the one you aimed at. × closes one at once.
+
+A click on the line in the status bar, or the arrow in the list's head,
+hides or shows the list. The list never covers a dialog, and messages appear
+above it. A pointer resting on the list for ten seconds no longer keeps the
+finished lines. While stopping, *Stop* stays where it is but does nothing, so
+the keyboard focus stays on it.
+
+**What waits for what.** Tasks run side by side unless they would get in
+each other's way:
+
+* tasks on the **same revision** run one after the other, in the order of
+  your clicks – a *Discard changes* clicked during the Get of its revision
+  waits for that Get;
+* **one Get at a time** – Get, Get with the structure, check-out, *Add
+  files…* with its check-out, *Get project groups*: they share the download
+  and its *Stop*;
+* **one upload at a time** – check-in, park, *Check in all*, *Check in
+  selected*, *Add to item* of a supplier file in *New on this computer*;
+* a task on the **whole working folder** – *Get project groups*, the local
+  copies following *Move to…*, *Delete locally*, moving the workspace to the
+  working-folder layout – waits for the tasks before it, and the tasks after
+  it wait for it;
+* everything else runs beside them: *Discard changes* or *Cancel check-out*
+  of one revision does not wait for the Get of another one.
+* *Import CAD Folder…* holds the upload lane while it imports: a check-in
+  asked for meanwhile waits for it (and the other way round), so *Cancel* in
+  the check-in dialog always stops its own upload.
+
+**Check out** takes the lock at the click, also when its task has to wait:
+only the Get of the files waits for its turn. If someone else holds the
+revision, the task leaves the list with the reason and a message says so.
+A task that has waited looks again when its turn comes: *Add files…* checks
+the check-out on the server, *Check in all* leaves out a check-out that was
+cancelled meanwhile, and a check-in dialog does not open for a revision that
+is no longer checked out to you.
+
+The check-in dialog holds its revision from the click: it opens once the
+tasks of the revision before it have ended, so it lists the files as they
+are then, and a Get or *Discard changes* of that revision asked for
+meanwhile waits until the check-in has ended. While it creates items for new
+files or uploads, the dialog cannot be closed beside its buttons; *Cancel*
+while the items are made keeps them and does not start the check-in. An open
+dialog does not stop the background check of the working folder.
+
+**Clicked twice.** A task that waits or runs already is not added a second
+time – its line flashes instead. Pressing a button three times does what one
+press does.
+
+**Working folder, sign-out, server.** Changing the working folder, signing
+out and switching the server or the account wait until the tasks before
+them have ended (the list shows the change waiting), then happen; tasks
+still waiting are not run – they were meant for the old folder or account –
+and the list says so. The update window does not replace the app while a
+task waits or runs.
+
 ## How files appear on your computer
 
 There is **one working folder per project group**, and inside it the files
@@ -1164,8 +1266,8 @@ the bytes already received stay next to the file (`<name>.<sha>.teamcraft-downlo
 next
 Get asks the server only for the rest and checks the SHA-256 of the whole
 file before it puts it in place. A file that changed on the server
-meanwhile is downloaded completely again. The status bar shows
-the progress with a *Cancel* button.
+meanwhile is downloaded completely again. The status bar and the
+[Tasks](#tasks) list show the progress with a *Stop* button.
 
 **Nothing is overwritten.**
 
@@ -1375,7 +1477,7 @@ regular installers do not show the button.
 
 ## Update notice
 
-Once a day at most, the app asks GitHub for the latest TeamCraft release. If
+Once an hour at most, the app asks GitHub for the latest TeamCraft release. If
 it is newer than your version, the status bar shows a green pill *TeamCraft
 x.y.z is available* (the tooltip names the version you have). A click opens
 the **update window** with the release notes and:
@@ -1428,11 +1530,11 @@ Closing a confirmation (*Replace and restart?*, *Close TeamCraft and
 install?*) with *Esc* or a click beside it counts as *Not now*; *Esc* closes
 only the dialog on top.
 
-*Help → Check for Updates…* asks at once – also when the daily check is off –
+*Help → Check for Updates…* asks at once – also when the regular check is off –
 and says whether you are up to date. A tester's release candidate is told
 about the next candidate of the same version (0.3.0-rc.1 → 0.3.0-rc.2);
 versions are compared by Semantic Versioning, build metadata (`+…`) never
-counts. *Settings → Updates* switches the daily
+counts. *Settings → Updates* switches the regular
 check off (for example on computers without internet access).
 
 ## Support us on Ko-fi

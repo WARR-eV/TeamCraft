@@ -1,6 +1,6 @@
 //! Update notice: is a newer TeamCraft release out?
 //!
-//! At most once a day (and only while the user leaves it switched on in the
+//! At most once an hour (and only while the user leaves it switched on in the
 //! settings) the app asks the GitHub releases API for the latest release and
 //! compares its version with its own. A newer one shows a notice with a link
 //! to the release page – nothing is downloaded or installed by the app.
@@ -19,8 +19,9 @@ pub const RELEASES_PAGE: &str = "https://github.com/WARR-eV/TeamCraft/releases";
 pub fn release_page(version: &str) -> String {
     format!("https://github.com/WARR-eV/TeamCraft/releases/tag/v{version}")
 }
-/// Time between two checks.
-pub const CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
+/// Time between two checks: one request an hour stays far below GitHub's
+/// limit of 60 an hour for requests without a token.
+pub const CHECK_INTERVAL_SECS: u64 = 60 * 60;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn now_secs() -> u64 {
@@ -30,7 +31,7 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// A check is due a day after the last one (or when the clock went back).
+/// A check is due an hour after the last one (or when the clock went back).
 pub fn due(last_check: Option<u64>, now: u64) -> bool {
     match last_check {
         None => true,
@@ -1659,12 +1660,12 @@ mod tests {
     }
 
     #[test]
-    fn at_most_daily() {
-        let day = CHECK_INTERVAL_SECS;
+    fn at_most_hourly() {
+        let hour = CHECK_INTERVAL_SECS;
         assert!(due(None, 1_000));
-        assert!(!due(Some(1_000), 1_000 + day - 1));
-        assert!(due(Some(1_000), 1_000 + day));
-        assert!(due(Some(1_000 + day), 1_000), "the clock went back");
+        assert!(!due(Some(1_000), 1_000 + hour - 1));
+        assert!(due(Some(1_000), 1_000 + hour));
+        assert!(due(Some(1_000 + hour), 1_000), "the clock went back");
     }
 
     #[test]
