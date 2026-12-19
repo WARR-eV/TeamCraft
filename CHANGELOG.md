@@ -155,6 +155,14 @@ see the notices in the README.
   themselves (release a check-out, check in all, file status, upload finish,
   mark read, create a change order from a change request, MCP) are limited to
   1 MiB before they are parsed (413).
+- `main` builds again after the dependency updates to rand 0.10 (#632, #637).
+  rand 0.10 removed `OsRng` and `RngCore`; tokens, password salts, backup
+  salts and nonces, the password of `teamcraft local`, the desktop sign-in
+  and the installation id now come from rand's `SysRng` – still the
+  operating system's random source (`auth::os_random` on the server). The
+  Argon2 salt is 16 random bytes encoded with `SaltString::encode_b64`,
+  because argon2's own salt generator needs an older rand. The jitter of the
+  live stream's lifetime uses `rand::random_range`.
 
 ## [0.2.20] - 2026-12-17
 

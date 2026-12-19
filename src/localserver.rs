@@ -27,7 +27,6 @@ use std::{
 };
 
 use anyhow::{bail, Context, Result};
-use rand::{rngs::OsRng, RngCore};
 use sqlx::{
     postgres::{PgConnectOptions, PgSslMode},
     ConnectOptions, Connection,
@@ -238,7 +237,7 @@ pub fn free_port() -> Result<u16> {
 fn random_password() -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
+    crate::auth::os_random(&mut bytes);
     bytes
         .iter()
         .map(|b| ALPHABET[(*b as usize) % ALPHABET.len()] as char)

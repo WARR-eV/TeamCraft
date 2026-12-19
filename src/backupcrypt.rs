@@ -29,7 +29,6 @@ use chacha20poly1305::{
     },
     KeyInit, XChaCha20Poly1305,
 };
-use rand::RngCore;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -65,7 +64,7 @@ impl BackupKey {
     /// A fresh key for a new backup (random salt).
     pub fn new(passphrase: &str) -> Result<BackupKey> {
         let mut salt = [0u8; 16];
-        rand::rngs::OsRng.fill_bytes(&mut salt);
+        crate::auth::os_random(&mut salt);
         Self::derive(passphrase, salt, M_COST, T_COST, P_COST)
     }
 
@@ -181,7 +180,7 @@ pub fn encrypt(
     out: &mut impl Write,
 ) -> Result<(String, u64)> {
     let mut nonce = [0u8; NONCE_LEN];
-    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    crate::auth::os_random(&mut nonce);
     out.write_all(MAGIC)?;
     out.write_all(&nonce)?;
     let mut enc = EncryptorBE32::from_aead(key.cipher(), GenericArray::from_slice(&nonce));

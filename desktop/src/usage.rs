@@ -62,9 +62,11 @@ pub struct Usage {
 
 /// A new random installation id (version 4 UUID from the OS random source).
 pub fn new_install_id() -> String {
-    use rand::RngCore;
+    use rand::TryRng;
     let mut b = [0u8; 16];
-    rand::rngs::OsRng.fill_bytes(&mut b);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut b)
+        .expect("the operating system's random source failed");
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h = hex::encode(b);

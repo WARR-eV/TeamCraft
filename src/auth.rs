@@ -14,14 +14,14 @@ use std::{
 };
 
 use argon2::{
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, Salt, SaltString},
     Argon2,
 };
 use axum::{
     extract::{FromRequestParts, OriginalUri},
     http::{header, request::Parts, HeaderMap, Method},
 };
-use rand::{rngs::OsRng, RngCore};
+use rand::{rngs::SysRng, TryRng};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -167,7 +167,12 @@ impl Actor {
 
 /// Hashes a password with Argon2id (OWASP recommended default parameters).
 pub fn hash_password(password: &str) -> AppResult<String> {
-    let salt = SaltString::generate(&mut OsRng);
+    // 16 random bytes from the OS; argon2's own `SaltString::generate` wants
+    // the RNG trait of an older rand_core than the rand we use
+    let mut bytes = [0u8; Salt::RECOMMENDED_LENGTH];
+    os_random(&mut bytes);
+    let salt = SaltString::encode_b64(&bytes)
+        .map_err(|e| AppError::Other(anyhow::anyhow!("password salt failed: {e}")))?;
     Argon2::default()
         .hash_password(password.as_bytes(), &salt)
         .map(|h| h.to_string())
@@ -224,8 +229,18 @@ pub fn generate_token(prefix: &str) -> String {
 /// 256 random bits from the OS, hex-encoded (64 characters).
 fn random_hex() -> String {
     let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
+    os_random(&mut bytes);
     hex::encode(bytes)
+}
+
+/// Fills `buf` with random bytes from the operating system (rand's `SysRng`,
+/// getrandom) – the one source of tokens, salts, nonces and passwords of the
+/// server. Panics only when the OS cannot give any: nothing safe can be made
+/// without them (rand's `fill_bytes` panicked the same way).
+pub fn os_random(buf: &mut [u8]) {
+    SysRng
+        .try_fill_bytes(buf)
+        .expect("the operating system's random source failed");
 }
 
 /// The one-time code of the first-start setup (128 random bits, hex): the
@@ -234,7 +249,7 @@ fn random_hex() -> String {
 /// looks local otherwise (see `web::auth_pages::setup_open`).
 pub fn setup_code() -> String {
     let mut bytes = [0u8; 16];
-    OsRng.fill_bytes(&mut bytes);
+    os_random(&mut bytes);
     hex::encode(bytes)
 }
 
