@@ -992,8 +992,9 @@ mod tests {
     }
 
     /// `DesignViewSegment` with the views "Default" (hides `default_hides`)
-    /// and "Front" (hides `front_hides`), "Front" active.
-    fn design_views(default_hides: &[u32], front_hides: &[u32]) -> Vec<(u8, Vec<u8>)> {
+    /// and "Front" (hides `front_hides`), "Front" active. Not named
+    /// `design_views`: that is the reader under test.
+    fn view_segments(default_hides: &[u32], front_hides: &[u32]) -> Vec<(u8, Vec<u8>)> {
         let words = |v: &[u32]| v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
         let refs = |sections: &[u32]| -> Vec<u8> {
             let r: Vec<u32> = sections.iter().map(|&i| (i + 1) | 0x8000_0000).collect();
@@ -1054,20 +1055,20 @@ mod tests {
     #[test]
     fn inventor_2027_takes_the_hidden_components_from_the_active_design_view() {
         // "Front" is active and hides the Bolt (3); "Default" would hide 1
-        let c = components(&assembly_2027(Some(design_views(&[1], &[3])))).unwrap();
+        let c = components(&assembly_2027(Some(view_segments(&[1], &[3])))).unwrap();
         assert_eq!(
             ids(&c),
             [1, 2],
             "flag 0x40 (Reference) does not hide 2, the active view hides 3"
         );
         // nothing hidden in the active view: everything is shown
-        let c = components(&assembly_2027(Some(design_views(&[1, 2, 3], &[])))).unwrap();
+        let c = components(&assembly_2027(Some(view_segments(&[1, 2, 3], &[])))).unwrap();
         assert_eq!(ids(&c), [1, 2, 3]);
         // no design views: nothing is hidden either
         let c = components(&assembly_2027(None)).unwrap();
         assert_eq!(ids(&c), [1, 2, 3]);
         // a damaged view segment never panics and hides nothing
-        let mut views = design_views(&[], &[3]);
+        let mut views = view_segments(&[], &[3]);
         views[0].1.truncate(9);
         let c = components(&assembly_2027(Some(views))).unwrap();
         assert_eq!(ids(&c), [1, 2, 3]);
@@ -1075,7 +1076,7 @@ mod tests {
 
     #[test]
     fn every_design_view_is_listed_with_what_it_hides() {
-        let file = assembly_2027(Some(design_views(&[1], &[3])));
+        let file = assembly_2027(Some(view_segments(&[1], &[3])));
         let views = design_views(&file).unwrap();
         assert_eq!(views.active.as_deref(), Some("Front"));
         assert_eq!(
@@ -1102,7 +1103,7 @@ mod tests {
 
     #[test]
     fn an_assembly_is_composed_as_another_design_view_shows_it() {
-        let file = assembly_2027(Some(design_views(&[1], &[3])));
+        let file = assembly_2027(Some(view_segments(&[1], &[3])));
         // saved with "Front" active (hides 3): the preview as before
         assert_eq!(ids(&components(&file).unwrap()), [1, 2]);
         // the same file as "Default" shows it: 1 hidden, 3 shown
@@ -1111,7 +1112,7 @@ mod tests {
         // a view the file does not have: nothing is guessed
         assert!(components_in_view(&file, "Top").is_none());
         // a damaged list never panics; the views it still names are read
-        let mut views = design_views(&[1], &[3]);
+        let mut views = view_segments(&[1], &[3]);
         views[0].1.truncate(9);
         let damaged = assembly_2027(Some(views));
         if let Some(v) = design_views(&damaged) {
@@ -1145,7 +1146,7 @@ mod tests {
                         (0, placement(3, [2.0, 0.0, 0.0], false)),
                     ],
                 ),
-                (DESIGN_VIEWS, &view_classes, design_views(&[], &[3])),
+                (DESIGN_VIEWS, &view_classes, view_segments(&[], &[3])),
             ],
             &[("/UFRxDoc", doc)],
         );
