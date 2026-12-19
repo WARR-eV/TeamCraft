@@ -19,6 +19,10 @@
 //   at `moved_from`) – the Get moves the copy to its new place first;
 //   a file of my check-out moved to another folder by hand (*moved_locally*:
 //   now at `path`, it left `moved_locally_from`) is left alone by a Get;
+// * Get latest for N outdated files – a button shown only while outdated
+//   files exist: the same `workspace_download`, per revision with `only` =
+//   the places of its outdated rows (outdatedGets), so nothing else of the
+//   revision is touched and a local change is never overwritten;
 // * Check in – modified and new files of my own check-outs, and the ones
 //   moved by hand (the check-in moves them on the server too): the Check in all
 //   flow (`sendLocalChanges` in shell.js) for the selection – always every
@@ -469,6 +473,125 @@ export function checkedInRows(refs) {
   var done = {};
   (refs || []).forEach(function (r) { done[localRevKey(r)] = true; });
   return function (rev, row) { return !!done[localRevKey(rev)] && row.actions.indexOf("checkin") >= 0; };
+}
+
+// ------------------------------------------------ Get latest for all outdated files
+
+/** A path as the rules compare it: `\` read as `/`, case ignored. */
+function pathKey(p) {
+  return String(p || "").replace(/\\/g, "/").toLowerCase();
+}
+
+/**
+ * *Get latest for N outdated files*: one `workspace_download` per revision,
+ * each with `only` – the places of its **outdated** rows and nothing else.
+ * A conflict, a modified or new file, a file changed without a check-out, a
+ * missing or moved file is never named (the per-row *Get latest* covers
+ * those); a revision no longer accessible has no Get. `[{project, item,
+ * code, only: [path]}]` over the whole plan, not only the rows a search
+ * shows: the button stands for the working folder.
+ */
+export function outdatedGets(plan) {
+  var out = [];
+  ((plan && plan.items) || []).forEach(function (it) {
+    it.revisions.forEach(function (rev) {
+      var only = rev.rows.filter(function (r) {
+        return r.state === "outdated" && !r.without_checkout && r.actions.indexOf("get") >= 0;
+      }).map(function (r) { return r.path; });
+      if (only.length) out.push({ project: rev.project || null, item: rev.item, code: rev.code, only: only });
+    });
+  });
+  return out;
+}
+
+/** How many files `gets` (outdatedGets) replace. */
+export function outdatedCount(gets) {
+  return (gets || []).reduce(function (n, g) { return n + g.only.length; }, 0);
+}
+
+/** The button's text – it names the count; null when there is nothing to
+ *  get (the button is then not drawn at all). */
+export function outdatedButtonText(n) {
+  if (!n) return null;
+  return "Get latest for " + n + " outdated " + (n === 1 ? "file" : "files");
+}
+
+/** `drop(rev, row)` for the outdated rows at the places `gets`
+ *  (outdatedGets) names: they leave the list at the click, until the Gets
+ *  ended (holdLocalRows in shell.js). */
+export function outdatedRows(gets) {
+  var named = {};
+  (gets || []).forEach(function (g) {
+    g.only.forEach(function (p) { named[localRevKey(g) + "|" + pathKey(p)] = true; });
+  });
+  return function (rev, row) { return row.state === "outdated" && !!named[localRevKey(rev) + "|" + pathKey(row.path)]; };
+}
+
+/**
+ * The paths among `only` that a `workspace_download` answer `res` did not
+ * bring up to date: kept (changed meanwhile – never overwritten), a place
+ * taken by another file (`clashes`), failed (`"<path>: <reason>"`), or not
+ * reached because the Get was stopped.
+ */
+function notGot(only, res) {
+  var problems = {};
+  (res.kept || []).forEach(function (k) { problems[pathKey(k)] = true; });
+  (res.clashes || []).forEach(function (c) { problems[pathKey(c.path)] = true; });
+  var failed = (res.failed || []).map(pathKey);
+  var done = {};
+  (res.downloaded || []).forEach(function (d) { done[pathKey(d)] = true; });
+  return only.filter(function (p) {
+    var k = pathKey(p);
+    if (problems[k]) return true;
+    if (failed.some(function (f) { return f === k || f.indexOf(k + ": ") === 0; })) return true;
+    return !!res.cancelled && !done[k];
+  });
+}
+
+/**
+ * What the run of outdatedGets did: `results` – one `{get, res}` per
+ * revision that answered, `errors` – one `{get, error}` per revision whose
+ * call failed as a whole. Returns `{got, total, problems: ["PRT-1/A: …"],
+ * drop}`: `got` counts the files replaced, `problems` names every file or
+ * revision that was not (the rest ran on), and `drop(rev, row)` names the
+ * outdated rows that stay out of the list until the next scan confirms it
+ * (outdatedRows; `hold.settle` of holdLocalRows in shell.js – the other rows
+ * come back).
+ */
+export function outdatedOutcome(results, errors) {
+  var gone = [], problems = [], total = 0, got = 0;
+  (results || []).forEach(function (r) {
+    var left = notGot(r.get.only, r.res || {});
+    var leftKeys = {};
+    left.forEach(function (p) { leftKeys[pathKey(p)] = true; });
+    total += r.get.only.length;
+    var replaced = r.get.only.filter(function (p) { return !leftKeys[pathKey(p)]; });
+    got += replaced.length;
+    gone.push({ project: r.get.project, item: r.get.item, code: r.get.code, only: replaced });
+    var res = r.res || {};
+    (res.kept || []).forEach(function (k) { problems.push(r.get.item + "/" + r.get.code + ": " + k + " – changed here, kept"); });
+    (res.clashes || []).forEach(function (c) { problems.push(r.get.item + "/" + r.get.code + ": " + c.path + " – the place is taken by " + c.with); });
+    (res.failed || []).forEach(function (f) { problems.push(r.get.item + "/" + r.get.code + ": " + f); });
+    if (res.cancelled) problems.push(r.get.item + "/" + r.get.code + ": stopped");
+  });
+  (errors || []).forEach(function (e) {
+    total += e.get.only.length;
+    problems.push(e.get.item + "/" + e.get.code + ": " + e.error);
+  });
+  return {
+    got: got, total: total, problems: problems,
+    drop: outdatedRows(gone)
+  };
+}
+
+/** The toast after the run: "Got the latest version of 7 outdated files."
+ *  or "… of 5 of 7 outdated files. Not replaced: …". */
+export function outdatedToastText(outcome) {
+  var o = outcome;
+  var head = o.got === o.total
+    ? "Got the latest version of " + o.total + " outdated " + (o.total === 1 ? "file" : "files")
+    : "Got the latest version of " + o.got + " of " + o.total + " outdated files";
+  return head + (o.problems.length ? ". Not replaced: " + o.problems.join("; ") : ".");
 }
 
 /** The rows *Discard changes* put back: the paths of its `restored` and

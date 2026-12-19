@@ -317,7 +317,18 @@ check-outs and reviews, and a **local working folder**:
   next row moves up, so ↶ in the same place discards the next file, however
   fast you click – the files are put back in the background
   ([Tasks](#tasks)); if that fails, the rows come back and a message says
-  why. **Discard my changes** – the small ↶ beside the wrench
+  why. While the working folder holds outdated copies, **Get latest for 7
+  outdated files** (with the actual count) stands under the summary: one
+  click replaces every outdated copy with the current version from the
+  server – the same *Get latest* as on each row, but only for the outdated
+  files, not for other files of their revisions. It never touches a
+  modified file, a conflict or a file changed without a check-out, and a
+  file you changed in the meantime is kept, which is why it asks for no
+  confirmation. The outdated files leave the list at the click; each
+  revision is a *Get* in the [Tasks](#tasks) list. If a file cannot be
+  replaced, it comes back, the message names it and the others are still
+  done; the folder is checked again afterwards. The button is not shown
+  when nothing is outdated. **Discard my changes** – the small ↶ beside the wrench
   (for a file changed without a check-out it has a frame and is a little
   larger, and *Check out* beside it is only a link: putting the server
   version back is the usual answer to a file saved by mistake), or

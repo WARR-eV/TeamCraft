@@ -922,6 +922,7 @@ pub async fn workspace_checkout(
         project.as_deref(),
         &item,
         &code,
+        None,
         &cancel,
         &mut progress,
     )
@@ -949,7 +950,9 @@ pub async fn workspace_checkout_many(
 }
 
 /// Copies the current files of a revision into the working folder without
-/// taking the lock (read-only on disk).
+/// taking the lock (read-only on disk). `only`: just the files at these
+/// places (relative paths in the working folder) – *Get latest for N
+/// outdated files* of *Local changes*; local changes are never overwritten.
 #[tauri::command]
 pub async fn workspace_download(
     app: AppHandle,
@@ -957,6 +960,7 @@ pub async fn workspace_download(
     project: Option<String>,
     item: String,
     code: String,
+    only: Option<Vec<String>>,
 ) -> CmdResult<workspace::Downloaded> {
     let api = signed_in_api(&state)?;
     let (cancel, mut progress) = progress_events(&app, &state);
@@ -966,6 +970,7 @@ pub async fn workspace_download(
         project.as_deref(),
         &item,
         &code,
+        only.as_deref(),
         &cancel,
         &mut progress,
     )

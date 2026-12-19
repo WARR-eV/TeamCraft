@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/local-changes.js");
 const {
-  LOCAL_PICKS, LOCAL_STATES, applyPick, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, liveDrops, localAsOfText, localComparedText, localCoverageText, localMatches, localUnsure, pickCounts, pickKeys, shownLocalPlan, toggleGroup, withoutRows, localRevKey, localRowActions, localRowButtons, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
+  LOCAL_PICKS, LOCAL_STATES, applyPick, outdatedButtonText, outdatedCount, outdatedGets, outdatedOutcome, outdatedRows, outdatedToastText, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, liveDrops, localAsOfText, localComparedText, localCoverageText, localMatches, localUnsure, pickCounts, pickKeys, shownLocalPlan, toggleGroup, withoutRows, localRevKey, localRowActions, localRowButtons, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
 let passed = 0;
@@ -452,6 +452,110 @@ test("a file of my check-out moved by hand is checked in – the check-in moves 
   // not checked out (released by somebody meanwhile): nothing to check in
   const loose = planLocalChanges({ revisions: [rev({ checked_out: false, files: [moved] })], compared: 1, tracked: 1 });
   assert.deepEqual(loose.items[0].revisions[0].rows[0].actions, ["folder"]);
+});
+
+// ------------------------------------------------ Get latest for all outdated files
+
+test("Get latest for N outdated files names only the outdated rows, per revision", () => {
+  const plan = planLocalChanges({ revisions: [
+    rev({ files: [
+      file({ name: "a.prt", path: "ROVER/PRT-1/a.prt", state: "outdated", server_version: 3, base_version: 2 }),
+      file({ name: "b.prt", path: "ROVER/PRT-1/b.prt", state: "modified" }),
+      file({ name: "c.prt", path: "ROVER/PRT-1/c.prt", state: "conflict" }),
+      file({ name: "d.prt", path: "ROVER/PRT-1/d.prt", state: "modified", without_checkout: true }),
+      file({ name: "e.prt", path: "ROVER/PRT-1/e.prt", state: "missing" }),
+      file({ name: "f.prt", path: "ROVER/PRT-1/f.prt", state: "moved", moved_from: "ROVER/old/f.prt" }),
+      file({ name: "g.prt", path: "ROVER/PRT-1/g.prt", state: "new" })
+    ] }),
+    rev({ item: "PRT-2", files: [
+      file({ name: "x.prt", path: "ROVER/PRT-2/x.prt", state: "outdated" }),
+      file({ name: "y.prt", path: "ROVER/PRT-2/y.prt", state: "outdated" })
+    ] }),
+    // no longer accessible: no Get at all
+    rev({ item: "PRT-3", inaccessible: true, files: [file({ name: "z.prt", path: "ROVER/PRT-3/z.prt", state: "outdated" })] }),
+    // nothing outdated: no call
+    rev({ item: "PRT-4", files: [file({ name: "w.prt", path: "ROVER/PRT-4/w.prt", state: "modified" })] })
+  ], compared: 4, tracked: 4 });
+  const gets = outdatedGets(plan);
+  assert.deepEqual(gets, [
+    { project: "ROVER", item: "PRT-1", code: "A", only: ["ROVER/PRT-1/a.prt"] },
+    { project: "ROVER", item: "PRT-2", code: "A", only: ["ROVER/PRT-2/x.prt", "ROVER/PRT-2/y.prt"] }
+  ]);
+  assert.equal(outdatedCount(gets), 3);
+  assert.equal(outdatedButtonText(3), "Get latest for 3 outdated files");
+  assert.equal(outdatedButtonText(1), "Get latest for 1 outdated file");
+  // held at the click: exactly the outdated rows named, \ and case ignored
+  const held = withoutRows(plan, outdatedRows(gets));
+  assert.equal(held.counts.outdated, 1, "only the row of the inaccessible revision stays");
+  assert.equal(held.counts.modified, 3);
+  const byPath = outdatedRows([{ project: "rover", item: "prt-2", code: "a", only: ["rover\\prt-2\\X.PRT"] }]);
+  const r2 = plan.items.find((it) => it.item === "PRT-2").revisions[0];
+  assert.deepEqual(r2.rows.filter((row) => byPath(r2, row)).map((row) => row.name), ["x.prt"]);
+  assert.equal(outdatedRows([])(r2, r2.rows[0]), false);
+});
+
+test("no outdated file: no button", () => {
+  const plan = planLocalChanges({ revisions: [rev({ files: [file({ state: "modified" }), file({ name: "c.prt", path: "ROVER/PRT-1/c.prt", state: "conflict" })] })], compared: 1, tracked: 1 });
+  assert.deepEqual(outdatedGets(plan), []);
+  assert.equal(outdatedCount(outdatedGets(plan)), 0);
+  assert.equal(outdatedButtonText(0), null);
+  assert.deepEqual(outdatedGets(null), []);
+});
+
+test("the outcome: replaced rows leave the list, problems are named per file, the rest ran on", () => {
+  const plan = planLocalChanges({ revisions: [
+    rev({ files: [
+      file({ name: "a.prt", path: "ROVER/PRT-1/a.prt", state: "outdated" }),
+      file({ name: "b.prt", path: "ROVER/PRT-1/b.prt", state: "outdated" }),
+      file({ name: "c.prt", path: "ROVER/PRT-1/c.prt", state: "outdated" }),
+      file({ name: "m.prt", path: "ROVER/PRT-1/m.prt", state: "modified" })
+    ] }),
+    rev({ item: "PRT-2", files: [file({ name: "x.prt", path: "ROVER/PRT-2/x.prt", state: "outdated" })] }),
+    rev({ item: "PRT-5", files: [file({ name: "q.prt", path: "ROVER/PRT-5/q.prt", state: "outdated" })] })
+  ], compared: 3, tracked: 3 });
+  const gets = outdatedGets(plan);
+  const res = (o) => Object.assign({ downloaded: [], moved: [], kept: [], clashes: [], failed: [], cancelled: false }, o);
+  const outcome = outdatedOutcome([
+    // a: replaced; b: changed meanwhile (kept); c: failed – \ and case ignored
+    { get: gets[0], res: res({ downloaded: ["ROVER/PRT-1/a.prt"], kept: ["ROVER/PRT-1/b.prt"], failed: ["rover\\prt-1\\C.prt: disk full"] }) },
+    { get: gets[1], res: res({ downloaded: ["ROVER/PRT-2/x.prt"] }) }
+  ], [{ get: gets[2], error: "server unreachable" }]);
+  assert.equal(outcome.got, 2);
+  assert.equal(outcome.total, 5);
+  assert.deepEqual(outcome.problems, [
+    "PRT-1/A: ROVER/PRT-1/b.prt – changed here, kept",
+    "PRT-1/A: rover\\prt-1\\C.prt: disk full",
+    "PRT-5/A: server unreachable"
+  ]);
+  const after = withoutRows(plan, outcome.drop);
+  assert.equal(after.counts.outdated, 3);
+  assert.equal(after.counts.modified, 1);
+  const left = [];
+  after.items.forEach((it) => it.revisions.forEach((r) => r.rows.forEach((row) => left.push(row.name))));
+  assert.deepEqual(left.sort(), ["b.prt", "c.prt", "m.prt", "q.prt"]);
+  assert.equal(outdatedToastText(outcome),
+    "Got the latest version of 2 of 5 outdated files. Not replaced: PRT-1/A: ROVER/PRT-1/b.prt – changed here, kept; " +
+    "PRT-1/A: rover\\prt-1\\C.prt: disk full; PRT-5/A: server unreachable");
+});
+
+test("a stopped run keeps the rows it did not reach; a clean run says so", () => {
+  const plan = planLocalChanges({ revisions: [rev({ files: [
+    file({ name: "a.prt", path: "ROVER/PRT-1/a.prt", state: "outdated" }),
+    file({ name: "b.prt", path: "ROVER/PRT-1/b.prt", state: "outdated" })
+  ] })], compared: 1, tracked: 1 });
+  const gets = outdatedGets(plan);
+  const stopped = outdatedOutcome([{ get: gets[0], res: { downloaded: ["ROVER/PRT-1/a.prt"], kept: [], clashes: [], failed: [], cancelled: true } }], []);
+  assert.equal(stopped.got, 1);
+  assert.deepEqual(stopped.problems, ["PRT-1/A: stopped"]);
+  const clean = outdatedOutcome([{ get: gets[0], res: { downloaded: ["ROVER/PRT-1/a.prt", "ROVER/PRT-1/b.prt"], kept: [], clashes: [], failed: [] } }], []);
+  assert.equal(clean.got, 2);
+  assert.equal(withoutRows(plan, clean.drop).count, 0);
+  assert.equal(outdatedToastText(clean), "Got the latest version of 2 outdated files.");
+  // a clash: the place is taken by another file – never overwritten, the row stays
+  const clash = outdatedOutcome([{ get: gets[0], res: { downloaded: ["ROVER/PRT-1/a.prt"], kept: [], failed: [],
+    clashes: [{ path: "ROVER/PRT-1/b.prt", file: "PRT-1/A b.prt", with: "an untracked file" }] } }], []);
+  assert.equal(clash.got, 1);
+  assert.deepEqual(clash.problems, ["PRT-1/A: ROVER/PRT-1/b.prt – the place is taken by an untracked file"]);
 });
 
 console.log(passed + " tests passed");

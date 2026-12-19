@@ -61,6 +61,19 @@ see the notices in the README.
   also when its files have to wait for their turn. *Import CAD Folder…* and
   a check-in no longer run their uploads at the same time, so *Cancel* in
   the check-in dialog always stops its own upload.
+- Desktop app: **Get latest for N outdated files** in the worklist section
+  *Local changes*. The button is shown only while the working folder holds
+  outdated copies and names how many. One click replaces all of them with the
+  current version from the server, through the same *Get latest* as each row
+  (`workspace_download`, now with an optional `only` list of places, so the
+  other files of a revision are not touched). Only unchanged copies are
+  replaced: modified files, conflicts and files changed without a check-out
+  are never named, and a file changed in the meantime is kept. Each revision
+  is a *Get* in the task list; the outdated rows leave the list at the
+  click. A failure of one file or revision is collected in one message, its
+  rows come back and the others run on; the folder is checked again after
+  the last Get. There is no confirmation, since nothing of the user's is
+  overwritten.
 
 ### Changed
 
