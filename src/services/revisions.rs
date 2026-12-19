@@ -71,13 +71,12 @@ pub(crate) async fn get_by_code_unchecked(
 /// for this lock sees an archive committed meanwhile – the item row joined
 /// by the locking statement may be the older one.
 pub(crate) async fn lock(conn: &mut PgConnection, id: Uuid) -> AppResult<Revision> {
-    let mut rev = sqlx::query_as::<_, Revision>(sql!(
-        "{REVISION_SELECT} WHERE r.id = $1 FOR UPDATE OF r"
-    ))
-    .bind(id)
-    .fetch_optional(&mut *conn)
-    .await?
-    .ok_or_else(|| AppError::not_found("Revision not found."))?;
+    let mut rev =
+        sqlx::query_as::<_, Revision>(sql!("{REVISION_SELECT} WHERE r.id = $1 FOR UPDATE OF r"))
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or_else(|| AppError::not_found("Revision not found."))?;
     rev.item_archived_at = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
         "SELECT archived_at FROM items WHERE id = $1",
     )

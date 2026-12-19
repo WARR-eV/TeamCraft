@@ -50,6 +50,8 @@ fn migrator_of(keep: impl Fn(i64) -> bool) -> Migrator {
         ignore_missing: MIGRATOR.ignore_missing,
         locking: MIGRATOR.locking,
         no_tx: MIGRATOR.no_tx,
+        table_name: MIGRATOR.table_name.clone(),
+        create_schemas: MIGRATOR.create_schemas.clone(),
     }
 }
 
@@ -183,7 +185,7 @@ async fn seeded_database_at(app: &common::TestApp, suffix: &str, last: i64) -> c
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/migrations/v0.1.0-seed.sql"),
     )
     .unwrap();
-    sqlx::raw_sql(&seed)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(seed))
         .execute(&other.pool)
         .await
         .unwrap_or_else(|e| panic!("seed on the schema of migration {last}: {e}"));
@@ -336,7 +338,7 @@ fn migrator_with_failing_migration(base: &Migrator, sql: &'static str) -> Migrat
         next,
         Cow::Borrowed("failing test migration"),
         MigrationType::Simple,
-        Cow::Borrowed(sql),
+        sqlx::SqlStr::from_static(sql),
         false,
     ));
     Migrator {
@@ -344,6 +346,8 @@ fn migrator_with_failing_migration(base: &Migrator, sql: &'static str) -> Migrat
         ignore_missing: base.ignore_missing,
         locking: base.locking,
         no_tx: base.no_tx,
+        table_name: base.table_name.clone(),
+        create_schemas: base.create_schemas.clone(),
     }
 }
 

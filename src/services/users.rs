@@ -682,12 +682,12 @@ pub async fn get(pool: &PgPool, id: Uuid) -> AppResult<User> {
 }
 
 pub async fn find_by_username(pool: &PgPool, username: &str) -> AppResult<Option<User>> {
-    Ok(sqlx::query_as::<_, User>(sql!(
-        "SELECT {USER_COLUMNS} FROM users WHERE username = $1"
-    ))
-    .bind(username.trim().to_ascii_lowercase())
-    .fetch_optional(pool)
-    .await?)
+    Ok(
+        sqlx::query_as::<_, User>(sql!("SELECT {USER_COLUMNS} FROM users WHERE username = $1"))
+            .bind(username.trim().to_ascii_lowercase())
+            .fetch_optional(pool)
+            .await?,
+    )
 }
 
 /// A person found by [`suggest`]: what a picker shows, nothing more (no

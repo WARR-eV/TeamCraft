@@ -633,13 +633,11 @@ pub async fn checkout_many(
         .bind(&ids)
         .execute(&mut *tx)
         .await?;
-    let rows: Vec<Revision> = sqlx::query_as::<_, Revision>(sql!(
-        "{} WHERE r.id = ANY($1)",
-        revisions::REVISION_SELECT
-    ))
-    .bind(&ids)
-    .fetch_all(&mut *tx)
-    .await?;
+    let rows: Vec<Revision> =
+        sqlx::query_as::<_, Revision>(sql!("{} WHERE r.id = ANY($1)", revisions::REVISION_SELECT))
+            .bind(&ids)
+            .fetch_all(&mut *tx)
+            .await?;
     let by_id: HashMap<Uuid, &Revision> = rows.iter().map(|r| (r.id, r)).collect();
 
     let mut outcomes = Vec::with_capacity(slots.len());

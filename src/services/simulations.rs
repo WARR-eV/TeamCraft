@@ -2132,12 +2132,11 @@ pub async fn needing_attention(
     .await?;
     let capped = sims.len() as i64 >= MAX_ATTENTION_SCAN;
     let ids: Vec<Uuid> = sims.iter().map(|s| s.revision_id).collect();
-    let bases = sqlx::query_as::<_, SimulationBasis>(sql!(
-        "{BASIS_SELECT} WHERE sb.revision_id = ANY($1)"
-    ))
-    .bind(&ids)
-    .fetch_all(pool)
-    .await?;
+    let bases =
+        sqlx::query_as::<_, SimulationBasis>(sql!("{BASIS_SELECT} WHERE sb.revision_id = ANY($1)"))
+            .bind(&ids)
+            .fetch_all(pool)
+            .await?;
     let mut reasons: HashMap<Uuid, Vec<String>> = HashMap::new();
     for b in bases {
         let revision_id = b.revision_id;

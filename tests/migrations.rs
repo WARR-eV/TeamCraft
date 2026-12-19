@@ -182,6 +182,8 @@ fn migrator_of(keep: impl Fn(i64) -> bool) -> Migrator {
         ignore_missing: MIGRATOR.ignore_missing,
         locking: MIGRATOR.locking,
         no_tx: MIGRATOR.no_tx,
+        table_name: MIGRATOR.table_name.clone(),
+        create_schemas: MIGRATOR.create_schemas.clone(),
     }
 }
 
@@ -321,7 +323,7 @@ async fn a_v0_1_0_database_with_data_upgrades_without_loss() {
             .join("tests/fixtures/migrations/v0.1.0-seed.sql"),
     )
     .unwrap();
-    sqlx::raw_sql(&seed)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(seed))
         .execute(&other.pool)
         .await
         .expect("the v0.1.0 seed data");
@@ -387,11 +389,12 @@ async fn a_v0_1_0_database_with_data_upgrades_without_loss() {
     assert!(checks.len() > 40, "the enum columns have CHECK constraints");
     for (table, name, def) in &checks {
         let expr = def.strip_prefix("CHECK ").expect(def);
-        let violating: i64 =
-            sqlx::query_scalar(teamcraft::sql!("SELECT COUNT(*) FROM {table} WHERE NOT {expr}"))
-                .fetch_one(&other.pool)
-                .await
-                .unwrap();
+        let violating: i64 = sqlx::query_scalar(teamcraft::sql!(
+            "SELECT COUNT(*) FROM {table} WHERE NOT {expr}"
+        ))
+        .fetch_one(&other.pool)
+        .await
+        .unwrap();
         assert_eq!(violating, 0, "{table}.{name}: {def}");
     }
     // the same schema as a fresh database

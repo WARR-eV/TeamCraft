@@ -611,15 +611,12 @@ pub async fn deliveries(
 
 pub async fn get_delivery(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Delivery> {
     actor.require(Role::Admin)?;
-    sqlx::query_as::<_, Delivery>(sql!(
-        "{DELIVERY_SELECT} WHERE id = $1 AND {}",
-        hook_free(2)
-    ))
-    .bind(id)
-    .bind(&actor.hidden_projects)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| AppError::not_found("Delivery not found."))
+    sqlx::query_as::<_, Delivery>(sql!("{DELIVERY_SELECT} WHERE id = $1 AND {}", hook_free(2)))
+        .bind(id)
+        .bind(&actor.hidden_projects)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| AppError::not_found("Delivery not found."))
 }
 
 // ---------------------------------------------------------------------------

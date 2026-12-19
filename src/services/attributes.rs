@@ -57,23 +57,19 @@ pub async fn for_item_type(pool: &PgPool, item_type: &str) -> AppResult<Vec<Attr
 
 pub async fn get_by_key(pool: &PgPool, key: &str) -> AppResult<AttributeDef> {
     let key = domain::normalize_attribute_key(key)?;
-    sqlx::query_as::<_, AttributeDef>(sql!(
-        "SELECT {COLUMNS} FROM attribute_defs WHERE key = $1"
-    ))
-    .bind(&key)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| AppError::not_found(format!("Attribute '{key}' not found.")))
+    sqlx::query_as::<_, AttributeDef>(sql!("SELECT {COLUMNS} FROM attribute_defs WHERE key = $1"))
+        .bind(&key)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| AppError::not_found(format!("Attribute '{key}' not found.")))
 }
 
 pub async fn get(pool: &PgPool, id: Uuid) -> AppResult<AttributeDef> {
-    sqlx::query_as::<_, AttributeDef>(sql!(
-        "SELECT {COLUMNS} FROM attribute_defs WHERE id = $1"
-    ))
-    .bind(id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| AppError::not_found("Attribute not found."))
+    sqlx::query_as::<_, AttributeDef>(sql!("SELECT {COLUMNS} FROM attribute_defs WHERE id = $1"))
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| AppError::not_found("Attribute not found."))
 }
 
 /// How many revisions store a value of the attribute.

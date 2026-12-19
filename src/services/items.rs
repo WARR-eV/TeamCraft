@@ -1235,12 +1235,11 @@ pub async fn update_master(
     let unit = validate_unit(unit)?;
     let folder = folder.map(domain::normalize_folder).transpose()?;
     let mut tx = pool.begin().await?;
-    let current =
-        sqlx::query_as::<_, Item>(sql!("{ITEM_SELECT} WHERE i.id = $1 FOR UPDATE OF i"))
-            .bind(item_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| AppError::not_found("Item not found."))?;
+    let current = sqlx::query_as::<_, Item>(sql!("{ITEM_SELECT} WHERE i.id = $1 FOR UPDATE OF i"))
+        .bind(item_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("Item not found."))?;
     access::ensure_visible(actor, current.project_id, access::not_found_item())?;
     // Moving an item requires membership in the old and the new project group.
     if !actor.can_edit_project(current.project_id) {

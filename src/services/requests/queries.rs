@@ -130,12 +130,11 @@ pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<ChangeRequ
 pub async fn get_by_number(pool: &PgPool, actor: &Actor, number: &str) -> AppResult<ChangeRequest> {
     let number = number.trim().to_ascii_uppercase();
     let missing = || AppError::not_found(format!("Change request '{number}' not found."));
-    let request =
-        sqlx::query_as::<_, ChangeRequest>(sql!("{REQUEST_SELECT} WHERE cr.number = $1"))
-            .bind(&number)
-            .fetch_optional(pool)
-            .await?
-            .ok_or_else(missing)?;
+    let request = sqlx::query_as::<_, ChangeRequest>(sql!("{REQUEST_SELECT} WHERE cr.number = $1"))
+        .bind(&number)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(missing)?;
     let mut conn = pool.acquire().await?;
     if !is_visible(&mut conn, actor, request.id).await? {
         return Err(missing());

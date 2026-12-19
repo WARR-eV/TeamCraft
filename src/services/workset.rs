@@ -182,13 +182,11 @@ pub async fn resolve(
     missing_references.dedup();
 
     let ids: Vec<Uuid> = order.iter().map(|(id, _)| *id).collect();
-    let revs = sqlx::query_as::<_, Revision>(sql!(
-        "{} WHERE r.id = ANY($1)",
-        revisions::REVISION_SELECT
-    ))
-    .bind(&ids)
-    .fetch_all(pool)
-    .await?;
+    let revs =
+        sqlx::query_as::<_, Revision>(sql!("{} WHERE r.id = ANY($1)", revisions::REVISION_SELECT))
+            .bind(&ids)
+            .fetch_all(pool)
+            .await?;
     let mut by_id: HashMap<Uuid, Revision> = revs.into_iter().map(|r| (r.id, r)).collect();
     let mut files_by_rev: HashMap<Uuid, Vec<WorksetFile>> = HashMap::new();
     for f in files::list_many(pool, &ids).await? {

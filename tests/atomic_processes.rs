@@ -68,10 +68,12 @@ async fn inject(pool: &PgPool, table: &str, event: &str, when: &str, fault: Faul
 }
 
 async fn heal(pool: &PgPool, table: &str) {
-    sqlx::raw_sql(teamcraft::sql!("DROP TRIGGER IF EXISTS tc_test_fault ON {table}"))
-        .execute(pool)
-        .await
-        .expect("remove the fault");
+    sqlx::raw_sql(teamcraft::sql!(
+        "DROP TRIGGER IF EXISTS tc_test_fault ON {table}"
+    ))
+    .execute(pool)
+    .await
+    .expect("remove the fault");
 }
 
 /// Everything a mutation could leave behind: row counts, the sum of the
@@ -245,7 +247,10 @@ async fn approve(app: &common::TestApp, token: &str, change: &str) -> common::Re
 }
 
 async fn count(pool: &PgPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 async fn item_id(pool: &PgPool, number: &str) -> uuid::Uuid {

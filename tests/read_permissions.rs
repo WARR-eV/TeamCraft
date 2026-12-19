@@ -652,7 +652,7 @@ async fn post_ok(app: &common::TestApp, uri: &str, token: &str, body: Value) -> 
 }
 
 async fn id_of(app: &common::TestApp, sql: &str, arg: &str) -> Uuid {
-    sqlx::query_scalar(sql)
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
         .bind(arg)
         .fetch_one(&app.pool)
         .await
