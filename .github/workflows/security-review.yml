@@ -27,7 +27,7 @@ jobs:
       - if: env.HAS_CLAUDE_KEY != 'true'
         run: echo "::notice::CLAUDE_API_KEY is not set, the security review is skipped"
       - if: env.HAS_CLAUDE_KEY == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 2

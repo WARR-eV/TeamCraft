@@ -204,7 +204,10 @@ reporting.
 Dependabot (`.github/dependabot.yml`) proposes updates once a week: the Rust
 dependencies of the server (`/`), the desktop app (`/desktop`) and the
 SolidCraft plugin (`/plugins/solidcraft`), minor and patch updates grouped
-in one pull request, plus the GitHub Actions in one group.
+in one pull request, plus the GitHub Actions in one group. A release is
+proposed only once it is 5 days old (`cooldown`), so a hijacked or broken
+release is usually found and yanked before it can merge itself; security
+updates are not held back.
 
 Its pull requests merge themselves (`.github/workflows/dependabot-merge.yml`,
 squash merge): when every check on the pull request's latest commit has

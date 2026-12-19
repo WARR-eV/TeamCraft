@@ -1,5 +1,9 @@
 version: 2
 updates:
+  # cooldown: a release is proposed only once it is 5 days old – a hijacked
+  # or broken release is usually found and yanked by then, and the pull
+  # requests merge themselves (.github/workflows/dependabot-merge.yml).
+  # Security updates are not held back.
   - package-ecosystem: "cargo"
     directories:
       - "/"
@@ -7,6 +11,8 @@ updates:
       - "/plugins/solidcraft"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 5
     groups:
       rust-minor-patch:
         patterns: ["*"]
@@ -16,7 +22,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 5
     groups:
       actions:
         patterns: ["*"]
-        
