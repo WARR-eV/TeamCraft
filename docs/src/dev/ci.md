@@ -199,6 +199,28 @@ approval for all external contributors*, and under *Code security* secret
 scanning with push protection, Dependabot alerts and private vulnerability
 reporting.
 
+## Dependency updates
+
+Dependabot (`.github/dependabot.yml`) proposes updates once a week: the Rust
+dependencies of the server (`/`), the desktop app (`/desktop`) and the
+SolidCraft plugin (`/plugins/solidcraft`), minor and patch updates grouped
+in one pull request, plus the GitHub Actions in one group.
+
+Its pull requests merge themselves (`.github/workflows/dependabot-merge.yml`,
+squash merge): when every check on the pull request's latest commit has
+passed or was skipped, *CI result* among them. The workflow runs when a
+workflow of a Dependabot pull request finishes, and every hour for a check
+that finished last (CodeRabbit); it never checks out the pull request's code.
+Left to a maintainer: a pull request with a commit by anyone else, a draft,
+one with a failing or cancelled check (also an advisory one – re-run it), a
+merge conflict (Dependabot rebases its pull request by itself) and possibly
+updates of the GitHub Actions, which the workflow token may not be allowed to
+merge since they change workflow files. A merge by the workflow token starts
+no workflow on `main`: the next push or the weekly run checks that commit.
+An update is an outside change like any other – a new release of a crate can
+carry a vulnerability or worse; CI, `cargo deny`, CodeQL and the dependency
+review are the gate.
+
 ## Scale check
 
 After changing queries, indexes or pages that list many rows, run the scale

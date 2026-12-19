@@ -34,6 +34,12 @@ see the notices in the README.
   request whose description skips CodeRabbit's review with
   `@coderabbitai ignore`. Forks are reviewed with the configuration on
   `main`. Details: *Checks, CI and merging*, "Automated security review".
+- **Dependency updates merge themselves.** Dependabot proposes Rust (server,
+  desktop app, SolidCraft plugin) and GitHub Actions updates once a week;
+  `.github/workflows/dependabot-merge.yml` squash-merges its pull requests
+  once every check has passed, *CI result* among them, and leaves anything
+  else – a commit by someone else, a failing check, a conflict – to a
+  maintainer. Details: *Checks, CI and merging*, "Dependency updates".
 - Desktop app: a **task list** in the status bar. Every slow action on the
   working folder – Get, check-out, check-in, park, *Discard changes*, *Cancel check-out*, *Add files…*, *Get project
   groups*, *Add to item*, the

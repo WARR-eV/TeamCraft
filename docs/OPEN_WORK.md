@@ -412,7 +412,11 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   locally (no CodeQL CLI): whether the `writeln!` output still counts as a logging sink (#21–#23 – if it does,
   dismiss them in the GitHub UI as false positive, "admin CLI echoes the account names the operator asked for") and
   whether the path-injection barrier model (#160/#161) closed its 16 alerts
-- [ ] Dependabot (or Renovate) for Cargo and GitHub Actions, and a `Cargo.lock` for `fuzz/`
+- [x] Dependabot for Cargo (server, desktop app, SolidCraft plugin) and GitHub Actions (`.github/dependabot.yml`),
+  its pull requests squash-merged once all checks are green (`.github/workflows/dependabot-merge.yml`) –
+  docs/src/dev/ci.md, "Dependency updates". Left: a `Cargo.lock` for `fuzz/` (and `fuzz/` in Dependabot); a
+  `cooldown` in `.github/dependabot.yml`, so a release is some days old before it is proposed and merged; check that
+  the first GitHub Actions update merges (workflow token and workflow files)
 - [x] Automated security review of pull requests: CodeRabbit (`.coderabbit.yaml`, `.coderabbit/instructions/`,
   `.coderabbit/pre-merge-checks/`) and the Claude security review (`.github/workflows/security-review.yml`, branches of
   this repository only, with the open CodeQL and Dependabot alerts), the *Dependency review* check
