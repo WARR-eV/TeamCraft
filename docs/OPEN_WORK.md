@@ -455,6 +455,18 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 
 **Fixes**
 
+- [x] Desktop: the known waits for the operating system left the main thread – the keychain (sign-out,
+  connections), the working folder (session, working folder, *Open folder*, ignore list), the browser and files
+  opened with their program, the crash store, the settings readers and usage counts go through `blocking`
+  (`desktop/src/commands.rs`, the blocking thread pool); the commands left on the main thread are instant and keep
+  the click order (`MAIN_THREAD_COMMANDS`, guarded by `only_instant_commands_run_on_the_main_thread`). Left:
+  a connection change (`profiles::switch/add/remove`, `Settings::save_token`) holds the settings lock while it
+  talks to the keychain, so a settings switch on the main thread – and an async command that reads the settings
+  (`snapshot`, `usage`) on a worker – waits for an open keychain prompt; do the keychain work outside the lock and
+  commit the connection fields after it; the update hand-over
+  (`update_install`) still opens the installer or the folder from the main thread; the settings switches write
+  settings.json (a few KB in the config folder) on the main thread.
+
 - [ ] Reference scan: false references in real files – NX parts fixed (stream container, `src/nxpart.rs`); noise in
   JT files fixed (binary bytes around a name, `tests/cad_fixtures.rs`); the STEP header export name (`FILE_NAME`) is
   a second name of the file for references of other files, used only where no file has the name itself (migration

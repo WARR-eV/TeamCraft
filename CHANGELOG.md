@@ -21,6 +21,16 @@ see the notices in the README.
   answer). It is still off with *Settings → Updates* or the policy
   `CheckForUpdates = 0`, and one request an hour stays far below GitHub's
   limit for requests without a token.
+- Desktop app: the window no longer stops while the app waits for the
+  operating system. Signing out and switching, adding or removing a
+  connection (the keychain, which can wait for the answer to a prompt),
+  opening a page in the browser or a file or folder with its program, reading
+  the session at start (also with the working folder on a network drive that
+  does not answer), choosing the working folder, ignoring new files, the usage
+  counts and the crash reports run beside the window, without holding up a
+  running Get. Settings switches and *Stop* stay as they were, in the order of
+  the clicks; a settings switch made while a keychain prompt is open still
+  waits for it.
 
 ## [0.2.20] - 2026-12-17
 

@@ -232,7 +232,10 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    feed and sends `live`; lock marks, tabs, worklist, bell and the CAD add-ins follow (fallback: the feed every 10 s),
                    move-dialog.js + move-rules.js + desktop/src/follow.rs = *Move to…* (files to another folder, preview, Undo; own copies follow, copies moved elsewhere at the next Get – #593),
                    desktop/src/localmove.rs = files of the own check-out moved by hand in the working folder (state moved_locally; the check-in moves them on the server – Move to… refuses checked-out files),
-                   crash.js = crash reports; desktop/src/workspace.rs + layout.rs = working folder, park, local changes;
+                   crash.js = crash reports; desktop/src/commands.rs `blocking` = command work that can wait (keychain,
+                   working folder, browser/opener, crash store, settings readers) on the blocking pool – only the instant,
+                   click-ordered commands of tests::MAIN_THREAD_COMMANDS run on the main thread (guard test);
+                   desktop/src/workspace.rs + layout.rs = working folder, park, local changes;
                    new-files.js + desktop/src/newfiles.rs = new items from local files, worklist *New on this computer* (#359);
                    local-changes.js + desktop/src/localchanges.rs = worklist *Local changes* over the whole working folder (#416);
                    archive.js + archive-rules.js + desktop/src/archived.rs = the CAD archive: trash button, worklist sections

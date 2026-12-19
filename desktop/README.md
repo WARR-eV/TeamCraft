@@ -238,6 +238,27 @@ capabilities/      Tauri permissions of the window (dialogs only – files and U
 icons/             app icons, rendered from icons/app-icon.svg with `tauri icon`
 ```
 
+**Where a command runs.** Tauri runs a command without `async` on the main thread, in
+the order the calls came; while it works, the window handles no other command, event
+or repaint. Only instant commands stay there whose click order matters – the settings
+switches (zoom, skin, the checkboxes: two quick toggles are stored in the order they
+were made), the *Stop* switches, answers that take no lock of the settings
+(`server_url_insecure`, `problem_report`, `agent_status`) – and the update hand-over
+and *Quit*: `MAIN_THREAD_COMMANDS` in `src/commands.rs` lists them with the reason, and
+the test `only_instant_commands_run_on_the_main_thread` fails on any other command
+without `async` and on `#[tauri::command(async)]`. Work that can wait runs through
+`blocking` on the blocking thread pool – not on the main thread, and not on a worker of
+the async runtime, where it would hold up a running Get or the live updates: the OS
+keychain (sign-out, switching, adding and removing a connection – a keychain prompt
+waits for the user), the working folder (`session`, `set_workspace_dir`, *Open folder*,
+the ignore list of *New on this computer* – it may be on a network drive), the system's
+programs (`browse` for the browser – macOS waits for `open`, Linux up to 250 ms –,
+`open_file` for files and folders, also in the sign-in and *Open in CAD*), the crash
+store (one command at a time, so a second *Report on GitHub* opens nothing) and the
+commands that only read the settings or count usage. A connection change holds the
+settings while it talks to the keychain, so a settings switch made while a keychain
+prompt is open waits for it (docs/OPEN_WORK.md).
+
 The browser sign-in uses the server endpoints `/desktop/authorize` (web page,
 confirmation) and `POST /api/v1/desktop/token` (code + PKCE verifier → token);
 see `src/services/desktop.rs` in the server.
