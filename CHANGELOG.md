@@ -13,6 +13,21 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Fixed
+
+- Release workflow: the job *image manifest* read the new image tag back
+  0.5 s after pushing it, and ghcr.io answered "not found" – for v0.3.0 the
+  image tags were pushed, but the job failed and the GitHub Release was not
+  made. It now asks again every 5 seconds for up to a minute before it fails.
+  The release checklist says how to finish such a release: re-run the failed
+  jobs of the tag's run, without a new tag.
+
+### Changed
+
+- Docs: the repository administrator may bypass the ruleset *Protect* on
+  `main` for an urgent merge; everyone else needs a green *CI result*
+  (*Checks, CI and merging*, "Merging").
+
 ## [0.3.0] - 2026-12-19
 
 0.3.0 closes the first stage of the road map, *Proofing*, and starts the new

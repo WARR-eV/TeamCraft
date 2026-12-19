@@ -362,8 +362,9 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   `chrono`); sqlx and pdf_oxide pull it in too, so the ignore stays until they move as well
 - [x] Branch protection on `main` (2026-12-19): the ruleset *Protect* on the default branch requires the check
   *CI result* (the summary of every CI job: green when each passed or was skipped on purpose), forbids deleting
-  `main` and force-pushing to it, and nobody may bypass it. #65 and #137 were merged with red database tests before
-  it existed
+  `main` and force-pushing to it. The repository administrator may bypass it for an urgent merge (the release
+  pull request #641 was merged that way while its tests still ran); everyone else, Dependabot included, needs a
+  green *CI result*. #65 and #137 were merged with red database tests before it existed
 - [x] CI review (2026-11-07, every job checked against its run history, each cut challenged twice): runner minutes
   are free for this public repository, the scarce resource is concurrency (20 jobs, 5 macOS; PR jobs waited up to
   29 min). Done: `timeout-minutes` on every CI job (two runs held a runner for the 6 h default); coverage runs in the

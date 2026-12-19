@@ -302,8 +302,9 @@ plugins/cad-addins add-ins for CAD programs (C#, .NET 8; Autodesk Inventor 2025+
   detail in `docs/src/dev/ci.md`.
 * **Merging:** only with a green *CI result* against the current `main`; a red
   `main` is fixed before anything else is merged. The ruleset *Protect* on
-  `main` requires *CI result* for everyone (docs/src/dev/ci.md, "Merging":
-  squash merges); "against the current `main`" is the agents' stricter part.
+  `main` requires *CI result*; only the repository administrator may bypass it
+  (docs/src/dev/ci.md, "Merging": squash merges). An agent never uses that
+  bypass, even though the user's token allows it.
 * **What to work on:** `docs/OPEN_WORK.md`, section *Direction* – proofing (tests,
   fuzzing, CI gates) and structure (module splits, guard tests) before new features;
   without a request from the user, pick the next task from its sections 1 and 2.

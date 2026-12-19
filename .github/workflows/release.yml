@@ -773,8 +773,21 @@ jobs:
             --annotation "index:org.opencontainers.image.description=TeamCraft PDM/PLM server" \
             --annotation "index:org.opencontainers.image.version=${{ steps.meta.outputs.version }}" \
             "${sources[@]}"
+      # ghcr.io may answer "not found" for a tag for a moment after it was
+      # pushed: v0.3.0 failed here 0.5 s after `imagetools create` had pushed
+      # all three tags, and no GitHub Release was made. Ask again for a minute.
       - name: Inspect
-        run: docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          for attempt in $(seq 1 12); do
+            if docker buildx imagetools inspect "$IMAGE:$VERSION"; then exit 0; fi
+            echo "::notice::$IMAGE:$VERSION not readable yet (attempt $attempt of 12), next try in 5 s"
+            sleep 5
+          done
+          echo "::error::$IMAGE:$VERSION was pushed but cannot be read back after a minute"
+          exit 1
 
   # The whole Docker installation, as a user runs it: install.sh (dry run and
   # real), the compose file with PostgreSQL, /readyz, the first administrator,
