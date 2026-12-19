@@ -213,7 +213,10 @@ deploy/            production Docker install: docker-compose.yml (teamcraft + po
                    desktop-policies/ = ADMX/ADML, macOS profile and Linux JSON of the desktop policies (#378);
                    demo/demo.sh = snapshot and nightly reset of a hosted live demo (TEAMCRAFT_DEMO_USER: read-only
                    public account, auth::refuse_demo_write; data from scripts/seed-demo.sh over screenshots.sh seed_*)
+.coderabbit.yaml   CodeRabbit (AI review, security first, short comments); .coderabbit/instructions/ = review rules per area,
+                   .coderabbit/pre-merge-checks/ = checks (warning) – Markdown with front matter; forks are reviewed with main's copy
 .github/workflows/ ci.yml (fmt, clippy, tests on PostgreSQL 16/18, macOS/Windows builds), docs.yml, desktop.yml, scale.yml (manual/weekly scale check, tests/scale.rs),
+                   security-review.yml (Claude security review of same-repo PRs, CLAUDE_API_KEY, rules in .github/security-scan-instructions.txt),
                    mutants.yml (cargo-mutants: PR diff report-only, weekly sharded full run; .cargo/mutants.toml),
                    release.yml (binaries, installers, image + Docker install smoke test; the *with local server* installers and the
                    Windows/macOS server builds are paused for the next releases (since 2026-11-22, to make releases faster) – job local-server off;

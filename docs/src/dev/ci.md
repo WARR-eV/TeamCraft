@@ -134,6 +134,44 @@ add-ins' core and Windows parts built and tested with the .NET 8 SDK on
 Linux, the Inventor shell not, since CI has no Inventor);
 fuzzing and the scale check run on a schedule only.
 
+## Automated security review
+
+Two AI reviewers check pull requests, security first. They add to the
+maintainers' review, CodeQL, `cargo deny` and the guard tests; they replace
+none of them.
+
+* **CodeRabbit** (GitHub app) reviews every pull request that is not a
+  draft, in short comments (a summary of a few bullet points, a few lines
+  per finding, no diagrams). Settings: `.coderabbit.yaml`. Review rules per area:
+  `.coderabbit/instructions/` (security first, SQL, assistant and MCP, web
+  and API, file readers, outbound requests, desktop and add-ins, CI and
+  dependencies). Pre-merge checks, all *warning* for now:
+  `.coderabbit/pre-merge-checks/` (no secrets, security guards intact, no
+  injection, no prompt injection, no hidden changes, workflows and
+  dependencies). Both are Markdown files with front matter
+  ([CodeRabbit: instruction and check documents](https://docs.coderabbit.ai/configuration/documents)).
+  Scanners run beside it: Gitleaks, TruffleHog, Semgrep, OSV-Scanner,
+  actionlint, ShellCheck, Hadolint and Checkov. Only members of the
+  organisation can talk to it in comments, so an outsider cannot steer it or
+  teach it rules. A pull request from a fork is reviewed with the
+  configuration on `main`, never with its own copy.
+* **Claude security review** (`.github/workflows/security-review.yml`,
+  [claude-code-security-review](https://github.com/anthropics/claude-code-security-review))
+  runs for pull requests from branches of this
+  repository only: GitHub gives fork pull requests no secrets. The project
+  rules it adds to its own: `.github/security-scan-instructions.txt`. It
+  needs the repository secret `CLAUDE_API_KEY` – an Anthropic API key used
+  for this repository only, with a low monthly spend limit, since anyone
+  with write access can read the secret through a workflow.
+
+A change to these files changes what the reviewers look for, and both flag
+it. Their comments are public: a serious finding moves to a private
+advisory ([SECURITY.md](https://github.com/WARR-eV/TeamCraft/blob/main/SECURITY.md)).
+Repository settings that go with them: *Actions → General → Require
+approval for all external contributors*, and under *Code security* secret
+scanning with push protection, Dependabot alerts and private vulnerability
+reporting.
+
 ## Scale check
 
 After changing queries, indexes or pages that list many rows, run the scale

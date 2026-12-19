@@ -412,6 +412,12 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   dismiss them in the GitHub UI as false positive, "admin CLI echoes the account names the operator asked for") and
   whether the path-injection barrier model (#160/#161) closed its 16 alerts
 - [ ] Dependabot (or Renovate) for Cargo and GitHub Actions, and a `Cargo.lock` for `fuzz/`
+- [x] Automated security review of pull requests: CodeRabbit (`.coderabbit.yaml`, `.coderabbit/instructions/`,
+  `.coderabbit/pre-merge-checks/`) and the Claude security review (`.github/workflows/security-review.yml`, branches of
+  this repository only) – docs/src/dev/ci.md, "Automated security review". Left: install the CodeRabbit app (an
+  owner of the organisation approves it); the secret `CLAUDE_API_KEY` (own key, low spend limit); *Require approval
+  for all external contributors*; secret scanning with push protection; the pre-merge checks from *warning* to
+  *error* once they stay quiet
 
 ### 2. Structure
 

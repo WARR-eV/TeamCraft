@@ -28,9 +28,11 @@ How to build, run and test TeamCraft from source is in the README under
    manual [desktop update test](docs/src/dev/release-checklist.md#desktop-update-test)
    per install type for each release candidate.
 5. **Security is the strictest part.** Pull requests from people outside the
-   maintainers get a strict security and vulnerability review. A pull
-   request that tries to sneak a vulnerability into TeamCraft is closed
-   without discussion.
+   maintainers get a strict security and vulnerability review, with an
+   automated first pass by CodeRabbit
+   ([Automated security review](docs/src/dev/ci.md#automated-security-review)).
+   A pull request that tries to sneak a vulnerability into TeamCraft is
+   closed without discussion.
 
 **Never commit secrets:** no passwords, tokens, private keys, `.env` files,
 database dumps or vault data. If it happens anyway, tell the maintainers
