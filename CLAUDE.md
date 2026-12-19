@@ -213,7 +213,16 @@ deploy/            production Docker install: docker-compose.yml (teamcraft + po
                    desktop-policies/ = ADMX/ADML, macOS profile and Linux JSON of the desktop policies (#378);
                    demo/demo.sh = snapshot and nightly reset of a hosted live demo (TEAMCRAFT_DEMO_USER: read-only
                    public account, auth::refuse_demo_write; data from scripts/seed-demo.sh over screenshots.sh seed_*)
+.coderabbit.yaml   CodeRabbit (AI review, security first, short comments; automatic for outside contributors only,
+                   maintainers in reviews.auto_review.ignore_usernames); .coderabbit/instructions/ = review rules per area,
+                   .coderabbit/pre-merge-checks/ = checks (warning) – Markdown with front matter; forks are reviewed with main's copy
 .github/workflows/ ci.yml (fmt, clippy, tests on PostgreSQL 16/18, macOS/Windows builds), docs.yml, desktop.yml, scale.yml (manual/weekly scale check, tests/scale.rs),
+                   security-review.yml (Claude security review of same-repo PRs, CLAUDE_API_KEY, rules in .github/security-scan-instructions.txt
+                   plus the PR's open CodeQL alerts and the Dependabot alerts of its changed manifests, read in a separate job –
+                   the action's job only reads code and comments), dependency-review.yml (vulnerable new dependencies),
+                   coderabbit-guard.yml (fails an outside PR whose description says `@coderabbitai ignore`),
+                   dependabot-merge.yml (squash-merges Dependabot PRs whose checks are all green, CI result among them;
+                   config in .github/dependabot.yml, 5-day cooldown),
                    mutants.yml (cargo-mutants: PR diff report-only, weekly sharded full run; .cargo/mutants.toml),
                    release.yml (binaries, installers, image + Docker install smoke test; the *with local server* installers and the
                    Windows/macOS server builds are paused for the next releases (since 2026-11-22, to make releases faster) – job local-server off;
@@ -221,7 +230,10 @@ deploy/            production Docker install: docker-compose.yml (teamcraft + po
                    scripts/ci-changes.sh = the one table from changed files to the jobs of ci/desktop/codeql/docs.yml
                    (self-test in every `changes` job) – a test that reads a new file outside its area adds it there
 desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part of the server build); UI in desktop/ui/js
-                   (plain ES modules, no build step): graph.js = the *Graph* tab (navigable BOM/reference graph, SVG +
+                   (plain ES modules, no build step): tasks.js + task-rules.js = the task list of the status bar: every slow
+                   action on the working folder is a task (a click returns at once); scopes (revisions / whole folder),
+                   lanes get + upload (one at a time) and free, holds for dialog flows, duplicates refused
+                   (scripts/desktop-task-rules.test.mjs); graph.js = the *Graph* tab (navigable BOM/reference graph, SVG +
                    HTML card layer, checked by scripts/desktop-graph-check.mjs = desktop.yml job graph; graph-rules.js = which neighbours it draws,
                    scripts/desktop-graph-rules.test.mjs), files-view.js = the *Files* view (rail entry, #513),
                    home-rules.js = the pinned *Home* tab (recently opened, worklist counts; tabs.js renderWelcome, #513),
@@ -232,9 +244,14 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    feed and sends `live`; lock marks, tabs, worklist, bell and the CAD add-ins follow (fallback: the feed every 10 s),
                    move-dialog.js + move-rules.js + desktop/src/follow.rs = *Move to…* (files to another folder, preview, Undo; own copies follow, copies moved elsewhere at the next Get – #593),
                    desktop/src/localmove.rs = files of the own check-out moved by hand in the working folder (state moved_locally; the check-in moves them on the server – Move to… refuses checked-out files),
-                   crash.js = crash reports; desktop/src/workspace.rs + layout.rs = working folder, park, local changes;
+                   crash.js = crash reports; desktop/src/commands.rs `blocking` = command work that can wait (keychain,
+                   working folder, browser/opener, crash store, settings readers) on the blocking pool – only the instant,
+                   click-ordered commands of tests::MAIN_THREAD_COMMANDS run on the main thread (guard test);
+                   desktop/src/workspace.rs + layout.rs = working folder, park, local changes;
                    new-files.js + desktop/src/newfiles.rs = new items from local files, worklist *New on this computer* (#359);
                    local-changes.js + desktop/src/localchanges.rs = worklist *Local changes* over the whole working folder (#416);
+                   checkin-all.js + checkin-all-rules.js = the one dialog of *Check in all* (a line per check-out: picture, name,
+                   *Describe change* with a grey suggestion; the ones without changes below; grows up to 16:9, then wraps);
                    archive.js + archive-rules.js + desktop/src/archived.rs = the CAD archive: trash button, worklist sections
                    *Trash requests to decide*, *My trash requests*, *Archived, still on this computer* (Delete locally);
                    drop.js + drop-rules.js = files dropped from the file manager → *New* / *Add files…* (#418, dragDropEnabled);
@@ -260,10 +277,14 @@ plugins/cad-addins add-ins for CAD programs (C#, .NET 8; Autodesk Inventor 2025+
   transitions (`LifecycleState::can_transition_to`) and write `audit::record` in
   the same transaction. Web and API handlers stay thin and call the same functions.
 * **SQL:** runtime queries (`sqlx::query_as::<_, T>` + `FromRow`), no `query!`
-  macros. Schema changes = a new numbered file in `migrations/`; never edit an
-  existing migration (the user's dev database has applied them). Exceptions
-  only when the user asks: the version then goes into
-  `db::EDITED_BEFORE_RELEASE`, which updates the stored checksum.
+  macros. sqlx 0.9 takes a `&'static str` as is; SQL put together at run time
+  from the crate's own parts uses `sql!("{ITEM_SELECT} WHERE …")` (src/lib.rs,
+  `teamcraft::sql!` in tests), SQL in a variable `sqlx::AssertSqlSafe(sql)` –
+  both are audit markers: nothing a user typed may reach the text, request
+  data goes in with `.bind()`. Schema changes = a new numbered file in
+  `migrations/`; never edit an existing migration (the user's dev database has
+  applied them). Exceptions only when the user asks: the version then goes
+  into `db::EDITED_BEFORE_RELEASE`, which updates the stored checksum.
 * **Enums** are TEXT columns with CHECK constraints; Rust enums in `domain.rs`
   provide `as_str()` / `parse()`.
 * **Errors:** `AppError` (`error.rs`). User errors are shown to users; internal
@@ -286,7 +307,7 @@ plugins/cad-addins add-ins for CAD programs (C#, .NET 8; Autodesk Inventor 2025+
 * **What to work on:** `docs/OPEN_WORK.md`, section *Direction* – proofing (tests,
   fuzzing, CI gates) and structure (module splits, guard tests) before new features;
   without a request from the user, pick the next task from its sections 1 and 2.
-* **Project status:** no stable release yet – only `0.x` pre-releases
-  (`Cargo.toml` is at `0.2.20`). Keep the work-in-progress / no-warranty notices
+* **Project status:** no stable release yet – only `0.x` pre-releases (`Cargo.toml` is at `0.2.20`). Keep the
+  work-in-progress / no-warranty notices
   in the README, `docs/src/index.md`, the web footer and the desktop *About*
   dialog until the user asks for a stable release.

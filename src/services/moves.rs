@@ -485,7 +485,7 @@ async fn add_used_by(
         .into_iter()
         .collect();
     let visible = access::item_visible("i", 3);
-    let rows = sqlx::query_as::<_, (Uuid, String, Uuid, String)>(&format!(
+    let rows = sqlx::query_as::<_, (Uuid, String, Uuid, String)>(sql!(
         "SELECT DISTINCT i.project_id, lower(fr.name), f.id,
                 i.number || '/' || r.code || ' ' || f.filename
          FROM file_references fr

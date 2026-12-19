@@ -43,7 +43,7 @@ jobs:
       ui: ${{ steps.c.outputs.desktop_ui }}
       rust: ${{ steps.c.outputs.desktop_rust }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - name: Self-test of the change table
@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The runner's own Node.js is only used to parse the files – the app
       # itself has no build step and no Node.js dependency.
       - name: Parse every script of the desktop and web UI
@@ -143,6 +143,10 @@ jobs:
       # main CAD file (Check out and open after Cancel, #348)
       - name: Test the Get rules
         run: node scripts/desktop-get-rules.test.mjs
+      # the task list of the status bar: what waits for what (scopes, the get
+      # and upload lanes), a button pressed twice runs once, what it shows
+      - name: Test the task list rules
+        run: node scripts/desktop-task-rules.test.mjs
       # which files the check-in exports to STEP: parts and small assemblies
       # only, a large assembly is skipped with the reason (#342)
       - name: Test the STEP export rules
@@ -188,6 +192,10 @@ jobs:
       # what the preview showed, Undo, the local copies that follow
       - name: Test the move rules
         run: node scripts/desktop-move-rules.test.mjs
+      # the one dialog of Check in all: its rows, the grey suggestions, the
+      # comments it checks in with, how wide it grows
+      - name: Test the Check in all rules
+        run: node scripts/desktop-checkin-all-rules.test.mjs
       # the CAD archive: the red trash button (what it does and says per
       # role), the archived items still on this computer, Delete locally
       - name: Test the CAD archive rules
@@ -230,7 +238,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Playwright with WebKit and Chromium
         run: |
           set -e
@@ -256,7 +264,7 @@ jobs:
         # drift).
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || '["ubuntu-26.04", "ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Linux build dependencies
         if: runner.os == 'Linux'
         run: |

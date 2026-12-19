@@ -55,7 +55,7 @@ async fn inject(pool: &PgPool, table: &str, event: &str, when: &str, fault: Faul
         Fault::Error => "",
         Fault::Disconnect => "PERFORM pg_terminate_backend(pg_backend_pid());",
     };
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(teamcraft::sql!(
         "CREATE OR REPLACE FUNCTION tc_test_fault() RETURNS trigger LANGUAGE plpgsql AS $f$
          BEGIN {kill} RAISE EXCEPTION 'injected fault'; END $f$;
          DROP TRIGGER IF EXISTS tc_test_fault ON {table};
@@ -68,10 +68,12 @@ async fn inject(pool: &PgPool, table: &str, event: &str, when: &str, fault: Faul
 }
 
 async fn heal(pool: &PgPool, table: &str) {
-    sqlx::raw_sql(&format!("DROP TRIGGER IF EXISTS tc_test_fault ON {table}"))
-        .execute(pool)
-        .await
-        .expect("remove the fault");
+    sqlx::raw_sql(teamcraft::sql!(
+        "DROP TRIGGER IF EXISTS tc_test_fault ON {table}"
+    ))
+    .execute(pool)
+    .await
+    .expect("remove the fault");
 }
 
 /// Everything a mutation could leave behind: row counts, the sum of the
@@ -91,7 +93,7 @@ async fn snapshot(pool: &PgPool) -> Vec<String> {
         "upload_sessions",
         "change_requests",
     ] {
-        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+        let n: i64 = sqlx::query_scalar(teamcraft::sql!("SELECT COUNT(*) FROM {table}"))
             .fetch_one(pool)
             .await
             .unwrap();
@@ -245,7 +247,10 @@ async fn approve(app: &common::TestApp, token: &str, change: &str) -> common::Re
 }
 
 async fn count(pool: &PgPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 async fn item_id(pool: &PgPool, number: &str) -> uuid::Uuid {

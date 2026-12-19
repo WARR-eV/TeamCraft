@@ -471,7 +471,7 @@ fn claim_sql(filter: &str) -> String {
 /// Marks the pending deliveries the webhook may no longer read as failed
 /// (see [`WITHHELD`]); returns how many.
 async fn withhold(pool: &PgPool) -> AppResult<u64> {
-    Ok(sqlx::query(&format!(
+    Ok(sqlx::query(sql!(
         "UPDATE webhook_deliveries d
          SET status = 'failed', last_error = $1, updated_at = now()
          FROM webhooks w
@@ -524,13 +524,13 @@ impl Dispatcher {
 
     /// Claims up to `limit` due deliveries (`FOR UPDATE SKIP LOCKED`).
     async fn claim(&self, pool: &PgPool, limit: i64) -> AppResult<Vec<Claimed>> {
-        Ok(
-            sqlx::query_as::<_, Claimed>(&claim_sql("d.next_attempt_at <= now()"))
-                .bind(limit)
-                .bind(LEASE.as_secs_f64())
-                .fetch_all(pool)
-                .await?,
-        )
+        Ok(sqlx::query_as::<_, Claimed>(sqlx::AssertSqlSafe(claim_sql(
+            "d.next_attempt_at <= now()",
+        )))
+        .bind(limit)
+        .bind(LEASE.as_secs_f64())
+        .fetch_all(pool)
+        .await?)
     }
 
     /// Sends the due deliveries (up to `BATCH` at once).
@@ -569,13 +569,14 @@ impl Dispatcher {
         delivery_id: Uuid,
     ) -> AppResult<Option<Outcome>> {
         withhold(pool).await?;
-        let claimed =
-            sqlx::query_as::<_, Claimed>(&claim_sql("d.id = $3 AND d.next_attempt_at <= now()"))
-                .bind(1i64)
-                .bind(LEASE.as_secs_f64())
-                .bind(delivery_id)
-                .fetch_optional(pool)
-                .await?;
+        let claimed = sqlx::query_as::<_, Claimed>(sqlx::AssertSqlSafe(claim_sql(
+            "d.id = $3 AND d.next_attempt_at <= now()",
+        )))
+        .bind(1i64)
+        .bind(LEASE.as_secs_f64())
+        .bind(delivery_id)
+        .fetch_optional(pool)
+        .await?;
         match claimed {
             Some(c) => Ok(Some(self.attempt(pool, c).await?)),
             None => Ok(None),

@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use rand::RngCore;
+use rand::{rngs::SysRng, TryRng};
 use reqwest::Method;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -23,7 +23,10 @@ const TIMEOUT: Duration = Duration::from_secs(300);
 
 fn random_token(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
-    rand::rngs::OsRng.fill_bytes(&mut buf);
+    // the OS random source; without it no safe sign-in can be made
+    SysRng
+        .try_fill_bytes(&mut buf)
+        .expect("the operating system's random source failed");
     URL_SAFE_NO_PAD.encode(buf)
 }
 

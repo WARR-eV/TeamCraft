@@ -62,7 +62,7 @@ async fn item_id(app: &common::TestApp, number: &str) -> Uuid {
 }
 
 async fn sql(app: &common::TestApp, query: &str, numbers: &[&str]) {
-    let mut q = sqlx::query(query);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(query));
     for n in numbers {
         q = q.bind(n.to_string());
     }

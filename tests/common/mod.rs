@@ -275,7 +275,7 @@ pub async fn setup_with(extra: &'static [(&'static str, &'static str)]) -> Optio
         }
         Err(e) => panic!("connect to the test database server: {e}"),
     };
-    sqlx::query(&format!("CREATE DATABASE {db_name}"))
+    sqlx::query(teamcraft::sql!("CREATE DATABASE {db_name}"))
         .execute(&mut admin)
         .await
         .expect("CREATE DATABASE (the test role needs CREATEDB)");
@@ -394,7 +394,7 @@ impl TestApp {
         let mut admin = connect_retrying(&self.admin_options)
             .await
             .expect("connect to the test database server");
-        sqlx::query(&format!("CREATE DATABASE {name}"))
+        sqlx::query(teamcraft::sql!("CREATE DATABASE {name}"))
             .execute(&mut admin)
             .await
             .expect("CREATE DATABASE");
@@ -429,7 +429,7 @@ impl TestApp {
         self.pool.close().await;
         // retried: a database left behind under load stays on the server
         if let Ok(mut admin) = connect_retrying(&self.admin_options).await {
-            let _ = sqlx::query(&format!(
+            let _ = sqlx::query(teamcraft::sql!(
                 "DROP DATABASE IF EXISTS {} WITH (FORCE)",
                 self.db_name
             ))

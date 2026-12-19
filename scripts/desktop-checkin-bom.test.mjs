@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/checkin-bom.js");
-const { bomBoxLabel, bomCheckins, bomStructureFile, offerBomUpdate, checkinBomText } =
+const { bomBoxLabel, bomBoxTitle, bomCheckins, bomStructureFile, offerBomUpdate, checkinBomText } =
   await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
 let passed = 0;
@@ -79,16 +79,24 @@ test("Check in all / Check in selected: the box covers the check-ins with an ass
   ];
   const list = bomCheckins(changed, kinds);
   assert.deepEqual(list.map((c) => c.item), ["ASM-46", "ASM-90"]);
-  const label = bomBoxLabel(list, kinds);
-  assert.match(label, /^Update the BOM from the CAD file \(Main 4\.3\.iam, Brake\.iam\)/);
-  assert.match(label, /never removes a line/);
+  assert.equal(bomBoxLabel(list, kinds), "BOM Update all", "several assemblies: the short label");
+  const title = bomBoxTitle(list, kinds);
+  assert.match(title, /^Updates the BOM of each of the 2 assemblies you check in \(Main 4\.3\.iam, Brake\.iam\) from its CAD file/);
+  assert.match(title, /never removes a line/);
   assert.deepEqual(bomCheckins([changed[1]], kinds), [], "parts only: no box");
   assert.deepEqual(bomCheckins([], kinds), []);
 });
 
-test("the box label names at most four assembly files", () => {
-  const many = ["A", "B", "C", "D", "E", "F"].map((n) => ({ item: n, code: "A", upload: [n + ".iam"], conflicts: [] }));
-  assert.match(bomBoxLabel(bomCheckins(many, kinds), kinds), /\(A\.iam, B\.iam, C\.iam, D\.iam and 2 more\)/);
+test("one assembly: the label names it, the tooltip explains it", () => {
+  const one = bomCheckins([{ item: "ASM-90", code: "A", upload: ["Brake.iam", "Brake.stp"], conflicts: [] }], kinds);
+  assert.match(bomBoxLabel(one, kinds), /^Update the BOM from the CAD file \(Brake\.iam\) – .*never removes a line$/);
+  assert.match(bomBoxTitle(one, kinds), /^Updates the BOM of the assembly you check in \(Brake\.iam\) from its CAD file/);
+});
+
+test("the tooltip names at most ten assembly files", () => {
+  const many = "ABCDEFGHIJKL".split("").map((n) => ({ item: n, code: "A", upload: [n + ".iam"], conflicts: [] }));
+  assert.equal(bomBoxLabel(bomCheckins(many, kinds), kinds), "BOM Update all");
+  assert.match(bomBoxTitle(bomCheckins(many, kinds), kinds), /each of the 12 assemblies you check in \(A\.iam, B\.iam, .*J\.iam and 2 more\)/);
 });
 
 console.log(passed + " tests passed");

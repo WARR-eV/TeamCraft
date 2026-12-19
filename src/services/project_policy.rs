@@ -162,7 +162,7 @@ pub async fn get(pool: &PgPool, actor: &Actor, project_id: Uuid) -> AppResult<Po
     .bind(project_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let elevations = sqlx::query_as::<_, Elevation>(&format!(
+    let elevations = sqlx::query_as::<_, Elevation>(sql!(
         "{ELEVATION_SELECT} WHERE e.project_id = $1 ORDER BY e.started_at DESC LIMIT 100"
     ))
     .bind(project_id)
@@ -344,7 +344,7 @@ pub async fn elevate(
             project.0
         )));
     }
-    let running = sqlx::query_as::<_, Elevation>(&format!(
+    let running = sqlx::query_as::<_, Elevation>(sql!(
         "{ELEVATION_SELECT} WHERE e.project_id = $1 AND e.user_id = $2
            AND e.ended_at IS NULL AND e.expires_at > now()
          ORDER BY e.started_at DESC LIMIT 1"
@@ -394,7 +394,7 @@ pub async fn elevate(
         ),
     )
     .await?;
-    let elevation = sqlx::query_as::<_, Elevation>(&format!("{ELEVATION_SELECT} WHERE e.id = $1"))
+    let elevation = sqlx::query_as::<_, Elevation>(sql!("{ELEVATION_SELECT} WHERE e.id = $1"))
         .bind(id)
         .fetch_one(&mut *tx)
         .await?;
@@ -1143,7 +1143,7 @@ pub async fn denied_groups(pool: &PgPool, interfaces: &[Interface]) -> AppResult
         return Ok(Vec::new());
     }
     Ok(
-        sqlx::query_scalar::<_, Uuid>(&denied_groups_sql(interfaces))
+        sqlx::query_scalar::<_, Uuid>(sqlx::AssertSqlSafe(denied_groups_sql(interfaces)))
             .fetch_all(pool)
             .await?,
     )

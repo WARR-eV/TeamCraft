@@ -30,7 +30,7 @@ pub async fn list(
     page: Page,
 ) -> AppResult<(Vec<ChangeRequest>, i64)> {
     let status = filter.status.map(RequestStatus::as_str);
-    let rows = sqlx::query_as::<_, ChangeRequest>(&format!(
+    let rows = sqlx::query_as::<_, ChangeRequest>(sql!(
         "{REQUEST_SELECT} {LIST_WHERE} AND {}
          ORDER BY cr.created_at DESC LIMIT $6 OFFSET $7",
         access::request_visible("cr", 8, 9)
@@ -46,7 +46,7 @@ pub async fn list(
     .bind(&actor.hidden_projects)
     .fetch_all(pool)
     .await?;
-    let total = sqlx::query_scalar::<_, i64>(&format!(
+    let total = sqlx::query_scalar::<_, i64>(sql!(
         "SELECT COUNT(*) FROM change_requests cr {LIST_WHERE} AND {}",
         access::request_visible("cr", 6, 7)
     ))
@@ -68,7 +68,7 @@ pub(crate) async fn is_visible(
     actor: &Actor,
     request_id: Uuid,
 ) -> AppResult<bool> {
-    Ok(sqlx::query_scalar::<_, bool>(&format!(
+    Ok(sqlx::query_scalar::<_, bool>(sql!(
         "SELECT EXISTS(SELECT 1 FROM change_requests cr WHERE cr.id = $1 AND {})",
         access::request_visible("cr", 2, 3)
     ))
@@ -84,7 +84,7 @@ async fn visible_ids(pool: &PgPool, actor: &Actor, ids: &[Uuid]) -> AppResult<Ve
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(sqlx::query_scalar::<_, Uuid>(&format!(
+    Ok(sqlx::query_scalar::<_, Uuid>(sql!(
         "SELECT cr.id FROM change_requests cr WHERE cr.id = ANY($1) AND {}",
         access::request_visible("cr", 2, 3)
     ))
@@ -109,7 +109,7 @@ async fn only_visible(
 }
 
 pub(crate) async fn get_unchecked(pool: &PgPool, id: Uuid) -> AppResult<ChangeRequest> {
-    sqlx::query_as::<_, ChangeRequest>(&format!("{REQUEST_SELECT} WHERE cr.id = $1"))
+    sqlx::query_as::<_, ChangeRequest>(sql!("{REQUEST_SELECT} WHERE cr.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -130,12 +130,11 @@ pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<ChangeRequ
 pub async fn get_by_number(pool: &PgPool, actor: &Actor, number: &str) -> AppResult<ChangeRequest> {
     let number = number.trim().to_ascii_uppercase();
     let missing = || AppError::not_found(format!("Change request '{number}' not found."));
-    let request =
-        sqlx::query_as::<_, ChangeRequest>(&format!("{REQUEST_SELECT} WHERE cr.number = $1"))
-            .bind(&number)
-            .fetch_optional(pool)
-            .await?
-            .ok_or_else(missing)?;
+    let request = sqlx::query_as::<_, ChangeRequest>(sql!("{REQUEST_SELECT} WHERE cr.number = $1"))
+        .bind(&number)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(missing)?;
     let mut conn = pool.acquire().await?;
     if !is_visible(&mut conn, actor, request.id).await? {
         return Err(missing());
@@ -165,7 +164,7 @@ pub(super) async fn lock_unchecked(conn: &mut PgConnection, id: Uuid) -> AppResu
         .await?
         .ok_or_else(|| AppError::not_found("Change request not found."))?;
     Ok(
-        sqlx::query_as::<_, ChangeRequest>(&format!("{REQUEST_SELECT} WHERE cr.id = $1"))
+        sqlx::query_as::<_, ChangeRequest>(sql!("{REQUEST_SELECT} WHERE cr.id = $1"))
             .bind(id)
             .fetch_one(&mut *conn)
             .await?,
@@ -202,7 +201,7 @@ pub(crate) async fn items_unchecked(
     pool: &PgPool,
     request_id: Uuid,
 ) -> AppResult<Vec<RequestItem>> {
-    Ok(sqlx::query_as::<_, RequestItem>(&format!(
+    Ok(sqlx::query_as::<_, RequestItem>(sql!(
         "{ITEM_SELECT} WHERE cri.request_id = $1 ORDER BY i.number"
     ))
     .bind(request_id)
@@ -228,7 +227,7 @@ const ATTACHMENT_SELECT: &str = "
     FROM change_request_attachments a JOIN users u ON u.id = a.uploaded_by";
 
 pub async fn attachments(pool: &PgPool, request_id: Uuid) -> AppResult<Vec<RequestAttachment>> {
-    Ok(sqlx::query_as::<_, RequestAttachment>(&format!(
+    Ok(sqlx::query_as::<_, RequestAttachment>(sql!(
         "{ATTACHMENT_SELECT} WHERE a.request_id = $1 ORDER BY a.uploaded_at, a.id"
     ))
     .bind(request_id)
@@ -237,7 +236,7 @@ pub async fn attachments(pool: &PgPool, request_id: Uuid) -> AppResult<Vec<Reque
 }
 
 pub(crate) async fn attachment_unchecked(pool: &PgPool, id: Uuid) -> AppResult<RequestAttachment> {
-    sqlx::query_as::<_, RequestAttachment>(&format!("{ATTACHMENT_SELECT} WHERE a.id = $1"))
+    sqlx::query_as::<_, RequestAttachment>(sql!("{ATTACHMENT_SELECT} WHERE a.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -261,7 +260,7 @@ pub async fn linked_changes(
     actor: &Actor,
     request_id: Uuid,
 ) -> AppResult<(Vec<Change>, i64)> {
-    let all = sqlx::query_as::<_, Change>(&format!(
+    let all = sqlx::query_as::<_, Change>(sql!(
         "{} JOIN change_request_changes x ON x.change_id = c.id
          WHERE x.request_id = $1 ORDER BY c.created_at",
         changes::CHANGE_SELECT
@@ -286,7 +285,7 @@ pub async fn for_change(
     actor: &Actor,
     change_id: Uuid,
 ) -> AppResult<Vec<ChangeRequest>> {
-    let rows = sqlx::query_as::<_, ChangeRequest>(&format!(
+    let rows = sqlx::query_as::<_, ChangeRequest>(sql!(
         "{REQUEST_SELECT} JOIN change_request_changes x ON x.request_id = cr.id
          WHERE x.change_id = $1 ORDER BY cr.number"
     ))
@@ -302,7 +301,7 @@ pub async fn open_for_item(
     actor: &Actor,
     item_id: Uuid,
 ) -> AppResult<Vec<ChangeRequest>> {
-    let rows = sqlx::query_as::<_, ChangeRequest>(&format!(
+    let rows = sqlx::query_as::<_, ChangeRequest>(sql!(
         "{REQUEST_SELECT} JOIN change_request_items f ON f.request_id = cr.id
          WHERE f.item_id = $1 AND cr.status IN {OPEN_STATES}
          ORDER BY cr.created_at DESC"
@@ -315,7 +314,7 @@ pub async fn open_for_item(
 
 /// Open requests assigned to the actor (worklist).
 pub async fn assigned_to(pool: &PgPool, actor: &Actor) -> AppResult<Vec<ChangeRequest>> {
-    Ok(sqlx::query_as::<_, ChangeRequest>(&format!(
+    Ok(sqlx::query_as::<_, ChangeRequest>(sql!(
         "{REQUEST_SELECT} WHERE cr.assignee = $1 AND cr.status IN {OPEN_STATES}
          ORDER BY cr.due_date NULLS LAST, cr.created_at"
     ))
@@ -326,7 +325,7 @@ pub async fn assigned_to(pool: &PgPool, actor: &Actor) -> AppResult<Vec<ChangeRe
 
 /// Open requests raised by the actor (worklist).
 pub async fn open_by(pool: &PgPool, actor: &Actor) -> AppResult<Vec<ChangeRequest>> {
-    Ok(sqlx::query_as::<_, ChangeRequest>(&format!(
+    Ok(sqlx::query_as::<_, ChangeRequest>(sql!(
         "{REQUEST_SELECT} WHERE cr.requested_by = $1 AND cr.status IN {OPEN_STATES}
          ORDER BY cr.updated_at DESC"
     ))

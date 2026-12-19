@@ -47,7 +47,7 @@ pub async fn outgoing(
     actor: &Actor,
     revision_id: Uuid,
 ) -> AppResult<Vec<ItemReference>> {
-    let mut rows = sqlx::query_as::<_, ItemReference>(&format!(
+    let mut rows = sqlx::query_as::<_, ItemReference>(sql!(
         "{REFERENCE_SELECT} WHERE ir.from_revision_id = $1 ORDER BY ir.kind, i.number"
     ))
     .bind(revision_id)
@@ -71,7 +71,7 @@ pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<ItemRefere
 
 /// [`get`] without the placeholder (for the audit trail of a write).
 async fn get_unmasked(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<ItemReference> {
-    let r = sqlx::query_as::<_, ItemReference>(&format!("{REFERENCE_SELECT} WHERE ir.id = $1"))
+    let r = sqlx::query_as::<_, ItemReference>(sql!("{REFERENCE_SELECT} WHERE ir.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -92,7 +92,7 @@ fn masked_for(actor: &Actor, mut r: ItemReference) -> ItemReference {
 /// Revisions (of other items the actor may see) that reference an item,
 /// newest revisions first.
 pub async fn incoming(pool: &PgPool, actor: &Actor, item_id: Uuid) -> AppResult<Vec<Referrer>> {
-    Ok(sqlx::query_as::<_, Referrer>(&format!(
+    Ok(sqlx::query_as::<_, Referrer>(sql!(
         "SELECT ir.id AS reference_id, ir.kind, ir.note, r.id AS from_revision_id, i.id AS from_item_id,
                 i.number AS from_number, r.code AS from_code, r.name AS from_name, r.state AS from_state,
                 rr.code AS released_to_code
@@ -115,7 +115,7 @@ pub async fn incoming_hidden(pool: &PgPool, actor: &Actor, item_id: Uuid) -> App
     if actor.hidden_projects.is_empty() {
         return Ok(0);
     }
-    Ok(sqlx::query_scalar::<_, i64>(&format!(
+    Ok(sqlx::query_scalar::<_, i64>(sql!(
         "SELECT COUNT(*) FROM item_references ir
          JOIN revisions r ON r.id = ir.from_revision_id
          JOIN items i ON i.id = r.item_id
@@ -359,7 +359,7 @@ pub(crate) async fn files_of_revision_on(
          AND {}",
         access::item_visible("i", 3)
     );
-    let found = sqlx::query_as::<_, FileMatch>(&format!(
+    let found = sqlx::query_as::<_, FileMatch>(sql!(
         "SELECT lower(f.filename) AS key, i.id AS item_id, i.number AS item_number, r.name AS item_name,
                 r.id AS revision_id, r.code AS revision_code, r.state AS revision_state,
                 f.id AS file_id, f.filename, r.id = $2 AS same_revision, FALSE AS export_name
@@ -388,7 +388,7 @@ pub(crate) async fn files_of_revision_on(
         .into_iter()
         .collect();
     if !unmatched.is_empty() {
-        let weak = sqlx::query_as::<_, FileMatch>(&format!(
+        let weak = sqlx::query_as::<_, FileMatch>(sql!(
             "SELECT lower(fv.export_name) AS key, i.id AS item_id, i.number AS item_number,
                     r.name AS item_name, r.id AS revision_id, r.code AS revision_code,
                     r.state AS revision_state, f.id AS file_id, f.filename,
@@ -468,7 +468,7 @@ pub async fn file_referrers(
 ) -> AppResult<Vec<FileReferrer>> {
     let all = file_referrers_unchecked(pool, revision_id).await?;
     let ids: Vec<Uuid> = all.iter().map(|f| f.item_id).collect();
-    let visible: std::collections::HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(&format!(
+    let visible: std::collections::HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(sql!(
         "SELECT i.id FROM items i WHERE i.id = ANY($1) AND {}",
         access::item_visible("i", 2)
     ))

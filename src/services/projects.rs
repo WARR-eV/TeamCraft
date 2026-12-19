@@ -33,7 +33,7 @@ const COLUMNS: &str = "id, code, name, description, active, created_at, oidc_gro
 /// The project groups the actor may see: restricted groups only for their
 /// members and administrators.
 pub async fn list(pool: &PgPool, actor: &Actor, only_active: bool) -> AppResult<Vec<Project>> {
-    Ok(sqlx::query_as::<_, Project>(&format!(
+    Ok(sqlx::query_as::<_, Project>(sql!(
         "SELECT {COLUMNS} FROM projects WHERE (active OR NOT $1) AND {}
          ORDER BY active DESC, name",
         access::project_visible("projects.id", 2)
@@ -64,7 +64,7 @@ pub async fn list_managed(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Project
     if !actor.is_admin() {
         return list(pool, actor, false).await;
     }
-    Ok(sqlx::query_as::<_, Project>(&format!(
+    Ok(sqlx::query_as::<_, Project>(sql!(
         "SELECT {COLUMNS} FROM projects ORDER BY active DESC, name"
     ))
     .fetch_all(pool)
@@ -104,7 +104,7 @@ pub async fn editable_by(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Project>
 
 /// Projects a user is a member of.
 pub async fn memberships_of(pool: &PgPool, user_id: Uuid) -> AppResult<Vec<Project>> {
-    Ok(sqlx::query_as::<_, Project>(&format!(
+    Ok(sqlx::query_as::<_, Project>(sql!(
         "SELECT {COLUMNS} FROM projects
          WHERE id IN (SELECT project_id FROM project_members WHERE user_id = $1)
          ORDER BY name"
@@ -115,7 +115,7 @@ pub async fn memberships_of(pool: &PgPool, user_id: Uuid) -> AppResult<Vec<Proje
 }
 
 pub(crate) async fn get_unchecked(pool: &PgPool, id: Uuid) -> AppResult<Project> {
-    sqlx::query_as::<_, Project>(&format!("SELECT {COLUMNS} FROM projects WHERE id = $1"))
+    sqlx::query_as::<_, Project>(sql!("SELECT {COLUMNS} FROM projects WHERE id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -154,7 +154,7 @@ pub async fn get_by_code_for_management(
 
 pub(crate) async fn get_by_code_unchecked(pool: &PgPool, code: &str) -> AppResult<Project> {
     let code = domain::normalize_project_code(code)?;
-    sqlx::query_as::<_, Project>(&format!("SELECT {COLUMNS} FROM projects WHERE code = $1"))
+    sqlx::query_as::<_, Project>(sql!("SELECT {COLUMNS} FROM projects WHERE code = $1"))
         .bind(&code)
         .fetch_optional(pool)
         .await?
@@ -194,7 +194,7 @@ pub async fn set_visibility(
     visibility: ProjectVisibility,
 ) -> AppResult<Project> {
     let mut tx = pool.begin().await?;
-    let current = sqlx::query_as::<_, Project>(&format!(
+    let current = sqlx::query_as::<_, Project>(sql!(
         "SELECT {COLUMNS} FROM projects WHERE id = $1 FOR UPDATE"
     ))
     .bind(id)
@@ -215,7 +215,7 @@ pub async fn set_visibility(
         )
         .await?;
     }
-    let project = sqlx::query_as::<_, Project>(&format!(
+    let project = sqlx::query_as::<_, Project>(sql!(
         "UPDATE projects SET visibility = $2 WHERE id = $1 RETURNING {COLUMNS}"
     ))
     .bind(id)
@@ -387,7 +387,7 @@ pub async fn create(
     )
     .await?;
     let project =
-        sqlx::query_as::<_, Project>(&format!("SELECT {COLUMNS} FROM projects WHERE id = $1"))
+        sqlx::query_as::<_, Project>(sql!("SELECT {COLUMNS} FROM projects WHERE id = $1"))
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
@@ -424,7 +424,7 @@ pub async fn update(
     let name = domain::require_text("Project name", upd.name, 200)?;
     let description = domain::limit_text("Description", upd.description, 4000)?;
     let mut tx = pool.begin().await?;
-    let current = sqlx::query_as::<_, Project>(&format!(
+    let current = sqlx::query_as::<_, Project>(sql!(
         "SELECT {COLUMNS} FROM projects WHERE id = $1 FOR UPDATE"
     ))
     .bind(id)
@@ -447,7 +447,7 @@ pub async fn update(
     } else {
         current.oidc_group.clone()
     };
-    let project = sqlx::query_as::<_, Project>(&format!(
+    let project = sqlx::query_as::<_, Project>(sql!(
         "UPDATE projects SET name = $2, description = $3, active = $4, oidc_group = $5
          WHERE id = $1 RETURNING {COLUMNS}"
     ))
@@ -495,7 +495,7 @@ pub async fn set_number_scheme(
         s => Some(domain::NumberScheme::parse(s)?.as_string()),
     };
     let mut tx = pool.begin().await?;
-    let current = sqlx::query_as::<_, Project>(&format!(
+    let current = sqlx::query_as::<_, Project>(sql!(
         "SELECT {COLUMNS} FROM projects WHERE id = $1 FOR UPDATE"
     ))
     .bind(id)
@@ -503,7 +503,7 @@ pub async fn set_number_scheme(
     .await?
     .ok_or_else(|| AppError::not_found("Project not found."))?;
     require_manager(&mut tx, actor, id).await?;
-    let project = sqlx::query_as::<_, Project>(&format!(
+    let project = sqlx::query_as::<_, Project>(sql!(
         "UPDATE projects SET number_scheme = $2 WHERE id = $1 RETURNING {COLUMNS}"
     ))
     .bind(id)
@@ -570,7 +570,7 @@ pub async fn set_default_cad(
         version
     };
     let mut tx = pool.begin().await?;
-    let current = sqlx::query_as::<_, Project>(&format!(
+    let current = sqlx::query_as::<_, Project>(sql!(
         "SELECT {COLUMNS} FROM projects WHERE id = $1 FOR UPDATE"
     ))
     .bind(id)
@@ -578,7 +578,7 @@ pub async fn set_default_cad(
     .await?
     .ok_or_else(|| AppError::not_found("Project not found."))?;
     require_manager(&mut tx, actor, id).await?;
-    let project = sqlx::query_as::<_, Project>(&format!(
+    let project = sqlx::query_as::<_, Project>(sql!(
         "UPDATE projects SET default_cad = $2, default_cad_version = $3 WHERE id = $1
          RETURNING {COLUMNS}"
     ))

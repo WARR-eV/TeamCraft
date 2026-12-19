@@ -120,7 +120,7 @@ pub async fn likely_duplicates(
     if patterns.is_empty() {
         return Ok(Vec::new());
     }
-    let sql = format!(
+    let sql = sql!(
         "SELECT i.id AS item_id, i.number, i.item_type, p.code AS project_code,
                 lr.id AS revision_id, lr.code, lr.state, lr.name
          FROM items i
@@ -138,7 +138,7 @@ pub async fn likely_duplicates(
          LIMIT {CANDIDATES}",
         access::item_visible("i", 4)
     );
-    let rows = sqlx::query_as::<_, Candidate>(&sql)
+    let rows = sqlx::query_as::<_, Candidate>(sql)
         .bind(&patterns)
         .bind(item_type.map(|t| t.as_str()))
         .bind(exclude)

@@ -59,7 +59,7 @@ pub(crate) async fn lines_unchecked(
     pool: &PgPool,
     parent_revision_id: Uuid,
 ) -> AppResult<Vec<BomLine>> {
-    Ok(sqlx::query_as::<_, BomLine>(&format!(
+    Ok(sqlx::query_as::<_, BomLine>(sql!(
         "{LINE_SELECT} WHERE bl.parent_revision_id = $1 ORDER BY bl.find_number"
     ))
     .bind(parent_revision_id)
@@ -76,7 +76,7 @@ pub async fn line(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<BomLine> 
 /// [`line`] without the placeholder: the audit trail of a write names the
 /// real child (redacted when read by somebody who may not see it).
 async fn line_unmasked(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<BomLine> {
-    let l = sqlx::query_as::<_, BomLine>(&format!("{LINE_SELECT} WHERE bl.id = $1"))
+    let l = sqlx::query_as::<_, BomLine>(sql!("{LINE_SELECT} WHERE bl.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?

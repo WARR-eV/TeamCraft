@@ -6,16 +6,6 @@ use super::*;
 // Concurrency: workspace file status and bulk check-in
 // ---------------------------------------------------------------------------
 
-/// A JSON body that may be missing (`None` for an empty body).
-pub(super) fn optional_json<T: DeserializeOwned>(body: &[u8]) -> AppResult<Option<T>> {
-    if body.iter().all(u8::is_ascii_whitespace) {
-        return Ok(None);
-    }
-    serde_json::from_slice(body)
-        .map(Some)
-        .map_err(|e| AppError::BadRequest(format!("Invalid JSON body: {e}")))
-}
-
 #[derive(Default, Deserialize)]
 pub(super) struct FileStatusBody {
     #[serde(default)]

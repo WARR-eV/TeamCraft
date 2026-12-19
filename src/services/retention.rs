@@ -84,7 +84,7 @@ pub async fn referenced(conn: &mut PgConnection, hashes: &[String]) -> AppResult
             })
             .collect::<Vec<_>>()
             .join(" UNION ");
-        let rows: Vec<String> = sqlx::query_scalar(&union)
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(union))
             .bind(chunk)
             .fetch_all(&mut *conn)
             .await?;

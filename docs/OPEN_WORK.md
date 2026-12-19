@@ -147,7 +147,7 @@ feature milestone – the features in *What works* are enough; what is missing i
 *Clients and packaging*
 
 - [ ] Flatpak on Flathub with offline cargo sources; AUR packages published. Done: the desktop app's update notice
-  (daily GitHub release check, opt-out; an update window with a checksum-verified download, #377 – no silent
+  (hourly GitHub release check, opt-out; an update window with a checksum-verified download, #377 – no silent
   auto-update). Binaries and installers stay **unsigned**
   (no code signing or notarisation): the checksums
   in `SHA256SUMS.txt` and the build provenance are the verification, and the docs explain the first start past
@@ -175,7 +175,8 @@ feature milestone – the features in *What works* are enough; what is missing i
   RC (docs/src/dev/release-checklist.md, *Desktop update test*, #469)
 - [x] Desktop: managed deployment policies (#378) – Windows registry with ADMX/ADML templates, macOS configuration
   profile, `/etc/teamcraft/policies.json`; fixed server, updates, crash prompts, working folder, organisation name,
-  `UsageStatistics` (read for #383), `ReportUrl` (the problem-report tracker, #381), `ShowDonateTag` (the Ko-fi tag, #403), English and German ADML. Left: a manual test per OS (Group Policy, Intune, an MDM profile),
+  `UsageStatistics` (read for #383), `ReportUrl` (the problem-report tracker, #381), `ShowDonateTag` (the Ko-fi tag,
+  #403), English and German ADML. Left: a manual test per OS (Group Policy, Intune, an MDM profile),
   a per-machine MSI checked for silent installs
 - [x] Desktop: optional *Support us on Ko-fi* tag (#403) – once per start in the status bar, fixed link
   `https://ko-fi.com/warr_ev`, *Settings → Support TeamCraft*, policy `ShowDonateTag`, English and German texts. Left:
@@ -261,11 +262,14 @@ Requested by the user as the current top priority (before sections 1 and 2).
   research page: no second instance behind a busy or starting Inventor (R4), switching the project of an Inventor
   without open documents (R5), the shell association as a fallback (R7), direct COM from Rust (R8)
 - [x] Desktop: a running SOLIDWORKS opens the file instead of a second instance (#557): `cadlaunch::RUNNERS`, the
-  SOLIDWORKS script over its API (`StartupProcessCompleted`, `GetExecutablePath`, `Frame().GetHWndx64()`,
+  SOLIDWORKS script over its API (`StartupProcessCompleted`, `GetExecutablePath`, the process window,
   `GetOpenDocumentByName`, `GetOpenDocSpec` + `OpenDoc7`, `ActivateDoc3`) – research page *Opening a file in the
   running CAD program*, section 8
-- [ ] Left: try the reuse of a running SOLIDWORKS (#557) with a real installation – the API members above, whether
-  `GetExecutablePath` names the folder or the `.exe` (both are taken), `ActivateDoc3` on a part loaded only as an
+- [x] Tried with SOLIDWORKS 2023 on Windows 11 (2026-12-19): `GetExecutablePath` names the folder; with registry keys
+  left by uninstalled versions PowerShell's COM binding read every member as empty, so the script now calls
+  SOLIDWORKS late-bound (`InvokeMember`) and takes the window from the process – opening a part in the running
+  SOLIDWORKS and bringing an open part to the front work
+- [ ] Left: try the reuse of a running SOLIDWORKS (#557) further – `ActivateDoc3` on a part loaded only as an
   assembly component, and SOLIDWORKS 2014 and older without `StartupProcessCompleted` – the manual test in the
   release checklist
 - [ ] Left: try it on Windows with real installations (Inventor 2025/2026 side by side, SOLIDWORKS – the registry
@@ -411,7 +415,27 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   locally (no CodeQL CLI): whether the `writeln!` output still counts as a logging sink (#21–#23 – if it does,
   dismiss them in the GitHub UI as false positive, "admin CLI echoes the account names the operator asked for") and
   whether the path-injection barrier model (#160/#161) closed its 16 alerts
-- [ ] Dependabot (or Renovate) for Cargo and GitHub Actions, and a `Cargo.lock` for `fuzz/`
+- [x] CodeQL `rust/unsafe-deserialization` #70–#75 (2026-12-19, branch `security`): the six places that parse
+  request bytes themselves (release a check-out, check-in all, file status, upload finish, mark read, create change
+  from a request, MCP) go through `api::bounded_json_body` (1 MiB, 413) – a barrier in
+  `.github/codeql/extensions/teamcraft-models/models/json-body.model.yml`; one real finding: *Check in all* looked
+  up every listed id on its own (~50 000 queries for a 2 MB body), now one query. Left: check that the six alerts
+  close after the CodeQL run on `main` – if the barrier row does not match (no CodeQL CLI here to test it), dismiss
+  them in the GitHub UI as "won't fix: bounded, plain structs" with a link to the threat model row
+- [x] Dependabot for Cargo (server, desktop app, SolidCraft plugin) and GitHub Actions (`.github/dependabot.yml`,
+  5-day cooldown), its pull requests squash-merged once all checks are green
+  (`.github/workflows/dependabot-merge.yml`) – docs/src/dev/ci.md, "Dependency updates". Left: a `Cargo.lock` for
+  `fuzz/` (and `fuzz/` in Dependabot); check that the first GitHub Actions update merges (workflow token and workflow
+  files)
+- [x] Automated security review of pull requests: CodeRabbit (`.coderabbit.yaml`, `.coderabbit/instructions/`,
+  `.coderabbit/pre-merge-checks/`) and the Claude security review (`.github/workflows/security-review.yml`, branches of
+  this repository only, with the PR's open CodeQL alerts and the Dependabot alerts of its changed manifests, read in a
+  separate job), the *Dependency review* check (`.github/workflows/dependency-review.yml`), the *CodeRabbit guard*
+  check against `@coderabbitai ignore` in outside pull requests (`.github/workflows/coderabbit-guard.yml`) –
+  docs/src/dev/ci.md, "Automated security review". CodeRabbit app and `CLAUDE_API_KEY`: set up. Left: keep
+  `ignore_usernames` in `.coderabbit.yaml` in step with the collaborators; *Require approval for all external
+  contributors*; secret scanning with push protection (Dependabot alerts: on); the pre-merge checks from *warning* to
+  *error* once they stay quiet
 
 ### 2. Structure
 
@@ -426,18 +450,18 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   `ui` checks that every import resolves and every name of another module is imported)
 - [ ] **Shared UI without drift** (web UI and desktop app, `docs/src/research/shared-ui.md`,
   `docs/src/dev/shared-ui.md`):
-  - [x] guards: the test vectors in `shared/test-vectors/` are run against the Rust (`src/ui_vectors.rs`) and the JS
-    side (`scripts/shared-vectors.test.mjs`); `check-desktop-modules.mjs` rejects a re-declared shared export; the CSS
-    ownership test, the `STYLED_TWICE` ratchet and the no-literal-colour test cover the stylesheets
-  - [x] labels, number, size and age formats, state glyphs and markdown-lite shared (`shared/js/format.js`,
-    `states.js`, `markdown.js`, `dom.js`); the desktop's own copies and its second markdown parser are removed
-  - [ ] `shared/css/components.css`, one family per PR, each shrinking `STYLED_TWICE`: badge/state glyph/lock/priority
-    (the desktop takes the shared badge builder and drops its SVG state icons), tables and tree rows,
-    card/stat/empty/notice, menu pop-up, lifecycle track (`done`/`current`/`future` on the desktop), thread/impact
-    group, viewer bar and legend
-  - [ ] the viewer as an ES module (`export function mount`), and the web's `<time>` rewrite via `format.js`
-  - [ ] widgets `menu.js`, `tabs.js`, `tree.js` and the icon sprite `shared/icons/sprite.svg`
-  - [ ] the component gallery: a hidden, admin-only `/dev/ui` page plus a debug-build desktop gallery
+    - [x] guards: the test vectors in `shared/test-vectors/` are run against the Rust (`src/ui_vectors.rs`) and the JS
+      side (`scripts/shared-vectors.test.mjs`); `check-desktop-modules.mjs` rejects a re-declared shared export; the CSS
+      ownership test, the `STYLED_TWICE` ratchet and the no-literal-colour test cover the stylesheets
+    - [x] labels, number, size and age formats, state glyphs and markdown-lite shared (`shared/js/format.js`,
+      `states.js`, `markdown.js`, `dom.js`); the desktop's own copies and its second markdown parser are removed
+    - [ ] `shared/css/components.css`, one family per PR, each shrinking `STYLED_TWICE`: badge/state glyph/lock/priority
+      (the desktop takes the shared badge builder and drops its SVG state icons), tables and tree rows,
+      card/stat/empty/notice, menu pop-up, lifecycle track (`done`/`current`/`future` on the desktop), thread/impact
+      group, viewer bar and legend
+    - [ ] the viewer as an ES module (`export function mount`), and the web's `<time>` rewrite via `format.js`
+    - [ ] widgets `menu.js`, `tabs.js`, `tree.js` and the icon sprite `shared/icons/sprite.svg`
+    - [ ] the component gallery: a hidden, admin-only `/dev/ui` page plus a debug-build desktop gallery
 - [ ] One request/response contract for web, REST and MCP where they do the same thing (e.g. BOM, where-used,
   change requests): shared view structs in `services::*` instead of three hand-built JSON/HTML shapes
 - [ ] Typed ids (`ItemId`, `RevisionId`, `ChangeId`, … as newtypes over `Uuid`) at the service boundary, so that ids
@@ -454,6 +478,25 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 ### 3. Fixes and verification
 
 **Fixes**
+
+- [x] Desktop: the UI answers every click at once, also during slow work – a task list in the status bar
+  (`desktop/ui/js/tasks.js`, rules in `task-rules.js`, `scripts/desktop-task-rules.test.mjs`): scopes per revision or
+  the whole working folder, one Get and one upload at a time, holds for the dialog flows (check-in, *Check in all*,
+  sign-out, working folder, server), duplicates refused; *Discard changes* takes its rows out at the click (`liveDrops`/
+  `shownLocalPlan` in `local-changes.js`, `scripts/desktop-local-changes.test.mjs`). Left: the manual check
+  in the installed app on each OS (quick ↶ clicks on many rows, Get + Discard of one revision, sign-out while a Get
+  runs)
+- [x] Desktop: the known waits for the operating system left the main thread – the keychain (sign-out,
+  connections), the working folder (session, working folder, *Open folder*, ignore list), the browser and files
+  opened with their program, the crash store, the settings readers and usage counts go through `blocking`
+  (`desktop/src/commands.rs`, the blocking thread pool); the commands left on the main thread are instant and keep
+  the click order (`MAIN_THREAD_COMMANDS`, guarded by `only_instant_commands_run_on_the_main_thread`). Left:
+  a connection change (`profiles::switch/add/remove`, `Settings::save_token`) holds the settings lock while it
+  talks to the keychain, so a settings switch on the main thread – and an async command that reads the settings
+  (`snapshot`, `usage`) on a worker – waits for an open keychain prompt; do the keychain work outside the lock and
+  commit the connection fields after it; the update hand-over (`update_install`) still opens the installer or the folder
+  from the main thread; the settings switches write
+  settings.json (a few KB in the config folder) on the main thread.
 
 - [ ] Reference scan: false references in real files – NX parts fixed (stream container, `src/nxpart.rs`); noise in
   JT files fixed (binary bytes around a name, `tests/cad_fixtures.rs`); the STEP header export name (`FILE_NAME`) is
@@ -475,18 +518,24 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   request and check-out tabs, worklist, bell, own check-outs released elsewhere (read-only again), the Inventor panel
   (`Hub::item_changed`); a checked-out row loses *Move to…*. Tests: `tests/live_updates.rs`, the unit tests of
   `src/live.rs`, `src/services/feed.rs`, `desktop/src/live.rs`, `scripts/desktop-live-rules.test.mjs`. **Left:** the
-  navigator lists other than lock marks (new items, renamed files, moved files) still load again only on
-  *Refresh*; the latency measured on a real installation behind nginx
+  navigator lists other than lock marks (new items, renamed files, moved files) still load again only on *Refresh*; the
+  latency measured on a real installation behind nginx
 - [x] Live pages in the web UI (#603): every signed-in page carries the feed cursor taken before it was read (`WebCtx`,
   `<meta name="tc-live">`); `static/live.js` holds one stream per browser (`GET /live/stream`, Web Locks +
   `BroadcastChannel`; plain HTTP: the feed every 10 s), asks `GET /live/feed` (`src/web/live_updates.rs`, plus the
   bell) and reloads a page whose item, change, request, rows, group (`project_code` of feed subjects) or kind changed –
   at once when nothing is disturbed, else a *Reload* line; the bell follows. Tests: `tests/live_updates.rs`
-  `a_web_page_asks_the_feed_from_its_own_cursor`, `scripts/web-live-rules.test.mjs`. Lists bound to no group (*Items*, its
+  `a_web_page_asks_the_feed_from_its_own_cursor`, `scripts/web-live-rules.test.mjs`. Lists bound to no group (*Items*,
+  its
   search, the vault's search, favorites, items without a group) ask `GET /live/matches` whether changed items fall
   into their own filter (`items::matching` over `ItemFilter::only`, `explorer::matching`; tests:
   `a_list_page_asks_which_changed_items_fall_into_it`, `tests/read_permissions.rs`). **Left:** tried in a real browser
   with two users; the latency measured behind nginx
+- [x] Desktop *Local changes*: *Get latest for N outdated files* – one click replaces every outdated, unchanged copy
+  in the working folder, shown only while there are any. The per-row *Get latest* (`workspace_download`) with an
+  optional `only` list (`workspace::only_files`), one task per revision (task list), rules `outdatedGets` /
+  `outdatedRows` / `outdatedOutcome` in `desktop/ui/js/local-changes.js`. Tests: `scripts/desktop-local-changes.test.mjs`, `workspace.rs`
+  `only_files_keeps_the_named_places`. **Left:** tried in the real app against a server with outdated files
 - [x] Desktop *Local changes*: outdated files no longer vanish at the next scan (#593) – every scan checks every
   tracked file for a newer version (`POST /api/v1/files/current`, `desktop/src/localchanges.rs` `current_versions`,
   `by_version`) and remembers what the server said per revision while its files are unchanged (`remember`,
@@ -624,8 +673,8 @@ real files and belong to section 3 once such files are at hand.
   for internal groups, ownership hand-over from the season page (today: *Hand over work* on the user page).
 - [x] Step 9: IdP-driven offboarding – (a) *SSO users without sign-in* on the admin *Users* page
   (`services::offboarding::idle_sso_users`: no sign-in or token use for 90 days, still holding memberships, tokens or
-  check-outs); (b) `TEAMCRAFT_OIDC_TOKEN_IDLE_DAYS` caps new tokens of SSO users (`users::token_lifetime_for`);
-  (c) OpenID Connect Back-Channel Logout (`oidc::verify_logout_token`, `users::idp_logout`, migration 0071), tests
+  check-outs); (b) `TEAMCRAFT_OIDC_TOKEN_IDLE_DAYS` caps new tokens of SSO users (`users::token_lifetime_for`); (c)
+  OpenID Connect Back-Channel Logout (`oidc::verify_logout_token`, `users::idp_logout`, migration 0071), tests
   in `tests/oidc_flow.rs` with a signed logout token of the fake provider; (d) SCIM: research page only
   (`docs/src/research/scim-deprovisioning.md`, not now). Left: a logout token with only `sid` (refused today), an
   API route for the idle report.
@@ -768,13 +817,16 @@ real files and belong to section 3 once such files are at hand.
   inside the CAD program (the desktop app already asks before opening). Research page *CAD add-ins: Inventor and
   Siemens NX first* (#425): Inventor MVP (.NET 8, registry-free `.addin`), NX MVP after the author-licence check, both
   over per-user local IPC to the desktop app (protocol `teamcraft.cad` v1); SOLIDWORKS/Solid Edge after Inventor,
-  FreeCAD as the reference add-in for CI. **Inventor add-in, first version, built** (`plugins/cad-addins`, desktop link
+  FreeCAD as the reference add-in for CI. **Inventor add-in, first version, built and briefly tested in Inventor** (2026-12-19, a short manual check, not the full test script; `plugins/cad-addins`, desktop link
   `desktop/src/cadlink.rs`, guide *Inventor add-in*, threat-model entry *CAD add-ins*). Left for Inventor: install and
   update from the desktop app (*Settings → CAD add-ins*, the add-in files in the desktop installer), a machine-wide
-  install (the `CadAddins` policy is done: 0 = no link, the add-in says so), a **signed** add-in (Inventor 2027 blocks unsigned add-ins until *Block* is unticked in
+  install (the `CadAddins` policy is done: 0 = no link, the add-in says so), a **signed** add-in (Inventor 2027 blocks
+  unsigned add-ins until *Block* is unticked in
   its Add-In Manager), a re-test in Inventor of the panel fixes of 2026-12-12 and of the follow-ups of 2026-12-14
-  (Inventor's own update of an assembly on open no longer warns – `CadChanges.cs`; the warning comes back once a check-out
-  ends while the document stays open; states of a large assembly six revisions at once; files moved on the server say so –
+  (Inventor's own update of an assembly on open no longer warns – `CadChanges.cs`; the warning comes back once a
+  check-out
+  ends while the document stays open; states of a large assembly six revisions at once; files moved on the server say
+  so –
   steps 14 and 17–20 of the test script), a
   self-hosted Windows runner with Inventor (the
   shell is checked by hand), the FreeCAD reference add-in in CI; then the *NX add-in MVP* (licence check first)
@@ -787,7 +839,8 @@ real files and belong to section 3 once such files are at hand.
 - [x] First-start wizard (#422): *Getting started* in the desktop app is a read-only, CAD-neutral hand-over – where
   your files go, your project group, your first assembly (*Show* opens its revision tab with *Check out and open*
   highlighted); it creates no file or folder, remembered per saved connection (research page *The first start of the
-  desktop app*). Follow-ups: the self-ticking *Getting started* card on Home for users who closed the wizard early is done (`startCard`), and so
+  desktop app*). Follow-ups: the self-ticking *Getting started* card on Home for users who closed the wizard early is
+  done (`startCard`), and so
   are the size and file count of a whole-group *Get* before it starts (`GET /projects/{code}/size`, `group-sync.js`)
   and the read-only *CAD setup* of a group for its managers on the Projects page (`GET /projects/{code}/cad-setup`,
   `ui/js/cad-setup.js`); left: nothing in code – #478 needs the admin page checked with each CAD program
@@ -853,13 +906,17 @@ real files and belong to section 3 once such files are at hand.
 - [x] Research page on the `.sc` design container and its sources (#363)
 - [x] Preview image from the embedded thumbnail (#364); left: rendered pictures for designs saved without one (#368)
 - [x] Linked designs as file references with quantities (#365); left: rewriting link paths after a rename (with #369)
-- [x] BOM import from SolidCraft's BOM CSV and from the design (#366); left: lengths and expressions in `bom_quantity`, keeping the `.sc` with a new assembly (as STEP)
+- [x] BOM import from SolidCraft's BOM CSV and from the design (#366); left: lengths and expressions in `bom_quantity`,
+  keeping the `.sc` with a new assembly (as STEP)
 - [x] Design properties read, shown, searchable, mismatches with the item flagged (#367); left: reading the
   properties of designs stored before (next version), component properties (`material`) of assemblies
-- [x] Desktop: STEP export through `solidcraft-cli` at check-in, all OSes (#368); left: a rendered thumbnail (`solidcraft-cli snapshot`) for designs saved without one
-- [x] Desktop: item number and revision written into the design properties (#369); left: automatically at check-out (a setting), link paths after a rename
+- [x] Desktop: STEP export through `solidcraft-cli` at check-in, all OSes (#368); left: a rendered thumbnail
+  (`solidcraft-cli snapshot`) for designs saved without one
+- [x] Desktop: item number and revision written into the design properties (#369); left: automatically at check-out (a
+  setting), link paths after a rename
 - [x] Desktop: designs open in SolidCraft (lock file) shown, warning at check-in (#370)
-- [x] (research first) 3D preview from the `.sc` file alone (#371): research page *3D preview of SolidCraft designs without an export*; left: read `cache/preview.bin` when present, an SCBREP05 reader later
+- [x] (research first) 3D preview from the `.sc` file alone (#371): research page *3D preview of SolidCraft designs
+  without an export*; left: read `cache/preview.bin` when present, an SCBREP05 reader later
 - [x] TeamCraft plugin for SolidCraft (`plugins/solidcraft`): status, check before check-in, link/unlink; tested
   in SolidCraft 0.45 (`tests/*.json`, `solidcraft-cli plugin test`); left: a release package
 - [x] (research first) Plugin ↔ desktop app through a shared folder (research page *Talking to the desktop app from
@@ -882,10 +939,12 @@ needs an issue with a reason first (see *Direction*).
   is in `UFRxDoc`, design views of Inventor 2027 assemblies in `DesignViewSegment`. Blocked on test files: the
   public corpus has only `[Primary]`, so a second model state and the model state each occurrence places are not
   known (the page lists the five files needed). Meanwhile the BOM from CAD follows the model state active at the
-  last save, without saying so. Possible now: switching design views of Inventor 2027 assemblies â first step (draft):
+  last save, without saying so. Possible now: switching design views of Inventor 2027 assemblies – first step (draft):
   `invplace::design_views` lists every view (name, hidden occurrences, the active one) and
   `invplace::components_in_view` composes an assembly as another view shows it. Left: the views in the API, a preview
   per view (cache key file hash + view) and the switch in the 3D viewer.
+  Public prior work (`docs/src/research/inventor-public-readers.md`): design views of releases 2012–2027 are
+  described in public (extend the reader to older files from it); model states are not.
 - [ ] Move files to other folders without a check-out. Done: desktop *Move to…* (file row icon, `Ctrl/Cmd+click` picks
   several, right-click menu) with the preview of exactly the folder typed, all or nothing, *Undo*, the own working
   folder follows (`desktop/src/follow.rs`), the item folder follows its files (`POST /api/v1/files/move`,
@@ -900,14 +959,15 @@ needs an issue with a reason first (see *Direction*).
   review is #408. Done: the quick wins (#409 check-in icon, #410 one vocabulary + glossary, #411 web check-out
   wording and *Get TeamCraft Desktop*, #412 preview at the top of the revision page, #413 no hash column, #414
   revision vs version explained), #421 section nav of the revision page, #417 right-click menus in the desktop app,
-  the daily CAD loop – #415 check out several parts of an assembly at once (`POST /api/v1/checkouts`, desktop
-  *Check out parts…*), #416 *Local changes* over the whole working folder, #418 files dropped from the file
+  the daily CAD loop – #415 check out several parts of an assembly at once (`POST /api/v1/checkouts`, desktop *Check out
+  parts…*), #416 *Local changes* over the whole working folder, #418 files dropped from the file
   manager, #419 BOM components picked by search (number, name, file name) in web and desktop with Add line /
   quantity / remove in the desktop *Structure* tab, #420 thumbnails in the item list, search, vault explorer and
   the desktop Home views, #583 live suggestions with pictures under the search field (web header, desktop
   title bar; ranked: exact number, then starts with, then the rest) and similar items for a typing error (pg_trgm
   word similarity, in the suggestions and as *Did you mean* when the search found nothing – left: similar items
-  for a search with filters, and the attributes, descriptions and file names in the similarity), #407 *Update the BOM from the CAD file* at check-in – and onboarding: #422 the first-start
+  for a search with filters, and the attributes, descriptions and file names in the similarity), #407 *Update the BOM
+  from the CAD file* at check-in – and onboarding: #422 the first-start
   wizard *Getting started*, #423 empty states that name the next step (web and desktop, by role, i18n catalogs),
   #424 the desktop screenshots retaken (`scripts/screenshots.sh`), #559 *Discard my changes* in *Local changes* (the
   base version back from Inventor's `OldVersions` or the server, the user's copy kept; the notice right after a CAD
@@ -923,7 +983,8 @@ needs an issue with a reason first (see *Direction*).
   revision; left: the manual test of its *Done when* on Windows with Inventor, in the release checklist, and a
   reference check for programs that keep their references compressed – NX, SOLIDWORKS 2015+ – which only the notice
   after the check-in covers today), the worklist shown at once while the folder scans run (#555, the server pass 6
-  revisions at a time) with two-line *Local changes* rows (#556), the server's version in the rail (#554), a line in the worklist
+  revisions at a time) with two-line *Local changes* rows (#556), the server's version in the rail (#554), a line in the
+  worklist
   whether the working folder is still being checked (#572), *Local changes* with search, ticks per item and revision,
   *Tick…* by kind and *Tick all changed without a check-out*, rows leaving the list right after a check-in (#578,
   #576), open item tabs that follow a check-in made elsewhere (#579),
@@ -932,8 +993,10 @@ needs an issue with a reason first (see *Direction*).
   – in the release checklist (*Desktop CAD loop without the guide*; to be run once on Windows with Inventor).
   Left: follow-ups – *Revise and check out* for released parts (#415), a list picture
   for revisions with only STEP or mesh files (#420: a fallback rendered from the 3D preview needs
-  `thumbnail::supports` and `cadformat` widened), the *Getting started* follow-ups (#422: the Home card, the Get size preview and the managers'
-  CAD-setup view are done), the other empty states (detail tabs, admin pages; still in English only), a *Get…* hint for viewers and a check
+  `thumbnail::supports` and `cadformat` widened), the *Getting started* follow-ups (#422: the Home card, the Get size
+  preview and the managers'
+  CAD-setup view are done), the other empty states (detail tabs, admin pages; still in English only), a *Get…* hint for
+  viewers and a check
   whether the working folder really lacks the active group's files (#423)
 - [ ] Responsive pages on large data (1M files, 100k items, 10k-line BOMs – see the scale targets)
 - [ ] Faster opening of large CAD files and assemblies – #574: preview conversions one per CPU core but one
@@ -1036,7 +1099,8 @@ needs an issue with a reason first (see *Direction*).
 - [ ] Code-signed installers, Flathub and AUR packages
 - [ ] Operations: complete metrics, outbox/queue observability, documented alerts, dependency updates, SBOM and build
   provenance, fuzzing of the remaining parsers, preview limits (F11), hash re-check on download (F8)
-- [ ] Upgrades: proven upgrade chain per release, restore-based rollback guide, a plugin/extension layer (design: research page *A sandboxed extension layer*, #382)
+- [ ] Upgrades: proven upgrade chain per release, restore-based rollback guide, a plugin/extension layer (design:
+  research page *A sandboxed extension layer*, #382)
 - [ ] CAD clone workflows: clone an assembly with selective reuse, Save As / revise per component over a whole
   structure, shown as an indented tree
 - [ ] Interactive onboarding and contextual help – the desktop first-start wizard *Getting started* is done (#422,

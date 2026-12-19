@@ -1,0 +1,17 @@
+# rust/unsafe-deserialization: the query flags every serde_json::from_slice of
+# request bytes and accepts no size check as a barrier – only types (numbers,
+# booleans, fieldless enums) and models like this one.
+#
+# api::bounded_json_body returns the body only when it is at most
+# api::MAX_JSON_BODY (1 MiB) – 413 otherwise. Everything read through it goes
+# into plain structs or a serde_json::Value (no trait objects, no typetag),
+# serde_json stops at 128 levels of nesting, and lists that cost work per
+# entry are bounded or resolved in one query by their service. A new place
+# that parses request bytes must go through bounded_json_body (or ApiJson) and
+# get its own review – it is not covered by this row.
+extensions:
+  - addsTo:
+      pack: codeql/rust-all
+      extensible: barrierModel
+    data:
+      - ["teamcraft::api::bounded_json_body", "ReturnValue", "unsafe-deserialization", "manual"]

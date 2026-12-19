@@ -17,9 +17,173 @@ see the notices in the README.
 
 - Inventor 2027 assemblies: every design view is read (`invplace::design_views`:
   names, the occurrences each one hides, the active one), and an assembly can
-  be composed as another view shows it (`invplace::components_in_view`) â the
+  be composed as another view shows it (`invplace::components_in_view`) – the
   first step to a design view switch in the 3D viewer
   (`docs/src/research/inventor-model-states.md`). Not visible yet.
+- **Automated security review of pull requests.** CodeRabbit reviews the
+  pull requests of outside contributors with security first (maintainers
+  start it with `@coderabbitai review`): `.coderabbit.yaml`, review rules per
+  area in `.coderabbit/instructions/` (SQL injection, prompt injection,
+  access control, file readers, SSRF, desktop, CI and dependencies) and six
+  pre-merge checks in `.coderabbit/pre-merge-checks/` (warnings for now),
+  with Gitleaks, TruffleHog, Semgrep, OSV-Scanner and other scanners beside
+  it. A Claude security review (`.github/workflows/security-review.yml`,
+  project rules in `.github/security-scan-instructions.txt`) runs for pull
+  requests from branches of this repository once the secret
+  `CLAUDE_API_KEY` is set (without it, it skips quietly). Both read CodeQL:
+  CodeRabbit the results of the checks, Claude the open CodeQL alerts of the
+  pull request and the open Dependabot alerts of the dependency files it
+  changes, read in a separate job and named by number only in its public
+  comments. A new *Dependency review*
+  check (`.github/workflows/dependency-review.yml`) fails a pull request that
+  adds a dependency with a known vulnerability, and the *CodeRabbit guard*
+  check (`.github/workflows/coderabbit-guard.yml`) fails an outside pull
+  request whose description skips CodeRabbit's review with
+  `@coderabbitai ignore`. Forks are reviewed with the configuration on
+  `main`. Details: *Checks, CI and merging*, "Automated security review".
+- **Dependency updates merge themselves.** Dependabot proposes Rust (server,
+  desktop app, SolidCraft plugin) and GitHub Actions updates once a week,
+  each release only once it is 5 days old (security updates at once);
+  `.github/workflows/dependabot-merge.yml` squash-merges its pull requests
+  once every check has passed, *CI result* among them, and leaves anything
+  else – a commit by someone else, a failing check, a conflict – to a
+  maintainer. Details: *Checks, CI and merging*, "Dependency updates".
+- Desktop app: a **task list** in the status bar. Every slow action on the
+  working folder – Get, check-out, check-in, park, *Discard changes*, *Cancel check-out*, *Add files…*, *Get project
+  groups*, *Add to item*, the
+  local copies following *Move to…*, *Delete locally* – is a task: the click
+  answers at once and the work runs in the background. The status bar shows
+  the running task with its progress, *Stop* and how many wait; the list
+  above it shows every task in order – running with *Stop*, waiting with
+  what it waits for and × to take it out, finished with its result for a
+  few seconds (never while the pointer is on the list). Tasks on the same
+  revision run in the order of the clicks; one Get and one upload run at a
+  time; tasks on the whole working folder wait for the tasks before them;
+  everything else runs side by side. A task that waits or runs already is
+  not added again – its line flashes. Changing the working folder, signing
+  out and switching the server or account wait for the running tasks and
+  then drop the ones still waiting. *Check out* takes the lock at the click,
+  also when its files have to wait for their turn. *Import CAD Folder…* and
+  a check-in no longer run their uploads at the same time, so *Cancel* in
+  the check-in dialog always stops its own upload.
+- Desktop app: **Get latest for N outdated files** in the worklist section
+  *Local changes*. The button is shown only while the working folder holds
+  outdated copies and names how many. One click replaces all of them with the
+  current version from the server, through the same *Get latest* as each row
+  (`workspace_download`, now with an optional `only` list of places, so the
+  other files of a revision are not touched). Only unchanged copies are
+  replaced: modified files, conflicts and files changed without a check-out
+  are never named, and a file changed in the meantime is kept. Each revision
+  is a *Get* in the task list; the outdated rows leave the list at the
+  click. A failure of one file or revision is collected in one message, its
+  rows come back and the others run on; the folder is checked again after
+  the last Get. There is no confirmation, since nothing of the user's is
+  overwritten.
+
+### Changed
+
+- Desktop *Check in all* opens one dialog with every check-out in a line:
+  its picture, its name and, for each one with changed files, a *Describe
+  change* field with a grey suggestion (*Updated a.ipt, added a.step*) – an
+  empty field checks in with it. Longer text widens the dialog up to 16:9,
+  then the field wraps. The check-outs without changes are listed below,
+  smaller and grey; the list scrolls. Each changed check-out is checked in
+  with its own comment (before, all got "Checked in with Check in all");
+  when everything went through a toast replaces the result dialog. *Only
+  the others* is gone – *Check in selected* keeps changed check-outs
+  checked out. While the dialog is open, *Check in all* waits in the task
+  list for the answer; *Cancel* checks nothing in.
+- The box *Update the BOM from the CAD file* of *Check in all* and *Check in
+  selected* reads **BOM Update all** when several assemblies are checked in;
+  its tooltip names them and says what it does (one assembly: the label
+  names it, as before).
+- `GET /api/v1/worklist`: each check-out carries its main thumbnail
+  (`thumbnail_file_id`, `thumbnail_sha256`). The new desktop app shows a type
+  icon instead with an older server.
+- Desktop crash reports (the report the app offers after a crash, an
+  uncaught UI error or a session that ended unexpectedly) name the server
+  version next to the desktop version (*Desktop version*, *Server version*
+  in the header). An unexpected exit names the server of the session that
+  ended. *Report a problem* already named both.
+- Desktop app: *Discard changes* in *Local changes* takes the rows out at
+  the click, before the files are put back – the next row moves up, so ↶ in
+  the same place discards the next file, however fast you click; if putting
+  back fails, the rows come back. Before, quick clicks while a discard was
+  still running could hit the same row again and show errors.
+- Desktop app: *Get project groups* can be closed while it runs; the Get
+  goes on in the task list and its result comes as a message.
+- Desktop app: the update check runs more often. The app asks GitHub for a
+  newer release at most once an hour instead of once a day (a running app
+  looks again every 30 minutes instead of every 6 hours, from the last
+  answer). It is still off with *Settings → Updates* or the policy
+  `CheckForUpdates = 0`, and one request an hour stays far below GitHub's
+  limit for requests without a token.
+- Desktop app: the window no longer stops while the app waits for the
+  operating system. Signing out and switching, adding or removing a
+  connection (the keychain, which can wait for the answer to a prompt),
+  opening a page in the browser or a file or folder with its program, reading
+  the session at start (also with the working folder on a network drive that
+  does not answer), choosing the working folder, ignoring new files, the usage
+  counts and the crash reports run beside the window, without holding up a
+  running Get. Settings switches and *Stop* stay as they were, in the order of
+  the clicks; a settings switch made while a keychain prompt is open still
+  waits for it.
+
+### Fixed
+
+- **SOLIDWORKS no longer starts a second time** on a computer where an older
+  SOLIDWORKS version was uninstalled (#557 follow-up). The script that asks
+  the running SOLIDWORKS read its members through PowerShell's COM binding,
+  which needs the type library the registry names; a registry entry left by
+  the uninstalled version points to a missing one, and every member then
+  read as empty, without an error – `Visible` too, so the running SOLIDWORKS
+  looked like none and *Check out and open* started another one without a
+  message. The script now calls SOLIDWORKS late-bound through `IDispatch`
+  (`InvokeMember`), which needs no type library, and takes the window to
+  bring to the front from the SOLIDWORKS process instead of `Frame()`, which
+  cannot be called that way. Tried with SOLIDWORKS 2023 (leftover registry
+  keys of 2021, 2022 and 2025): a running SOLIDWORKS opens the part, and a
+  part that is already open comes to the front.
+- Desktop app: *Getting started*, step 3 (*Your first assembly*) was laid out
+  wrongly. The preview picture of an assembly in the list was shown at its
+  full size and pushed the dialog wider than the window (scroll bars, the
+  buttons out of reach), and a long working-folder path did not wrap. The
+  picture is now the small row thumbnail and long paths wrap.
+- Threat model: the row *STEP export ends the wrong process or leaks the
+  export log* sat under the page title since #396 and is back in the table
+  *Desktop app ↔ server*; the older copies of *Parsers that run inside the
+  server process* and *Panics on hostile bytes* are gone.
+- Security (CodeQL #70–#75): *Check in all* (`POST /api/v1/worklist/checkin-all`)
+  looked up every listed revision id on its own, so one 2 MB body could make
+  the server run about 50 000 queries. The list is now deduplicated and looked
+  up in one query. The optional JSON bodies the API and the MCP endpoint read
+  themselves (release a check-out, check in all, file status, upload finish,
+  mark read, create a change order from a change request, MCP) are limited to
+  1 MiB before they are parsed (413).
+- `main` builds again after the dependency updates to rand 0.10 (#632, #637).
+  rand 0.10 removed `OsRng` and `RngCore`; tokens, password salts, backup
+  salts and nonces, the password of `teamcraft local`, the desktop sign-in
+  and the installation id now come from rand's `SysRng` – still the
+  operating system's random source (`auth::os_random` on the server). The
+  Argon2 salt is 16 random bytes encoded with `SaltString::encode_b64`,
+  because argon2's own salt generator needs an older rand. The jitter of the
+  live stream's lifetime uses `rand::random_range`.
+- `main` builds again after the update to sqlx 0.9 (#635). sqlx 0.9 takes only
+  SQL written as a literal unless the text is marked as audited
+  (`SqlSafeStr`). SQL that TeamCraft puts together at run time from its own
+  parts (the shared column lists, the `services::access` filters, placeholder
+  numbers) is now built with the `sql!` macro (`src/lib.rs`), and SQL held in a
+  variable is wrapped in `sqlx::AssertSqlSafe` where it is used. Request data
+  still goes in only as bind parameters. The tests that build a partial
+  migrator copy the migrator's new fields (`table_name`, `create_schemas`), and
+  the test hash helper uses `hex::encode` (sha2 0.11 digests no longer format
+  with `{:x}`).
+- The architecture guard *every read for an actor applies the visibility
+  guard* failed on `main` since *Check in all* shows a picture per check-out
+  (#613): the worklist handler calls `thumbnails::main_for_revisions`
+  directly. It passes only the actor's own check-outs, read through
+  `access::item_visible`, and the picture route checks the file again; the
+  function is now listed in the guard's `NOT_GUARDED` with that reason.
 
 ## [0.2.20] - 2026-12-17
 
@@ -54,10 +218,10 @@ see the notices in the README.
 
 - **Live updates in TeamCraft Desktop and the CAD add-ins (#603).** What
   others do shows within about two seconds, without reloading: a check-out,
-  check-in or release on another computer updates the lock marks in the
-  *Files* view at once, and the open revision tabs, change order and change
-  request tabs, the *Check-outs* tab, the worklist count and the bell follow
-  (the tab in front reloads – without the notice when it was loaded only
+  check-in or release on another computer updates the lock marks in the *Files* view at once, and the open revision
+  tabs, change order and change
+  request tabs, the *Check-outs* tab, the worklist count and the bell follow (the tab in front reloads – without the
+  notice when it was loaded only
   moments before, usually by your own action in it – unless you are typing, a dialog is open or the
   3D viewer or graph is shown – then *Reload* appears). A file that someone
   checks out loses its *Move to…* button. Your own check-out released
@@ -71,8 +235,8 @@ see the notices in the README.
   server too: when someone else checks out, checks in, releases or changes
   what the page shows – a revision, a BOM, a change order, a change request,
   a row of a list, a vault folder, a group's check-outs, the dashboard –
-  the page loads again within about a second, and says so for a moment
-  (*Updated from the server*). While a form holds text you typed, a dialog,
+  the page loads again within about a second, and says so for a moment (*Updated from the server*). While a form holds
+  text you typed, a dialog,
   menu or the assistant is open, the 3D view was turned or text is
   selected, it shows *Changed on the server since this page was loaded*
   with a *Reload* button instead; while a form is being sent or a file
@@ -87,8 +251,8 @@ see the notices in the README.
   plain HTTP (no Web Locks in the browser) each visible page asks every 10
   seconds instead.
 - **API – live feed (#603):** `GET /api/v1/feed?since=<cursor>` names what
-  changed since an earlier answer's `cursor`, with the caller's read rights
-  (kind, ids, numbers and the current lock holder of a revision – never an
+  changed since an earlier answer's `cursor`, with the caller's read rights (kind, ids, numbers and the current lock
+  holder of a revision – never an
   entry's summary or details); `reset: true` when the cursor is unknown,
   older than about 100 000 transactions or more than 500 entries behind.
   `GET /api/v1/feed/stream` is a `text/event-stream` that says `ready` and
@@ -98,8 +262,7 @@ see the notices in the README.
   revision subjects name their item's group (`project_code`). The web UI
   reads the same feed and stream with its cookie session at
   `GET /live/feed` (plus the bell's unread count) and `GET /live/stream`;
-  `GET /live/matches?page=&ids=` says which of up to 50 items a list page
-  (`/items?…`, `/vault?…`) shows now.
+  `GET /live/matches?page=&ids=` says which of up to 50 items a list page (`/items?…`, `/vault?…`) shows now.
 
 - **Move the files of your own check-out in the file manager.** Move or drag
   a checked-out file into another folder of its group in Explorer, Finder or
@@ -113,63 +276,62 @@ see the notices in the README.
   it on the server too and uploads a new version only when its content
   changed; *Park* does the same and keeps the check-out. Two missing files
   of one name, the name in two folders, a folder name the server would
-  refuse or a very large group folder are not guessed at: the file stays
-  *missing* and the copy *new*, as before. The Inventor add-in shows such a
+  refuse or a very large group folder are not guessed at: the file stays *missing* and the copy *new*, as before. The
+  Inventor add-in shows such a
   file as *Moved on this computer – the check-in moves it on the server
   too* (new file state `moved_locally` in the `teamcraft.cad` protocol; the
   line comes from the desktop app, so the first add-in version shows it
   too).
 - **API – `POST /api/v1/revisions/stamps`:** `{ids: [revision id]}` (at most
-  200) returns a stamp per revision the caller may read; it changes with the
-  revision's lock, state and release, its files (version, folder, name), its
-  BOM lines, the item's revisions and its archive mark. Unknown revisions and
-  those of hidden groups are left out. Not logged as a read.
-  `GET /items/{number}/revisions/{code}` carries the same `stamp`.
-- **Inventor add-in (first version, Windows, Inventor 2025 and later).** A
-  *TeamCraft* ribbon tab and a docked panel inside Inventor show the state
+    200) returns a stamp per revision the caller may read; it changes with the
+         revision's lock, state and release, its files (version, folder, name), its
+         BOM lines, the item's revisions and its archive mark. Unknown revisions and
+         those of hidden groups are left out. Not logged as a read.
+         `GET /items/{number}/revisions/{code}` carries the same `stamp`.
+- **Inventor add-in (first version, Windows, Inventor 2025 and later).** A *TeamCraft* ribbon tab and a docked panel
+  inside Inventor show the state
   of every open file – item, revision, lifecycle state, who has it checked
-  out, whether it is up to date – with *Check out*, *Save and check in*,
-  *Get latest* and *Show in TeamCraft*. Changing or saving a file you cannot
+  out, whether it is up to date – with *Check out*, *Save and check in*, *Get latest* and *Show in TeamCraft*. Changing
+  or saving a file you cannot
   check in (not checked out, checked out by someone else, released) warns
   first, once per file, with the reason and *Check out…*; a save asks again.
   The add-in holds no token and talks only to the desktop app over a
   channel only your Windows user can open; the desktop app checks every
-  request and asks in its own window (check-out) or opens its own dialog
-  (check-in, Get). Installed by hand for now
+  request and asks in its own window (check-out) or opens its own dialog (check-in, Get). Installed by hand for now
   (`plugins/cad-addins/inventor/install.ps1`); Inventor 2027 blocks the
   unsigned add-in until you untick *Block* in its Add-In Manager. Guide:
   *Inventor add-in*.
-  - Desktop app: the link (`desktop/src/cadlink.rs`, protocol
-    `teamcraft.cad` v1 with shared test vectors) – a per-user named pipe on
-    Windows, a socket in a private folder on Linux and macOS; it writes
-    `cad-link.json` so the add-in can offer *Start TeamCraft*.
-  - `plugins/cad-addins`: a CAD-independent C# core (netstandard2.0, tested
-    with a fake host in CI), the Windows parts, and the thin Inventor shell,
-    which references the Inventor API assembly where Inventor installed it
-    and never ships it. New workflow *CAD add-ins*.
-  - Warnings after the first Inventor test: Inventor's own update of an
-    assembly as it opens it (its parts changed on disk) no longer warns as if
-    you had changed it – saving it still asks; and a document whose
-    check-out ended while it stayed open in Inventor (checked in, discarded,
-    released) warns again at the next change and asks again before the next
-    save – before, it stayed silent once it had warned or been changed.
-  - Large assemblies in Inventor get their states much sooner: the
-    desktop app asks the server about six revisions at once instead of one
-    after the other, and the queue to an add-in holds a whole round, so
-    the states of an assembly with more than about a thousand open files
-    no longer wait for the next minute's refresh.
-  - A file the server moved to another folder (*Move to…*, #593) while it
-    is open in Inventor says *Moved on the server to …* in the panel – close
-    it, then *Get latest* moves your copy there; before, it showed no file
-    state. The add-in's states also refresh after *Move to…* moved your
-    copies and after *Delete locally* of an archived item.
-  - **Desktop policy `CadAddins`** (ADMX/ADML, macOS profile, Linux JSON):
-    `0` turns the link to the CAD add-ins off – the desktop app opens no
-    pipe or socket, and the add-in says *Your organization turned off the
-    TeamCraft add-ins …* instead of offering *Start TeamCraft* (`cad-link.json`
-    gets `cad_addins: false`; older add-ins ignore it). Admin guide:
-    *Deploying the desktop app*, where the `ShowDonateTag` row also moved
-    back into the policy table from above the page title.
+    - Desktop app: the link (`desktop/src/cadlink.rs`, protocol
+      `teamcraft.cad` v1 with shared test vectors) – a per-user named pipe on
+      Windows, a socket in a private folder on Linux and macOS; it writes
+      `cad-link.json` so the add-in can offer *Start TeamCraft*.
+    - `plugins/cad-addins`: a CAD-independent C# core (netstandard2.0, tested
+      with a fake host in CI), the Windows parts, and the thin Inventor shell,
+      which references the Inventor API assembly where Inventor installed it
+      and never ships it. New workflow *CAD add-ins*.
+    - Warnings after the first Inventor test: Inventor's own update of an
+      assembly as it opens it (its parts changed on disk) no longer warns as if
+      you had changed it – saving it still asks; and a document whose
+      check-out ended while it stayed open in Inventor (checked in, discarded,
+      released) warns again at the next change and asks again before the next
+      save – before, it stayed silent once it had warned or been changed.
+    - Large assemblies in Inventor get their states much sooner: the
+      desktop app asks the server about six revisions at once instead of one
+      after the other, and the queue to an add-in holds a whole round, so
+      the states of an assembly with more than about a thousand open files
+      no longer wait for the next minute's refresh.
+    - A file the server moved to another folder (*Move to…*, #593) while it
+      is open in Inventor says *Moved on the server to …* in the panel – close
+      it, then *Get latest* moves your copy there; before, it showed no file
+      state. The add-in's states also refresh after *Move to…* moved your
+      copies and after *Delete locally* of an archived item.
+    - **Desktop policy `CadAddins`** (ADMX/ADML, macOS profile, Linux JSON):
+      `0` turns the link to the CAD add-ins off – the desktop app opens no
+      pipe or socket, and the add-in says *Your organization turned off the
+      TeamCraft add-ins …* instead of offering *Start TeamCraft* (`cad-link.json`
+      gets `cad_addins: false`; older add-ins ignore it). Admin guide:
+      *Deploying the desktop app*, where the `ShowDonateTag` row also moved
+      back into the policy table from above the page title.
 
 ### Changed
 
@@ -295,13 +457,13 @@ see the notices in the README.
   was compared (*as of 14:05*). The line under the list counts the
   revisions not compared yet and is shown even when the list is empty.
 - **Desktop – a file moved or renamed on the server is no longer *Not in
-  working folder* (#593):** when someone else moved or renamed a file (with
-  *Move to…* on their computer or in the web UI), the copy here stayed at
+  working folder* (#593):** when someone else moved or renamed a file (with *Move to…* on their computer or in the web
+  UI), the copy here stayed at
   its old place, and *Local changes* and the Workspace tab looked for it
   only at the new place – the file was listed as *Not in working folder*
   although it was there (`GCU_Plate.ipt` in #593), and *Get* fetched a
-  second copy beside it. Now the copy is found by its file id and listed as
-  **Moved on the server**, with the place it is at; *Get latest* (or *Get
+  second copy beside it. Now the copy is found by its file id and listed as **Moved on the server**, with the place it
+  is at; *Get latest* (or *Get
   files*) moves it to its new place first – with any change made to it,
   never overwriting anything – and only then fetches what is newer. A copy
   open in a CAD program stays where it is and the Get says so, without a
@@ -331,45 +493,45 @@ see the notices in the README.
   sections (the server has no archive routes); everything else works as
   before.
 - **New desktop app, an older server – *Move to…*:** the dialog says that
-  the server cannot move files yet (it needs 0.2.18); nothing else changes.
-  **An older desktop app** has no *Move to…*; moves made by others show there
+  the server cannot move files yet (it needs 0.2.18); nothing else changes. **An older desktop app** has no *Move to…*;
+  moves made by others show there
   as described below.
 
 ### Added
 
 - **CAD archive with trash requests.** Old parts and abandoned variants
   leave the daily work without being deleted:
-  - The red **trash** button (*Send to trash*: desktop toolbar, *Lifecycle*
-    group after *Revise*; web *More* menu of a revision) archives an item at
-    once for the managers of its project group and administrators. Other CAD
-    editors of the group send a **trash request** instead; the tooltip says
-    which, or why it is greyed out.
-  - Trash requests wait in the worklist of the group's managers (without
-    one: of the administrators), who are notified: red rows with **who pressed
-    the button**, when and why, and the icon buttons *Archive* and *Keep*.
-    The requester sees *My trash requests* with *Withdraw* and is told the
-    decision. The web UI has the same on `/archive` and on the revision page.
-  - An archived item keeps its revisions, files and history, but lists, the
-    search, the suggestions, the file browser, the group size and a *Get* of a
-    whole group leave it out (`GET /items?archived=only|include` finds it on
-    purpose), and nothing of it changes until a manager restores it (409).
-  - Not while a revision is checked out or in an open change order; an item
-    that non-archived assemblies still use only with a confirmation that
-    names them.
-  - Desktop worklist **Archived, still on this computer**: archived items
-    whose files are still in the working folder, with *Delete locally*. It
-    deletes only files unchanged since they were copied, asks the server
-    again first, and moves changed files to `.teamcraft/recovered/` only when
-    you tick it – never deletes them.
-  - REST: `GET /items/{number}/archive`, `POST /items/{number}/trash`,
-    `POST /items/{number}/restore`, `GET /archive/requests`,
-    `POST /archive/requests/{id}/decide`, `…/withdraw`,
-    `POST /archive/lookup`; `GET /worklist` gains
-    `archive_requests_to_decide` and `my_archive_requests`. Migration 0080.
-    Audited as `item.archive_request`, `item.archive`, `item.archive_keep`,
-    `item.archive_withdraw` and `item.restore`.
-- **Move files to another folder** without a check-out. In the desktop
-  *Files* view every file row has a *Move to…* icon (shown when the pointer
+    - The red **trash** button (*Send to trash*: desktop toolbar, *Lifecycle*
+      group after *Revise*; web *More* menu of a revision) archives an item at
+      once for the managers of its project group and administrators. Other CAD
+      editors of the group send a **trash request** instead; the tooltip says
+      which, or why it is greyed out.
+    - Trash requests wait in the worklist of the group's managers (without
+      one: of the administrators), who are notified: red rows with **who pressed
+      the button**, when and why, and the icon buttons *Archive* and *Keep*.
+      The requester sees *My trash requests* with *Withdraw* and is told the
+      decision. The web UI has the same on `/archive` and on the revision page.
+    - An archived item keeps its revisions, files and history, but lists, the
+      search, the suggestions, the file browser, the group size and a *Get* of a
+      whole group leave it out (`GET /items?archived=only|include` finds it on
+      purpose), and nothing of it changes until a manager restores it (409).
+    - Not while a revision is checked out or in an open change order; an item
+      that non-archived assemblies still use only with a confirmation that
+      names them.
+    - Desktop worklist **Archived, still on this computer**: archived items
+      whose files are still in the working folder, with *Delete locally*. It
+      deletes only files unchanged since they were copied, asks the server
+      again first, and moves changed files to `.teamcraft/recovered/` only when
+      you tick it – never deletes them.
+    - REST: `GET /items/{number}/archive`, `POST /items/{number}/trash`,
+      `POST /items/{number}/restore`, `GET /archive/requests`,
+      `POST /archive/requests/{id}/decide`, `…/withdraw`,
+      `POST /archive/lookup`; `GET /worklist` gains
+      `archive_requests_to_decide` and `my_archive_requests`. Migration 0080.
+      Audited as `item.archive_request`, `item.archive`, `item.archive_keep`,
+      `item.archive_withdraw` and `item.restore`.
+- **Move files to another folder** without a check-out. In the desktop *Files* view every file row has a *Move to…* icon
+  (shown when the pointer
   is on the row); `Ctrl/Cmd+click` picks several files and a bar above the
   list offers *Move to…* for all of them. The dialog suggests the group's
   folders as you type and shows the preview of exactly that folder: per
@@ -383,8 +545,7 @@ see the notices in the README.
   new folder too. Server: `POST /api/v1/files/move` (`{files: [{file,
   folder}], dry_run}`, all or nothing, `services::moves`). On the other
   computers of the group the copy does not follow yet: there the file shows
-  as missing at its new place until *Get latest*, and the old copy stays
-  (`docs/OPEN_WORK.md`).
+  as missing at its new place until *Get latest*, and the old copy stays (`docs/OPEN_WORK.md`).
 - **SEE Electrical files are recognised** (#558): workspaces (projects,
   `.sep`) and symbol databases (`.ses`) of SEE Electrical (IGE+XAO) get their
   format, the program family *SEE Electrical* and the kind *Electronics*;
@@ -399,11 +560,10 @@ see the notices in the README.
 - Desktop *Get*: a copy of a file that is **no longer at its place on the
   server** – its item was deleted, the file moved, renamed or removed – no
   longer blocks the place as a name clash. Get asks the server about each
-  copy of another item's file at the place of a file it gets
-  (`GET /files/{id}`); an unchanged copy is replaced, a changed one is kept
+  copy of another item's file at the place of a file it gets (`GET /files/{id}`); an unchanged copy is replaced, a
+  changed one is kept
   and named (*your changed copy of … – move or rename it*). Before, a part
-  created anew after its old item was deleted could not be got
-  (*… taken by PRT-…*).
+  created anew after its old item was deleted could not be got (*… taken by PRT-…*).
 - Desktop *Get project groups* and *CAD setup*: the dialogs no longer show a
   stray "null" line (a `null` passed to `replaceChildren` became text).
 - **SOLIDWORKS no longer starts a second time** for every *Check out and
@@ -424,8 +584,8 @@ see the notices in the README.
   so nothing else changes.
 
 - Desktop worklist, *New on this computer*: the rows of **new empty
-  folders** no longer break in the narrow navigator. Their text buttons
-  *Create in TeamCraft* and *Delete* wrapped inside the row and covered the
+  folders** no longer break in the narrow navigator. Their text buttons *Create in TeamCraft* and *Delete* wrapped
+  inside the row and covered the
   rows below; now each folder is one line with three small icons – a folder
   with a plus (*Create in TeamCraft*), a bin (*Delete*) and × (ignore), each
   with its name as tooltip and for screen readers. The section's count now
@@ -446,8 +606,8 @@ see the notices in the README.
 
 - **This server, desktop app 0.2.16 or 0.2.15 still installed:** works as
   before. The old app's search field has no live suggestions, and its Search
-  view shows *Nothing found.* where the new one offers similar items. Its
-  *Add line…* picker gets the new ranking and, with fewer than 10 matches,
+  view shows *Nothing found.* where the new one offers similar items. Its *Add line…* picker gets the new ranking and,
+  with fewer than 10 matches,
   similar items at the end – without the *Similar* hint.
 - **New desktop app on a 0.2.13–0.2.16 server:** the live suggestions work
   with the old `GET /items/suggest` – ordered by text rank, no similar items –
@@ -456,8 +616,8 @@ see the notices in the README.
 - **No macOS installer:** 0.2.17 has no `.dmg` or `.app.zip` (see *Changed*).
   A Mac app is told about 0.2.17; its update window shows the notes and the
   release page, but no *Update now*.
-- **0.2.16 has no GitHub Release:** its tag and its image
-  (`ghcr.io/warr-ev/teamcraft:0.2.16`) exist, but its release was not
+- **0.2.16 has no GitHub Release:** its tag and its image (`ghcr.io/warr-ev/teamcraft:0.2.16`) exist, but its release
+  was not
   published (no macOS runner). Apps of 0.2.15 are offered 0.2.17 directly; the
   notes of 0.2.16 are below.
 
@@ -490,8 +650,7 @@ see the notices in the README.
 - **The macOS desktop installer is paused.** GitHub had no macOS arm64 runner
   for the release of 0.2.16, so its GitHub Release was never published.
   `release.yml` no longer builds the `.dmg` and `.app.zip` until macOS runners
-  are reliable again; on a Mac, build the app from source
-  ([platforms/macos.md](platforms/macos.md)).
+  are reliable again; on a Mac, build the app from source ([platforms/macos.md](platforms/macos.md)).
 
 ### Fixed
 
@@ -505,8 +664,8 @@ see the notices in the README.
 ### Mixed versions
 
 - **This server, desktop app 0.2.15 still installed:** works as before. The
-  group size line and the *CAD setup* dialog come only with the new app.
-  *Files* also lists the folders created on purpose while they are empty,
+  group size line and the *CAD setup* dialog come only with the new app. *Files* also lists the folders created on
+  purpose while they are empty,
   with 0 files, because the existing folder listing now includes them. The
   old app shows them like any other folder. It cannot create or remove them,
   and it does not offer the empty folders of the working folder.
@@ -514,8 +673,8 @@ see the notices in the README.
   and gets them uncompressed, as before.
 - **New desktop app, server still 0.2.15:** works. *Get project groups*
   shows no size line (no `GET /projects/{code}/size`). *CAD setup* says that
-  the server is too old to list it (no `GET /projects/{code}/cad-setup`).
-  *New on this computer* offers no empty folders: there is no
+  the server is too old to list it (no `GET /projects/{code}/cad-setup`). *New on this computer* offers no empty
+  folders: there is no
   `GET /projects/{code}/folders`, and the app offers nothing it cannot
   compare. The app asks for gzip-compressed meshes; the older server sends
   them uncompressed, which the app reads as before. The background watch,
@@ -531,8 +690,8 @@ see the notices in the README.
   example a sub-folder prepared for a team member's sub-assembly.
   `POST/DELETE /api/v1/projects/{code}/folders` (editors of the group,
   audited as `folder.create` / `folder.remove`), `GET …/folders` (every
-  folder of the group); the file browser (web vault explorer, desktop
-  *Files*) lists created folders with 0 files; migration `0079`
+  folder of the group); the file browser (web vault explorer, desktop *Files*) lists created folders with 0 files;
+  migration `0079`
   (`project_folders`). The desktop app finds empty folders made in the
   working folder and lists the ones TeamCraft does not know yet under *New
   on this computer*: **Create in TeamCraft**, **Delete** (only while it is
@@ -543,17 +702,16 @@ see the notices in the README.
   flag and the times of their folders – no content, no server;
   `working_folder_stamp`, `desktop/src/folderwatch.rs`); when it changed and
   settled, *Local changes* and *New on this computer* are scanned again, and
-  every 10 minutes anyway. Files a CAD program saved without a check-out
-  (Inventor's *Save All*) are told at once, with *Show in the worklist*.
-  *Settings → Watch the working folder in the background* (on by default).
+  every 10 minutes anyway. Files a CAD program saved without a check-out (Inventor's *Save All*) are told at once, with
+  *Show in the worklist*. *Settings → Watch the working folder in the background* (on by default).
   No operating-system file watcher: the crates for it are not under a licence
   of the allow list, and network shares and virtual-machine folders often
   send no events.
 
 - Desktop, *Get project groups*: before it starts, a line says what the
   ticked groups hold at most – *Up to 2.3 GiB: 3 410 files of 1 240 items*,
-  for the released rule with the items without a release that are skipped
-  (#422). New `GET /api/v1/projects/{code}/size` (`items`, files and bytes of
+  for the released rule with the items without a release that are skipped (#422). New `GET /api/v1/projects/{code}/size`
+  (`items`, files and bytes of
   the latest and of the latest released revisions, visible items only).
 - Desktop, Projects page: **CAD setup** of a group for its managers and
   administrators (#422) – read-only: the default CAD program, the group's
@@ -566,10 +724,9 @@ see the notices in the README.
 - Desktop worklist, **Local changes** (#578, #576): **Find in local
   changes** filters by file name, folder, item number or state; a box on
   every item and revision line ticks all its files; **Tick…** ticks the
-  files of one kind among the ones shown (*Changed without a check-out*,
-  *Ready to check in*, *Outdated or missing*, *Conflicts*, *All shown*,
-  *None*); **Tick all changed without a check-out** next to the summary, so
-  *Discard changes* puts every file saved without a check-out back at once.
+  files of one kind among the ones shown (*Changed without a check-out*, *Ready to check in*, *Outdated or missing*,
+  *Conflicts*, *All shown*, *None*); **Tick all changed without a check-out** next to the summary, so *Discard changes*
+  puts every file saved without a check-out back at once.
 - Desktop worklist: a line under the heading says whether the working
   folder is **still being checked** (*Checking the working folder – the
   lists below may still change*) or when it was checked last (#572).
@@ -603,18 +760,18 @@ see the notices in the README.
   it now loads again – the one in front at once, the others when they come
   to the front (#579).
 - Scheduled CI runs of `main`:
-  - **Mutation testing:** the weekly full run never finished. Each of its
-    16 shards ran into the 4-hour job limit and was cancelled without
-    results. It now uses 32 shards of about 300 mutants each. A shard that
-    is still running after 225 minutes stops with a warning and uploads
-    what it found so far.
-  - **A flaky unit test** (`backupcrypt::tests::roundtrips_at_chunk_boundaries`)
-    compared the first ciphertext byte of a 1-byte backup with the plain
-    byte. With a random nonce the two are equal once in 256 runs, and that
-    happened in the weekly run. The check now needs 16 bytes.
-  - **Fuzzing:** a regression test for the `bomtable` crash (a sector chain
-    past the FAT inside an `.xls`). The crash itself is fixed by calamine
-    0.40, see *Security*.
+    - **Mutation testing:** the weekly full run never finished. Each of its
+      16 shards ran into the 4-hour job limit and was cancelled without
+      results. It now uses 32 shards of about 300 mutants each. A shard that
+      is still running after 225 minutes stops with a warning and uploads
+      what it found so far.
+    - **A flaky unit test** (`backupcrypt::tests::roundtrips_at_chunk_boundaries`)
+      compared the first ciphertext byte of a 1-byte backup with the plain
+      byte. With a random nonce the two are equal once in 256 runs, and that
+      happened in the weekly run. The check now needs 16 bytes.
+    - **Fuzzing:** a regression test for the `bomtable` crash (a sector chain
+      past the FAT inside an `.xls`). The crash itself is fixed by calamine
+      0.40, see *Security*.
 
 ### Security
 
@@ -624,13 +781,13 @@ see the notices in the README.
   input could overflow the stack past the depth limit; RUSTSEC-2026-0659:
   a non-UTF-8 error message for a `bool` map key). TeamCraft reads no
   `RawValue`, but the advisories turned `cargo deny` red.
-- `calamine` 0.38 → 0.40 for the BOM import from spreadsheets
-  (RUSTSEC-2026-0628: crafted `.xls`, `.xlsb` and `.ods` files could panic
+- `calamine` 0.38 → 0.40 for the BOM import from spreadsheets (RUSTSEC-2026-0628: crafted `.xls`, `.xlsb` and `.ods`
+  files could panic
   the reader or make it allocate without bound). The server already reads
   spreadsheets only in the isolated `text-extract` child with memory and time
   limits, so such a file failed the import without affecting the server.
-  0.40 rejects these files outright, and it reads ODS error cells
-  (`#DIV/0!`) as errors; their text in the import stays the same.
+  0.40 rejects these files outright, and it reads ODS error cells (`#DIV/0!`) as errors; their text in the import stays
+  the same.
 
 ## [0.2.15] - 2026-11-29
 
@@ -675,13 +832,13 @@ see the notices in the README.
   rail (#554), read from `GET /api/v1` after the sign-in; the tooltip names
   the server's address.
 
-- Dashboard, *Recent activity*: **whose activity** on the heading's line.
-  *Only others* hides your own entries – on by default for administrators
+- Dashboard, *Recent activity*: **whose activity** on the heading's line. *Only others* hides your own entries – on by
+  default for administrators
   and group managers, off for everybody else (unchanged). A people search
   adds chips: ticked = only the ticked people, unticked = never this
   person. One line, nothing wraps; the choice is kept per account in the
-  browser (`localStorage`). The filter runs on the server
-  (`audit::ActivityFilter`), visibility and redaction stay as they were.
+  browser (`localStorage`). The filter runs on the server (`audit::ActivityFilter`), visibility and redaction stay as
+  they were.
   New web routes `/dashboard/activity` (the rows as a fragment) and
   `/users/suggest?q=` (people picker); `GET /api/v1/activity` takes
   `exclude_self=`, `include=` and `exclude=` (comma-separated user ids), its
@@ -705,14 +862,14 @@ see the notices in the README.
   unless it is checked out. A confirmation explains it in plain words – also
   why a file can change without a check-out (Inventor's *Save All*).
   `desktop/src/discard.rs`, command `workspace_discard`.
-- `GET /api/v1/activity?limit=`: the recent activity the caller may see
-  (the web dashboard's *Recent activity*, redacted the same way), newest
+- `GET /api/v1/activity?limit=`: the recent activity the caller may see (the web dashboard's *Recent activity*, redacted
+  the same way), newest
   first, 1–50 entries. The desktop Home tab shows it (#513 T9).
 - Audit entries carry `user_display_name` (the user's current display name)
   next to `username` in the REST API and the CSV export's JSON (#513 T25).
 - Guard test for read permissions, wider (#312): `tests/architecture_guards.rs`
-  also scans the tables that copy item, revision and file content
-  (`COPY_TABLES`: BOM lines, references, impacts, simulation values, bases
+  also scans the tables that copy item, revision and file content (`COPY_TABLES`: BOM lines, references, impacts,
+  simulation values, bases
   and proposals, 3D notes, as-built data, change and request items,
   notifications, audit and access log, assistant threads, staged imports,
   upload sessions, webhook deliveries, favourites, watches, …) and service
@@ -739,14 +896,15 @@ see the notices in the README.
 
 ### Changed
 
-- Desktop, *Check in…*: a new part or assembly next to the revision's files
-  (same name, other format) is no longer a tick box but a choice – **New
+- Desktop, *Check in…*: a new part or assembly next to the revision's files (same name, other format) is no longer a
+  tick box but a choice – **New
   item** (the default: created in its folder before the check-in), *Add to
   ITEM/REV* (with the warning that a second model file of an item is usually
   wrong) or *Leave it on this computer* (#561). The link *New item from this
   file* is gone.
 - Desktop worklist, *Local changes*: the state of a row no longer hides behind
-  a long file name – only the name is cut with "…", the state always shows, and the row's buttons stay on its one line (they
+  a long file name – only the name is cut with "…", the state always shows, and the row's buttons stay on its one line
+  (they
   wrapped and spilled over the next rows). A modified file is marked with a
   small wrench instead of the *Modified* badge; a file changed without a
   check-out gets a small warning triangle (tooltip explains it) instead of the
@@ -760,10 +918,9 @@ UI review #513 – the decided themes:
 - Web: one *Vault* entry in the main nav for the folder explorer and the
   item list; both pages switch between *Folders* and *List* above their
   title (T13).
-- Web on phones (under 600 px): a bottom bar with *Dashboard*, *Changes*,
-  *Requests* and *Search* replaces the sideways-scrolling nav; *Vault* and
-  *Projects* are in the account menu, the primary action comes first and
-  *Open review* stays on the review rows (T7).
+- Web on phones (under 600 px): a bottom bar with *Dashboard*, *Changes*, *Requests* and *Search* replaces the
+  sideways-scrolling nav; *Vault* and *Projects* are in the account menu, the primary action comes first and *Open
+  review* stays on the review rows (T7).
 - Web dashboard: the product counts are one slim line below the personal
   cards; *Get TeamCraft Desktop* moved into the account menu (T9).
 - Web change page: the *Your review* card comes after the details, the
@@ -792,18 +949,17 @@ UI review #513 – the decided themes:
 - Desktop Worklist: sections with something in them come first, an empty
   one is one line that opens its explanation; the link from *Local changes*
   to the section below it is gone (T10).
-- Desktop revision toolbar in one row: *Check out and open ▾* holds plain
-  *Check out* and *Check out parts…*, *Open in CAD ▾* names the program and
-  leads to the group's default; *Request change…*, *Watch* and *Agent* are in
-  *More ▾*; the folder button is labelled *Show in folder* (T8).
+- Desktop revision toolbar in one row: *Check out and open ▾* holds plain *Check out* and *Check out parts…*, *Open in
+  CAD ▾* names the program and
+  leads to the group's default; *Request change…*, *Watch* and *Agent* are in *More ▾*; the folder button is labelled
+  *Show in folder* (T8).
 - Desktop revision sub-tabs in the web UI's order, Graph, 3D viewer and
   Workspace last (T15).
-- Desktop change tab: *Approve change* and *Reject* under the comment in
-  *Your review*, with the meaning of the sign-off as on the web (T3).
+- Desktop change tab: *Approve change* and *Reject* under the comment in *Your review*, with the meaning of the sign-off
+  as on the web (T3).
 - Desktop status bar: the server indicator says *Connected*, *Unencrypted*
   or *Offline*; the bell shows a dot for unread notifications and is pressed
-  while they are open; the Worklist badge's tooltip says what it counts
-  (T21).
+  while they are open; the Worklist badge's tooltip says what it counts (T21).
 - Desktop, *Check out and open* with Inventor already running (#483): with
   several Inventor versions installed and a project group that names no
   version, the Inventor you run opens the file – before, a second instance
@@ -828,8 +984,8 @@ Other changes:
   a vault (73 % of the items in the scale check); the results and the total
   are the same as before. Tested in `tests/search_listing.rs`
   (`a_format_name_matches_files_of_that_format`).
-- Release checklist: a manual test of the daily CAD loop without the guide
-  (#408) – someone who has not used TeamCraft before gets a project group,
+- Release checklist: a manual test of the daily CAD loop without the guide (#408) – someone who has not used TeamCraft
+  before gets a project group,
   opens an assembly in Inventor, changes one of its parts in the context of
   the assembly and checks in both, and every step where they needed help is
   written down as a finding.
@@ -849,13 +1005,13 @@ Other changes:
   `the_visibility_clause_is_one_parenthesised_expression`; the database test
   `managers_and_admins_see_only_the_others_by_default` failed on `main`).
 - Desktop worklist, *Local changes*: in the navigator's default width a row
-  showed no file name at all and its buttons were cut off at the right edge
-  (#556) – the state, the versions and the buttons left the name no room.
+  showed no file name at all and its buttons were cut off at the right edge (#556) – the state, the versions and the
+  buttons left the name no room.
   A row now has two lines: the name and its state, then the versions and the
   buttons under the name.
 - Desktop worklist: "Loading" no longer waits for the scans of the working
-  folder (#555). The server's worklist shows at once; *Local changes* and
-  *New on this computer* say "Comparing …" / "Looking …" until their scan is
+  folder (#555). The server's worklist shows at once; *Local changes* and *New on this computer* say "Comparing …" /
+  "Looking …" until their scan is
   done (a rescan keeps the last result meanwhile), and a worklist that
   answers after the user moved on no longer replaces the other view. The
   scan of *Local changes* asks the server about 6 revisions at a time instead
@@ -887,13 +1043,12 @@ Other changes:
   by hand once. The impact analysis of a change looks different in the old
   app. The change's own revisions are no longer listed as dependents, so
   there are no *in this change* rows any more. Each dependent shows only the
-  first item it depends on (`relation`, `via_number`), not all of them
-  (`paths`, #525). No version notice appears.
+  first item it depends on (`relation`, `via_number`), not all of them (`paths`, #525). No version notice appears.
 - **Desktop app 0.2.14, server still 0.2.13:** works, with three
   differences. Without `checked_out_by` in folder entries and structure
   nodes, the app recognises the user's own locks by display name. Two people
-  with the same display name therefore both see a lock as their own in
-  *Files* and the structure. The server does not say whether the user has
+  with the same display name therefore both see a lock as their own in *Files* and the structure. The server does not
+  say whether the user has
   checked in before (no `has_checked_in`). Someone who has worked on the
   server but holds no check-out right now therefore gets the first-start
   wizard again when they sign in on a new computer. Closing it once is
@@ -923,8 +1078,8 @@ Other changes:
 - Screenshots: the dark desktop run has its own profile. The light run is
   ended with kill, and the app reported that at its next start as a session
   that ended unexpectedly – the dialog took the first click of the dark run,
-  so `desktop-home-dark.png` showed Home without a group (#424). The
-  *Unreleased* section of this changelog has one *Fixed* heading again.
+  so `desktop-home-dark.png` showed Home without a group (#424). The *Unreleased* section of this changelog has one
+  *Fixed* heading again.
 - Web: the *Items* table of the vault explorer fits its card at 1280 and
   1440 px – the name column takes the room that is left and ends in an
   ellipsis, and the table scrolls inside the card instead of running past
@@ -935,15 +1090,14 @@ Other changes:
   sets `--section-nav-h`, so a taller nav – larger fonts, zoom, a classic
   scrollbar under its list – is cleared too); the screenshot script scrolls
   with `scrollIntoView` and so the same way (#523).
-- Web: error pages offer *Details for a bug report* only for server errors
-  (5xx); a 404 – also an object hidden by need-to-know – is no bug. A
-  signed-in user's 404 or 403 is shown inside the app with the top bar,
-  *Back* and *Dashboard* (#524).
+- Web: error pages offer *Details for a bug report* only for server errors (5xx); a 404 – also an object hidden by
+  need-to-know – is no bug. A
+  signed-in user's 404 or 403 is shown inside the app with the top bar, *Back* and *Dashboard* (#524).
 - Web: *Built on* of an as-built unit (card and *Built units* list) is shown
   in the viewer's date format like the other dates of the card, the same day
   in every time zone, instead of as an ISO date (#527).
-- Desktop, *Get project groups* (#449): *Stop* keeps the dialog open
-  (*Stopping…*) and shows the *Stopped* step instead of closing it; while the
+- Desktop, *Get project groups* (#449): *Stop* keeps the dialog open (*Stopping…*) and shows the *Stopped* step instead
+  of closing it; while the
 - Desktop, *Get project groups* (#449): *Stop* keeps the dialog open and
   shows the *Stopped* step instead of closing it, once the file being copied
   has ended; until then *Close* may hide the dialog (the result comes as a
@@ -966,8 +1120,8 @@ Other changes:
   from a dialog's error closes only the report, not the dialog underneath
   with its input (#502).
 - Desktop: follow-ups of the lock refresh (#451). The *Check-outs* tab keeps
-  polling after a failed reload, an older answer (a slow poll after
-  *Refresh*) no longer paints over a newer one, a tab that comes to the
+  polling after a failed reload, an older answer (a slow poll after *Refresh*) no longer paints over a newer one, a tab
+  that comes to the
   front because its neighbour was closed loads again, and a repaint keeps
   the keyboard focus on the revision it was on. *Force unlock* of someone
   else's lock clears the Home row's marker at once, and a re-marked row's
@@ -979,8 +1133,8 @@ Other changes:
   holder's id (`checked_out_by`) for it (#503).
 - Desktop: after signing out and in again (another user or server), Home
   no longer shows the previous user's worklist, and the first worklist of
-  the new session no longer marks the previous user's locks as released
-  (#504). A worklist answer or a scan of the working folder (*New on this
+  the new session no longer marks the previous user's locks as released (#504). A worklist answer or a scan of the
+  working folder (*New on this
   computer*, *Local changes*) still on its way at the sign-out is dropped
   instead of being drawn for the next user.
 - Desktop: worklist answers that arrive out of order no longer leave a
@@ -992,8 +1146,8 @@ Other changes:
   metadata with a hyphen (`0.3.0+build-1`) no longer makes a release a
   pre-release (#530).
 - Desktop update window: when the offered version does not fit the
-  connected server, *Update now* asks first and the release button reads
-  *All releases* and opens the release list instead of the page of the
+  connected server, *Update now* asks first and the release button reads *All releases* and opens the release list
+  instead of the page of the
   version just warned of (#468).
 - Desktop update window: *Update now* waits for every running transfer –
   also the check-ins of *Local changes*, *Check in all* and sign-out, the
@@ -1020,14 +1174,14 @@ Other changes:
   removes only the files the swap listed; each instance unpacks into its own
   staging folder, which a second instance's start no longer deletes; a
   failed AppImage copy leaves no partial `<name>.new`.
-- Desktop: the highlighted next step of a revision you have just checked out
-  (nothing changed yet) is *Open in CAD*, no longer *Release…*. Local
+- Desktop: the highlighted next step of a revision you have just checked out (nothing changed yet) is *Open in CAD*, no
+  longer *Release…*. Local
   changes, versions parked since the check-out or an unreadable working
   folder highlight *Check in…*; *Release…* is highlighted only when the
   revision is checked in, can be released and the newest upload made in this
   revision is your own – files *Revise* carried over from the previous
-  revision and a cancelled check-out do not count. The rule is a pure module
-  (`desktop/ui/js/next-step.js`) tested by `scripts/desktop-next-step.test.mjs`
+  revision and a cancelled check-out do not count. The rule is a pure module (`desktop/ui/js/next-step.js`) tested by
+  `scripts/desktop-next-step.test.mjs`
   in the CI job `ui` (#536, UI review #513 T2).
 - Desktop: a disabled primary button (e.g. *Start* in the Agent navigator
   while it starts) looked enabled – `button.primary` came after
@@ -1035,37 +1189,35 @@ Other changes:
   with `aria-disabled="true"`, are now greyed out in every skin (#516).
 - Desktop change tab: an administrator who is a reviewer but not the creator
   saw *Withdraw* enabled next to *Approve change*. *Withdraw* is the
-  creator's action in the toolbar; the administrator's override is
-  *Withdraw (administrator)* in *More ▾* and asks for a confirmation first
-  (`withdrawAction` in `release-rules.js`, tested) (#517).
-- Desktop: the two *Check in all* buttons (Worklist navigator, Home card
-  *Checked out by me*) had contradicting tooltips; both now use one text
+  creator's action in the toolbar; the administrator's override is *Withdraw (administrator)* in *More ▾* and asks for a
+  confirmation first (`withdrawAction` in `release-rules.js`, tested) (#517).
+- Desktop: the two *Check in all* buttons (Worklist navigator, Home card *Checked out by me*) had contradicting
+  tooltips; both now use one text
   that says what the button does: check-outs without local changes are
   checked in, the ones with modified or new files are listed first to check
   them in with their files, conflicts stay checked out (#520).
 - Assistant (web and desktop): a numbered list whose items are separated by
   blank lines (a "loose" list) stays one list instead of showing "1." on
-  every item, and a list that starts at another number keeps it
-  (`<ol start>`); fixed in `shared/js/markdown.js` and its Rust twin
+  every item, and a list that starts at another number keeps it (`<ol start>`); fixed in `shared/js/markdown.js` and its
+  Rust twin
   `assistant::render_markdown`, pinned by new cases in
   `shared/test-vectors/markdown.json` (#514). As in CommonMark, two numbered
   lists with only a blank line between them are now one list (a vector pins
   it); text or a heading between them still starts a new list.
 - Web and desktop: an element hidden with the `hidden` attribute stays
-  hidden – `button { display: inline-flex }` showed the web assistant's
-  *Cancel* button while idle; `[hidden]` now always wins
-  (`shared/css/components.css`, #515); a guard test fails on any
+  hidden – `button { display: inline-flex }` showed the web assistant's *Cancel* button while idle; `[hidden]` now
+  always wins (`shared/css/components.css`, #515); a guard test fails on any
   `display: … !important` in the stylesheets of both apps that does not hide.
-- Web: the standalone assistant page (`/assistant`) no longer marks
-  *Dashboard* as the current section, and the current entry of the main nav
+- Web: the standalone assistant page (`/assistant`) no longer marks *Dashboard* as the current section, and the current
+  entry of the main nav
   and the Admin menu carries `aria-current="page"` for screen readers (#522).
 - Desktop: the *Graph* tab draws the assemblies whose BOM uses the item
   above it (the where-used parents that *At a glance* counts); before, only
   items that reference it were drawn, so a part's graph showed the part
   alone (#518). While that list loads, a loading line stands above the
   canvas instead of an empty pane.
-- `scripts/desktop-graph-check.mjs` serves every module `graph.js` imports
-  (it served a fixed list, so `graph-rules.js` and
+- `scripts/desktop-graph-check.mjs` serves every module `graph.js` imports (it served a fixed list, so `graph-rules.js`
+  and
   `/static/shared/js/format.js` were missing and the check failed at its
   first wait), and a new CI job `graph` in `.github/workflows/desktop.yml`
   runs it in WebKit and Chromium with a pinned Playwright.
@@ -1092,19 +1244,17 @@ Other changes:
   longer wraps under its checkbox; the *Z up* toggle keeps its text (its
   accessible name) and shows its state with `aria-pressed` and a pressed
   style instead of switching to *Y up*; *Export STL* is not
-  offered for simulation results with a result field, which STL would drop
-  (#526).
+  offered for simulation results with a result field, which STL would drop (#526).
 - Desktop: a check-out or check-in from Home marks the row (lock colour and
-  icon) at once instead of after leaving Home and coming back; the
-  *Check-outs* tab of a group is loaded again each time it comes to the
+  icon) at once instead of after leaving Home and coming back; the *Check-outs* tab of a group is loaded again each time
+  it comes to the
   front and, while in front, every 30 seconds and when the window gets the
   focus back, so it shows the current state and other people's check-outs
   without *Refresh* (#451).
 - Desktop: *Get project groups* ends with a clear result instead of a status
-  line under the progress bar – *Done* with a tick and the counts, or
-  *Finished with problems* / *Stopped* with every problem listed, *Open
-  working folder* and *Close*; while it copies, *Get files* is disabled and
-  *Close* reads *Stop* (#449).
+  line under the progress bar – *Done* with a tick and the counts, or *Finished with problems* / *Stopped* with every
+  problem listed, *Open
+  working folder* and *Close*; while it copies, *Get files* is disabled and *Close* reads *Stop* (#449).
 - `desktop/README.md`: the *Ko-fi tag* row stood above the title instead of
   in the feature table, and *Revision tabs* was in the table twice with
   different details; one merged row now (#486).
@@ -1112,8 +1262,8 @@ Other changes:
   working folder has no Inventor project file (`.ipj`) – Inventor always has
   a project active (Default at least), so the check compared it with nothing
   and always started a second instance. Calls Inventor rejects while busy
-  are retried for 10 seconds, and an Inventor that runs but cannot be asked
-  (started as administrator) gives a note instead of silently starting a new
+  are retried for 10 seconds, and an Inventor that runs but cannot be asked (started as administrator) gives a note
+  instead of silently starting a new
   instance (#483).
 - Desktop, reusing a running Inventor (#483): an Inventor that keeps the
   script waiting past the 20-second limit gives the *did not answer* note
@@ -1124,8 +1274,8 @@ Other changes:
   a visible Inventor in the user's own session counts. Every call to Inventor, also
   reading the active project and looking up the open documents, is asked
   again while Inventor is busy.
-- Desktop: when a running Inventor took the file but could not open it
-  (locked or broken file, Inventor busy, a part already loaded as a hidden
+- Desktop: when a running Inventor took the file but could not open it (locked or broken file, Inventor busy, a part
+  already loaded as a hidden
   reference of an open assembly), the app now shows an error with the
   reason instead of nothing; a part loaded only as a reference is opened in
   its own window (#508).
@@ -1143,8 +1293,8 @@ Other changes:
   folder) no longer stays changed in memory while the window shows the old
   value – e.g. a usage report switched back on that was counted and sent
   while the box showed it off (#510). What is already in effect is still
-  remembered for the session when the save fails: the started local server
-  (*Try TeamCraft on this computer*), the started agent and its model.
+  remembered for the session when the save fails: the started local server (*Try TeamCraft on this computer*), the
+  started agent and its model.
 - Desktop: the update check never found a release – it asked GitHub for
   `releases/latest`, which leaves out pre-releases, and every 0.x release is
   published as one. It reads the list of releases now and offers the newest
@@ -1154,15 +1304,15 @@ Other changes:
   "#419", which the no-literal-colours guard of `shared/css/` reads as a
   hex colour; it says "issue 419" now.
 - CI on `main` is green again (after #419, #420, #407, #459):
-  - the BOM component picker (`.picker-*`) and `.visually-hidden` were styled
-    in both app stylesheets; they are shared components now
-    (`shared/css/components.css`), the web keeps its popup as a context rule;
-  - the thumbnail link of the item list has an accessible name;
-  - the module docs of `services::bom_references` linked a private function;
-  - `bom_references::load_files` is named in the visibility guard's
-    `NOT_GUARDED` list (both callers check the revision first);
-  - the viewer's mouse-scheme test compared an array of the sandbox with
-    `assert.deepEqual`.
+    - the BOM component picker (`.picker-*`) and `.visually-hidden` were styled
+      in both app stylesheets; they are shared components now (`shared/css/components.css`), the web keeps its popup as
+      a context rule;
+    - the thumbnail link of the item list has an accessible name;
+    - the module docs of `services::bom_references` linked a private function;
+    - `bom_references::load_files` is named in the visibility guard's
+      `NOT_GUARDED` list (both callers check the revision first);
+    - the viewer's mouse-scheme test compared an array of the sandbox with
+      `assert.deepEqual`.
 - Screenshots: `scripts/screenshots.sh` clicked the old places in the desktop
   app. The worklist gained the sections *Local changes* and *New on this
   computer* and the action bar of a revision wraps to two rows at 1440 px, so
@@ -1201,20 +1351,20 @@ Other changes:
   up to five assemblies of the group with their picture and **Show**
   *number* – for CAD editors only free assemblies in work (with a message
   when none is), so the revision tab opens with *Check out and open* highlighted;
-  viewers get the group's assemblies in any state and no check-out promise;
-  *Finish and show <group> in Home*). The server, sign-in, CAD setup and
+  viewers get the group's assemblies in any state and no check-out promise; *Finish and show <group> in Home*). The
+  server, sign-in, CAD setup and
   daily-loop pages are gone: the connection is one header line, the daily
   loop a one-time tip on the revision tab until your first check-in or
   cancelled check-out. The wizard creates no file or folder, gets and checks
-  out nothing, writes nothing to the server, changes no other preference
-  (the navigator shows *Files* for this run only) and has no step for any
+  out nothing, writes nothing to the server, changes no other preference (the navigator shows *Files* for this run only)
+  and has no step for any
   one CAD program; how a group sets up its CAD programs is the new admin
   page *Set up CAD programs for a project group*. It is remembered **per
   saved connection** (the old app-wide value moves onto the connection that
   was active), does not open for accounts that already have check-outs or
   have checked in before on that server (`has_checked_in`, new in
-  `GET /api/v1/worklist`: a file version of theirs is stored), and the update notice,
-  *Support us* tag and keychain warning wait until it is closed. Texts in
+  `GET /api/v1/worklist`: a file version of theirs is stored), and the update notice, *Support us* tag and keychain
+  warning wait until it is closed. Texts in
   the shared catalogs (English, German). Research page *The first start of
   the desktop app*. Rules tested by `scripts/desktop-onboarding-rules.test.mjs`.
   The nodes of `GET /projects/{code}/structure` and `…/revisions/{code}/structure`
@@ -1227,12 +1377,11 @@ Other changes:
   contributor, CI does not have to be green for a merge but must be before a
   release, and contributions from outside the maintainers get a strict
   security review – one that tries to sneak in a vulnerability is closed
-  without discussion. The development setup moved into the README's new
-  *Development* section, below the features and screenshots; the checks, the
+  without discussion. The development setup moved into the README's new *Development* section, below the features and
+  screenshots; the checks, the
   CI table, the guard tests, the scale check and merging into the new book
   page *Checks, CI and merging* (`docs/src/dev/ci.md`); how releases are built
-  into the *Release checklist*; the design rules and the translated UI into
-  *Shared UI*.
+  into the *Release checklist*; the design rules and the translated UI into *Shared UI*.
 - Desktop: the *Support us on Ko-fi* tag and the update notice in the status
   bar are pills now – one rounded shape around the label and its *×*, orange
   for Ko-fi, green for a new version. They sit side by side and never
@@ -1240,10 +1389,10 @@ Other changes:
   pill labels end in an ellipsis. The update pill says *TeamCraft x.y.z is
   available*; the installed version moved into its tooltip.
 - README: seven more screenshots (revision page, STEP in 3D, change request,
-  FEA result, notifications, review policy, desktop worklist) in a collapsed
-  *More screenshots* block at the end of *Features*.
-- README: fresh screenshots of the web UI and the desktop app at 0.2.13
-  (the desktop change order after the script fix below).
+  FEA result, notifications, review policy, desktop worklist) in a collapsed *More screenshots* block at the end of
+  *Features*.
+- README: fresh screenshots of the web UI and the desktop app at 0.2.13 (the desktop change order after the script fix
+  below).
 - README: restructured in place. *Who it is for* comes first, the screenshots
   sit beside the feature groups they show instead of in one gallery at the
   end, single sign-on, offboarding, audit log, branding, monitoring, webhooks
@@ -1279,15 +1428,15 @@ Other changes:
   the update window, *Skip this version*, *Remind me later*, the download,
   checksum and policy cases; linked from `CONTRIBUTING.md`.
 - **Desktop: the portable zip and the AppImage update themselves** (#466):
-  *Update now* in the update window replaces the running copy in place after
-  *Replace and restart* and starts the new version. The old files are moved
+  *Update now* in the update window replaces the running copy in place after *Replace and restart* and starts the new
+  version. The old files are moved
   aside and removed at the next start; a folder the app may not write into,
   or any failed step, changes nothing and offers the verified file instead.
 - **Panning in the 3D viewer** (#459), in the browser and the desktop app:
   every drag only rotated before. Right or middle drag, Shift or Ctrl + drag,
   a drag with both buttons, two fingers on a touch screen and Shift + arrow
-  keys move the model sideways; *Reset view* centres it again. The new
-  **mouse setting** below the view chooses which button rotates and which
+  keys move the model sideways; *Reset view* centres it again. The new **mouse setting** below the view chooses which
+  button rotates and which
   pans (left, right or middle drag rotates; Shift + middle pans or rotates),
   kept per browser and app. Right and middle drags no longer open the
   context menu or start autoscroll on the canvas.
@@ -1296,13 +1445,12 @@ Other changes:
 
 ### Fixed
 
-- CI: the self-test of `scripts/ci-changes.sh` expected a desktop UI script
-  (`desktop/ui/js/local-changes.js`, #416) to skip the desktop Rust jobs,
+- CI: the self-test of `scripts/ci-changes.sh` expected a desktop UI script (`desktop/ui/js/local-changes.js`, #416) to
+  skip the desktop Rust jobs,
   but the table now runs them for every desktop UI script (#448); the
   `changes` job of every workflow failed on `main`.
 - CI: the desktop tests of *Local changes* (#416) built one-element slices
-  with `&[x.clone()]`, which clippy 1.100 refuses
-  (`cloned_ref_to_slice_refs`); they use `std::slice::from_ref` now.
+  with `&[x.clone()]`, which clippy 1.100 refuses (`cloned_ref_to_slice_refs`); they use `std::slice::from_ref` now.
 
 ### Added
 
@@ -1312,15 +1460,15 @@ Other changes:
   the app) in the browser and hides it, *×* only hides it. Reconnecting,
   switching server or reloading the window does not show it again (held in
   memory only). Nothing is loaded from ko-fi.com and nothing is sent or
-  counted before the click. *Settings → Support TeamCraft* switches it off
-  (`donate_tag` in the settings file); the new desktop policy `ShowDonateTag`
+  counted before the click. *Settings → Support TeamCraft* switches it off (`donate_tag` in the settings file); the new
+  desktop policy `ShowDonateTag`
   turns it off (`0`) or keeps it on (`1`) – in the ADMX with English and
   German ADML, the macOS profile and the Linux `policies.json`. Texts in
   English and German.
 
 - **3D preview of E57 point clouds** (#373). Laser-scanner exports (`.e57`,
-  ASTM E2807) open in the viewer like LAS: every scan is placed by its pose
-  (rotation and translation), so multi-station scans line up; cartesian or
+  ASTM E2807) open in the viewer like LAS: every scan is placed by its pose (rotation and translation), so multi-station
+  scans line up; cartesian or
   spherical coordinates, float or scaled-integer values, colours scaled by
   `colorLimits`, otherwise the intensity as a colour-mapped field; points
   marked invalid, embedded images and unknown fields are left out; metres
@@ -1329,8 +1477,8 @@ Other changes:
   reader in the isolated preview process (`src/mesh/e57.rs`, no new crate),
   fuzz target `e57`; research page *3D preview of E57 point clouds*.
 - **Thinned point clouds say so.** A cloud with more points than the preview
-  shows (3 million) is thinned evenly, and the line below the viewer now says
-  *thinned for the preview from N points* – E57, LAS, PTS/XYZ and point-only
+  shows (3 million) is thinned evenly, and the line below the viewer now says *thinned for the preview from N points* –
+  E57, LAS, PTS/XYZ and point-only
   OFF files (flag 8 of the `TCMESH01` mesh). Previews cached before keep
   their old line until the cache is rebuilt.
 - **E57 and large scans:** E57 shares `TEAMCRAFT_PREVIEW_MAX_MESH_MB`
@@ -1349,9 +1497,8 @@ Other changes:
   such as a STEP export) or missing, grouped by item – also a file changed
   after clearing its read-only flag without a check-out, and files outdated
   because somebody checked in a newer version, without opening their item.
-  Each row and each selection offers *Check out (keep my file)*, *Get latest*,
-  *Check in selected* (the *Check in all* flow), *Merge…* for a conflict and
-  *Folder*. The count joins the worklist badge on the rail. The scan
+  Each row and each selection offers *Check out (keep my file)*, *Get latest*, *Check in selected* (the *Check in all*
+  flow), *Merge…* for a conflict and *Folder*. The count joins the worklist badge on the rail. The scan
   (`local_changes_scan`, `desktop/src/localchanges.rs`) compares
   `state.json` with the disk first (no network; unchanged files are never
   read, at most 512 MiB hashed per scan) and then the Workspace status of at
@@ -1376,8 +1523,8 @@ Other changes:
   check-in's transaction: new children added, quantities the CAD file counts
   corrected (never from an *assumed 1*), circular children refused, no line
   removed – lines the CAD file no longer uses are kept and reported, as are
-  referenced files TeamCraft does not have. The result says what changed
-  (*BOM: 4 lines added, 1 quantity changed · …*). REST API: the multipart
+  referenced files TeamCraft does not have. The result says what changed (*BOM: 4 lines added, 1 quantity changed · …*).
+  REST API: the multipart
   field `bom_from_references` on `POST …/checkin` and in the body of
   `POST /uploads/{id}/finish` (off by default), the answer adds `bom`;
   audit `bom.from_references` with `"source": "checkin"`. *Park* never
@@ -1385,8 +1532,8 @@ Other changes:
   there are not reported as *no longer in the CAD file*; the manual plan no
   longer holds a database connection while it reads the CAD files.
 
-- CI on `main` is green again: the comment of the shared text-selection rule
-  (#436) quoted two hex colours, which the no-literal-colours guard of
+- CI on `main` is green again: the comment of the shared text-selection rule (#436) quoted two hex colours, which the
+  no-literal-colours guard of
   `shared/css/` counts as colours in the stylesheet.
 
 ### Changed
@@ -1394,13 +1541,17 @@ Other changes:
 - BOM from CAD references: SolidCraft designs with linked designs count as
   structure files (their placements are the quantities); the guides now name
   Inventor and SolidCraft as sources of instance counts too.
-- Desktop: drag and drop of files from Explorer, Finder or the file manager onto the window (#418). On a revision tab you have checked out (or that *Add files…* would check out) the drop opens *Add files…*; elsewhere it opens *New item* with the files. A frame shows what the drop does; frozen revisions, revisions checked out by someone else, viewers and editors without a group are refused with the reason. Only regular files are taken (folders are skipped), with the same checks as the file dialog. Tab reordering keeps working (pointer events, not HTML5 drag and drop).
+- Desktop: drag and drop of files from Explorer, Finder or the file manager onto the window (#418). On a revision tab
+  you have checked out (or that *Add files…* would check out) the drop opens *Add files…*; elsewhere it opens *New item*
+  with the files. A frame shows what the drop does; frozen revisions, revisions checked out by someone else, viewers and
+  editors without a group are refused with the reason. Only regular files are taken (folders are skipped), with the same
+  checks as the file dialog. Tab reordering keeps working (pointer events, not HTML5 drag and drop).
 - **Getting started in the desktop app** (#422): after the first sign-in
   TeamCraft Desktop opens a short wizard – server (skipped when a policy fixes
   it), sign-in, the working folder (*Change…*, *Open folder*), *Get project
   groups…* for your groups (latest revision, also in work; skipped without
-  groups or when they are already fetched), the CAD setup for information
-  (the Inventor `.ipj`, NX load options and Solid Edge search paths a later
+  groups or when they are already fetched), the CAD setup for information (the Inventor `.ipj`, NX load options and
+  Solid Edge search paths a later
   version will create – nothing is created now) and the daily loop *Check out
   and open* → save in CAD → *Check in…*, ending in *Finish and open* with
   one of your groups: its files open in Home, ready for *Check out and open*
@@ -1448,12 +1599,20 @@ Other changes:
   is reduced to its file name, at most 12 values of 200 characters); a 3D
   preview that cannot be loaded from the server now also shows an error
   message with *Report…*.
-- SolidCraft design properties (#367): part number, revision, description, project, author, organisation and licence are read from `.sc` designs at upload and check-in (bounded, text values only, migration `0078_file_properties`), listed under the file on the revision page and in the desktop app, returned as `properties`/`properties_line` with the file in the REST API (and `design_properties` in the MCP file briefs), and found by the full-text search. The revision page – web and desktop – shows a notice when they differ from the item number, revision code or name (`property_mismatches` of `GET /api/v1/items/{n}/revisions/{c}`) – worked out on every view, nothing is changed automatically. A new item created in the web UI with a design and no name takes the design's description; the desktop's *New item* (and *Create items…* of the worklist) and *Import a CAD folder* fill an empty description from it.
+- SolidCraft design properties (#367): part number, revision, description, project, author, organisation and licence are
+  read from `.sc` designs at upload and check-in (bounded, text values only, migration `0078_file_properties`), listed
+  under the file on the revision page and in the desktop app, returned as `properties`/`properties_line` with the file
+  in the REST API (and `design_properties` in the MCP file briefs), and found by the full-text search. The revision
+  page – web and desktop – shows a notice when they differ from the item number, revision code or name
+  (`property_mismatches` of `GET /api/v1/items/{n}/revisions/{c}`) – worked out on every view, nothing is changed
+  automatically. A new item created in the web UI with a design and no name takes the design's description; the
+  desktop's *New item* (and *Create items…* of the worklist) and *Import a CAD folder* fill an empty description from
+  it.
 - **Thumbnails in lists** (#420): the picture of a revision's main model (the
   rule of the revision page, now in `services::thumbnails`; a stand-alone JT
   file after the native files) heads every row of the web item list and its
-  search results, the vault explorer, and the desktop app's Home *Files*,
-  *All items*, *Structure* and the search. The list answers carry
+  search results, the vault explorer, and the desktop app's Home *Files*, *All items*, *Structure* and the search. The
+  list answers carry
   `thumbnail_file_id` / `thumbnail_sha256` (`GET /items`, `/favorites`, the
   structure levels) or per file `thumbnail` / `sha256` (`GET
   /projects/{code}/files`), filled for the whole page in one query; the
@@ -1477,20 +1636,27 @@ Other changes:
 
 ### Security
 
-- Client address: `X-Forwarded-For` is read only from trusted proxies (`TEAMCRAFT_TRUSTED_PROXIES`, default loopback; the Docker install trusts the Docker networks while the port is published on loopback), walked from the right (GHSA-98v7-pm3r-5934, F20).
-- OIDC: the ID token signature is checked against the provider's `jwks_uri` (RS/PS 256–512, ES256/ES384, HS256–512 with the client secret); `http://` issuers and provider endpoints are refused except on loopback (GHSA-864x-fmpf-4p73, F6).
-- BOM and result imports: spreadsheets are read in the isolated `text-extract` child (`--format sheet`) with memory and time limits, ZIP containers capped at 256 MiB unpacked; CSV, STEP and designs on a blocking thread (GHSA-54vc-vgp2-8whr, F13).
+- Client address: `X-Forwarded-For` is read only from trusted proxies (`TEAMCRAFT_TRUSTED_PROXIES`, default loopback;
+  the Docker install trusts the Docker networks while the port is published on loopback), walked from the right
+  (GHSA-98v7-pm3r-5934, F20).
+- OIDC: the ID token signature is checked against the provider's `jwks_uri` (RS/PS 256–512, ES256/ES384, HS256–512 with
+  the client secret); `http://` issuers and provider endpoints are refused except on loopback (GHSA-864x-fmpf-4p73, F6).
+- BOM and result imports: spreadsheets are read in the isolated `text-extract` child (`--format sheet`) with memory and
+  time limits, ZIP containers capped at 256 MiB unpacked; CSV, STEP and designs on a blocking thread
+  (GHSA-54vc-vgp2-8whr, F13).
 - Windows: parser children get a memory limit through a job object (GHSA-7q9q-g6rr-pc58, F11).
-- Malware scan: files larger than `TEAMCRAFT_CLAMD_MAX_MB` are refused (413, chunked uploads at the start) unless `TEAMCRAFT_CLAMD_OVERSIZE=store` (GHSA-qw27-m6gj-m6wm).
-- Dependencies: `url` 2.5.9 in the server and the desktop app (RUSTSEC-2026-0592, stack overflow in `Url::origin()` on nested `blob:` URLs).
+- Malware scan: files larger than `TEAMCRAFT_CLAMD_MAX_MB` are refused (413, chunked uploads at the start) unless
+  `TEAMCRAFT_CLAMD_OVERSIZE=store` (GHSA-qw27-m6gj-m6wm).
+- Dependencies: `url` 2.5.9 in the server and the desktop app (RUSTSEC-2026-0592, stack overflow in `Url::origin()` on
+  nested `blob:` URLs).
 
 ### Added
 
 - **Empty states that name the next step** (#423, part of #408): no project
   group → *Create a project group* for CAD editors, "ask a manager of a group
   to add you" for viewers (vault, *Projects*, desktop *Home* and *Projects*);
-  an empty project group → *New item* / *Import BOM* in the vault and
-  *Import CAD folder…* / *New item* on desktop *Home* for those who may create
+  an empty project group → *New item* / *Import BOM* in the vault and *Import CAD folder…* / *New item* on desktop
+  *Home* for those who may create
   items in it (CAD editors outside the group are asked to have a manager add
   them); *New on this computer* without suggestions → *Get…* with the active
   group ticked; the empty review, check-out and change lists of the dashboard,
@@ -1512,38 +1678,36 @@ Other changes:
   one line per check-out, coloured by how long it has been held (today,
   1–7 days, longer); a deactivated holder is marked. A list per person
   follows; a click opens the revision. `GET /api/v1/projects/{code}/checkouts`
-  gives the same data, `GET /api/v1/me` names the groups a user manages
-  (`managed_projects`). Web and desktop draw the same layout
-  (`services::lock_overview::graph`, `desktop/ui/js/lock-layout.js`), styled
+  gives the same data, `GET /api/v1/me` names the groups a user manages (`managed_projects`). Web and desktop draw the
+  same layout (`services::lock_overview::graph`, `desktop/ui/js/lock-layout.js`), styled
   once in `shared/css/components.css`.
 
 - **UX for CAD users, first quick wins** (#408):
-  - **Preview at the top of the revision page** (#412): the picture of the
-    main model – the assembly before the part before a model file before the
-    drawing – stands next to the title block and opens its 3D view.
-  - **Revision and version explained in place** (#414): a **?** next to
-    *Revision* and *Version* (web UI and desktop app) says in one sentence
-    what each level is – on hover and on keyboard focus.
-  - **Glossary** (#410): `docs/src/guide/glossary.md` explains items,
-    revisions, versions, states, check out / get / park / check in, change
-    requests and change orders in CAD terms.
-  - **Desktop: right-click menu on items** (#417): items and files in the
-    navigator, Home *Files* / *All items* / *Structure*, the worklist's
-    check-outs and the Graph cards open a menu – *Check out and open* (or
-    *Open in CAD* and *Check in…* for your own check-out), *Check out*,
-    *Get…*, *Show in folder*, *Copy number*, *Where used*, *Request change…*,
-    *Open in browser*. Same rules as the toolbar: a greyed-out entry says why
-    in its tooltip. Shift+F10 and the context-menu key open it on the row
-    that has the focus.
-  - **Section nav on the revision page** (#421): a bar under the title block
-    links every card of the page – Overview, Lifecycle, Revisions, Files,
-    Structure, References, Where used, Changes, History and the cards only
-    some items have – with counts; it stays under the top bar while you
-    scroll and marks the section in view.
-  - **Get TeamCraft Desktop** (#411): the dashboard and the revision page link
-    the desktop app; `TEAMCRAFT_DESKTOP_DOWNLOAD_URL` points the links at
-    your own download page (`off` hides them; default: the project's release
-    page).
+    - **Preview at the top of the revision page** (#412): the picture of the
+      main model – the assembly before the part before a model file before the
+      drawing – stands next to the title block and opens its 3D view.
+    - **Revision and version explained in place** (#414): a **?** next to *Revision* and *Version* (web UI and desktop
+      app) says in one sentence
+      what each level is – on hover and on keyboard focus.
+    - **Glossary** (#410): `docs/src/guide/glossary.md` explains items,
+      revisions, versions, states, check out / get / park / check in, change
+      requests and change orders in CAD terms.
+    - **Desktop: right-click menu on items** (#417): items and files in the
+      navigator, Home *Files* / *All items* / *Structure*, the worklist's
+      check-outs and the Graph cards open a menu – *Check out and open* (or *Open in CAD* and *Check in…* for your own
+      check-out), *Check out*, *Get…*, *Show in folder*, *Copy number*, *Where used*, *Request change…*, *Open in
+      browser*. Same rules as the toolbar: a greyed-out entry says why
+      in its tooltip. Shift+F10 and the context-menu key open it on the row
+      that has the focus.
+    - **Section nav on the revision page** (#421): a bar under the title block
+      links every card of the page – Overview, Lifecycle, Revisions, Files,
+      Structure, References, Where used, Changes, History and the cards only
+      some items have – with counts; it stays under the top bar while you
+      scroll and marks the section in view.
+    - **Get TeamCraft Desktop** (#411): the dashboard and the revision page link
+      the desktop app; `TEAMCRAFT_DESKTOP_DOWNLOAD_URL` points the links at
+      your own download page (`off` hides them; default: the project's release
+      page).
 
 - **SolidCraft plugin: answers you can see.** SolidCraft shows the result of a
   plugin entry only for read entries, so *TeamCraft status*, *Check for
@@ -1564,8 +1728,8 @@ Other changes:
   app from inside SolidCraft*). SolidCraft plugins have no network, so the
   plugin and the desktop app share `<working folder>/.teamcraft/solidcraft`:
   the app writes a heartbeat and the state of each revision it shows, the
-  plugin's new entries read it and leave requests – *TeamCraft live status*,
-  *Check out in TeamCraft*, *Check in with TeamCraft*, *Open in TeamCraft*.
+  plugin's new entries read it and leave requests – *TeamCraft live status*, *Check out in TeamCraft*, *Check in with
+  TeamCraft*, *Open in TeamCraft*.
   The app checks each request (a revision of its working folder, a known
   action, fresh, small, a regular file), asks before a check-out and opens its
   check-in dialog for a check-in. The app not running is never an error: the
@@ -1591,8 +1755,8 @@ Other changes:
   that unsaved changes there are not checked in.
 - **Desktop: STEP export of SolidCraft designs** (#368). *STEP* in the
   Workspace tab and *Create STEP exports … first* at check-in export `.sc`
-  designs through SolidCraft's `solidcraft-cli` on Windows, macOS and Linux
-  (`SOLIDCRAFT_CLI`, `PATH` or the default install folders). A failed export
+  designs through SolidCraft's `solidcraft-cli` on Windows, macOS and Linux (`SOLIDCRAFT_CLI`, `PATH` or the default
+  install folders). A failed export
   – any program – no longer stops the check-in: the file is checked in
   without its STEP and the result says why.
 - **Desktop: item data into SolidCraft designs** (#369). *Item data* in the
@@ -1613,8 +1777,7 @@ Other changes:
 - **BOM import from a SolidCraft design** (#366). *Import BOM* (web and
   desktop) also takes a `.sc` assembly: its components and placements become
   the lines – part properties, placement counts, purchased/standard parts not
-  expanded, phantoms passed through, reference components left out
-  (`src/scbom.rs`, fuzzed by the `scdesign` target).
+  expanded, phantoms passed through, reference components left out (`src/scbom.rs`, fuzzed by the `scdesign` target).
 - **Translated UI, first part: English and German** (#379). Message
   catalogs in `shared/i18n/` (stable IDs, whole sentences with named
   placeholders, plural forms), read by the server (`src/i18n.rs`, `t()` in
@@ -1633,17 +1796,16 @@ Other changes:
   `TEAMCRAFT_USAGE_STATISTICS_URL`; `TEAMCRAFT_USAGE_STATISTICS`,
   `DO_NOT_TRACK` and `TEAMCRAFT_NO_TELEMETRY` fix it, `teamcraft local` and
   live demos never send. New page *Privacy: what TeamCraft sends*.
-- **Desktop: report a problem from any error** (#381). Every error message
-  (and *Help → Report a Problem…*) opens one review dialog, prefilled with
+- **Desktop: report a problem from any error** (#381). Every error message (and *Help → Report a Problem…*) opens one
+  review dialog, prefilled with
   the action, its key inputs, the error and the versions, optionally the
   session's recent error messages – redacted like crash reports. Nothing is
-  sent without a click: *Open issue form* (GitHub or the tracker under
-  *Settings → Report problems to*), *Copy report*, *Save report…*. Web error
+  sent without a click: *Open issue form* (GitHub or the tracker under *Settings → Report problems to*), *Copy report*,
+  *Save report…*. Web error
   pages get *Copy details*.
 - **Desktop: update window with verified downloads** (#377). The update
-  notice opens a window with the release notes, *Update now* / *Download*,
-  *Skip this version*, *Remind me later* (three days) and the release page.
-  *Update now* downloads this installation's file (MSI, setup.exe, portable
+  notice opens a window with the release notes, *Update now* / *Download*, *Skip this version*, *Remind me later* (three
+  days) and the release page. *Update now* downloads this installation's file (MSI, setup.exe, portable
   zip, dmg, AppImage) and checks it against the release's `SHA256SUMS.txt` –
   a mismatch or missing line deletes it; a verified Windows installer starts
   after a question and the app closes, a `.dmg` opens. Package installations
@@ -1651,8 +1813,8 @@ Other changes:
 - **Desktop: managed deployment policies** (#378). IT departments preset
   `ServerUrl` (+ `AllowOtherServers`), `CheckForUpdates`,
   `CrashReportPrompt`, `WorkspaceRoot`, `OrganizationName` and
-  `UsageStatistics` per computer or user: Windows registry
-  (`Software\Policies\TeamCraft`, HKLM wins; ADMX/ADML templates for Group
+  `UsageStatistics` per computer or user: Windows registry (`Software\Policies\TeamCraft`, HKLM wins; ADMX/ADML
+  templates for Group
   Policy and Intune), a macOS configuration profile, or
   `/etc/teamcraft/policies.json` on Linux. Read once at start, never sent;
   wrong types count as not set; fixed settings show *Set by your
@@ -1660,8 +1822,8 @@ Other changes:
   templates ship with each release as
   `teamcraft-desktop-policies-<version>.zip`.
 - **German Group Policy texts** (#378): `deploy/desktop-policies/windows/de-DE/TeamCraft.adml`
-  shows the TeamCraft Desktop policies in German in the Group Policy editor
-  (same string and presentation IDs as `en-US`, checked by
+  shows the TeamCraft Desktop policies in German in the Group Policy editor (same string and presentation IDs as
+  `en-US`, checked by
   `tests/architecture_guards.rs`); it ships in the policy zip.
 
 ### Fixed
@@ -1685,19 +1847,18 @@ Other changes:
   button's tooltip explain that the browser only takes the lock, and that
   TeamCraft Desktop's *Check out and open* copies the files and opens them.
 - **Desktop: the check-in icon no longer looks like the download icon**
-  (#409): *Check in…* and *Check in all* show an arrow up out of the tray;
-  *Get…* keeps the arrow down into it.
+  (#409): *Check in…* and *Check in all* show an arrow up out of the tray; *Get…* keeps the arrow down into it.
 - **No SHA-256 column in the file lists** (#413): the hash moved into the
   tooltip of the version and *⋯ → Copy SHA-256* (web), into the tooltip of
   the version (desktop) – the space goes to file name and folder.
 - **Stale tooltips and broken doc passages** (#426): the desktop update
-  notice (it opens the update window, not the release page), the worklist's
-  *Check in all* (it offers to check in local changes first), the roles table
+  notice (it opens the update window, not the release page), the worklist's *Check in all* (it offers to check in local
+  changes first), the roles table
   of *Concepts* (one *Viewer* row, renders as a table again) and a garbled
   sentence in the desktop guide.
 - **Desktop: problem reports name the server version** (#381). *Report a
-  problem* always left it out (nothing set it); the app now asks the server
-  (`GET /api/v1`) once per run and per server switch.
+  problem* always left it out (nothing set it); the app now asks the server (`GET /api/v1`) once per run and per server
+  switch.
 
 - **CI on `main` is green again.** The usage statistics page (#383) gives
   its table headers a `scope` (accessibility check), its background and
@@ -1708,16 +1869,15 @@ Other changes:
   its own label.** SolidCraft refused both with *permission denied: edit
   command document.metadata from read entry*, because it classes the
   commands they read with as edit commands, so they are now declared `edit`
-  (they still change nothing). The four ribbon buttons, all labelled
-  *TeamCraft* before, now read *TeamCraft status*, *Check for TeamCraft*,
-  *Link to TeamCraft item* and *Unlink from TeamCraft*.
+  (they still change nothing). The four ribbon buttons, all labelled *TeamCraft* before, now read *TeamCraft status*,
+  *Check for TeamCraft*, *Link to TeamCraft item* and *Unlink from TeamCraft*.
   Failures explain themselves: bad input names the field, damaged TeamCraft
-  data in a design is reported with the fix, and *check* never reports
-  *ready* when it could not read the BOM or the linked designs. All four
+  data in a design is reported with the fix, and *check* never reports *ready* when it could not read the BOM or the
+  linked designs. All four
   entries were run on SolidCraft 0.45.0 (flatpak) through `solidcraft-cli`.
 - **Desktop: a slow STEP export no longer holds the check-in hostage**
-  (#342). With *Create STEP exports* ticked, the files are uploaded first
-  (parked), then exported, then checked in with the STEP files. *Cancel*
+  (#342). With *Create STEP exports* ticked, the files are uploaded first (parked), then exported, then checked in with
+  the STEP files. *Cancel*
   during an export skips it and ends the Inventor or Solid Edge the export
   started; the progress shows how long the export has taken. Calls Inventor
   rejects while busy are retried for a minute, and the whole error output of
@@ -1726,17 +1886,16 @@ Other changes:
 ### Changed
 
 - **Releases without the installers *with local server*** (paused, to make
-  releases faster): `release.yml` no longer builds the desktop installers
-  *with local server* (`TeamCraft-with-local-server_…`, job `local-server`
+  releases faster): `release.yml` no longer builds the desktop installers *with local server*
+  (`TeamCraft-with-local-server_…`, job `local-server`
   switched off) nor the server builds only they needed – the Windows x64
   server archive (no longer a release download) and the macOS sidecar. The
   next releases have the Linux server archives and the regular desktop
   installers. To try TeamCraft, use `teamcraft local` or the live demo; how to
-  switch the job on again is in CONTRIBUTING.md ("Releases"). An installed
-  *TeamCraft Local* finds no matching file in these releases – its update
+  switch the job on again is in CONTRIBUTING.md ("Releases"). An installed *TeamCraft Local* finds no matching file in
+  these releases – its update
   window offers the release page instead.
-- **Pull requests that still need work are opened as drafts** (CLAUDE.md,
-  *Git rules*).
+- **Pull requests that still need work are opened as drafts** (CLAUDE.md, *Git rules*).
 
 - **Desktop: checked-out files stand out in Home** (#362). A checked-out row
   in the *Files* view and the *Structure* tree gets one marker in the lock
@@ -1768,8 +1927,8 @@ Other changes:
   nothing in the working folder is overwritten), so the item lands on the
   server where the assemblies of everybody else expect it – before, the
   files of a new item went to the top of the group. Duplicates are refused
-  before anything is created: a file that belongs to an item already
-  (tracked, or added with *Add files…*), a file another item has at the same
+  before anything is created: a file that belongs to an item already (tracked, or added with *Add files…*), a file
+  another item has at the same
   place, and – unless *Create anyway* – the same file name in another folder
   of the group; the same content is a warning. The new read-only endpoint
   `POST /api/v1/projects/{code}/file-check` answers per file with
@@ -1792,17 +1951,17 @@ Other changes:
   and the uploaded files are recorded in `state.json`. The worklist gets a
   section **New on this computer**: the parts and assemblies in the working
   folder that belong to no item yet, one suggestion per model file with its
-  drawing and exports of the same name, counted on the rail; a click opens
-  *New* prefilled, *Create items…* creates the ticked ones after a summary of
-  what is created and what is refused, *×* ignores a file
-  (`.teamcraft/ignored.json`, *Show ignored*; the entries of files that are
-  gone are dropped after a scan that read the whole working folder). The scan
-  (`desktop/src/newfiles.rs`) skips tracked and added files, companions of
+  drawing and exports of the same name, counted on the rail; a click opens *New* prefilled, *Create items…* creates the
+  ticked ones after a summary of
+  what is created and what is refused, *×* ignores a file (`.teamcraft/ignored.json`, *Show ignored*; the entries of
+  files that are
+  gone are dropped after a scan that read the whole working folder). The scan (`desktop/src/newfiles.rs`) skips tracked
+  and added files, companions of
   tracked files, lock, backup and temporary files, `OldVersions` and hidden
   folders, visits at most 50 000 entries and reports at most 2 000 files, and
   runs when the worklist opens or the window gets the focus back (at most
-  every 15 s); nothing is uploaded without the dialog or the summary. In
-  *Check in…* a new part or assembly file next to a revision that has a model
+  every 15 s); nothing is uploaded without the dialog or the summary. In *Check in…* a new part or assembly file next to
+  a revision that has a model
   already is offered unticked, with *New item from this file*.
 - **The app version above the logo** in the rail of the desktop app, always
   visible (#357) – which app runs is one look at a screenshot away.
@@ -1812,14 +1971,14 @@ Other changes:
   item). It is chosen when the item is created: the new *Folder* field of the
   web *New item* form (prefilled by `?folder=` and by *More → New item in this
   folder…* on a revision page), the *Folder* field of the desktop *New*
-  dialog (prefilled with the folder last opened in Home → *Files*), the new
-  **+** (*New item here*) on every folder row of the desktop *Files* view, and
+  dialog (prefilled with the folder last opened in Home → *Files*), the new **+** (*New item here*) on every folder row
+  of the desktop *Files* view, and
   `folder` in `POST /api/v1/items`. The files uploaded with the item go
-  there, later new files uploaded without a folder too, and the file browser
-  (`GET /projects/{code}/files`, desktop *Files*) lists an item without files
+  there, later new files uploaded without a folder too, and the file browser (`GET /projects/{code}/files`, desktop
+  *Files*) lists an item without files
   in its folder instead of at the top of the group – before, a file-less item
-  could not be placed at all and every file had to be moved one by one.
-  *Edit master data* and `PATCH /api/v1/items/{number}` change it (the files
+  could not be placed at all and every file had to be moved one by one. *Edit master data* and
+  `PATCH /api/v1/items/{number}` change it (the files
   keep theirs); revisions and `file-status` return it as `item_folder`, so
   the desktop *Add files…* of a revision without files starts in it.
 
@@ -1922,15 +2081,15 @@ Other changes:
   `teamcraft vault check --verify-hashes` (systemd timer and cron examples)
   finds changed or damaged blobs. **When to run `vault gc --apply`** (#318) –
   in a quiet period right after a backup, with the default grace period.
-- Single sign-on without `TEAMCRAFT_OIDC_VIEWER_GROUP` is pointed out
-  (#311): every account of the identity provider can then sign in as a
-  viewer. The server logs a warning at every start (`Config::warnings`) and
-  *Admin → Users* says so; the behaviour itself is unchanged. The users
+- Single sign-on without `TEAMCRAFT_OIDC_VIEWER_GROUP` is pointed out (#311): every account of the identity provider can
+  then sign in as a
+  viewer. The server logs a warning at every start (`Config::warnings`) and *Admin → Users* says so; the behaviour
+  itself is unchanged. The users
   guide recommends a viewer group for shared identity providers.
 - Backups are owner-only (#307, F19): `teamcraft backup` sets the target
   folder to `0700` before writing into it and, once the backup is complete,
-  every folder in it to `0700` and every file to `0600`, whatever the umask
-  (vault copies kept the vault's own modes before). Only the account that
+  every folder in it to `0700` and every file to `0600`, whatever the umask (vault copies kept the vault's own modes
+  before). Only the account that
   ran the backup and root can read it. Windows keeps the folder's ACL.
 
 ### Added
@@ -1938,11 +2097,10 @@ Other changes:
 - **Favourite folder** in TeamCraft Desktop's *Home* (#352): the ☆ of a
   folder in the *Files* view makes it the group's favourite folder, and Home
   starts there instead of at the top of the group – no clicking through
-  sub-folders each time. A banner in the accent colour names the folder
-  (`ROVER / Design / Rover`) and says it is not the top of the group;
-  *Whole group* shows the top (with a way back), *Remove favourite* ends it.
-  The folder of the group's Inventor project file (`.ipj`) is suggested
-  (*Start there* / *No, thanks*). Kept per computer, server and group.
+  sub-folders each time. A banner in the accent colour names the folder (`ROVER / Design / Rover`) and says it is not
+  the top of the group; *Whole group* shows the top (with a way back), *Remove favourite* ends it.
+  The folder of the group's Inventor project file (`.ipj`) is suggested (*Start there* / *No, thanks*). Kept per
+  computer, server and group.
   `GET /projects/{code}/files` names those folders at the top of a group in
   the new field `project_folders`.
 
@@ -1963,19 +2121,19 @@ Other changes:
   another program) the newest installed version of the program that fits the
   file type; else the system's default application. Installed programs are
   found by their install folders (Windows, SOLIDWORKS via the registry,
-  macOS, FreeCAD on Linux). *Open* in the Files tab uses the same choice.
-  *Import CAD folder* detects the folder's CAD program – Inventor with the
+  macOS, FreeCAD on Linux). *Open* in the Files tab uses the same choice. *Import CAD folder* detects the folder's CAD
+  program – Inventor with the
   release year read from the files' properties – and offers to set it as the
   group's default.
 - **Default CAD program per project group** (*Project groups → the group →
   Default CAD program*, managers and administrators; `PUT
   /api/v1/projects/{code}/default-cad` with `{program, version?}`): the
-  program and version, e.g. Autodesk Inventor 2026 or SolidWorks 2025, that
-  *Check out and open* uses. Audited as `project.default_cad`; the group's JSON carries
+  program and version, e.g. Autodesk Inventor 2026 or SolidWorks 2025, that *Check out and open* uses. Audited as
+  `project.default_cad`; the group's JSON carries
   `default_cad` and `default_cad_version`; `GET /api/v1/formats` names each
   format's `family`. Migration 0074.
-- **TeamCraft Desktop: several servers and accounts** (#322, #323).
-  *Settings → Connections* lists the saved connections (server, account,
+- **TeamCraft Desktop: several servers and accounts** (#322, #323). *Settings → Connections* lists the saved connections
+  (server, account,
   working folder) with *Switch* and *Remove*; *Add another account…* signs in
   a second account on the same server; *Switch server…* and the connect
   screen change the server without signing out. The sign-in of the
@@ -1992,8 +2150,8 @@ Other changes:
   the token name or the audit log see it. The app reads what the browser
   reads; every change stays refused, and the token goes with the nightly
   reset.
-- **Items without a project group** are pointed out to administrators
-  (#310): *Project groups* shows how many there are – everyone can read
+- **Items without a project group** are pointed out to administrators (#310): *Project groups* shows how many there
+  are – everyone can read
   them and every CAD editor change them – with a link to *Vault → Without
   group*. New items and moves already require a group, so these are items
   from older versions. The permissions guide warns that visibility is a deny
@@ -2045,8 +2203,8 @@ Other changes:
   an app stylesheet may not restyle a class that `shared/css/` owns; a new
   component styled in both app stylesheets fails `cargo test` (today's list of
   duplicates may only shrink); and shared stylesheets contain no literal
-  colours. Visible in the desktop app: numbers have no thousands separators
-  (`1234.5`, as on the web), and sizes read `1 KiB` instead of `1.0 KiB` and
+  colours. Visible in the desktop app: numbers have no thousands separators (`1234.5`, as on the web), and sizes read
+  `1 KiB` instead of `1.0 KiB` and
   go up to TiB. On the web, the states `unchanged`, `modified`, `outdated`,
   `conflict`, `clash` and `missing` get the desktop's glyphs. See
   [Shared UI](https://warr-ev.github.io/TeamCraft/dev/shared-ui.html).
@@ -2137,8 +2295,7 @@ Other changes:
   creating them. Migration 0072 creates the six indexes again where they are
   missing; only an unavailable or forbidden `pg_trgm` extension is
   tolerated, any other error stops the migration. The server logs a warning
-  at every start that names missing search indexes
-  (`db::check_search_indexes`).
+  at every start that names missing search indexes (`db::check_search_indexes`).
 
 ## [0.2.9] - 2026-11-15
 

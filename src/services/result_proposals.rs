@@ -113,7 +113,7 @@ pub async fn list(
     status: Option<&str>,
 ) -> AppResult<Vec<Proposal>> {
     revisions::get(pool, actor, revision_id).await?;
-    Ok(sqlx::query_as::<_, Proposal>(&format!(
+    Ok(sqlx::query_as::<_, Proposal>(sql!(
         "{SELECT} WHERE p.revision_id = $1 AND ($2::text IS NULL OR p.status = $2)
          ORDER BY (p.status <> 'pending'), p.created_at DESC, lower(p.name)"
     ))
@@ -125,7 +125,7 @@ pub async fn list(
 
 /// One proposal, if the actor may see its revision.
 pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Proposal> {
-    let p = sqlx::query_as::<_, Proposal>(&format!("{SELECT} WHERE p.id = $1"))
+    let p = sqlx::query_as::<_, Proposal>(sql!("{SELECT} WHERE p.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?

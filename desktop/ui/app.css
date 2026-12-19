@@ -437,10 +437,16 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
 /* the workspace path gives way first when the bar gets tight: it shrinks
    much faster than the pills and ends in an ellipsis */
 .status-ws { flex: 0 12 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.status-get { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
-.status-get progress { width: 8rem; height: 6px; accent-color: var(--primary); }
-.status-get-text { overflow: hidden; text-overflow: ellipsis; max-width: 34rem; }
-.status-get button { height: 18px; font-size: 12px; padding: 0 6px; }
+/* The task list (js/tasks.js): the line in the status bar – the running
+   task with its bar and Stop; a click shows or hides the list. */
+.status-tasks { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.status-tasks-toggle {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0;
+  height: 18px; padding: 0 6px; font-size: 12px; color: inherit; background: none; border-color: transparent;
+}
+.status-tasks-bar { flex: none; width: 6rem; height: 6px; accent-color: var(--primary); }
+.status-tasks-text { overflow: hidden; text-overflow: ellipsis; max-width: 34rem; }
+.status-tasks-stop { flex: none; height: 18px; font-size: 12px; padding: 0 6px; }
 /* the server indicator says its state in a word (#513 T21) */
 .status-server::before { content: '●'; color: var(--st-ok-fg); margin-right: 6px; }
 .status-server strong { font-weight: 600; color: var(--text-muted); }
@@ -564,10 +570,10 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
 .node .ico.dim { color: var(--text-dim); }
 /* the preview image of a row (list-thumbs.js, #420): over the type icon once loaded,
    positioned so the row keeps its height */
-.node .ico { position: relative; }
-.node .ico.has-thumb { width: 22px; }
-.node .ico.has-thumb .ico-glyph { visibility: hidden; }
-.node .ico .row-thumb {
+.node .ico, .onboarding-rows .ico { position: relative; }
+.node .ico.has-thumb, .onboarding-rows .ico.has-thumb { width: 22px; }
+.node .ico.has-thumb .ico-glyph, .onboarding-rows .ico.has-thumb .ico-glyph { visibility: hidden; }
+.node .ico .row-thumb, .onboarding-rows .ico .row-thumb {
   position: absolute; left: 0; top: 50%; width: 22px; height: 22px; margin-top: -11px;
   object-fit: contain; background: #fff; border: 1px solid var(--border); border-radius: 3px;
 }
@@ -1052,6 +1058,50 @@ canvas.viewer-measuring { cursor: crosshair; }
 .dialog h3:first-child { margin-top: 0; }
 .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; flex-wrap: wrap; }
 .dialog .error-text { color: var(--st-danger-fg); margin: 8px 0 0; }
+/* Check in all (checkin-all.js): one line per check-out – picture, name
+   (shortened), *Describe change* – the ones without changes smaller and
+   lighter below; the list scrolls. The dialog's width follows the longest
+   text (set by the script, up to 16:9), then a field wraps into more lines. */
+.dialog.checkin-all { display: flex; flex-direction: column; overflow: hidden; }
+.dialog.checkin-all .ci-body { min-height: 0; display: flex; flex-direction: column; }
+.ci-intro { margin: 0; }
+.ci-list {
+  min-height: 0; max-height: calc(100vh - 260px); overflow-y: auto;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.ci-row {
+  display: grid; grid-template-columns: 30px minmax(0, 200px) minmax(0, 1fr);
+  gap: 10px; align-items: center; min-height: 38px; padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.ci-section > .ci-row:last-child { border-bottom: 0; }
+.ci-section + .ci-section { border-top: 1px solid var(--border); }
+.ci-row .ico { position: relative; width: 28px; height: 28px; display: grid; place-items: center; color: var(--text-dim); }
+.ci-row .ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.ci-row .ico.has-thumb .ico-glyph { visibility: hidden; }
+.ci-row .ico .row-thumb {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; background: #fff; border: 1px solid var(--border); border-radius: 3px;
+}
+.ci-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.ci-comment {
+  min-height: 30px; height: 30px; padding: 4px 8px; resize: none; overflow: hidden;
+  line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.ci-comment::placeholder { color: var(--text-dim); opacity: 1; }
+/* empty: one line, the suggestion cut off with "…" */
+.ci-comment:placeholder-shown { white-space: nowrap; text-overflow: ellipsis; }
+.ci-note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--st-impact-fg); }
+/* the check-outs without changes: less significant */
+.ci-clean-section { background: var(--surface-2); }
+.ci-clean-head { padding: 6px 10px 2px; font-size: 11px; color: var(--text-dim); }
+.ci-row.ci-clean {
+  grid-template-columns: 20px minmax(0, 1fr); gap: 8px; min-height: 26px; padding: 2px 10px;
+  border-bottom: 0; font-size: 12px; color: var(--text-dim);
+}
+.ci-row.ci-clean .ico { width: 20px; height: 20px; opacity: 0.75; }
+.ci-row.ci-clean .ico svg { width: 12px; height: 12px; }
+.ci-row.ci-clean .ci-name { font-weight: 400; }
 
 /* Getting started (#422, js/onboarding.js): the steps on the left, the
    current one on the right; narrow windows stack them. */
@@ -1068,7 +1118,7 @@ canvas.viewer-measuring { cursor: crosshair; }
 .onboarding-steps li.done::before { content: "\2713"; color: var(--st-ok-fg); }
 .onboarding-steps li.skipped::before { content: "\2013"; }
 .onboarding-body h3 { margin: 0; }
-.onboarding-body p { margin: 0; }
+.onboarding-body p { margin: 0; overflow-wrap: anywhere; }
 .onboarding-path { display: block; padding: 6px 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); overflow-wrap: anywhere; }
 .onboarding-head { display: grid; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .onboarding-head p { margin: 0; }
@@ -1076,6 +1126,7 @@ canvas.viewer-measuring { cursor: crosshair; }
 .onboarding-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
 .onboarding-group:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .onboarding-rows { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.onboarding-rows .ico { width: 16px; flex: none; text-align: center; }
 .onboarding-rows li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .onboarding-rows .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the daily-loop tip on the revision tab (one time, #422) */
@@ -1113,7 +1164,53 @@ canvas.viewer-measuring { cursor: crosshair; }
   .skin-card:not(.selected):hover { background: var(--bg); border-color: var(--control-border); }
 }
 
-.toasts { position: fixed; right: 16px; bottom: 36px; z-index: 60; display: grid; gap: 8px; width: min(360px, 90vw); }
+/* above the task list while it shows (--tasks-h, js/tasks.js) */
+.toasts { position: fixed; right: 16px; bottom: calc(36px + var(--tasks-h, 0px)); z-index: 60; display: grid; gap: 8px; width: min(360px, 90vw); }
+
+/* The list of tasks (js/tasks.js) above the status bar at the right: one line
+   per task in order – running with its bar and Stop, waiting with ×, finished
+   with ✓ or ! for a few seconds. Fixed, under the dialogs: it never moves the
+   page, and a line is updated in place, never replaced under the pointer. */
+.tasks {
+  position: fixed; right: 16px; bottom: 32px; z-index: 45;
+  display: flex; flex-direction: column;
+  width: min(26rem, calc(100vw - 32px)); max-height: 40vh;
+  font-size: 12px; color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
+}
+.tasks-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: 1px solid var(--border); }
+.tasks-count { flex: 1 1 auto; min-width: 0; color: var(--text-dim); }
+.tasks-list { margin: 0; padding: 4px 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+.task { display: grid; grid-template-columns: 1.2em minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 8px 4px 10px; }
+.task-mark { text-align: center; font-weight: 600; color: var(--text-dim); }
+.task-main { display: grid; gap: 2px; min-width: 0; }
+.task-name, .task-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-detail { color: var(--text-dim); }
+.task-bar { width: 100%; height: 4px; accent-color: var(--primary); }
+.task-act { min-width: 24px; height: 20px; padding: 0 6px; font-size: 12px; }
+.task-act[aria-disabled="true"], .status-tasks-stop[aria-disabled="true"] { opacity: .55; cursor: default; }
+/* kept in the layout: the next line's button never moves under the pointer */
+.task-act.invisible { visibility: hidden; }
+.task-waiting .task-title { color: var(--text-muted); }
+.task-done .task-mark { color: var(--st-ok-fg); }
+.task-failed .task-mark, .task-failed .task-detail { color: var(--st-danger-fg); }
+.task.stopping .task-detail { font-style: italic; }
+.task-running .task-mark::before {
+  content: ""; display: inline-block; width: 8px; height: 8px;
+  border: 2px solid var(--primary); border-right-color: transparent; border-radius: 50%;
+  animation: task-spin 900ms linear infinite;
+}
+@keyframes task-spin { to { transform: rotate(360deg); } }
+/* a task asked for again while it waits or runs: its line flashes */
+.task-flash { animation: task-flash 900ms ease-out; }
+@keyframes task-flash { from { background: var(--selected); } }
+@media (prefers-reduced-motion: reduce) {
+  .task-running .task-mark::before { animation: none; }
+  .task-flash { animation: none; outline: 2px solid var(--primary); outline-offset: -2px; }
+}
 .toast {
   display: flex; gap: 8px; align-items: baseline;
   padding: 10px 12px;

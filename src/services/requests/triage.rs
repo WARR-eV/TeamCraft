@@ -109,7 +109,7 @@ pub async fn assign(
                 "You can no longer see all affected items of this request.".into(),
             ));
         }
-        let blind = sqlx::query_scalar::<_, bool>(&format!(
+        let blind = sqlx::query_scalar::<_, bool>(sql!(
             "SELECT EXISTS(SELECT 1 FROM change_request_items cri
                            JOIN items i ON i.id = cri.item_id
                            JOIN users u ON u.id = $2

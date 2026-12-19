@@ -221,7 +221,7 @@ const SIGNATURE_COLUMNS: &str =
 
 /// The stored signature of a blob (of the current [`shape::VERSION`]).
 pub async fn stored(pool: &PgPool, sha256: &str) -> AppResult<Option<Signature>> {
-    let row = sqlx::query_as::<_, SignatureRow>(&format!(
+    let row = sqlx::query_as::<_, SignatureRow>(sql!(
         "SELECT {SIGNATURE_COLUMNS} FROM shape_signatures s WHERE s.sha256 = $1 AND s.version = $2"
     ))
     .bind(sha256)
@@ -373,7 +373,7 @@ pub async fn find(
         )
     };
     let ([lo1, hi1, lo2, hi2], [t1, t2, t3]) = prefilter(source, options.ignore_scale);
-    let rows = sqlx::query_as::<_, CandidateRow>(&format!(
+    let rows = sqlx::query_as::<_, CandidateRow>(sql!(
         "SELECT s.sha256, {SIGNATURE_COLUMNS},
                 f.id AS file_id, f.filename, r.id AS revision_id, r.code AS revision_code, r.state, r.name,
                 i.id AS item_id, i.number AS item_number, i.item_type, p.code AS project_code

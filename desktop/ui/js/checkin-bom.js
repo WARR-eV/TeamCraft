@@ -78,14 +78,33 @@ export function bomCheckins(changed, kinds) {
   });
 }
 
-/** The label of *Update the BOM from the CAD file* in *Check in all* and
- *  *Check in selected* – it names the assembly files, so the user sees which
- *  BOMs change. */
-export function bomBoxLabel(checkins, kinds) {
+/** The assembly files of the check-ins whose BOM the box updates, once each. */
+function bomAssemblyNames(checkins, kinds) {
   var names = [];
   checkins.forEach(function (c) {
     c.upload.forEach(function (n) { if (bomStructureFile([n], kinds) && names.indexOf(n) < 0) names.push(n); });
   });
-  var shown = names.slice(0, 4).join(", ") + (names.length > 4 ? " and " + (names.length - 4) + " more" : "");
-  return "Update the BOM from the CAD file (" + shown + ") – adds the parts the assembly uses and corrects counted quantities, never removes a line";
+  return names;
+}
+
+function shownNames(names, max) {
+  return names.slice(0, max).join(", ") + (names.length > max ? " and " + (names.length - max) + " more" : "");
+}
+
+/** The label of *Update the BOM from the CAD file* in *Check in all* and
+ *  *Check in selected*: for one assembly it names the file, so the user sees
+ *  which BOM changes; for several it is the short "BOM Update all" – the
+ *  tooltip (bomBoxTitle) names them and explains it. */
+export function bomBoxLabel(checkins, kinds) {
+  var names = bomAssemblyNames(checkins, kinds);
+  if (names.length > 1) return "BOM Update all";
+  return "Update the BOM from the CAD file (" + shownNames(names, 1) + ") – adds the parts the assembly uses and corrects counted quantities, never removes a line";
+}
+
+/** The tooltip of the box: what it does, for which assembly files. */
+export function bomBoxTitle(checkins, kinds) {
+  var names = bomAssemblyNames(checkins, kinds);
+  var which = names.length > 1 ? "each of the " + names.length + " assemblies you check in (" + shownNames(names, 10) + ")" : "the assembly you check in (" + shownNames(names, 1) + ")";
+  return "Updates the BOM of " + which + " from its CAD file: adds the parts it uses and corrects counted quantities – " +
+    "never removes a line. Untick it to keep the BOMs as they are.";
 }

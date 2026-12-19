@@ -13,6 +13,23 @@
 // default limit of 128.
 #![recursion_limit = "256"]
 
+/// SQL text put together at run time from this crate's own parts – the
+/// shared `…_SELECT` column lists, `services::access` filters, placeholder
+/// numbers, names from fixed lists – never from request data, which always
+/// goes in as a bind parameter. sqlx 0.9 takes only `&'static str` without an
+/// audit marker (`sqlx::SqlSafeStr`); `sql!` is that marker for `format!`:
+/// `sqlx::query_as::<_, Item>(sql!("{ITEM_SELECT} WHERE i.id = $1"))`. SQL
+/// held in a variable is wrapped in `sqlx::AssertSqlSafe` where it is used.
+/// Review every new use like any other SQL: nothing a user typed may reach
+/// the text. Defined before the modules, so every module of the crate can use
+/// it without an import; the integration tests call `teamcraft::sql!`.
+#[macro_export]
+macro_rules! sql {
+    ($($arg:tt)*) => {
+        ::sqlx::AssertSqlSafe(::std::format!($($arg)*))
+    };
+}
+
 pub mod api;
 pub mod assets;
 pub mod assistant;

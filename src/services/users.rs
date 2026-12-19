@@ -73,7 +73,7 @@ impl From<ActorRow> for Actor {
 /// Loads the full actor (incl. project memberships) for a user id.
 pub async fn actor(pool: &PgPool, user_id: Uuid) -> AppResult<Actor> {
     let cols = actor_columns();
-    sqlx::query_as::<_, ActorRow>(&format!("SELECT {cols} FROM users u WHERE u.id = $1"))
+    sqlx::query_as::<_, ActorRow>(sql!("SELECT {cols} FROM users u WHERE u.id = $1"))
         .bind(user_id)
         .fetch_optional(pool)
         .await?
@@ -87,7 +87,7 @@ pub async fn actor(pool: &PgPool, user_id: Uuid) -> AppResult<Actor> {
 /// a lost membership or a newly restricted group applies at once.
 pub async fn active_actor(pool: &PgPool, user_id: Uuid) -> AppResult<Option<Actor>> {
     let cols = actor_columns();
-    Ok(sqlx::query_as::<_, ActorRow>(&format!(
+    Ok(sqlx::query_as::<_, ActorRow>(sql!(
         "SELECT {cols} FROM users u WHERE u.id = $1 AND u.active"
     ))
     .bind(user_id)
@@ -119,7 +119,7 @@ pub async fn session_actor(
     token: &str,
 ) -> AppResult<Option<(Actor, chrono::DateTime<Utc>)>> {
     let cols = actor_columns();
-    let row = sqlx::query_as::<_, SessionActorRow>(&format!(
+    let row = sqlx::query_as::<_, SessionActorRow>(sql!(
         "SELECT {cols}, s.created_at AS session_started
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active"
@@ -163,7 +163,7 @@ pub async fn actor_for_api_token(
     // Interfaces switched off per group (need-to-know policy): a PAT sees
     // those groups as hidden. The web session is not affected.
     let denied = project_policy::denied_groups_sql(&[Interface::ApiTokens]);
-    let row = sqlx::query_as::<_, TokenActorRow>(&format!(
+    let row = sqlx::query_as::<_, TokenActorRow>(sql!(
         "SELECT {cols}, t.scope,
                 (t.last_used_at IS NULL
                  OR t.last_used_at < now() - interval '{TOKEN_USE_RECORDED_EVERY}') AS record_use,
@@ -177,7 +177,7 @@ pub async fn actor_for_api_token(
     let Some(row) = row else { return Ok(None) };
     if row.record_use {
         // the condition again: of requests arriving together, one writes
-        sqlx::query(&format!(
+        sqlx::query(sql!(
             "UPDATE api_tokens SET last_used_at = now(),
                     expires_at = CASE WHEN idle_days IS NULL THEN expires_at
                                       ELSE now() + make_interval(days => idle_days) END
@@ -373,7 +373,7 @@ pub async fn purge_expired(pool: &PgPool) -> AppResult<u64> {
 }
 
 pub async fn list_tokens(pool: &PgPool, user_id: Uuid) -> AppResult<Vec<ApiToken>> {
-    let tokens = sqlx::query_as::<_, ApiToken>(&format!(
+    let tokens = sqlx::query_as::<_, ApiToken>(sql!(
         "SELECT {TOKEN_COLUMNS} FROM api_tokens WHERE user_id = $1 ORDER BY created_at DESC"
     ))
     .bind(user_id)
@@ -579,7 +579,7 @@ pub async fn create_token(
         .collect();
     let expires_at = days.map(|d| Utc::now() + chrono::Duration::days(d));
     let mut tx = pool.begin().await?;
-    let record = sqlx::query_as::<_, ApiToken>(&format!(
+    let record = sqlx::query_as::<_, ApiToken>(sql!(
         "INSERT INTO api_tokens (id, user_id, name, token_hash, token_prefix, expires_at, scope, idle_days)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING {TOKEN_COLUMNS}"
@@ -666,7 +666,7 @@ pub async fn count(pool: &PgPool) -> AppResult<i64> {
 }
 
 pub async fn list(pool: &PgPool) -> AppResult<Vec<User>> {
-    Ok(sqlx::query_as::<_, User>(&format!(
+    Ok(sqlx::query_as::<_, User>(sql!(
         "SELECT {USER_COLUMNS} FROM users ORDER BY active DESC, username"
     ))
     .fetch_all(pool)
@@ -674,7 +674,7 @@ pub async fn list(pool: &PgPool) -> AppResult<Vec<User>> {
 }
 
 pub async fn get(pool: &PgPool, id: Uuid) -> AppResult<User> {
-    sqlx::query_as::<_, User>(&format!("SELECT {USER_COLUMNS} FROM users WHERE id = $1"))
+    sqlx::query_as::<_, User>(sql!("SELECT {USER_COLUMNS} FROM users WHERE id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -682,12 +682,12 @@ pub async fn get(pool: &PgPool, id: Uuid) -> AppResult<User> {
 }
 
 pub async fn find_by_username(pool: &PgPool, username: &str) -> AppResult<Option<User>> {
-    Ok(sqlx::query_as::<_, User>(&format!(
-        "SELECT {USER_COLUMNS} FROM users WHERE username = $1"
-    ))
-    .bind(username.trim().to_ascii_lowercase())
-    .fetch_optional(pool)
-    .await?)
+    Ok(
+        sqlx::query_as::<_, User>(sql!("SELECT {USER_COLUMNS} FROM users WHERE username = $1"))
+            .bind(username.trim().to_ascii_lowercase())
+            .fetch_optional(pool)
+            .await?,
+    )
 }
 
 /// A person found by [`suggest`]: what a picker shows, nothing more (no
@@ -743,7 +743,7 @@ pub async fn suggest(
 
 /// Active users that may be asked to review a change.
 pub async fn reviewer_candidates(pool: &PgPool) -> AppResult<Vec<User>> {
-    Ok(sqlx::query_as::<_, User>(&format!(
+    Ok(sqlx::query_as::<_, User>(sql!(
         "SELECT {USER_COLUMNS} FROM users
          WHERE active AND role IN ('editor', 'admin') ORDER BY display_name"
     ))
@@ -790,7 +790,7 @@ pub async fn create_local(
     let hash = auth::hash_password_async(input.password).await?;
 
     let mut tx = pool.begin().await?;
-    let user = sqlx::query_as::<_, User>(&format!(
+    let user = sqlx::query_as::<_, User>(sql!(
         "INSERT INTO users (id, username, display_name, email, auth_source, password_hash, role)
          VALUES ($1, $2, $3, $4, 'local', $5, $6)
          RETURNING {USER_COLUMNS}"
@@ -894,7 +894,7 @@ pub async fn update(pool: &PgPool, actor: &Actor, id: Uuid, upd: UserUpdate) -> 
     )
     .fetch_all(&mut *tx)
     .await?;
-    let current = sqlx::query_as::<_, User>(&format!(
+    let current = sqlx::query_as::<_, User>(sql!(
         "SELECT {USER_COLUMNS} FROM users WHERE id = $1 FOR UPDATE"
     ))
     .bind(id)
@@ -909,7 +909,7 @@ pub async fn update(pool: &PgPool, actor: &Actor, id: Uuid, upd: UserUpdate) -> 
             "At least one active administrator must remain.".into(),
         ));
     }
-    let user = sqlx::query_as::<_, User>(&format!(
+    let user = sqlx::query_as::<_, User>(sql!(
         "UPDATE users SET display_name = $2, email = $3, role = $4, active = $5
          WHERE id = $1 RETURNING {USER_COLUMNS}"
     ))
@@ -1247,7 +1247,7 @@ pub async fn upsert_oidc_user(pool: &PgPool, ident: OidcIdentity) -> AppResult<U
     let display_name: String = ident.display_name.trim().chars().take(128).collect();
     let mut tx = pool.begin().await?;
 
-    let existing = sqlx::query_as::<_, User>(&format!(
+    let existing = sqlx::query_as::<_, User>(sql!(
         "SELECT {USER_COLUMNS} FROM users WHERE oidc_subject = $1 FOR UPDATE"
     ))
     .bind(&ident.subject)
@@ -1260,7 +1260,7 @@ pub async fn upsert_oidc_user(pool: &PgPool, ident: OidcIdentity) -> AppResult<U
                 "Your TeamCraft account has been deactivated by an administrator.".into(),
             ));
         }
-        let user = sqlx::query_as::<_, User>(&format!(
+        let user = sqlx::query_as::<_, User>(sql!(
             "UPDATE users SET display_name = $2, email = $3, role = $4, last_login_at = now()
              WHERE id = $1 RETURNING {USER_COLUMNS}"
         ))
@@ -1312,7 +1312,7 @@ pub async fn upsert_oidc_user(pool: &PgPool, ident: OidcIdentity) -> AppResult<U
             username = format!("{base}-{suffix}");
             suffix += 1;
         }
-        let user = sqlx::query_as::<_, User>(&format!(
+        let user = sqlx::query_as::<_, User>(sql!(
             "INSERT INTO users (id, username, display_name, email, auth_source, oidc_subject, role, last_login_at)
              VALUES ($1, $2, $3, $4, 'oidc', $5, $6, now())
              RETURNING {USER_COLUMNS}"

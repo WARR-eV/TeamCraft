@@ -113,7 +113,7 @@ async fn user_sees(
     user: Uuid,
     project_id: Option<Uuid>,
 ) -> AppResult<bool> {
-    Ok(sqlx::query_scalar::<_, bool>(&format!(
+    Ok(sqlx::query_scalar::<_, bool>(sql!(
         "SELECT {} FROM users u, (SELECT $2::uuid AS project_id) i WHERE u.id = $1",
         access::user_sees_project("u", "i.project_id")
     ))
@@ -125,7 +125,7 @@ async fn user_sees(
 
 /// Whether `user` is blind to at least one affected item of the change.
 async fn blind_to_change(conn: &mut PgConnection, user: Uuid, change: Uuid) -> AppResult<bool> {
-    Ok(sqlx::query_scalar::<_, bool>(&format!(
+    Ok(sqlx::query_scalar::<_, bool>(sql!(
         "SELECT EXISTS(SELECT 1 FROM change_items ci
                        JOIN revisions r ON r.id = ci.revision_id
                        JOIN items i ON i.id = r.item_id
@@ -141,7 +141,7 @@ async fn blind_to_change(conn: &mut PgConnection, user: Uuid, change: Uuid) -> A
 
 /// Whether `user` is blind to at least one affected item of the request.
 async fn blind_to_request(conn: &mut PgConnection, user: Uuid, request: Uuid) -> AppResult<bool> {
-    Ok(sqlx::query_scalar::<_, bool>(&format!(
+    Ok(sqlx::query_scalar::<_, bool>(sql!(
         "SELECT EXISTS(SELECT 1 FROM change_request_items ri
                        JOIN items i ON i.id = ri.item_id
                        JOIN users u ON u.id = $2
@@ -161,7 +161,7 @@ async fn change_label(
     id: Uuid,
     number: &str,
 ) -> AppResult<String> {
-    let visible = sqlx::query_scalar::<_, bool>(&format!(
+    let visible = sqlx::query_scalar::<_, bool>(sql!(
         "SELECT {} FROM changes c WHERE c.id = $1",
         access::change_visible("c", 2, 3)
     ))
@@ -184,7 +184,7 @@ async fn request_label(
     id: Uuid,
     number: &str,
 ) -> AppResult<String> {
-    let visible = sqlx::query_scalar::<_, bool>(&format!(
+    let visible = sqlx::query_scalar::<_, bool>(sql!(
         "SELECT {} FROM change_requests r WHERE r.id = $1",
         access::request_visible("r", 2, 3)
     ))
@@ -221,7 +221,7 @@ pub async fn set_item_owner(
 ) -> AppResult<Item> {
     actor.require(Role::Editor)?;
     let mut tx = pool.begin().await?;
-    let current = sqlx::query_as::<_, Item>(&format!(
+    let current = sqlx::query_as::<_, Item>(sql!(
         "{} WHERE i.id = $1 FOR UPDATE OF i",
         items::ITEM_SELECT
     ))
@@ -278,7 +278,7 @@ pub async fn owner_candidates(
     pool: &PgPool,
     project_id: Option<Uuid>,
 ) -> AppResult<Vec<crate::models::User>> {
-    Ok(sqlx::query_as::<_, crate::models::User>(&format!(
+    Ok(sqlx::query_as::<_, crate::models::User>(sql!(
         "SELECT {} FROM users u, (SELECT $1::uuid AS project_id) i
          WHERE u.active AND u.role IN ('editor', 'admin') AND {}
          ORDER BY u.display_name, u.username",
@@ -515,7 +515,7 @@ pub(crate) async fn hand_over_in(
     .await?;
     report.truncated |= reviews.len() as i64 >= MAX_PER_KIND;
     for (change_id,) in reviews {
-        let change = sqlx::query_as::<_, crate::models::Change>(&format!(
+        let change = sqlx::query_as::<_, crate::models::Change>(sql!(
             "{} WHERE c.id = $1 FOR UPDATE OF c",
             changes::CHANGE_SELECT
         ))

@@ -198,6 +198,8 @@ async fn a_backup_of_an_older_schema_restores_and_then_migrates() {
         ignore_missing: MIGRATOR.ignore_missing,
         locking: MIGRATOR.locking,
         no_tx: MIGRATOR.no_tx,
+        table_name: MIGRATOR.table_name.clone(),
+        create_schemas: MIGRATOR.create_schemas.clone(),
     }
     .run(&old.pool)
     .await
@@ -206,7 +208,10 @@ async fn a_backup_of_an_older_schema_restores_and_then_migrates() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/migrations/v0.1.0-seed.sql"),
     )
     .unwrap();
-    sqlx::raw_sql(&seed).execute(&old.pool).await.expect("seed");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(seed))
+        .execute(&old.pool)
+        .await
+        .expect("seed");
     // the fixture names invented hashes: give every referenced content a
     // real object in the old vault
     let referenced = teamcraft::services::files::all_hashes(&old.pool)
@@ -217,12 +222,14 @@ async fn a_backup_of_an_older_schema_restores_and_then_migrates() {
         let content = format!("content {i} of v0.1.0").into_bytes();
         let real = sha(&content);
         for table in ["files", "file_versions", "change_request_attachments"] {
-            sqlx::query(&format!("UPDATE {table} SET sha256 = $2 WHERE sha256 = $1"))
-                .bind(fake)
-                .bind(&real)
-                .execute(&old.pool)
-                .await
-                .unwrap();
+            sqlx::query(teamcraft::sql!(
+                "UPDATE {table} SET sha256 = $2 WHERE sha256 = $1"
+            ))
+            .bind(fake)
+            .bind(&real)
+            .execute(&old.pool)
+            .await
+            .unwrap();
         }
         let path = object_path(&old_vault, &real);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

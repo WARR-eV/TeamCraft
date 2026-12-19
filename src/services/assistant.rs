@@ -488,7 +488,7 @@ pub async fn resolve_context(
         }
     }
     if !numbers.is_empty() {
-        let rows: Vec<(String, bool)> = sqlx::query_as(&format!(
+        let rows: Vec<(String, bool)> = sqlx::query_as(sql!(
             "SELECT i.number,
                     EXISTS (SELECT 1 FROM revisions r WHERE r.item_id = i.id AND r.code = $2)
              FROM items i
@@ -510,7 +510,7 @@ pub async fn resolve_context(
         out.shown = page.shown.iter().filter(|n| visible(n)).cloned().collect();
     }
     if let Some(number) = &page.change {
-        let found: Option<String> = sqlx::query_scalar(&format!(
+        let found: Option<String> = sqlx::query_scalar(sql!(
             "SELECT c.number FROM changes c WHERE c.number = $1 AND {}",
             access::change_visible("c", 2, 3)
         ))
@@ -522,7 +522,7 @@ pub async fn resolve_context(
         out.change = found;
     }
     if let Some(number) = &page.request {
-        let found: Option<String> = sqlx::query_scalar(&format!(
+        let found: Option<String> = sqlx::query_scalar(sql!(
             "SELECT r.number FROM change_requests r WHERE r.number = $1 AND {}",
             access::request_visible("r", 2, 3)
         ))
@@ -534,7 +534,7 @@ pub async fn resolve_context(
         out.request = found;
     }
     if let Some(code) = &page.project {
-        let found: Option<String> = sqlx::query_scalar(&format!(
+        let found: Option<String> = sqlx::query_scalar(sql!(
             "SELECT p.code FROM projects p WHERE p.code = $1 AND {}",
             access::project_visible("p.id", 2)
         ))

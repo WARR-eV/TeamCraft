@@ -338,7 +338,7 @@ pub async fn search(
              LIMIT $8 OFFSET $9"
         )
     };
-    let rows = sqlx::query_as::<_, Row>(&rows_sql)
+    let rows = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(rows_sql))
         .bind(&pattern)
         .bind(item_type)
         .bind(filter.project_id)
@@ -364,7 +364,7 @@ pub async fn search(
     // the last one (and the unfiltered listing) needs the count query.
     let total = match rows.first() {
         _ if narrow.is_empty() => {
-            sqlx::query_scalar::<_, i64>(&format!(
+            sqlx::query_scalar::<_, i64>(sql!(
                 "SELECT COUNT(*) FROM items i
                  WHERE ($1::text IS NULL OR i.item_type = $1) AND ($2::uuid IS NULL OR i.project_id = $2)
                    AND ($4::text IS NULL OR i.classification = $4)
@@ -383,7 +383,7 @@ pub async fn search(
         None if page.offset == 0 => 0,
         None => {
             // same parameter positions as the page query ($8/$9 unused)
-            sqlx::query_scalar::<_, i64>(&format!(
+            sqlx::query_scalar::<_, i64>(sql!(
                 "SELECT COUNT(*) FROM items i {JOINS} WHERE {where_} {candidates}
                    AND $8::bigint IS NOT NULL AND $9::bigint IS NOT NULL"
             ))
@@ -649,7 +649,7 @@ async fn similar_except(
         .bind(SIMILAR_THRESHOLD)
         .execute(&mut *tx)
         .await?;
-    let rows = sqlx::query_as::<_, Row>(&format!(
+    let rows = sqlx::query_as::<_, Row>(sql!(
         "SELECT i.id, i.number, i.item_type, i.unit, p.code AS project_code,
                 lr.id AS latest_revision_id, lr.code AS latest_code, lr.state AS latest_state,
                 lr.name
@@ -703,7 +703,7 @@ async fn similar_except(
 }
 
 pub(crate) async fn get_unchecked(pool: impl sqlx::PgExecutor<'_>, id: Uuid) -> AppResult<Item> {
-    sqlx::query_as::<_, Item>(&format!("{ITEM_SELECT} WHERE i.id = $1"))
+    sqlx::query_as::<_, Item>(sql!("{ITEM_SELECT} WHERE i.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -712,7 +712,7 @@ pub(crate) async fn get_unchecked(pool: impl sqlx::PgExecutor<'_>, id: Uuid) -> 
 
 pub(crate) async fn get_by_number_unchecked(pool: &PgPool, number: &str) -> AppResult<Item> {
     let number = number.trim().to_ascii_uppercase();
-    sqlx::query_as::<_, Item>(&format!("{ITEM_SELECT} WHERE i.number = $1"))
+    sqlx::query_as::<_, Item>(sql!("{ITEM_SELECT} WHERE i.number = $1"))
         .bind(&number)
         .fetch_optional(pool)
         .await?
@@ -721,7 +721,7 @@ pub(crate) async fn get_by_number_unchecked(pool: &PgPool, number: &str) -> AppR
 
 /// All revisions of an item, newest first.
 pub(crate) async fn revisions_unchecked(pool: &PgPool, item_id: Uuid) -> AppResult<Vec<Revision>> {
-    Ok(sqlx::query_as::<_, Revision>(&format!(
+    Ok(sqlx::query_as::<_, Revision>(sql!(
         "{} WHERE r.item_id = $1 ORDER BY r.seq DESC",
         revisions::REVISION_SELECT
     ))
@@ -731,7 +731,7 @@ pub(crate) async fn revisions_unchecked(pool: &PgPool, item_id: Uuid) -> AppResu
 }
 
 pub(crate) async fn latest_revision_unchecked(pool: &PgPool, item_id: Uuid) -> AppResult<Revision> {
-    sqlx::query_as::<_, Revision>(&format!(
+    sqlx::query_as::<_, Revision>(sql!(
         "{} WHERE r.item_id = $1 ORDER BY r.seq DESC LIMIT 1",
         revisions::REVISION_SELECT
     ))
@@ -748,7 +748,7 @@ pub(crate) async fn open_revision_unchecked(
     pool: &PgPool,
     item_id: Uuid,
 ) -> AppResult<Option<Revision>> {
-    Ok(sqlx::query_as::<_, Revision>(&format!(
+    Ok(sqlx::query_as::<_, Revision>(sql!(
         "{} WHERE r.item_id = $1 AND r.state IN ('in_work', 'in_review')",
         revisions::REVISION_SELECT
     ))
@@ -1235,12 +1235,11 @@ pub async fn update_master(
     let unit = validate_unit(unit)?;
     let folder = folder.map(domain::normalize_folder).transpose()?;
     let mut tx = pool.begin().await?;
-    let current =
-        sqlx::query_as::<_, Item>(&format!("{ITEM_SELECT} WHERE i.id = $1 FOR UPDATE OF i"))
-            .bind(item_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| AppError::not_found("Item not found."))?;
+    let current = sqlx::query_as::<_, Item>(sql!("{ITEM_SELECT} WHERE i.id = $1 FOR UPDATE OF i"))
+        .bind(item_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("Item not found."))?;
     access::ensure_visible(actor, current.project_id, access::not_found_item())?;
     // Moving an item requires membership in the old and the new project group.
     if !actor.can_edit_project(current.project_id) {
@@ -1376,7 +1375,7 @@ pub(crate) async fn ensure_may_take_out(
 pub async fn delete(pool: &PgPool, actor: &Actor, item_id: Uuid) -> AppResult<String> {
     actor.require(Role::Editor)?;
     let mut tx = pool.begin().await?;
-    let item = sqlx::query_as::<_, Item>(&format!("{ITEM_SELECT} WHERE i.id = $1 FOR UPDATE OF i"))
+    let item = sqlx::query_as::<_, Item>(sql!("{ITEM_SELECT} WHERE i.id = $1 FOR UPDATE OF i"))
         .bind(item_id)
         .fetch_optional(&mut *tx)
         .await?
@@ -1493,7 +1492,7 @@ pub async fn where_used(
     item_id: Uuid,
     limit: i64,
 ) -> AppResult<Vec<WhereUsed>> {
-    Ok(sqlx::query_as::<_, WhereUsed>(&format!(
+    Ok(sqlx::query_as::<_, WhereUsed>(sql!(
         "SELECT bl.id AS line_id, r.id AS parent_revision_id, i.id AS parent_item_id,
                 i.number AS parent_number, r.code AS parent_code, r.name AS parent_name,
                 r.state AS parent_state, bl.find_number, bl.quantity, rc.code AS released_child_code
@@ -1519,7 +1518,7 @@ pub async fn hidden_parents(pool: &PgPool, actor: &Actor, item_id: Uuid) -> AppR
     if actor.hidden_projects.is_empty() {
         return Ok(0);
     }
-    Ok(sqlx::query_scalar::<_, i64>(&format!(
+    Ok(sqlx::query_scalar::<_, i64>(sql!(
         "SELECT COUNT(DISTINCT i.id)
          FROM bom_lines bl
          JOIN revisions r ON r.id = bl.parent_revision_id
@@ -1577,7 +1576,7 @@ pub async fn where_used_levels(
         if frontier.is_empty() || remaining <= 0 {
             break;
         }
-        let rows = sqlx::query_as::<_, WhereUsedLevel>(&sql)
+        let rows = sqlx::query_as::<_, WhereUsedLevel>(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(&frontier)
             .bind(level)
             .bind(remaining)

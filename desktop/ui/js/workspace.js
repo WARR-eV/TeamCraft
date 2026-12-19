@@ -2,7 +2,7 @@
 // TeamCraft Desktop – 3D viewer, workspace, check-out/in, edit, release, revise.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, api, badge, beginTransfer, call, clear, confirmDialog, dialog, enc, errorNotice, errorText, field, h, invoke, lockBadge, materialField, rememberError, reportLink, run, setStatus, state, toast, tool, transfer } from "./core.js";
+import { $, api, badge, beginTransfer, call, clear, confirmDialog, dialog, enc, errorNotice, errorText, field, h, invoke, lockBadge, materialField, rememberError, reportLink, run, setStatus, state, toast, tool } from "./core.js";
 import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { canEdit, canEditProject, isCancelled, refreshWorklistCount, rescanLocalChanges, uploadLine } from "./shell.js";
 import { reloadActive, renderActive, table } from "./tabs.js";
@@ -12,7 +12,9 @@ import { reviewerProblem } from "./release-rules.js";
 import { requestChangeDialog } from "./requests.js";
 import { refreshStructure } from "./navigator.js";
 import { fileFamily, openWithCad } from "./cad-open.js";
-import { incompleteGet, notOpenedText } from "./get-rules.js";
+import { checkoutSummary, downloadParts, downloadSummary, incompleteGet, notOpenedText } from "./get-rules.js";
+import { dropWaiting, holdScope, queueTask, removeIfWaiting, taskStateOf, whenTasksIdle, withScope } from "./tasks.js";
+import { ALL_SCOPE, isAbort, revScope, revsScope, taskKey } from "./task-rules.js";
 import { formatKinds } from "./folder-import.js";
 import { isNewModelOfItsOwn, kindOf, workspacePath } from "./new-files.js";
 import { createForCheckin, newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
@@ -163,10 +165,8 @@ export function revWorkspace(tab, el) {
         h("h2", { text: "Working folder" }),
         h("div.row", null, [
           tool("Open folder", "folder", function () { openWorkspaceFolder(tab); }),
-          tool("Get files", "download", function () {
-            getting(call("workspace_download", { project: rev.project_code, item: rev.item_number, code: rev.code }))
-              .then(function (r) { reportDownload(r); renderActive(); }, function (e) { toast(errorText(e), "error", "Getting the files of " + rev.item_number + "/" + rev.code, revisionInputs(rev)); });
-          }, { title: "Copy the current files of this revision into the working folder without checking out (read-only)" }),
+          tool("Get files", "download", function () { getRevisionFiles(rev); },
+            { title: "Copy the current files of this revision into the working folder without checking out (read-only)" }),
           tool("Get with structure…", "download", function () { getStructureDialog(rev); },
             { title: "Copy this item and everything it consists of (BOM and referenced CAD files) into the working folder" }),
           can.checkin && changed.length ? tool("Park…", "upload", function () { checkinDialog(tab, true); },
@@ -261,62 +261,87 @@ export function getStructureDialog(rev) {
       "each in its folder of the project group – so the assembly opens in the CAD program. Only missing and outdated files are downloaded; " +
       "files you changed are kept, and nothing is overwritten that belongs to another item." }),
     field("Revision rule", rule),
-    h("p.small.muted", { text: "Files you have not checked out are read-only. Cancel stops after the current part of a file – the next Get continues." })
+    h("p.small.muted", { text: "Files you have not checked out are read-only. The Get runs in the task list at the bottom right: Stop there ends it after the current part of a file – the next Get continues." })
   ]), [
     { label: "Cancel", onClick: function (d) { d.close(); } },
     { label: "Get files", primary: true, submit: true, onClick: function (d) {
       d.close();
-      getting(call("workspace_get", { item: rev.item_number, code: rev.code, rule: rule.value }))
-        .then(function (r) { reportDownload(r); renderActive(); }, function (e) { toast(errorText(e), "error"); });
+      var ref = rev.item_number + "/" + rev.code;
+      // a structure reaches into other revisions: the whole working folder
+      folderTask("Get " + ref + " with its structure", "workspace_get", { item: rev.item_number, code: rev.code, rule: rule.value },
+        { key: taskKey("get-structure", rev.item_number, rev.code, rule.value), scope: ALL_SCOPE })
+        .then(function (r) { reportDownload(r, true); renderActive(); }, function (e) {
+          if (!isAbort(e)) toast(errorText(e), "error", "Getting " + ref + " with its structure", revisionInputs(rev, [["rule", rule.value]]));
+        });
     } }
   ]);
 }
 
-/** Shows the progress of a Get in the status bar until it is done. Every
- *  Get or check-out is a counted transfer (core.js beginTransfer, #531);
- *  the bar is only the display and stays until the last running Get has
- *  finished. */
-var runningGets = 0;
-export function getting(promise) {
-  var end = beginTransfer();
-  var box = $("status-get");
-  runningGets += 1;
-  box.classList.remove("hidden");
-  $("status-get-text").textContent = "Getting files …";
-  $("status-get-bar").value = 0;
-  function done() {
-    end();
-    runningGets = Math.max(0, runningGets - 1);
-    if (!runningGets) box.classList.add("hidden");
-    // a Get changes the working folder: *Local changes* looks again (#416)
-    rescanLocalChanges();
-  }
-  return promise.then(function (v) { done(); return v; }, function (e) { done(); throw e; });
+/**
+ * A Get-family command of the desktop backend (`workspace_download`,
+ * `workspace_get`, `workspace_checkout`, `workspace_checkout_many`) as a task
+ * of the status bar's list (tasks.js): it waits for its turn – the Gets run
+ * one at a time and after whatever touches the same revisions –, shows its
+ * progress and *Stop*, and returns the promise of its result (an AbortError
+ * when it never ran: removed from the list, or the same task waits or runs
+ * already). Once the list is idle *Local changes* looks again (#416).
+ * `opts`: `{ key, scope, describe }` (task-rules.js taskKey, revScope …).
+ */
+export function folderTask(title, command, args, opts) {
+  var p = queueTask({
+    title: title, key: opts.key, scope: opts.scope, progress: "get", cancel: stopGet,
+    describe: opts.describe || downloadSummary,
+    run: function () { return call(command, args); }
+  });
+  whenTasksIdle("local-changes", rescanLocalChanges);
+  return p;
 }
 
-export function onGetProgress(p) {
-  var bar = $("status-get-bar");
-  bar.max = Math.max(p.bytes_total || 0, 1);
-  bar.value = p.bytes_done || 0;
-  $("status-get-text").textContent = p.total
-    ? "Getting " + Math.min(p.done + (p.current ? 1 : 0), p.total) + " of " + p.total + " files · " +
-      fmtSize(p.bytes_done) + " of " + fmtSize(p.bytes_total) + (p.current ? " – " + p.current : "")
-    : "Comparing with the working folder …";
+/** Changes the working folder (Settings, the first-start wizard) once no
+ *  task of the list waits or runs before it – a hold of the whole working
+ *  folder (tasks.js). Tasks asked for while it waited do not run: they were
+ *  meant for the old folder. Resolves once the folder changed. */
+export function changeWorkspaceDir(dir) {
+  return withScope({ title: "Change the working folder", key: "workspace-dir", scope: ALL_SCOPE }, function () {
+    return call("set_workspace_dir", { dir: dir }).then(function () {
+      state.session.workspace_dir = dir;
+      var status = $("status-ws");
+      if (status) status.textContent = "Workspace: " + dir;
+      dropWaiting("The working folder changed – it did not run");
+    });
+  });
 }
 
-export function reportDownload(r) {
-  var parts = [];
-  if (r.cancelled) parts.push("Stopped");
-  if (r.downloaded.length) parts.push(r.downloaded.length + " file(s) copied");
-  // #593: copies left at their old place by a move on the server
-  if ((r.moved || []).length) parts.push(r.moved.length + " file(s) moved to their new place");
-  if (r.up_to_date) parts.push(r.up_to_date + " up to date");
-  if (r.kept.length) parts.push(r.kept.length + " locally modified file(s) kept");
-  if (r.clashes.length) parts.push(r.clashes.length + " name clash(es)");
-  if (r.failed.length) parts.push(r.failed.length + " failed");
-  if (r.restricted_lines) parts.push(r.restricted_lines + " restricted line(s) skipped – items of project groups you are not a member of");
+/** *Stop* of the running Get: it ends after the current part of the file;
+ *  the files copied so far stay, the next Get continues. */
+export function stopGet() {
+  call("workspace_cancel").catch(function () {});
+}
+
+/** The scope of a check-out: with *Check out with parts* (Settings, on by
+ *  default) its Get reaches into the parts – the whole working folder. */
+export function checkoutScope(refs) {
+  return state.session && state.session.checkout_parts === false ? revsScope(refs) : ALL_SCOPE;
+}
+
+/** *Get files* of a revision as a task; problems open the result dialog. */
+function getRevisionFiles(rev) {
+  var ref = rev.item_number + "/" + rev.code;
+  folderTask("Get " + ref, "workspace_download", { project: rev.project_code, item: rev.item_number, code: rev.code },
+    { key: taskKey("get", rev.item_number, rev.code), scope: revScope(rev.item_number, rev.code) })
+    .then(function (r) { reportDownload(r, true); renderActive(); }, function (e) {
+      if (!isAbort(e)) toast(errorText(e), "error", "Getting the files of " + ref, revisionInputs(rev));
+    });
+}
+
+/** The result of a Get: a toast, or a dialog with its problems (name
+ *  clashes, failures, missing parts). `quiet`: the task list shows the
+ *  result already – a toast only for local changes that were kept. */
+export function reportDownload(r, quiet) {
+  var parts = downloadParts(r);
   var problems = r.clashes.length || r.failed.length || r.unresolved.length || r.missing_references.length;
   if (!problems) {
+    if (quiet && !r.kept.length) return;
     toast((parts.length ? parts.join(" · ") : "The working folder is up to date.") + (r.kept.length ? ": " + r.kept.join(", ") : ""), r.kept.length ? "info" : null);
     return;
   }
@@ -394,7 +419,10 @@ export function migrationDialog(plan, answered) {
     { label: "Later", onClick: function (d) { d.close(); answered(); } },
     { label: "Move files", primary: true, submit: true, onClick: function (d) {
       d.close();
-      run("Moving the workspace", function () { return transfer(function () { return call("workspace_migrate"); }); }).then(function (r) {
+      // the whole working folder: everything else waits until the files are in place
+      queueTask({ title: "Move the workspace to the working-folder layout", key: "migrate", lane: "free", scope: ALL_SCOPE, detail: "Moving files …",
+        describe: function (r) { return r.moves + " file(s) moved"; },
+        run: function () { return call("workspace_migrate"); } }).then(function (r) {
         var kept = r.steps.filter(function (s) { return s.action === "keep"; });
         dialog("Workspace moved", h("div.stack", null, [
           h("p", { text: r.moves + " file(s) moved, " + r.identical + " identical copies removed, " + r.kept + " kept in the old folders." }),
@@ -402,7 +430,10 @@ export function migrationDialog(plan, answered) {
           h("p.small.muted", null, ["Log: ", h("span.mono", { text: r.log })])
         ]), [{ label: "Close", primary: true, submit: true, onClick: function (dd) { dd.close(); renderActive(); } }], { wide: true });
         answered();
-      }, function () { answered(); });
+      }, function (err) {
+        if (!isAbort(err)) toast(errorText(err), "error", "Moving the workspace");
+        answered();
+      });
     } }
   ], { wide: true, modal: true });
 }
@@ -442,8 +473,12 @@ export function openLocalFile(tab, f) {
       { label: "Open my copy", onClick: function (d) { d.close(); open(); } },
       { label: "Get latest and open", primary: true, submit: true, onClick: function (d) {
         d.close();
-        getting(call("workspace_download", { project: rev.project_code, item: rev.item_number, code: rev.code }))
-          .then(function (r) { reportDownload(r); open(r); renderActive(); }, function (e) { toast(errorText(e), "error", "Getting the latest files to open " + f.name, revisionInputs(rev, [["file", f.name]])); });
+        folderTask("Get " + rev.item_number + "/" + rev.code + " and open " + f.name, "workspace_download",
+          { project: rev.project_code, item: rev.item_number, code: rev.code },
+          { key: taskKey("open", rev.item_number, rev.code, f.name), scope: revScope(rev.item_number, rev.code) })
+          .then(function (r) { reportDownload(r, true); open(r); renderActive(); }, function (e) {
+            if (!isAbort(e)) toast(errorText(e), "error", "Getting the latest files to open " + f.name, revisionInputs(rev, [["file", f.name]]));
+          });
       } }
     ]);
     return;
@@ -464,17 +499,23 @@ export function openLocalFile(tab, f) {
  * (`got`: the Get that just brought it, if any), else it is fetched first. */
 export function openFile(tab, filename, local, warned, got) {
   var rev = tab.data.rev;
+  // taken now: the Get may wait in the task list while the tab loads again
+  var files = tab.data.files || [];
   var lockText = warned ? null : foreignLockText(rev);
   var asked = lockText ? confirmDialog("Checked out by " + rev.checked_out_by_name, lockText, "Open anyway") : Promise.resolve(true);
   asked.then(function (ok) {
     if (!ok) return;
+    // its own key: a Get of the same revision already in the list does not
+    // swallow the opening; a second click on Open opens once
     var ready = local ? Promise.resolve(got) :
-      getting(call("workspace_download", { project: rev.project_code, item: rev.item_number, code: rev.code }));
+      folderTask("Get " + rev.item_number + "/" + rev.code + " to open " + filename, "workspace_download",
+        { project: rev.project_code, item: rev.item_number, code: rev.code },
+        { key: taskKey("open", rev.item_number, rev.code, filename), scope: revScope(rev.item_number, rev.code) });
     return ready.then(function (r) {
       // a native CAD file: in the CAD program chosen for it (cad-open.js) –
       // not after a stopped or failed Get, an assembly would open without
       // its parts (#348)
-      var file = (tab.data.files || []).filter(function (f) { return f.filename === filename; })[0];
+      var file = files.filter(function (f) { return f.filename === filename; })[0];
       if (fileFamily(file)) {
         var why = incompleteGet(r);
         if (why) { toast(notOpenedText(filename, why), "info"); return; }
@@ -482,24 +523,56 @@ export function openFile(tab, filename, local, warned, got) {
       }
       return call("workspace_open", { project: rev.project_code, item: rev.item_number, code: rev.code, file: filename });
     });
-  }).catch(function (e) { if (e) toast(errorText(e), "error", "Opening " + filename, revisionInputs(rev, [["file", filename]])); });
+  }).catch(function (e) { if (e && !isAbort(e)) toast(errorText(e), "error", "Opening " + filename, revisionInputs(rev, [["file", filename]])); });
 }
 
+/**
+ * A check-out of one revision as a task (`args` = `{ project, item, code }`
+ * of `workspace_checkout`). The lock is the user's at the click: a task that
+ * has to wait for its turn takes it at once (the server keeps a lock for its
+ * holder, so the task's own request later changes nothing); only the Get of
+ * the files waits. Refused – someone else holds it –: the waiting task leaves
+ * the list with the reason and a message says it; a task that already runs
+ * reports the refusal itself.
+ */
+export function checkoutTask(title, args, opts) {
+  var key = taskKey("checkout", args.item, args.code), ref = args.item + "/" + args.code;
+  var asked = taskStateOf(key) !== null;
+  var p = folderTask(title, "workspace_checkout", args, { key: key, scope: checkoutScope([args]), describe: opts && opts.describe });
+  if (!asked && taskStateOf(key) === "waiting") {
+    api("POST", "/items/" + enc(args.item) + "/revisions/" + enc(args.code) + "/checkout").then(function () {
+      refreshWorklistCount();
+    }, function (err) {
+      if (removeIfWaiting(key, errorText(err))) toast("Checking out " + ref + ": " + errorText(err), "error", "Checking out " + ref);
+    });
+  }
+  return p;
+}
+
+/** Check out: a task of the list (checkoutTask: the lock at once, then the
+ *  Get of its files); its line says the result. `then(result)` runs once it
+ *  is done (Check out and open) – never when it did not run or failed; asked
+ *  for again while it waits or runs, a message says so. */
 export function doCheckout(tab, then) {
-  var rev = tab.data.rev;
-  run("Checking out " + rev.item_number + "/" + rev.code, function () {
-    return getting(call("workspace_checkout", { project: rev.project_code, item: rev.item_number, code: rev.code }));
-  }, revisionInputs(rev)).then(function (r) {
-    // with structure: the parts came read-only, local files were never overwritten
-    toast(r.summary || ("Checked out " + rev.item_number + "/" + rev.code + " – the files in " + r.dir + " are writable now"));
-    if (r.kept.length || r.clashes.length || r.failed.length || r.unresolved.length) reportDownload(r);
-    refreshStructure();
-    tab.sub = "workspace";
-    reloadActive();
-    refreshWorklistCount();
-    // Check out and open: the files are in the working folder now
-    if (then) then(r);
-  }, function () {});
+  var rev = tab.data.rev, ref = rev.item_number + "/" + rev.code;
+  checkoutTask("Check out " + ref, { project: rev.project_code, item: rev.item_number, code: rev.code }, { describe: checkoutSummary })
+    .then(function (r) {
+      // with structure: the parts came read-only, local files were never overwritten
+      if (r.kept.length || r.clashes.length || r.failed.length || r.unresolved.length) reportDownload(r);
+      refreshStructure();
+      tab.sub = "workspace";
+      reloadActive();
+      refreshWorklistCount();
+      // Check out and open: the files are in the working folder now
+      if (then) then(r);
+    }, function (err) {
+      // the open waits for nothing that will come: say so
+      if (err && err.duplicate && then) toast(ref + " is being checked out already – open it from its Workspace tab when it is done.", "info");
+      if (isAbort(err)) return;
+      // the lock may be taken although the Get failed: the worklist shows it
+      refreshWorklistCount();
+      toast(errorText(err), "error", "Checking out " + ref, revisionInputs(rev));
+    });
 }
 
 /** Why a part of the structure cannot be ticked in *Check out parts…*, or
@@ -595,13 +668,12 @@ function showCheckoutParts(tab, tree, set) {
   ], { wide: true });
 }
 
-/** Checks out `picks` ({project, item, code}) in one step and reports the
- * result: a toast, and the refused revisions with the server's reason. */
+/** Checks out `picks` ({project, item, code}) in one step – a task of the
+ * list – and reports the refused revisions with the server's reason. */
 export function doCheckoutMany(picks) {
-  run("Checking out " + picks.length + (picks.length === 1 ? " revision" : " revisions"), function () {
-    return getting(call("workspace_checkout_many", { revisions: picks }));
-  }).then(function (r) {
-    toast(r.summary, r.refused.length ? "info" : null);
+  var keys = picks.map(function (p) { return taskKey(p.item, p.code); }).sort();
+  folderTask("Check out " + picks.length + (picks.length === 1 ? " revision" : " revisions"), "workspace_checkout_many", { revisions: picks },
+    { key: "checkout-many|" + keys.join(","), scope: revsScope(picks), describe: function (r) { return r.summary; } }).then(function (r) {
     var f = r.files;
     if (r.refused.length) {
       dialog("Some parts were not checked out", h("div.stack", null, [
@@ -618,33 +690,44 @@ export function doCheckoutMany(picks) {
     refreshStructure();
     reloadActive();
     refreshWorklistCount();
-  }, function () {});
+  }, function (err) {
+    if (!isAbort(err)) toast(errorText(err), "error", "Checking out " + picks.length + " revisions", [["revisions", String(picks.length)]]);
+  });
 }
 
 // Cancelling one's own check-out takes effect at once (the local files stay
-// in the workspace); releasing someone else's lock is confirmed first.
+// in the workspace); releasing someone else's lock is confirmed first. A task
+// of the list (free lane: it waits only for what touches this revision – a
+// check-out still waiting runs first).
 export function doCancelCheckout(tab) {
-  var rev = tab.data.rev;
+  var rev = tab.data.rev, ref = rev.item_number + "/" + rev.code;
   var other = rev.checked_out_by !== state.me.id;
   function release() {
-    run("Releasing the check-out", function () {
-      return api("POST", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/cancel-checkout");
-    }, revisionInputs(rev)).then(function () {
-      toast("Released the check-out of " + rev.item_number + "/" + rev.code);
+    queueTask({
+      title: (other ? "Force unlock " : "Cancel check-out of ") + ref, key: taskKey("cancel-checkout", rev.item_number, rev.code),
+      detail: other ? "Releasing the lock …" : "Releasing the check-out …",
+      scope: revScope(rev.item_number, rev.code), lane: "free",
+      run: function () {
+        return api("POST", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/cancel-checkout").then(function () {
+          // the unchanged local files become read-only again
+          return call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }).catch(function () {});
+        });
+      },
+      describe: function () { return "The check-out is released"; }
+    }).then(function () {
       // someone else's lock: the own worklist does not change, so fetchWorklist
       // marks nothing – Home's row and the Check-outs tabs follow here (#451)
       if (other) { markLock(rev.item_number, rev.code, null, null); locksChanged(); }
       if (!other) noteLoopStep("cancel");
       call("usage_count", { action: "cancel_checkout" }).catch(function () {});
-      // the unchanged local files become read-only again
-      call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }).catch(function () {}).then(function () {
-        reloadActive(); refreshWorklistCount(); rescanLocalChanges();
-      });
-    }, function () {});
+      reloadActive(); refreshWorklistCount(); rescanLocalChanges();
+    }, function (err) {
+      if (!isAbort(err)) toast(errorText(err), "error", "Releasing the check-out", revisionInputs(rev));
+    });
   }
   if (!other) { release(); return; }
   confirmDialog("Force unlock",
-    "Release the check-out of " + rev.item_number + "/" + rev.code + " held by " + rev.checked_out_by_name + "?",
+    "Release the check-out of " + ref + " held by " + rev.checked_out_by_name + "?",
     "Force unlock", true).then(function (ok) { if (ok) release(); });
 }
 
@@ -658,9 +741,36 @@ function openInText(f) {
 }
 
 /** "Check in…" (`park` false) or "Park…" (`park` true, issue #173 step 10):
- * the same dialog with both buttons; `park` only decides the default one. */
+ * the same dialog with both buttons; `park` only decides the default one.
+ * The revision is held (tasks.js holdScope) from the click until the dialog
+ * is closed: it opens once the Gets, check-outs and discards of the revision
+ * before it are done – so it lists the files as they are then –, and a Get
+ * or discard of the revision asked for meanwhile waits until the check-in
+ * ended. Tasks of other revisions go on – except uploads, which run one at
+ * a time (the upload lane, task-rules.js). */
 export function checkinDialog(tab, park) {
   var rev = tab.data.rev;
+  // the upload lane: the dialog's Cancel stops the upload started last (desktop cancel_upload)
+  holdScope({ title: (park ? "Park " : "Check in ") + rev.item_number + "/" + rev.code, key: taskKey("checkin", rev.item_number, rev.code),
+    lane: "upload", scope: revScope(rev.item_number, rev.code) }).then(function (hold) {
+    // the revision as the tab knows it now: released while this waited (a
+    // Cancel check-out before it in the list), there is nothing to check in
+    var now = tab.data && tab.data.rev && tab.data.rev.id === rev.id ? tab.data.rev : rev;
+    if (now.checked_out_by !== state.me.id) {
+      hold.release("dropped");
+      toast(rev.item_number + "/" + rev.code + " is no longer checked out to you – nothing to check in.", "info");
+      return;
+    }
+    // a throw before the dialog's own error handling still frees the revision
+    try { checkinFlow(tab, park, now, hold); } catch (e) { hold.release("failed", errorText(e)); throw e; }
+  }, function (err) {
+    if (!isAbort(err)) toast(errorText(err), "error", "Checking in " + rev.item_number + "/" + rev.code, revisionInputs(rev));
+  });
+}
+
+/** The check-in dialog of checkinDialog, with the revision held: every way
+ *  out releases `hold` (once – release ignores a second call). */
+function checkinFlow(tab, park, rev, hold) {
   Promise.all([call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }), cadPrograms(),
     formatKinds().catch(function () { return {}; })]).then(function (r) {
     // #561: new files (New on this computer) that the files to check in use
@@ -669,7 +779,7 @@ export function checkinDialog(tab, park) {
       .map(function (f) { return { rel: f.path, name: f.name }; });
     return newFilesStep(sending, { then: "continue", usedOnly: true }).then(function (step) { return step ? r.concat([step]) : null; });
   }).then(function (r) {
-    if (!r) return; // the new-files step was cancelled
+    if (!r) { hold.release("cancelled"); return; } // the new-files step was cancelled
     var ws = r[0], programs = r[1], kinds = r[2] || {}, step = r[3];
     // a file moved to another folder by hand: the check-in moves it on the
     // server too (and uploads it only when it changed)
@@ -758,7 +868,9 @@ export function checkinDialog(tab, park) {
       return revisionInputs(rev, [["files", ticked().join(", ")], ["park", park ? "yes" : ""],
         ["step exports", stepNote && withStep.checked ? "yes" : ""]]);
     }
-    var opts = { wide: true, inputs: checkinInputs };
+    // closed without a check-in (Cancel, Escape, a click beside it): the
+    // revision is free again; after a check-in the release came first
+    var opts = { wide: true, inputs: checkinInputs, onClose: function () { hold.release("cancelled", "Closed"); } };
     function stopped() { return { status: 499, message: "Cancelled." }; }
     dialog((park ? "Park " : "Check in ") + rev.item_number + "/" + rev.code, body, [
       { label: "Cancel", onClick: function (d) {
@@ -788,18 +900,34 @@ export function checkinDialog(tab, park) {
       // check-in follows without it
       var picks = boxes.filter(function (b) { return b.choice && b.choice.value === "new"; });
       if (picks.length && !itemsMade) {
-        running = true;
+        // modal like the upload: closed now, the check-in would follow
+        // without its hold of the revision
+        running = true; cancelled = false; opts.modal = true;
         progressLine.textContent = "Creating " + (picks.length === 1 ? "an item" : picks.length + " items") + " for the new " +
           (picks.length === 1 ? "file" : "files") + " …";
         progressLine.classList.remove("hidden");
+        // from here the check-in has a line in the task list
+        hold.progress({ detail: progressLine.textContent, fraction: null });
         var list = picks.map(function (b) {
           return ownItemSuggestion({ name: b.name, path: b.path }, workspacePath(state.session.workspace_dir, b.path), kindOf(b.name, kinds));
         });
         createForCheckin(creationOrder(list, {})).then(function (made) {
-          running = false;
+          running = false; opts.modal = false;
           itemsMade = made;
           picks.forEach(function (b) { b.choice.disabled = true; });
+          // Cancel while the items were made: they stay, the check-in does not start
+          if (cancelled) {
+            cancelled = false;
+            progressLine.textContent = "The new items were made; the check-in did not start.";
+            hold.progress({ detail: "Waiting for your answer …", fraction: null, idle: true });
+            return;
+          }
           send(d, parking);
+        }, function (err) {
+          running = false; cancelled = false; opts.modal = false;
+          progressLine.classList.add("hidden");
+          hold.progress({ detail: "Failed – the dialog says why", fraction: null, idle: true });
+          d.fail(err);
         });
         return;
       }
@@ -814,12 +942,18 @@ export function checkinDialog(tab, park) {
       var toExport = plan.export;
       var ref = rev.item_number + "/" + rev.code;
       var args = { project: rev.project_code, item: rev.item_number, code: rev.code, comment: comment.value };
-      function show(text) { if (!cancelled) { progressLine.textContent = text; progressLine.classList.remove("hidden"); } }
+      // the dialog's line and the check-in's line in the task list
+      function show(text, fraction) {
+        if (cancelled) return;
+        progressLine.textContent = text;
+        progressLine.classList.remove("hidden");
+        hold.progress({ detail: text, fraction: typeof fraction === "number" ? fraction : null });
+      }
       var bomResult = null; // the `bom` part of the check-in answer (#407)
       function upload(command, names, text) {
         phase = "upload";
         show(text);
-        uploadWatcher = function (p) { show(uploadLine(p)); };
+        uploadWatcher = function (p) { show(uploadLine(p), p.total ? (p.sent || 0) / p.total : null); };
         var extra = { files: names };
         if (command === "workspace_checkin") extra.bomFromReferences = !!(bomNote && withBom.checked);
         return call(command, Object.assign({}, args, extra)).then(function (r) {
@@ -872,8 +1006,9 @@ export function checkinDialog(tab, park) {
         endTransfer();
         running = false; uploadWatcher = null; phase = "";
         setStatus("");
-        d.close();
         var all = files.concat(steps);
+        hold.release("done", parking ? "Parked " + all.length + " file(s) – still checked out to you" : "Checked in" + (all.length ? " with " + all.length + " file(s)" : ""));
+        d.close();
         var bomLine = parking ? "" : checkinBomText(bomResult);
         if (!parking) noteLoopStep("checkin");
         toast((parking ? "Parked " + all.join(", ") + " on the server – " + ref + " stays checked out to you"
@@ -895,6 +1030,7 @@ export function checkinDialog(tab, park) {
         setStatus("");
         if (stored) {
           // the chosen files are on the server already: never offer to send them again
+          hold.release(cancelled || isCancelled(err) ? "cancelled" : "failed", "Parked – the check-in " + (cancelled || isCancelled(err) ? "was cancelled" : "failed"));
           d.close();
           toast(files.join(", ") + " are on the server (parked) and " + ref + " is still checked out to you – " +
             (cancelled || isCancelled(err) ? "the check-in was cancelled." : "the check-in failed: " + errorText(err)), cancelled || isCancelled(err) ? "info" : "error",
@@ -904,16 +1040,26 @@ export function checkinDialog(tab, park) {
           return;
         }
         if (cancelled || isCancelled(err)) {
+          hold.release("cancelled", "Nothing was stored");
           d.close();
           toast("Check-in of " + ref + " cancelled – nothing was stored; the revision is still checked out to you.", "info");
           reloadActive();
           return;
         }
         progressLine.classList.add("hidden");
+        // the dialog stays open for another try; closing it frees the revision
+        hold.progress({ detail: "Failed – the dialog says why", fraction: null, idle: true });
         d.fail(err);
       });
     }
-  }, function (err) { toast(errorText(err), "error", "Comparing the working folder of " + rev.item_number + "/" + rev.code, revisionInputs(rev)); });
+  }, function (err) {
+    hold.release("failed", errorText(err));
+    toast(errorText(err), "error", "Comparing the working folder of " + rev.item_number + "/" + rev.code, revisionInputs(rev));
+  }).catch(function (err) {
+    // a fault while the dialog was built: never leave the revision held
+    hold.release("failed", errorText(err));
+    console.error(err);
+  });
 }
 
 /** `0:07`, `12:34` – how long an export has been running. */
@@ -1113,6 +1259,47 @@ export function filesHint(d) {
   return { ok: false, text: "Only editors of the project group can add files." };
 }
 
+/** The work of *Add files* as one task of the list: the check-out first
+ *  when the revision is not checked out by the user (a Get – *Stop* ends
+ *  it, then nothing is copied), then the copy into the working folder.
+ *  Resolves with the result of `workspace_add_files` plus `checkout` (the
+ *  check-out's Get, or null) – or `{ cancelled: true }` when it stopped. */
+function addFilesTask(tab, rev, mineAtClick, where, args) {
+  var stopped = false;
+  var task = queueTask({
+    title: "Add files to " + rev.item_number + "/" + rev.code,
+    key: taskKey("add-files", rev.item_number, rev.code, args.paths.slice().sort().join("|"), args.subfolder),
+    scope: mineAtClick ? revScope(rev.item_number, rev.code) : checkoutScope([{ item: rev.item_number, code: rev.code }]),
+    progress: "get",
+    cancel: mineAtClick ? undefined : function () { stopped = true; stopGet(); },
+    describe: function (r) {
+      if (r.cancelled) return "Stopped – nothing added";
+      var n = r.copied.length;
+      return (n ? "Added " + (n === 1 ? r.copied[0] : n + " files") : "Nothing added") +
+        (r.skipped.length ? " · " + r.skipped.length + " not replaced" : "");
+    },
+    run: function (ctl) {
+      // the lock as it is now, not as it was at the click: a check-out that
+      // ended while this waited needs no second one; a cancelled one of a
+      // revision that was the user's stops it (its scope is that revision
+      // only – a check-out with its parts needs the wider one)
+      ctl.progress({ fraction: null, detail: "Checking the check-out …" });
+      var lock = api("GET", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code)).then(function (now) {
+        if (now.revision.checked_out_by === state.me.id) return null;
+        if (mineAtClick) throw new Error(rev.item_number + "/" + rev.code + " is no longer checked out to you – nothing was added. Check it out, then add the files again.");
+        return call("workspace_checkout", where);
+      });
+      return lock.then(function (co) {
+        if (stopped || (co && co.cancelled)) return { cancelled: true, checkout: co, copied: [], skipped: [] };
+        ctl.progress({ fraction: null, detail: "Copying into the working folder …" });
+        return call("workspace_add_files", args).then(function (r) { return Object.assign({ checkout: co }, r); });
+      });
+    }
+  });
+  whenTasksIdle("local-changes", rescanLocalChanges);
+  return task;
+}
+
 /** "Add files…": pick files, copy them into the working folder of the
  * revision (checking it out first if needed), optionally check in now.
  * The originals stay where they are; a name that exists asks first.
@@ -1160,21 +1347,25 @@ export function addFilesDialog(tab, presetPaths) {
       { label: "Cancel", onClick: function (d) { d.close(); } },
       { label: "Add files", primary: true, submit: true, onClick: function (d) {
         var confirmed = ticks.filter(function (t) { return t.input.checked; }).map(function (t) { return t.name; });
-        var start = mine ? Promise.resolve() : run("Checking out " + rev.item_number + "/" + rev.code, function () {
-          return getting(call("workspace_checkout", where));
-        }, revisionInputs(rev));
-        start.then(function () {
-          // copies into the working folder: counted, so no update swap runs meanwhile (#531)
-          return transfer(function () {
-            return call("workspace_add_files", Object.assign({ paths: paths, subfolder: subfolder.value.trim(), confirmed: confirmed }, where));
-          });
-        }).then(function (r) {
-          d.close();
-          toast((r.copied.length ? "Added " + r.copied.join(", ") + " to the working folder" : "Nothing added") +
-            (r.skipped.length ? " – not replaced: " + r.skipped.join(", ") : ""), r.skipped.length ? "info" : null);
-          refreshWorklistCount(); rescanLocalChanges();
-          if (checkNow.checked && r.copied.length) { reloadActive(); checkinDialog(tab); } else { tab.sub = "workspace"; reloadActive(); }
-        }, function (e) { d.fail(e); reloadActive(); });
+        var args = Object.assign({ paths: paths, subfolder: subfolder.value.trim(), confirmed: confirmed }, where);
+        var thenCheckIn = checkNow.checked;
+        d.close();
+        addFilesTask(tab, rev, mine, where, args).then(function (r) {
+          var co = r.checkout;
+          if (co && (co.kept.length || co.clashes.length || co.failed.length || co.unresolved.length)) reportDownload(co);
+          if (co) refreshStructure();
+          refreshWorklistCount();
+          if (r.cancelled) { reloadActive(); return; }
+          if (r.skipped.length) toast("Not replaced: " + r.skipped.join(", "), "info");
+          if (thenCheckIn && r.copied.length) { reloadActive(); checkinDialog(tab); } else { tab.sub = "workspace"; reloadActive(); }
+        }, function (e) {
+          if (isAbort(e)) { reloadActive(); return; }
+          // the check-out may have taken the lock before the copy failed
+          refreshStructure();
+          refreshWorklistCount();
+          toast(errorText(e), "error", "Adding files to " + rev.item_number + "/" + rev.code, revisionInputs(rev));
+          reloadActive();
+        });
       } }
     ], { wide: true, inputs: function () { return revisionInputs(rev, [["files", paths.map(function (p) { return String(p).split(/[\\/]/).pop(); }).join(", ")]]); } });
   }, function (e) { toast(errorText(e), "error"); });

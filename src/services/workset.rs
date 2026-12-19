@@ -182,13 +182,11 @@ pub async fn resolve(
     missing_references.dedup();
 
     let ids: Vec<Uuid> = order.iter().map(|(id, _)| *id).collect();
-    let revs = sqlx::query_as::<_, Revision>(&format!(
-        "{} WHERE r.id = ANY($1)",
-        revisions::REVISION_SELECT
-    ))
-    .bind(&ids)
-    .fetch_all(pool)
-    .await?;
+    let revs =
+        sqlx::query_as::<_, Revision>(sql!("{} WHERE r.id = ANY($1)", revisions::REVISION_SELECT))
+            .bind(&ids)
+            .fetch_all(pool)
+            .await?;
     let mut by_id: HashMap<Uuid, Revision> = revs.into_iter().map(|r| (r.id, r)).collect();
     let mut files_by_rev: HashMap<Uuid, Vec<WorksetFile>> = HashMap::new();
     for f in files::list_many(pool, &ids).await? {
@@ -276,7 +274,7 @@ async fn holders_of(
         key: String,
         same_project: bool,
     }
-    let rows = sqlx::query_as::<_, Row>(&format!(
+    let rows = sqlx::query_as::<_, Row>(sql!(
         "SELECT DISTINCT i.id AS item_id, lower(f.filename) AS key,
                 i.project_id IS NOT DISTINCT FROM $2 AS same_project
          FROM files f

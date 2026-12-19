@@ -104,8 +104,8 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
 - **160+ file formats** – native CAD, BIM and DCC files, electronics and
   electrical projects (KiCad, Altium, Eagle, SEE Electrical) plus STEP, IGES,
   JT, IFC, glTF, USD, E57, LAS and more are recognised.
-- **CAD archive** – *Send to trash* moves old parts out of lists, search and
-  *Get* without deleting them; CAD editors send a trash request that a
+- **CAD archive** – *Send to trash* moves old parts out of lists, search and *Get* without deleting them; CAD editors
+  send a trash request that a
   manager of the group decides in the worklist, and managers restore. The
   desktop app offers to delete the local copies of archived items, never a
   changed file.
@@ -158,8 +158,7 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
   assembly or vehicle from the exported meshes of its parts, a material
   library of densities and measured masses of bought parts; CSV/JSON export.
 - **Where-used** – every assembly a part is used in, over all levels.
-- **Alternates and supersession** – alternate parts, superseded parts and
-  *Replace in assemblies* with a preview.
+- **Alternates and supersession** – alternate parts, superseded parts and *Replace in assemblies* with a preview.
 - **BOM import** – items and BOMs from CAD BOM tables (CSV, Excel, ODS) or a
   STEP assembly; preview first, one transaction.
 - **BOM from the CAD file** – the parts an assembly uses, with the instance
@@ -201,8 +200,7 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
 - **Result values** – key values with limits and pass/fail, CSV/Excel import
   and comparison between revisions.
 - **As-built records** – one item per physical unit: the design revision it
-  was built to, serial number, as-built BOM and deviations with a disposition
-  (use as is, rework, repair, scrap).
+  was built to, serial number, as-built BOM and deviations with a disposition (use as is, rework, repair, scrap).
 
 <table>
   <tr>
@@ -244,11 +242,11 @@ backups are described under [Enterprise management](#enterprise-management).
 - **Web UI** – light and dark design that follows the operating system, plus
   distribution skins; responsive down to phone width, with a bottom bar of
   the sections a reviewer needs on phones; the revision page shows one tab at
-  a time, linkable by `#hash`, and reviewers decide after the evidence. English and German
-  (first part): the header and the empty states follow the browser's language,
+  a time, linkable by `#hash`, and reviewers decide after the evidence. English and German (first part): the header and
+  the empty states follow the browser's language,
   the desktop app has *Settings → Language*. Empty lists name the next step,
-  by role – viewers learn why they see no editing buttons. Pages are
-  **live**: what others check out, check in, release or change shows within
+  by role – viewers learn why they see no editing buttons. Pages are **live**: what others check out, check in, release
+  or change shows within
   about a second – the page loads again by itself, or offers *Reload* while
   you are typing – and the bell follows; all tabs share one connection.
 - **Desktop app** – a Linux, macOS and Windows client with a local working
@@ -256,8 +254,8 @@ backups are described under [Enterprise management](#enterprise-management).
     - **Getting started** – a read-only wizard after the first sign-in that
       ends on a real assembly of your group with *Check out and open* in
       front of you (it creates no files and works for every CAD program;
-      closed early, its steps stay on *Home* as a card that ticks itself),
-      *Get* of whole assemblies and an import wizard.
+      closed early, its steps stay on *Home* as a card that ticks itself), *Get* of whole assemblies and an import
+      wizard.
     - ***Home*** tab with what waits, what you opened lately and the recent
       activity, and a one-row toolbar with *Check out and open ▾*.
     - ***Files* view** of each project group, with *New item here* on every
@@ -283,8 +281,8 @@ backups are described under [Enterprise management](#enterprise-management).
     - **Live** – what others check out, check in or release shows within
       about two seconds: lock marks, open tabs, the worklist and the bell
       follow the server's event stream, and so does the Inventor panel.
-    - **Reports and updates** – crash reports the user decides about,
-      *Report…* on every error (a reviewed, redacted report with the action
+    - **Reports and updates** – crash reports the user decides about, *Report…* on every error (a reviewed, redacted
+      report with the action
       and its key inputs; nothing is sent without a click) and an update
       notice (never installs anything itself).
 - **REST API** – everything the UI does, with personal access tokens.
@@ -301,7 +299,7 @@ backups are described under [Enterprise management](#enterprise-management).
   image, linked designs, BOM and properties; the desktop app exports them to
   STEP, and a TeamCraft plugin works inside SolidCraft – design, export and
   analysis in one revision ([more](https://warr-ev.github.io/TeamCraft/reference/interop.html)).
-- **Inventor add-in (first version, Windows)** – a *TeamCraft* tab and panel
+- **Inventor add-in (first version, Windows; briefly tested in Inventor)** – a *TeamCraft* tab and panel
   inside Autodesk Inventor 2025 and later: the state of every open file,
   *Check out*, *Save and check in*, *Get latest*, *Show in TeamCraft*, and a
   warning before you change or save a file you cannot check in. It holds no
@@ -370,15 +368,19 @@ there is no separate enterprise edition.
     - Personal access tokens can be scoped: full, write without approving,
       read-only or MCP-only; SSO users' tokens can expire after a number of
       idle days.
-- **Offboarding** – [for teams that change every season](https://warr-ev.github.io/TeamCraft/admin/users.html#when-someone-leaves)
-    - everything a leaver still holds in one report, and the check-outs of a
-      group as a graph (web and desktop);
-    - *Offboard and deactivate* in one step: hand-over of work and manager
-      roles, token revocation, release of check-outs;
-    - *Season handover* of a whole project group, and the groups left without
-      an active manager;
-    - OpenID Connect back-channel logout and a report of SSO users who stopped
-      signing in.
+-
+
+**Offboarding** – [for teams that change every season](https://warr-ev.github.io/TeamCraft/admin/users.html#when-someone-leaves)
+
+- everything a leaver still holds in one report, and the check-outs of a
+  group as a graph (web and desktop);
+- *Offboard and deactivate* in one step: hand-over of work and manager
+  roles, token revocation, release of check-outs;
+- *Season handover* of a whole project group, and the groups left without
+  an active manager;
+- OpenID Connect back-channel logout and a report of SSO users who stopped
+  signing in.
+
 - **Traceability**
     - An [audit log](https://warr-ev.github.io/TeamCraft/admin/operations.html)
       of every modification and every sign-in (password, SSO, failed attempts)
@@ -401,8 +403,7 @@ there is no separate enterprise edition.
     - [Docker install](https://warr-ev.github.io/TeamCraft/admin/docker.html)
       with one script.
     - Evaluations without a server: `teamcraft local` – a private PostgreSQL
-      and the server, both only on 127.0.0.1
-      ([details](https://warr-ev.github.io/TeamCraft/guide/local-server.html)) –
+      and the server, both only on 127.0.0.1 ([details](https://warr-ev.github.io/TeamCraft/guide/local-server.html)) –
       or the desktop download *with local server* (paused, see
       [Download](#download)).
     - [Backup and restore](https://warr-ev.github.io/TeamCraft/admin/operations.html#backups)
@@ -417,8 +418,8 @@ there is no separate enterprise edition.
   [event webhooks](https://warr-ev.github.io/TeamCraft/admin/webhooks.html)
   for releases, changes and simulation results (retried with backoff), e-mail
   and Mattermost notifications.
-- **Your look** – your own wide and square logo and header name under
-  *Admin → Branding*, in the web UI and the desktop app; footer, About and
+- **Your look** – your own wide and square logo and header name under *Admin → Branding*, in the web UI and the desktop
+  app; footer, About and
   licence notices stay TeamCraft.
 - **Configuration** – everything through environment variables, each also as
   `*_FILE` for Docker or Kubernetes secrets; see the
@@ -532,8 +533,8 @@ database in one command.
 <details>
 <summary>More about the downloads: with local server, Flatpak, Windows portable, checksums, code signing, nightly builds</summary>
 
-- **With local server** (paused): one installer with the app, the server
-  (`teamcraft-server`) and PostgreSQL's programs. It installs **TeamCraft
+- **With local server** (paused): one installer with the app, the server (`teamcraft-server`) and PostgreSQL's programs.
+  It installs **TeamCraft
   Local**, an app of its own next to the desktop app – with its own settings
   and sign-in, so an existing desktop app stays connected to your team's
   server. Start it and it starts its private local server with its own
@@ -549,8 +550,8 @@ database in one command.
 - **Windows portable:** the `_portable.zip` holds `TeamCraft.exe` without an
   installer; it needs the WebView2 runtime, which Windows 10 and 11 include.
 - **Checksums:** `sha256sum -c --ignore-missing SHA256SUMS.txt`.
-- **Not code-signed yet:** macOS asks to confirm the first start
-  (*right-click → Open*); Windows SmartScreen shows *More info → Run anyway*.
+- **Not code-signed yet:** macOS asks to confirm the first start (*right-click → Open*); Windows SmartScreen shows *More
+  info → Run anyway*.
 - **Newest `main` build:** built every night; attached as artifacts to the
   latest run of the
   [Release workflow](https://github.com/WARR-eV/TeamCraft/actions/workflows/release.yml)
@@ -578,18 +579,18 @@ teamcraft restore /srv/backups/2026-11-04    # verifies every hash, then restore
 ```
 
 Both need the PostgreSQL client tools (`pg_dump`, `pg_restore`); empty target
-directory, `--force`, a stopped server and what a backup leaves out
-(configuration and secrets): [Operations](https://warr-ev.github.io/TeamCraft/admin/operations.html).
+directory, `--force`, a stopped server and what a backup leaves out (configuration and
+secrets): [Operations](https://warr-ev.github.io/TeamCraft/admin/operations.html).
 
 ## Development
 
 **You need** Rust stable (1.82 or newer, through [rustup](https://rustup.rs)),
 PostgreSQL 16 or newer – the dev database of `docker-compose.yml` is the
 easiest – and, for the desktop app, the
-[Tauri prerequisites](https://tauri.app/start/prerequisites/) of your platform
-(on Linux the WebKitGTK development packages). Step-by-step guides, including
-native PostgreSQL: **[Linux](platforms/linux.md)** ·
-**[macOS](platforms/macos.md)** · **[Windows](platforms/windows.md)**.
+[Tauri prerequisites](https://tauri.app/start/prerequisites/) of your platform (on Linux the WebKitGTK development
+packages). Step-by-step guides, including
+native PostgreSQL: **[Linux](platforms/linux.md)** · **[macOS](platforms/macos.md)** ·
+**[Windows](platforms/windows.md)**.
 
 ```sh
 git clone https://github.com/WARR-eV/TeamCraft.git && cd TeamCraft
@@ -681,32 +682,32 @@ the [licence](LICENSE).
 
 Complete list with versions in `Cargo.lock` and `desktop/Cargo.lock`.
 
-| Component                                                                    | Used for                                                                             | Licence                                                      |
-|------------------------------------------------------------------------------|--------------------------------------------------------------------------------------|--------------------------------------------------------------|
-| axum, tower, hyper, tokio                                                    | web server, async runtime                                                            | MIT                                                          |
-| sqlx                                                                         | PostgreSQL access, migrations                                                        | MIT / Apache-2.0                                             |
-| MiniJinja                                                                    | HTML templates                                                                       | Apache-2.0                                                   |
-| truck (truck-stepio, truck-meshalgo)                                         | STEP reading and tessellation                                                        | Apache-2.0                                                   |
-| gltf, quick-xml, zip                                                         | glTF, 3MF/AMF, Pack and Go                                                           | MIT / Apache-2.0                                             |
-| csv, calamine, encoding_rs                                                   | BOM import: CSV, Excel/ODS, Windows-1252                                             | MIT-Unlicense / MIT / MIT-Apache + BSD-3                     |
-| cfb, crc32fast                                                               | previews stored in CAD files                                                         | MIT / MIT-Apache                                             |
-| lzma-rs, ruzstd                                                              | JT 10 scene graphs, Zstandard segments of Inventor files                             | MIT                                                          |
-| pdf_oxide                                                                    | text of PDF reports for the search                                                   | MIT / Apache-2.0                                             |
-| OpenSKP (Rust port, vendored in `vendor/openskp`, © 2024–2026 Ahsan Mehmood) | SketchUp 3–2020 files in the 3D preview                                              | MIT                                                          |
-| earcut algorithm (© 2016 Mapbox, ported in `src/mesh/earcut.rs`)             | triangulating SketchUp faces                                                         | ISC                                                          |
-| rust_xlsxwriter                                                              | Excel export of BOMs and comparisons                                                 | MIT / Apache-2.0                                             |
-| qrcode                                                                       | QR codes on item labels (SVG)                                                        | MIT / Apache-2.0                                             |
-| chacha20poly1305 (RustCrypto)                                                | encrypted backups                                                                    | MIT / Apache-2.0                                             |
-| reqwest, rustls, lettre                                                      | HTTP client, TLS, e-mail                                                             | MIT / Apache-2.0                                             |
-| argon2, sha2                                                                 | password hashing, content hashes                                                     | MIT / Apache-2.0                                             |
-| ring                                                                         | signatures of OIDC back-channel logout tokens                                        | Apache-2.0 AND ISC                                           |
-| Tauri 2                                                                      | desktop app                                                                          | MIT / Apache-2.0                                             |
-| PostgreSQL (builds of theseus-rs/postgresql-binaries)                        | database of the desktop downloads *with local server* only, with its `COPYRIGHT.txt` | PostgreSQL Licence                                           |
-| futures-core                                                                 | desktop app: cancellable streamed uploads                                            | MIT / Apache-2.0                                             |
-| Montserrat, Oswald                                                           | fonts                                                                                | SIL OFL 1.1                                                  |
-| libfuzzer-sys (libFuzzer)                                                    | fuzz targets in `fuzz/` only, never shipped                                          | MIT / Apache-2.0 (libFuzzer: Apache-2.0 with LLVM exception) |
-| wit-bindgen; SolidCraft's plugin interface (`plugins/solidcraft/wit/plugin.wit`, unchanged) | the TeamCraft plugin for SolidCraft in `plugins/solidcraft` only, never in the server or desktop app | Apache-2.0 WITH LLVM-exception / MIT / Apache-2.0; WIT file: MIT |
-| System.Text.Json (NuGet, netstandard2.0 build only); xunit, Microsoft.NET.Test.Sdk (tests only) | the CAD add-ins in `plugins/cad-addins` only; the Inventor add-in references Inventor's own `Autodesk.Inventor.Interop.dll` where Inventor installed it – never copied or shipped | MIT; Apache-2.0 / MIT |
+| Component                                                                                       | Used for                                                                                                                                                                          | Licence                                                          |
+|-------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------|
+| axum, tower, hyper, tokio                                                                       | web server, async runtime                                                                                                                                                         | MIT                                                              |
+| sqlx                                                                                            | PostgreSQL access, migrations                                                                                                                                                     | MIT / Apache-2.0                                                 |
+| MiniJinja                                                                                       | HTML templates                                                                                                                                                                    | Apache-2.0                                                       |
+| truck (truck-stepio, truck-meshalgo)                                                            | STEP reading and tessellation                                                                                                                                                     | Apache-2.0                                                       |
+| gltf, quick-xml, zip                                                                            | glTF, 3MF/AMF, Pack and Go                                                                                                                                                        | MIT / Apache-2.0                                                 |
+| csv, calamine, encoding_rs                                                                      | BOM import: CSV, Excel/ODS, Windows-1252                                                                                                                                          | MIT-Unlicense / MIT / MIT-Apache + BSD-3                         |
+| cfb, crc32fast                                                                                  | previews stored in CAD files                                                                                                                                                      | MIT / MIT-Apache                                                 |
+| lzma-rs, ruzstd                                                                                 | JT 10 scene graphs, Zstandard segments of Inventor files                                                                                                                          | MIT                                                              |
+| pdf_oxide                                                                                       | text of PDF reports for the search                                                                                                                                                | MIT / Apache-2.0                                                 |
+| OpenSKP (Rust port, vendored in `vendor/openskp`, © 2024–2026 Ahsan Mehmood)                    | SketchUp 3–2020 files in the 3D preview                                                                                                                                           | MIT                                                              |
+| earcut algorithm (© 2016 Mapbox, ported in `src/mesh/earcut.rs`)                                | triangulating SketchUp faces                                                                                                                                                      | ISC                                                              |
+| rust_xlsxwriter                                                                                 | Excel export of BOMs and comparisons                                                                                                                                              | MIT / Apache-2.0                                                 |
+| qrcode                                                                                          | QR codes on item labels (SVG)                                                                                                                                                     | MIT / Apache-2.0                                                 |
+| chacha20poly1305 (RustCrypto)                                                                   | encrypted backups                                                                                                                                                                 | MIT / Apache-2.0                                                 |
+| reqwest, rustls, lettre                                                                         | HTTP client, TLS, e-mail                                                                                                                                                          | MIT / Apache-2.0                                                 |
+| argon2, sha2                                                                                    | password hashing, content hashes                                                                                                                                                  | MIT / Apache-2.0                                                 |
+| ring                                                                                            | signatures of OIDC back-channel logout tokens                                                                                                                                     | Apache-2.0 AND ISC                                               |
+| Tauri 2                                                                                         | desktop app                                                                                                                                                                       | MIT / Apache-2.0                                                 |
+| PostgreSQL (builds of theseus-rs/postgresql-binaries)                                           | database of the desktop downloads *with local server* only, with its `COPYRIGHT.txt`                                                                                              | PostgreSQL Licence                                               |
+| futures-core                                                                                    | desktop app: cancellable streamed uploads                                                                                                                                         | MIT / Apache-2.0                                                 |
+| Montserrat, Oswald                                                                              | fonts                                                                                                                                                                             | SIL OFL 1.1                                                      |
+| libfuzzer-sys (libFuzzer)                                                                       | fuzz targets in `fuzz/` only, never shipped                                                                                                                                       | MIT / Apache-2.0 (libFuzzer: Apache-2.0 with LLVM exception)     |
+| wit-bindgen; SolidCraft's plugin interface (`plugins/solidcraft/wit/plugin.wit`, unchanged)     | the TeamCraft plugin for SolidCraft in `plugins/solidcraft` only, never in the server or desktop app                                                                              | Apache-2.0 WITH LLVM-exception / MIT / Apache-2.0; WIT file: MIT |
+| System.Text.Json (NuGet, netstandard2.0 build only); xunit, Microsoft.NET.Test.Sdk (tests only) | the CAD add-ins in `plugins/cad-addins` only; the Inventor add-in references Inventor's own `Autodesk.Inventor.Interop.dll` where Inventor installed it – never copied or shipped | MIT; Apache-2.0 / MIT                                            |
 
 </details>
 

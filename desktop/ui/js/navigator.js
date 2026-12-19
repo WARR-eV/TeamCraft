@@ -2,17 +2,19 @@
 // TeamCraft Desktop – Navigator views: home, worklist, changes, search.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, ICONS, api, append, badge, call, clear, dialog, enc, errorNotice, errorText, field, h, lockIcon, setStatus, state, svgIcon, toast, transfer } from "./core.js";
+import { $, ICONS, api, append, badge, call, clear, dialog, enc, errorNotice, errorText, field, h, lockIcon, setStatus, state, svgIcon, toast } from "./core.js";
 import { fmtDate, label } from "/static/shared/js/format.js";
 import { canSeeLocks, openLockOverview } from "./lock-overview.js";
 import { openCadSetup } from "./cad-setup.js";
-import { CHECK_IN_ALL_TITLE, bomChoiceBox, canEdit, canEditProject, checkInAll, checkinFiles, fetchWorklist, refreshWorklistCount, reloadProjects, renderNotifications, paintScanState, rescanLocalChanges, rescanNewFiles, scanLocalChanges, scanNewFiles, sendLocalChanges, showWorklistCount, workingFolderScans } from "./shell.js";
+import { CHECK_IN_ALL_TITLE, bomChoiceBox, canEdit, canEditProject, checkInAll, checkinFiles, fetchWorklist, holdLocalRows, refreshWorklistCount, reloadProjects, renderNotifications, paintScanState, rescanLocalChanges, rescanNewFiles, scanLocalChanges, scanNewFiles, sendLocalChanges, showWorklistCount, workingFolderScans } from "./shell.js";
 import { assistantContextChanged } from "./assistant.js";
 import { agent, renderAgentView } from "./agent.js";
 import { openRevision } from "./revision.js";
 import { impactGroups, relationShort, relationText } from "./references.js";
-import { getting, lockAge, reportDownload } from "./workspace.js";
-import { DISCARD_TITLE, LOCAL_PICKS, applyPick, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localRowButtons, localStateMark, localSummaryText, localUnsure, localVersionText, pickCounts, revisionCheckin, selectionActions, toggleGroup, withoutRows } from "./local-changes.js";
+import { checkoutTask, folderTask, lockAge, reportDownload } from "./workspace.js";
+import { queueTask, whenTasksIdle, withScope } from "./tasks.js";
+import { abortError, isAbort, revScope, revsScope, taskKey } from "./task-rules.js";
+import { DISCARD_TITLE, LOCAL_PICKS, applyPick, discardPrompt, discardedRows, filterLocalPlan, groupTickState, localAsOfText, localComparedText, localCoverageText, localRowButtons, localStateMark, localSummaryText, localUnsure, localVersionText, outdatedButtonText, outdatedCount, outdatedGets, outdatedOutcome, outdatedRows, outdatedToastText, pickCounts, revisionCheckin, selectionActions, toggleGroup } from "./local-changes.js";
 import { openChange } from "./change.js";
 import { openRequest } from "./requests.js";
 import { newItemDialog } from "./dialogs.js";
@@ -415,12 +417,92 @@ export function renderWorklist() {
   });
 }
 
+// ------------------------------------------------ redraws that never cost a click
+//
+// The worklist is drawn anew whenever its data changes – a scan, an answer of
+// the server, a live update, a row taken out by a click. A redraw replaces
+// every button, so one between the press of a button and its release would
+// swallow the click: while a pointer is pressed in the navigator a redraw
+// waits and runs right after the release (after the click it ends in). The
+// focused field or button and the caret in a text field stay.
+var navPress = { ready: false, down: false, pending: false, timer: 0 };
+var worklistFrame = 0;
+
+function watchNavPress(nav) {
+  if (navPress.ready) return;
+  navPress.ready = true;
+  nav.addEventListener("pointerdown", function () {
+    navPress.down = true;
+    clearTimeout(navPress.timer);
+    // a release the window never saw (a lost pointer) ends the wait anyway
+    navPress.timer = setTimeout(endNavPress, 1500);
+  }, true);
+  window.addEventListener("pointerup", endNavPress, true);
+  window.addEventListener("pointercancel", endNavPress, true);
+  window.addEventListener("blur", endNavPress);
+  document.addEventListener("visibilitychange", endNavPress);
+}
+
+function endNavPress() {
+  if (!navPress.down) return;
+  navPress.down = false;
+  clearTimeout(navPress.timer);
+  if (!navPress.pending) return;
+  navPress.pending = false;
+  // a task later: after the click this release ends in
+  setTimeout(redrawWorklist, 0);
+}
+
+/** Draws the worklist again when it is shown: in the next frame – requests
+ *  in the same frame fold into one (rows taken out, shell.js) –, or with
+ *  `now` at once: after the user's own click, so the next click already
+ *  meets the new rows (the next row's ↶ under the pointer), however fast. */
+export function redrawWorklist(now) {
+  if (now) {
+    if (worklistFrame) cancelAnimationFrame(worklistFrame);
+    worklistFrame = 0;
+    if (state.view === "worklist" && state.worklist) drawWorklist(state.worklist);
+    return;
+  }
+  if (worklistFrame) return;
+  worklistFrame = requestAnimationFrame(function () {
+    worklistFrame = 0;
+    if (state.view === "worklist" && state.worklist) drawWorklist(state.worklist);
+  });
+}
+
+/** What has the focus in the navigator, to give it back after a redraw. */
+function navFocus(nav) {
+  var el = document.activeElement;
+  if (!el || el === nav || !nav.contains(el)) return null;
+  var label = el.getAttribute("aria-label"), key = el.getAttribute("data-key");
+  if (!label && !key) return null;
+  return { tag: el.tagName, label: label, key: key,
+    start: typeof el.selectionStart === "number" ? el.selectionStart : null, end: typeof el.selectionEnd === "number" ? el.selectionEnd : null };
+}
+
+function restoreNavFocus(nav, mark) {
+  if (!mark) return;
+  var found = Array.prototype.filter.call(nav.getElementsByTagName(mark.tag), function (el) {
+    return mark.key ? el.getAttribute("data-key") === mark.key : el.getAttribute("aria-label") === mark.label;
+  })[0];
+  if (!found) return;
+  found.focus({ preventScroll: true });
+  if (mark.start !== null && typeof found.setSelectionRange === "function") {
+    try { found.setSelectionRange(mark.start, mark.end); } catch (e) { /* not a text field */ }
+  }
+}
+
 /** Draws the worklist navigator from the worklist `w` – on opening the view
  * and again after every refresh while it is shown (shell.js,
- * refreshWorklistCount), keeping the scroll position. */
+ * refreshWorklistCount), keeping the scroll position and the focus; waits
+ * while a pointer is pressed in it (see above). */
 export function drawWorklist(w) {
   var nav = $("navigator");
+  watchNavPress(nav);
+  if (navPress.down) { navPress.pending = true; return; }
   var top = nav.scrollTop;
+  var focus = navFocus(nav);
   clear(nav);
   nav.appendChild(navHead("My worklist", [
     w.checkouts.length ? h("button.small", { type: "button", title: CHECK_IN_ALL_TITLE,
@@ -487,6 +569,7 @@ export function drawWorklist(w) {
   sections.filter(function (s) { return s.full; }).concat(sections.filter(function (s) { return !s.full; }))
     .forEach(function (s) { nav.appendChild(s.el); });
   nav.scrollTop = top;
+  restoreNavFocus(nav, focus);
 }
 
 /** A worklist section whose scan of the working folder has not answered yet
@@ -534,14 +617,21 @@ function localChangesSection(nav) {
   var ticked = state.localTicked, present = {};
   plan.items.forEach(function (it) { it.revisions.forEach(function (rev) { rev.rows.forEach(function (r) { present[r.key] = true; }); }); });
   Object.keys(ticked).forEach(function (k) { if (!present[k]) delete ticked[k]; });
+  // the ticks are used up by the click: the tasks are in the list (tasks.js)
+  function useTicks(act) {
+    var sel = selectionActions(plan, ticked);
+    Object.keys(ticked).forEach(function (k) { delete ticked[k]; });
+    redrawWorklist(true);
+    act(sel);
+  }
   var checkoutBtn = h("button.small", { type: "button", title: "Check out the revisions of the ticked files and keep your files",
-    on: { click: function () { localCheckout(selectionActions(plan, ticked).checkout); } } }, "Check out");
+    on: { click: function () { useTicks(function (sel) { localCheckout(sel.checkout); }); } } }, "Check out");
   var getBtn = h("button.small", { type: "button", title: "Get the latest files of the ticked revisions – local changes are kept",
-    on: { click: function () { localGet(selectionActions(plan, ticked).get); } } }, "Get latest");
+    on: { click: function () { useTicks(function (sel) { localGet(sel.get); }); } } }, "Get latest");
   var checkinBtn = h("button.small", { type: "button", title: "Check in your check-outs of the ticked files – every changed file of each revision goes along",
     on: { click: function () { localCheckin(selectionActions(plan, ticked).checkin); } } }, "Check in selected");
   var discardBtn = h("button.small", { type: "button", title: "Put back the server version of the ticked modified files – your copies are kept in .teamcraft/recovered",
-    on: { click: function () { localDiscard(selectionActions(plan, ticked).discard); } } }, "Discard changes");
+    on: { click: function () { var sel = selectionActions(plan, ticked); localDiscard(sel.discard, sel.discardRevs); } } }, "Discard changes");
   // the item and revision boxes (#578): all / some / none of their rows ticked
   var groups = [];
   function updateBar() {
@@ -568,6 +658,16 @@ function localChangesSection(nav) {
       title: "Tick every file changed without a check-out – Discard changes then puts the server version of all of them back",
       on: { click: function () { pick("loose"); } } }, "Tick all changed without a check-out") : null;
     nav.appendChild(h("p.small.dim", null, [localSummaryText(plan), tickLoose ? " · " : null, tickLoose]));
+    // only while outdated copies exist: all of them up to date in one click –
+    // no confirmation: only unchanged copies are replaced (a file changed
+    // meanwhile is kept by workspace_download), and it is the user's own action
+    var outdated = outdatedGets(plan), outdatedText = outdatedButtonText(outdatedCount(outdated));
+    if (outdatedText) {
+      nav.appendChild(h("div.row", null, [h("button.small.primary", { type: "button",
+        title: "Replace every outdated copy in your working folder with the current version from the server – only unchanged copies; " +
+          "modified files, conflicts and files changed without a check-out are never touched",
+        on: { click: function (ev) { ev.currentTarget.disabled = true; localGetOutdated(outdated); } } }, outdatedText)]));
+    }
     // #578: find by name, path, item or state; tick by kind
     var search = h("input.local-search", { type: "search", placeholder: "Find in local changes…", "aria-label": "Find in local changes",
       value: state.localQuery || "", on: { input: function () { state.localQuery = search.value; drawTree(); } } });
@@ -676,7 +776,7 @@ function localRevisionNode(rev, ticked, updateBar, editor, groupBox) {
     return h("li", null, h("div.node.local-change", { title: r.path }, [
       box,
       h("span.label", null, h("span.fname", { text: r.name })),
-      localStateNode(r),
+      localStateNode(r, rev),
       h("span.local-sub", null, [
         h("span.local-versions.small.dim", { text: localVersionText(r), title: localVersionText(r) }),
         h("span.row", null, buttons)
@@ -688,7 +788,7 @@ function localRevisionNode(rev, ticked, updateBar, editor, groupBox) {
 /** The state of a *Local changes* row (`localStateMark`): a wrench for a
  *  modified file, else the state's badge, then a warning triangle when it
  *  was changed without a check-out, then the small ↶ *Discard my changes*. */
-function localStateNode(r) {
+function localStateNode(r, rev) {
   var m = localStateMark(r);
   var mark = m.kind === "wrench"
     ? h("span.local-modified", { role: "img", "aria-label": m.label, title: m.title }, svgIcon(ICONS.wrench))
@@ -700,15 +800,14 @@ function localStateNode(r) {
   var shown = localRowButtons(r, r.actions, true);
   var undo = shown.undoIcon
     ? h(shown.undoStrong ? "button.local-discard.strong" : "button.local-discard", { type: "button", title: DISCARD_TITLE, "aria-label": "Discard my changes to " + r.name,
-      on: { click: function (ev) { ev.stopPropagation(); localDiscard([r]); } } }, svgIcon(ICONS.undo))
+      on: { click: function (ev) { ev.stopPropagation(); localDiscard([r], [localRef(rev)]); } } }, svgIcon(ICONS.undo))
     : null;
   return h("span.local-state", null, [mark, warn, undo]);
 }
 
 /** *Discard my changes* (#559): a confirmation in plain words, then
- *  `workspace_discard` – the server version back in place, the user's copies
- *  kept in `.teamcraft/recovered/<date>`. */
-function localDiscard(rows) {
+ *  discardRows. `refs`: the revisions of `rows`. */
+function localDiscard(rows, refs) {
   if (!rows.length) return;
   var p = discardPrompt(rows);
   dialog(p.title, h("div.stack", null, [
@@ -717,29 +816,39 @@ function localDiscard(rows) {
     p.lines.map(function (t) { return h("p", { text: t }); })
   ]), [
     { label: "Cancel", onClick: function (d) { d.close(); } },
-    { label: p.button, primary: true, submit: true, onClick: function (d) {
-      d.close();
-      setStatus("Putting back the server version …");
-      call("workspace_discard", { paths: rows.map(function (r) { return r.path; }) }).then(function (res) {
-        setStatus("");
-        toast(res.summary + (res.skipped.length ? ". Not changed: " + res.skipped.map(function (s) { return s.path.split("/").pop() + " (" + s.reason + ")"; }).join("; ") : "."),
-          res.skipped.length && !res.restored.length ? "error" : null);
-        // the files put back leave the list at once; the scan that follows
-        // confirms it (#578)
-        if (state.localChanges) {
-          var back = res.restored.map(function (x) { return x.path; }).concat(res.unchanged || []);
-          state.localChanges.plan = withoutRows(state.localChanges.plan, discardedRows(back));
-          showWorklistCount();
-        }
-        state.localTicked = {};
-        refreshWorklistCount();
-        rescanLocalChanges();
-      }, function (err) {
-        setStatus("");
-        toast("Could not discard the changes: " + errorText(err), "error");
-      });
-    } }
+    { label: p.button, primary: true, submit: true, onClick: function (d) { d.close(); discardRows(rows, refs); } }
   ]);
+}
+
+/** Puts back the server version of `rows` (`workspace_discard`; the user's
+ *  copies are kept in `.teamcraft/recovered/<date>`): the rows leave the list
+ *  at once – the next row moves up under the pointer – and the work is a task
+ *  of the list (free lane: it waits only for tasks of the same revisions).
+ *  Files it could not put back come back with a message; the scan after the
+ *  last task confirms the rest (#578). */
+function discardRows(rows, refs) {
+  var paths = rows.map(function (r) { return r.path; });
+  var hold = holdLocalRows(discardedRows(paths));
+  redrawWorklist(true);
+  queueTask({
+    title: rows.length === 1 ? "Discard " + rows[0].name : "Discard " + rows.length + " files",
+    key: taskKey.apply(null, ["discard"].concat(paths.slice().sort())),
+    lane: "free",
+    scope: revsScope(refs),
+    detail: "Putting back the server version …",
+    describe: function (res) { return res.summary; },
+    run: function () { return call("workspace_discard", { paths: paths }); }
+  }).then(function (res) {
+    hold.settle(discardedRows(res.restored.map(function (x) { return x.path; }).concat(res.unchanged || [])));
+    if (res.skipped.length) {
+      toast("Not changed: " + res.skipped.map(function (s) { return s.path.split("/").pop() + " (" + s.reason + ")"; }).join("; "),
+        res.restored.length ? "info" : "error");
+    }
+  }, function (err) {
+    hold.release();
+    if (!isAbort(err)) toast("Could not discard the changes: " + errorText(err), "error", "Discarding local changes");
+  });
+  whenTasksIdle("local-changes", rescanLocalChanges);
 }
 
 function localRef(rev) { return { project: rev.project || null, item: rev.item, code: rev.code }; }
@@ -753,61 +862,84 @@ function localRowAction(action, rev, row) {
   else call("workspace_open", Object.assign(localRef(rev), { file: null })).catch(function (e) { toast(errorText(e), "error"); });
 }
 
-/** *Check out (keep my file)*: one revision after the other; the Get of the
- *  check-out never overwrites a locally modified file. */
+/** *Check out (keep my file)*: one task per revision (tasks.js – they run
+ *  one after the other); the Get of the check-out never overwrites a
+ *  locally modified file. */
 function localCheckout(refs) {
-  if (!refs.length) return;
-  var done = [], failed = [];
-  refs.reduce(function (chain, r) {
-    return chain.then(function () {
-      setStatus("Checking out " + r.item + "/" + r.code + " …");
-      return getting(call("workspace_checkout", r)).then(function (res) {
-        done.push(r.item + "/" + r.code);
+  refs.forEach(function (r) {
+    var ref = r.item + "/" + r.code;
+    checkoutTask("Check out " + ref, r, { describe: function (res) { return "Checked out – your files were kept" + (res.kept.length ? ": " + res.kept.join(", ") : ""); } })
+      .then(function (res) {
         if (res.clashes.length || res.failed.length || res.unresolved.length) reportDownload(res);
-      }, function (err) { failed.push(r.item + "/" + r.code + ": " + errorText(err)); });
-    });
-  }, Promise.resolve()).then(function () {
-    setStatus("");
-    toast((done.length ? "Checked out " + done.join(", ") + " – your files were kept" : "Nothing checked out") +
-      (failed.length ? ". Failed: " + failed.join("; ") : "."), failed.length ? "error" : null);
-    state.localTicked = {};
-    refreshWorklistCount();
+        refreshWorklistCount();
+      }, function (err) {
+        if (isAbort(err)) return;
+        // the lock may be taken although the Get failed: the worklist shows it
+        refreshWorklistCount();
+        toast("Checking out " + ref + ": " + errorText(err), "error", "Checking out " + ref);
+      });
   });
 }
 
-/** *Get latest* for the given revisions, one after the other. */
+/** *Get latest* for the given revisions: one task per revision. */
 function localGet(refs) {
-  if (!refs.length) return;
-  var failed = [], kept = [];
-  refs.reduce(function (chain, r) {
-    return chain.then(function () {
-      setStatus("Getting " + r.item + "/" + r.code + " …");
-      return getting(call("workspace_download", r)).then(function (res) {
-        kept = kept.concat(res.kept);
+  refs.forEach(function (r) {
+    var ref = r.item + "/" + r.code;
+    folderTask("Get " + ref, "workspace_download", r, { key: taskKey("get", r.item, r.code), scope: revScope(r.item, r.code) })
+      .then(function (res) {
+        if (res.kept.length) toast("Got the latest files of " + ref + " – kept your changed " + res.kept.join(", "), "info");
         if (res.clashes.length || res.failed.length) reportDownload(res);
-      }, function (err) { failed.push(r.item + "/" + r.code + ": " + errorText(err)); });
-    });
-  }, Promise.resolve()).then(function () {
-    setStatus("");
-    toast("Got the latest files of " + (refs.length - failed.length) + " of " + refs.length + (refs.length === 1 ? " revision" : " revisions") +
-      (kept.length ? " – kept your changed " + kept.join(", ") : "") + (failed.length ? ". Failed: " + failed.join("; ") : "."), failed.length ? "error" : null);
+      }, function (err) { if (!isAbort(err)) toast("Getting " + ref + ": " + errorText(err), "error", "Getting " + ref); });
+  });
+}
+
+/** *Get latest for N outdated files*: the *Get latest* of each revision
+ *  (`workspace_download`), limited to its outdated files (`only`) – one task
+ *  per revision (tasks.js: the Gets run one after the other); a failure is
+ *  collected and the rest runs on. The outdated rows leave the list at the
+ *  click; once every task ended, the ones not replaced come back (a task
+ *  removed from the list before it ran included), one toast sums it up and
+ *  the scan after the last task confirms the rest (folderTask). */
+function localGetOutdated(gets) {
+  if (!gets.length) return;
+  var hold = holdLocalRows(outdatedRows(gets));
+  redrawWorklist(true);
+  var results = [], errors = [];
+  Promise.all(gets.map(function (g) {
+    var ref = g.item + "/" + g.code;
+    return folderTask("Get outdated files of " + ref, "workspace_download", g,
+      { key: taskKey("get-outdated", g.item, g.code), scope: revScope(g.item, g.code) })
+      .then(function (res) { results.push({ get: g, res: res }); },
+        function (err) { if (!isAbort(err)) errors.push({ get: g, error: errorText(err) }); });
+  })).then(function () {
+    var outcome = outdatedOutcome(results, errors);
+    hold.settle(outcome.drop);
+    if (outcome.total) toast(outdatedToastText(outcome), outcome.problems.length ? "error" : null, "Get latest for outdated files");
     state.localTicked = {};
     refreshWorklistCount();
   });
 }
 
 /** *Check in selected*: asks for a comment, then the Check in all flow for
- *  the chosen files (revisions with a conflict stay checked out). */
+ *  the chosen files (revisions with a conflict stay checked out). The
+ *  revisions are held from the click to the last upload (tasks.js): a Get
+ *  or discard of one of them waits, uploads wait (upload lane). */
 function localCheckin(report) {
   if (!report.changed.length) return;
-  // #561: new files the check-ins use become items first (their BOMs find them)
-  newFilesStep(checkinFiles(report)).then(function (step) {
-    if (!step) return; // cancelled
-    return formatKinds().catch(function () { return {}; }).then(function (kinds) { askLocalCheckin(report, kinds, step); });
-  });
+  var refs = report.changed.map(function (c) { return { item: c.item, code: c.code }; });
+  withScope({ title: "Check in selected", key: taskKey.apply(null, ["checkin-selected"].concat(refs.map(function (r) { return r.item + "/" + r.code; }).sort())),
+    lane: "upload", scope: revsScope(refs), describe: function (line) { return line || ""; } }, function (hold) {
+    // #561: new files the check-ins use become items first (their BOMs find them)
+    return newFilesStep(checkinFiles(report)).then(function (step) {
+      if (!step) throw abortError("Cancelled");
+      return formatKinds().catch(function () { return {}; }).then(function (kinds) { return askLocalCheckin(report, kinds, step, hold); });
+    });
+  }).catch(function (err) { if (!isAbort(err)) toast(errorText(err), "error", "Check in selected"); });
 }
 
-function askLocalCheckin(report, kinds, step) {
+/** The question of *Check in selected*; resolves with the result line once
+ *  the chosen work ended, closed without a choice: an AbortError. */
+function askLocalCheckin(report, kinds, step, hold) {
   var comment = h("input", { type: "text", maxlength: "500", placeholder: "What changed?" });
   // #407: ticked by default; not used by Park (the revision stays checked out)
   var bom = bomChoiceBox(report.changed, kinds);
@@ -816,21 +948,25 @@ function askLocalCheckin(report, kinds, step) {
   report.changed.forEach(function (c) {
     if (c.added && c.added.length) added.push(c.item + "/" + c.code + ": " + c.added.join(", "));
   });
-  dialog("Check in selected", h("div.stack", null, [
-    h("p", { text: "New versions of these files; the check-outs are released:" }),
-    h("ul.small", null, names.map(function (t) { return h("li", { text: t }); })),
-    added.length ? h("p.notice", { text: "Also checked in, though not ticked – the check-in releases the check-out, so no changed file of " +
-      "these revisions is left behind (Park uploads them and keeps the check-out): " + added.join("; ") }) : null,
-    bom ? bom.node : null,
-    field("Comment", comment)
-  ]), [
-    { label: "Cancel", onClick: function (d) { d.close(); } },
-    { label: "Park", onClick: function (d) { d.close(); send(true); } },
-    { label: "Check in", primary: true, submit: true, onClick: function (d) { d.close(); send(false); } }
-  ]);
+  hold.progress({ fraction: null, detail: "Waiting for your answer …", idle: true });
+  return new Promise(function (resolve, reject) {
+    var chosen = false;
+    dialog("Check in selected", h("div.stack", null, [
+      h("p", { text: "New versions of these files; the check-outs are released:" }),
+      h("ul.small", null, names.map(function (t) { return h("li", { text: t }); })),
+      added.length ? h("p.notice", { text: "Also checked in, though not ticked – the check-in releases the check-out, so no changed file of " +
+        "these revisions is left behind (Park uploads them and keeps the check-out): " + added.join("; ") }) : null,
+      bom ? bom.node : null,
+      field("Comment", comment)
+    ]), [
+      { label: "Cancel", onClick: function (d) { d.close(); } },
+      { label: "Park", onClick: function (d) { chosen = true; d.close(); resolve(send(true)); } },
+      { label: "Check in", primary: true, submit: true, onClick: function (d) { chosen = true; d.close(); resolve(send(false)); } }
+    ], { onClose: function () { if (!chosen) reject(abortError("Cancelled")); } });
+  });
   function send(park) {
-    sendLocalChanges(report, park, comment.value.trim() || (park ? "Parked from Local changes" : "Checked in from Local changes"),
-      { bom: bom ? bom.input.checked : true }).then(function (sent) {
+    return sendLocalChanges(report, park, comment.value.trim() || (park ? "Parked from Local changes" : "Checked in from Local changes"),
+      { bom: bom ? bom.input.checked : true, hold: hold }).then(function (sent) {
       var problems = sent.kept.concat(sent.failed);
       toast((sent.done.length ? (park ? "Parked " : "Checked in ") + sent.done.join(", ") : park ? "Nothing parked" : "Nothing checked in") +
         (problems.length ? ". " + problems.join("; ") : ".") + (step && step.text ? " " + step.text : ""), sent.failed.length ? "error" : null);
@@ -839,6 +975,7 @@ function askLocalCheckin(report, kinds, step) {
       rescanLocalChanges();
       // new files a checked-in assembly uses that its BOM did not find (#561)
       if (!park) noticeMissingNewFiles(sent.boms);
+      return sent.done.length + " of " + report.changed.length + (park ? " parked" : " checked in");
     });
   }
 }
@@ -967,7 +1104,8 @@ function createOne(s) {
 
 /** *Add to item* (#564): a supplier download into the item of the part saved
  *  from it – check out if needed, upload it in its own folder (tracked, so it
- *  is no longer "new"), check in again if the check-out was taken for this. */
+ *  is no longer "new"), check in again if the check-out was taken for this.
+ *  A task of the list (upload lane, the item's revision as its scope). */
 function addToItem(a) {
   var p = additionPrompt(a), o = a.owner, f = a.file;
   var path = "/items/" + enc(o.item) + "/revisions/" + enc(o.revision);
@@ -975,41 +1113,50 @@ function addToItem(a) {
     { label: "Cancel", onClick: function (d) { d.close(); } },
     { label: p.button, primary: true, submit: true, onClick: function (d) {
       d.close();
-      var rev = null, tookLock = false;
-      setStatus("Adding " + f.name + " to " + o.item + "/" + o.revision + " …");
-      api("GET", path).then(function (r) {
-        rev = r;
-        if (rev.checked_out_by && rev.checked_out_by !== state.me.id) {
-          throw new Error(o.item + "/" + o.revision + " is checked out by " + (rev.checked_out_by_name || "someone else") + " – ask them to check it in first");
-        }
-        if (rev.checked_out_by) return null;
-        tookLock = true;
-        return api("POST", path + "/checkout");
-      }).then(function () {
-        var folders = {};
-        folders[f.name] = f.folder || "";
-        return transfer(function () {
-          return call("upload_files", { item: o.item, code: o.revision, paths: [f.path], comment: "Supplier download added from New on this computer",
-            folders: folders, project: f.project, track: true, refuseClash: true });
-        });
-      }).then(function () {
-        return tookLock ? api("POST", "/worklist/checkin-all", { revisions: [rev.id] }) : null;
-      }).then(function () {
-        // the file is read-only again like the rest of the revision
-        return call("workspace_status", { project: o.project || f.project, item: o.item, code: o.revision }).catch(function () {});
-      }).then(function () {
-        setStatus("");
-        toast("Added " + f.name + " to " + o.item + "/" + o.revision + (tookLock ? " – checked in again" : " – your check-out stays"));
+      var ref = o.item + "/" + o.revision;
+      queueTask({ title: "Add " + f.name + " to " + ref, key: taskKey("add-to-item", f.rel || f.path, o.item, o.revision),
+        lane: "upload", scope: revScope(o.item, o.revision), detail: "Uploading …",
+        describe: function (tookLock) { return tookLock ? "Added – checked in again" : "Added – your check-out stays"; },
+        run: function () { return addToItemWork(o, f, path); } }).then(function () {
         rescanNewFiles();
         refreshWorklistCount();
       }, function (err) {
-        setStatus("");
-        // a check-out taken for this is given back
-        var undo = tookLock && rev ? api("POST", path + "/cancel-checkout").catch(function () {}) : Promise.resolve();
-        undo.then(function () { toast("Could not add " + f.name + ": " + errorText(err), "error"); });
+        if (!isAbort(err)) toast("Could not add " + f.name + ": " + errorText(err), "error", "Adding " + f.name + " to " + ref);
       });
     } }
   ]);
+}
+
+/** The work of *Add to item*; resolves with whether it took the check-out
+ *  for this (and gave it back). A check-out taken for it is given back when
+ *  it fails. */
+function addToItemWork(o, f, path) {
+  var rev = null, tookLock = false;
+  return api("GET", path).then(function (r) {
+    rev = r;
+    if (rev.checked_out_by && rev.checked_out_by !== state.me.id) {
+      throw new Error(o.item + "/" + o.revision + " is checked out by " + (rev.checked_out_by_name || "someone else") + " – ask them to check it in first");
+    }
+    if (rev.checked_out_by) return null;
+    tookLock = true;
+    return api("POST", path + "/checkout");
+  }).then(function () {
+    var folders = {};
+    folders[f.name] = f.folder || "";
+    return call("upload_files", { item: o.item, code: o.revision, paths: [f.path], comment: "Supplier download added from New on this computer",
+      folders: folders, project: f.project, track: true, refuseClash: true });
+  }).then(function () {
+    return tookLock ? api("POST", "/worklist/checkin-all", { revisions: [rev.id] }) : null;
+  }).then(function () {
+    // the file is read-only again like the rest of the revision
+    return call("workspace_status", { project: o.project || f.project, item: o.item, code: o.revision }).catch(function () {});
+  }).then(function () {
+    return tookLock;
+  }, function (err) {
+    // a check-out taken for this is given back
+    var undo = tookLock && rev ? api("POST", path + "/cancel-checkout").catch(function () {}) : Promise.resolve();
+    return undo.then(function () { throw err; });
+  });
 }
 
 /** *Create in TeamCraft*: the empty folder becomes a folder of the group on

@@ -196,7 +196,7 @@ async fn queue_one(tx: &mut Transaction<'_, Postgres>, d: &Due, period: &str) ->
     }
     // The requests of the group the user may read (a request that also
     // touches a group hidden from the user stays out).
-    let lines = sqlx::query_as::<_, DigestLine>(&format!(
+    let lines = sqlx::query_as::<_, DigestLine>(sql!(
         "SELECT DISTINCT r.id, r.number, r.title, r.priority,
                 COALESCE(ru.display_name, '') AS requested_by_name, r.created_at,
                 r.created_at > $3 AS fresh

@@ -21,7 +21,7 @@
 // themselves (onboarding-rules.js startCard). It stores only `done` – when
 // every step is ticked, or on *Hide*.
 
-import { $, TAURI, api, call, dialog, errorText, h, invoke, state, toast } from "./core.js";
+import { TAURI, api, call, dialog, errorText, h, invoke, state, toast } from "./core.js";
 import { t } from "/static/shared/js/i18n.js";
 import { CARD_STATUS, ONBOARDING_DISMISSED, ONBOARDING_DONE, ONBOARDING_STEPS, STEP_NAMES, cadLine, chosenGroup, finishLabel, groupCadText, groupList, isFinal, nextStep, noAssemblyMessage, onDisk, openLine, pickAssemblies, roleMessage, shouldShow, showTitle, skipReason, startCard, stepPosition, stepSummary } from "./onboarding-rules.js";
 import { gotGroups } from "./group-sync.js";
@@ -32,7 +32,8 @@ import { openRevision } from "./revision.js";
 import { cadFormats, groupOpenPlan, installedCad } from "./cad-open.js";
 import { thumbIco } from "./list-thumbs.js";
 import { activeTab, renderActive, renderTabs } from "./tabs.js";
-import { openWorkspaceFolder } from "./workspace.js";
+import { changeWorkspaceDir, openWorkspaceFolder } from "./workspace.js";
+import { isAbort } from "./task-rules.js";
 
 /** The open wizard: its dialog, the step, the group chosen in step 2 (kept
  *  in the wizard only – set active on the final click, so Back and closing
@@ -304,15 +305,12 @@ function finishInHome(code) {
 function changeFolder(current) {
   TAURI.dialog.open({ directory: true, defaultPath: current || undefined }).then(function (dir) {
     if (!dir) return null;
-    return call("set_workspace_dir", { dir: dir }).then(function () {
-      state.session.workspace_dir = dir;
-      var status = $("status-ws");
-      if (status) status.textContent = "Workspace: " + dir;
+    return changeWorkspaceDir(dir).then(function () {
       // the picker chooses an existing folder
       if (wizard) wizard.folderExists = true;
       if (wizard && wizard.step === "folder") showStep("folder");
     });
-  }).catch(function (err) { toast(errorText(err), "error", t("onboarding.folder.change")); });
+  }).catch(function (err) { if (!isAbort(err)) toast(errorText(err), "error", t("onboarding.folder.change")); });
 }
 
 /** Shows `step`; null finishes the wizard (`done`). */

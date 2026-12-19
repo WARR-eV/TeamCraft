@@ -266,7 +266,7 @@ async fn blockers(
             item.number
         ));
     }
-    let changes = sqlx::query_as::<_, (String, String, bool)>(&format!(
+    let changes = sqlx::query_as::<_, (String, String, bool)>(sql!(
         "SELECT DISTINCT c.number, c.status, {} AS visible
          FROM change_items ci
          JOIN changes c ON c.id = ci.change_id
@@ -315,14 +315,14 @@ async fn users_of(
                                                     AND ub.child_item_id = $1)
                    OR EXISTS (SELECT 1 FROM item_references uref
                               WHERE uref.from_revision_id = ur.id AND uref.to_item_id = $1)))";
-    let total = sqlx::query_scalar::<_, i64>(&format!("SELECT COUNT(*) {USERS}"))
+    let total = sqlx::query_scalar::<_, i64>(sql!("SELECT COUNT(*) {USERS}"))
         .bind(item_id)
         .fetch_one(&mut *conn)
         .await?;
     if total == 0 {
         return Ok((Vec::new(), 0));
     }
-    let named = sqlx::query_scalar::<_, String>(&format!(
+    let named = sqlx::query_scalar::<_, String>(sql!(
         "SELECT ui.number {USERS} AND {} ORDER BY ui.number LIMIT $3",
         access::item_visible("ui", 2)
     ))
@@ -354,7 +354,7 @@ pub fn used_message(number: &str, named: &[String], total: i64) -> String {
 
 /// The open request of an item (fresh statement, under the item lock).
 async fn pending_of(conn: &mut PgConnection, item_id: Uuid) -> AppResult<Option<ArchiveRequest>> {
-    Ok(sqlx::query_as::<_, ArchiveRequest>(&format!(
+    Ok(sqlx::query_as::<_, ArchiveRequest>(sql!(
         "{REQUEST_SELECT} WHERE ar.item_id = $1 AND ar.status = 'pending'"
     ))
     .bind(item_id)
@@ -364,7 +364,7 @@ async fn pending_of(conn: &mut PgConnection, item_id: Uuid) -> AppResult<Option<
 
 async fn request_by_id(conn: &mut PgConnection, id: Uuid) -> AppResult<Option<ArchiveRequest>> {
     Ok(
-        sqlx::query_as::<_, ArchiveRequest>(&format!("{REQUEST_SELECT} WHERE ar.id = $1"))
+        sqlx::query_as::<_, ArchiveRequest>(sql!("{REQUEST_SELECT} WHERE ar.id = $1"))
             .bind(id)
             .fetch_optional(&mut *conn)
             .await?,
@@ -919,7 +919,7 @@ pub async fn to_decide(pool: &PgPool, actor: &Actor) -> AppResult<Vec<ArchiveReq
     if !actor.can_edit() {
         return Ok(Vec::new());
     }
-    Ok(sqlx::query_as::<_, ArchiveRequest>(&format!(
+    Ok(sqlx::query_as::<_, ArchiveRequest>(sql!(
         "{REQUEST_SELECT}
          WHERE ar.status = 'pending' AND {}
            AND ($3 OR i.project_id IN (SELECT pm.project_id FROM project_members pm
@@ -938,7 +938,7 @@ pub async fn to_decide(pool: &PgPool, actor: &Actor) -> AppResult<Vec<ArchiveReq
 
 /// The actor's own open trash requests (items they may still read).
 pub async fn open_by(pool: &PgPool, actor: &Actor) -> AppResult<Vec<ArchiveRequest>> {
-    Ok(sqlx::query_as::<_, ArchiveRequest>(&format!(
+    Ok(sqlx::query_as::<_, ArchiveRequest>(sql!(
         "{REQUEST_SELECT}
          WHERE ar.status = 'pending' AND ar.requested_by = $1 AND {}
          ORDER BY ar.requested_at DESC
@@ -973,7 +973,7 @@ pub async fn of_item(
     item_id: Uuid,
 ) -> AppResult<Vec<ArchiveRequest>> {
     items::get(pool, actor, item_id).await?;
-    Ok(sqlx::query_as::<_, ArchiveRequest>(&format!(
+    Ok(sqlx::query_as::<_, ArchiveRequest>(sql!(
         "{REQUEST_SELECT} WHERE ar.item_id = $1 ORDER BY ar.requested_at DESC LIMIT $2"
     ))
     .bind(item_id)
@@ -1003,7 +1003,7 @@ pub async fn lookup(
     if numbers.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(sqlx::query_as::<_, ArchivedRef>(&format!(
+    Ok(sqlx::query_as::<_, ArchivedRef>(sql!(
         "SELECT i.number, p.code AS project_code, i.archived_at, au.display_name AS archived_by_name,
                 {} AS used_in
          FROM items i

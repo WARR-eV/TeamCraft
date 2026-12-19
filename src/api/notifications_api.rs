@@ -41,13 +41,7 @@ pub(super) async fn read_notifications(
     ApiUser(me): ApiUser,
     body: axum::body::Bytes,
 ) -> AppResult<Json<Value>> {
-    let ids = if body.iter().all(u8::is_ascii_whitespace) {
-        None
-    } else {
-        serde_json::from_slice::<MarkRead>(&body)
-            .map_err(|e| AppError::BadRequest(format!("Invalid JSON: {e}")))?
-            .ids
-    };
+    let ids = optional_json::<MarkRead>(&body)?.and_then(|m| m.ids);
     let unread = notifications::mark_read(&st.db, &me, ids.as_deref()).await?;
     Ok(Json(json!({ "unread": unread })))
 }

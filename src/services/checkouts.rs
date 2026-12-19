@@ -344,13 +344,25 @@ pub async fn check_in_all(
     actor.require(domain::Role::Editor)?;
     let mine = revisions::checked_out_by(pool, actor).await?;
     let mut outcomes = Vec::new();
+    let requested: Option<HashSet<Uuid>> = only.map(|ids| ids.iter().copied().collect());
     if let Some(ids) = only {
-        // Requested revisions that are not (or no longer) checked out by the actor.
-        for id in ids {
-            if mine.iter().any(|r| r.id == *id) {
-                continue;
-            }
-            if let Ok(rev) = revisions::get(pool, actor, *id).await {
+        // Requested revisions that are not (or no longer) checked out by the
+        // actor, each once, looked up in one query however long the list is
+        // (one lookup per id let one request cause ~50 000 queries).
+        let held: HashSet<Uuid> = mine.iter().map(|r| r.id).collect();
+        let mut seen = HashSet::new();
+        let foreign: Vec<Uuid> = ids
+            .iter()
+            .copied()
+            .filter(|id| !held.contains(id) && seen.insert(*id))
+            .collect();
+        let mut found: HashMap<Uuid, Revision> = revisions::visible_among(pool, actor, &foreign)
+            .await?
+            .into_iter()
+            .map(|r| (r.id, r))
+            .collect();
+        for id in &foreign {
+            if let Some(rev) = found.remove(id) {
                 outcomes.push(CheckInOutcome::of(
                     &rev,
                     Err(AppError::Conflict(format!(
@@ -362,7 +374,7 @@ pub async fn check_in_all(
         }
     }
     for rev in mine {
-        if only.is_some_and(|ids| !ids.contains(&rev.id)) {
+        if requested.as_ref().is_some_and(|ids| !ids.contains(&rev.id)) {
             continue;
         }
         let result = files::check_in(pool, actor, rev.id, &[], BULK_COMMENT)
@@ -505,7 +517,7 @@ async fn visible_revision_id_by_code(
     item: &str,
     code: &str,
 ) -> AppResult<Option<Uuid>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sql!(
         "SELECT r.id FROM revisions r JOIN items i ON i.id = r.item_id
           WHERE i.number = $1 AND ($2 = 'LATEST' OR r.code = $2) AND {}
           ORDER BY r.seq DESC
@@ -522,7 +534,7 @@ async fn visible_revision_id_by_code(
 /// `id` if it names a revision the actor may read, else `None` (missing and
 /// hidden alike).
 async fn visible_revision_id(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Option<Uuid>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sql!(
         "SELECT r.id FROM revisions r JOIN items i ON i.id = r.item_id
           WHERE r.id = $1 AND {}",
         access::item_visible("i", 2)
@@ -621,13 +633,11 @@ pub async fn checkout_many(
         .bind(&ids)
         .execute(&mut *tx)
         .await?;
-    let rows: Vec<Revision> = sqlx::query_as::<_, Revision>(&format!(
-        "{} WHERE r.id = ANY($1)",
-        revisions::REVISION_SELECT
-    ))
-    .bind(&ids)
-    .fetch_all(&mut *tx)
-    .await?;
+    let rows: Vec<Revision> =
+        sqlx::query_as::<_, Revision>(sql!("{} WHERE r.id = ANY($1)", revisions::REVISION_SELECT))
+            .bind(&ids)
+            .fetch_all(&mut *tx)
+            .await?;
     let by_id: HashMap<Uuid, &Revision> = rows.iter().map(|r| (r.id, r)).collect();
 
     let mut outcomes = Vec::with_capacity(slots.len());
@@ -801,7 +811,7 @@ pub async fn release_held_because(
         }
         Some(ids)
     };
-    let held = sqlx::query_as::<_, Revision>(&format!(
+    let held = sqlx::query_as::<_, Revision>(sql!(
         "{} WHERE r.checked_out_by = $1 AND {}
            AND ($3::uuid IS NULL OR i.project_id = $3)
            AND ($4::uuid[] IS NULL OR i.project_id = ANY($4))
@@ -829,7 +839,7 @@ pub async fn release_held_because(
 /// How many revisions `holder` has checked out that the actor may read – the
 /// number [`release_held`] would look at for an administrator.
 pub async fn held_count(pool: &PgPool, actor: &Actor, holder: Uuid) -> AppResult<i64> {
-    Ok(sqlx::query_scalar::<_, i64>(&format!(
+    Ok(sqlx::query_scalar::<_, i64>(sql!(
         "SELECT COUNT(*) FROM revisions r JOIN items i ON i.id = r.item_id
          WHERE r.checked_out_by = $1 AND {}",
         access::item_visible("i", 2)

@@ -11,7 +11,7 @@ these *policies*, once at start; nothing about them is sent anywhere
 |---------------------|--------|----------------------------------------------------------------------------------------------------------|
 | `ServerUrl`         | text   | The TeamCraft server (`https://…`). The app starts with it; the connect screen is prefilled and read-only; other servers – and the local test server – are refused, unless `AllowOtherServers` is `1` |
 | `AllowOtherServers` | switch | `1`: users may add other servers although `ServerUrl` is set (it is then only the default)              |
-| `CheckForUpdates`   | switch | `1`: the daily release check is on and cannot be turned off; `0`: no checks at all                      |
+| `CheckForUpdates`   | switch | `1`: the release check (hourly) is on and cannot be turned off; `0`: no checks at all                      |
 | `CrashReportPrompt` | switch | `0`: crash reports stay on the computer and are never offered for sharing; `1`: always offered          |
 | `WorkspaceRoot`     | text   | The folder new working folders are created in (an absolute path); users can still choose another one. *Getting started* then shows the folder as a line instead of asking. CAD programs are configured with your own deployment tools ([Set up CAD programs](cad-setup.md)) |
 | `ReportUrl`         | text   | Where *Report a problem* sends reports: your help desk's issue form (`https://…`), opened with the reviewed report as `title` and `body`; replaces *Settings → Report problems to*, which shows *Set by your organization* |

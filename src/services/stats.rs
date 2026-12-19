@@ -20,7 +20,7 @@ pub struct Stats {
 pub async fn load(pool: &PgPool, actor: &Actor) -> AppResult<Stats> {
     let item = access::item_visible("i", 1);
     let change = access::change_visible("c", 2, 1);
-    Ok(sqlx::query_as::<_, Stats>(&format!(
+    Ok(sqlx::query_as::<_, Stats>(sql!(
         "WITH vr AS (SELECT r.id, r.state FROM revisions r JOIN items i ON i.id = r.item_id
                      WHERE {item}),
               vf AS (SELECT f.sha256, f.size_bytes FROM files f JOIN vr ON vr.id = f.revision_id)

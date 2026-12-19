@@ -119,7 +119,7 @@ BOM shown should say which model state it is for.
 | Part number / iProperties per model state                        | open                                                            | stored somewhere else than the shared iProperty streams; not looked at |
 | Suppressed features of a part per model state (3D preview)       | hard                                                            | the display tessellation is stored for the active state only (likely) |
 | Design views of an assembly: switch in the 3D viewer             | **yes** for Inventor 2027 files                                  | names and hidden lists in `DesignViewSegment`, already read            |
-| Design views of older files (Inventor 2019–2025)                 | open                                                            | not verified                                                           |
+| Design views of older files (Inventor 2019–2025)                 | publicly described                                                            | see [Public readers](inventor-public-readers.md)                                                           |
 
 ## What is missing: test files
 
@@ -158,7 +158,7 @@ suppressed occurrences, member per occurrence, part numbers).
   `invplace::design_views` reads every view of `DesignViewSegment` (name,
   hidden occurrence ids, the active one) and `invplace::components_in_view`
   composes an assembly as a chosen view shows it. A file saved before
-  Inventor 2027 (records with titles) gives no other view â its stored
+  Inventor 2027 (records with titles) gives no other view – its stored
   visibility is the active view only, and TeamCraft does not guess.
 
 ## Sources

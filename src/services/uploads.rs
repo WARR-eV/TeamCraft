@@ -237,11 +237,11 @@ async fn load(
     id: Uuid,
     lock: bool,
 ) -> AppResult<UploadSession> {
-    let sql = format!(
+    let sql = sql!(
         "{SESSION_SELECT} WHERE id = $1 AND expires_at > now(){}",
         if lock { " FOR UPDATE" } else { "" }
     );
-    let session = sqlx::query_as::<_, UploadSession>(&sql)
+    let session = sqlx::query_as::<_, UploadSession>(sql)
         .bind(id)
         .fetch_optional(&mut *conn)
         .await?
