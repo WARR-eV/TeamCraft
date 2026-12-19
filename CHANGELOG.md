@@ -90,6 +90,19 @@ see the notices in the README.
 
 ### Fixed
 
+- **SOLIDWORKS no longer starts a second time** on a computer where an older
+  SOLIDWORKS version was uninstalled (#557 follow-up). The script that asks
+  the running SOLIDWORKS read its members through PowerShell's COM binding,
+  which needs the type library the registry names; a registry entry left by
+  the uninstalled version points to a missing one, and every member then
+  read as empty, without an error – `Visible` too, so the running SOLIDWORKS
+  looked like none and *Check out and open* started another one without a
+  message. The script now calls SOLIDWORKS late-bound through `IDispatch`
+  (`InvokeMember`), which needs no type library, and takes the window to
+  bring to the front from the SOLIDWORKS process instead of `Frame()`, which
+  cannot be called that way. Tried with SOLIDWORKS 2023 (leftover registry
+  keys of 2021, 2022 and 2025): a running SOLIDWORKS opens the part, and a
+  part that is already open comes to the front.
 - Desktop app: *Getting started*, step 3 (*Your first assembly*) was laid out
   wrongly. The preview picture of an assembly in the list was shown at its
   full size and pushed the dialog wider than the window (scroll bars, the

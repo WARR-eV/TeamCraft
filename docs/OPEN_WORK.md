@@ -262,11 +262,14 @@ Requested by the user as the current top priority (before sections 1 and 2).
   research page: no second instance behind a busy or starting Inventor (R4), switching the project of an Inventor
   without open documents (R5), the shell association as a fallback (R7), direct COM from Rust (R8)
 - [x] Desktop: a running SOLIDWORKS opens the file instead of a second instance (#557): `cadlaunch::RUNNERS`, the
-  SOLIDWORKS script over its API (`StartupProcessCompleted`, `GetExecutablePath`, `Frame().GetHWndx64()`,
+  SOLIDWORKS script over its API (`StartupProcessCompleted`, `GetExecutablePath`, the process window,
   `GetOpenDocumentByName`, `GetOpenDocSpec` + `OpenDoc7`, `ActivateDoc3`) – research page *Opening a file in the
   running CAD program*, section 8
-- [ ] Left: try the reuse of a running SOLIDWORKS (#557) with a real installation – the API members above, whether
-  `GetExecutablePath` names the folder or the `.exe` (both are taken), `ActivateDoc3` on a part loaded only as an
+- [x] Tried with SOLIDWORKS 2023 on Windows 11 (2026-12-19): `GetExecutablePath` names the folder; with registry keys
+  left by uninstalled versions PowerShell's COM binding read every member as empty, so the script now calls
+  SOLIDWORKS late-bound (`InvokeMember`) and takes the window from the process – opening a part in the running
+  SOLIDWORKS and bringing an open part to the front work
+- [ ] Left: try the reuse of a running SOLIDWORKS (#557) further – `ActivateDoc3` on a part loaded only as an
   assembly component, and SOLIDWORKS 2014 and older without `StartupProcessCompleted` – the manual test in the
   release checklist
 - [ ] Left: try it on Windows with real installations (Inventor 2025/2026 side by side, SOLIDWORKS – the registry

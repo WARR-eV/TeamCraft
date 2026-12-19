@@ -69,7 +69,7 @@
 //!
 //! **A running SOLIDWORKS** (#557, Windows): the same route through its
 //! documented API ([`SOLIDWORKS_OPEN_SCRIPT`]: `GetActiveObject`,
-//! `StartupProcessCompleted`, `GetExecutablePath`, `Frame().GetHWndx64()`,
+//! `StartupProcessCompleted`, `GetExecutablePath`, the process window,
 //! `GetOpenDocumentByName`, `GetOpenDocSpec` + `OpenDoc7`, `ActivateDoc3`) –
 //! `SLDWORKS.exe <file>` starts a new session every time, which SOLIDWORKS
 //! answers with errors about its log. SOLIDWORKS has no project files, so
@@ -1044,11 +1044,13 @@ try {
 /// SOLIDWORKS' documented API (research page *Opening a file in the running
 /// CAD program*, section 8). Ready is `StartupProcessCompleted`, the
 /// installation the folder of `GetExecutablePath()` (compared with the
-/// folder of `SLDWORKS.exe`), the window `Frame().GetHWndx64()`; there is no
-/// project to compare. After `opening`, a document that is already loaded –
+/// folder of `SLDWORKS.exe`), the window the main window of the `SLDWORKS`
+/// process; there is no project to compare. After `opening`, a document that is already loaded –
 /// open, or a component of an open assembly – is activated by its file name
 /// (`ActivateDoc3`), any other is opened first (`GetOpenDocSpec` +
-/// `OpenDoc7`).
+/// `OpenDoc7`). Every member is called late-bound (`Read-Sw`, `Invoke-Sw`):
+/// PowerShell's own COM binding reads them as empty when the registry names a
+/// missing type library (an uninstalled SOLIDWORKS version).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub const SOLIDWORKS_OPEN_SCRIPT: &str = r#"param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$InstallDir, [switch]$AnyVersion)
 # an organization's policy (AppLocker, WDAC) can run scripts in Constrained
@@ -1074,6 +1076,25 @@ function Ask([scriptblock]$Do, $Until = $null) {
             Start-Sleep -Milliseconds 500
         }
     }
+}
+# every member of SOLIDWORKS is read and called late-bound through IDispatch:
+# PowerShell's own COM binding (a member read with a dot) needs the type
+# library the registry names, and reads every member as empty, without an
+# error, when it points to a missing one (TYPE_E_ELEMENTNOTFOUND, left over by
+# an uninstalled SOLIDWORKS version) - the running one then looked like none.
+# $ByRef: the index of an out parameter, passed by reference (else
+# DISP_E_TYPEMISMATCH).
+function Read-Sw($Object, [string]$Name) {
+    return [System.__ComObject].InvokeMember($Name, [Reflection.BindingFlags]::GetProperty, $null, $Object, $null)
+}
+function Invoke-Sw($Object, [string]$Name, [object[]]$Arguments = @(), [int]$ByRef = -1) {
+    $how = $null
+    if ($ByRef -ge 0) {
+        $m = New-Object Reflection.ParameterModifier $Arguments.Count
+        $m[$ByRef] = $true
+        $how = [Reflection.ParameterModifier[]]@($m)
+    }
+    return [System.__ComObject].InvokeMember($Name, [Reflection.BindingFlags]::InvokeMethod, $null, $Object, $Arguments, $how, $null, $null)
 }
 # the answer is due within the app's limit (ASK_LIMIT, PowerShell's start included)
 $deadline = [DateTime]::UtcNow.AddSeconds(14)
@@ -1103,13 +1124,13 @@ while ($true) {
     }
 }
 try {
-    if (-not (Ask { $app.Visible } $deadline)) { Say 'none'; exit 0 }
+    if (-not (Ask { Read-Sw $app 'Visible' } $deadline)) { Say 'none'; exit 0 }
     # StartupProcessCompleted (SOLIDWORKS 2015 and later): the start and its
     # add-ins are done; without the property (an error, or nothing read) it
     # counts as done
     while ($true) {
         try {
-            $ready = Ask { $app.StartupProcessCompleted } $deadline
+            $ready = Ask { Read-Sw $app 'StartupProcessCompleted' } $deadline
             $ready = ($null -eq $ready) -or [bool]$ready
         } catch { $ready = $true }
         if ($ready) { break }
@@ -1118,18 +1139,25 @@ try {
     }
     # the folder of the running program: the help leaves open whether the
     # path names SLDWORKS.exe or its folder, so both are taken
-    $dir = [string](Ask { $app.GetExecutablePath() } $deadline)
+    $dir = [string](Ask { Invoke-Sw $app 'GetExecutablePath' } $deadline)
     if ($dir -match '\.exe$') { $dir = Split-Path -Parent $dir }
     # another installation only when the project group asks for no version
     # (-AnyVersion, #483)
     if (-not $AnyVersion -and -not (Same $dir $InstallDir)) { Say "version $dir"; exit 0 }
-    # its main window: the app raises it - the process the user just clicked
-    # in may bring a window to the front, a background script may not (#483)
-    $hwnd = 0
-    try {
-        $hwnd = [int64](Ask { $app.Frame().GetHWndx64() } $deadline)
-    } catch { }
 } catch { Say 'unreachable busy'; exit 0 }
+# its main window: the app raises it - the process the user just clicked
+# in may bring a window to the front, a background script may not (#483).
+# The window of the visible process of this installation: the Frame method
+# cannot be called late-bound ("write-only property"). An elevated process
+# has no readable path and is left out; with two such processes the one
+# that opens the file is not known, so none is raised.
+$hwnd = 0
+try {
+    $own = (Get-Process -Id $PID).SessionId
+    $main = @(Get-Process -Name SLDWORKS -ErrorAction SilentlyContinue |
+        Where-Object { $_.SessionId -eq $own -and $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.Path -and (Same (Split-Path -Parent $_.Path) $dir) })
+    if ($main.Count -eq 1) { $hwnd = [int64]$main[0].MainWindowHandle }
+} catch { }
 # the install folder is named only when it is another installation
 $where = ''
 if (-not (Same $dir $InstallDir)) { $where = " $dir" }
@@ -1142,20 +1170,20 @@ if ($hwnd -ne 0) {
 # with the extension (a part and an assembly may share the base name); any
 # other is opened first, which does not always make it the active one.
 try {
-    $loaded = Ask { $app.GetOpenDocumentByName($Path) }
+    $loaded = Ask { Invoke-Sw $app 'GetOpenDocumentByName' @($Path) }
     if ($null -eq $loaded) {
-        $spec = Ask { $app.GetOpenDocSpec($Path) }
-        $doc = Ask { $app.OpenDoc7($spec) }
+        $spec = Ask { Invoke-Sw $app 'GetOpenDocSpec' @($Path) }
+        $doc = Ask { Invoke-Sw $app 'OpenDoc7' @($spec) }
         if ($null -eq $doc) {
-            $code = [string](Ask { $spec.Error })
+            $code = [string](Ask { Read-Sw $spec 'Error' })
             Say "failed load error $code (swFileLoadError_e)"
             exit 0
         }
     }
     $name = [IO.Path]::GetFileName($Path)
-    $errors = 0
     try {
-        [void](Ask { $app.ActivateDoc3($name, $true, 0, [ref]$errors) })
+        # the last argument is the out parameter Errors, not read
+        [void](Ask { Invoke-Sw $app 'ActivateDoc3' @($name, $true, 0, [int]0) 3 })
     } catch {
         # a document just opened is in front already; one that was loaded is not
         if ($null -ne $loaded) { throw }
@@ -2744,26 +2772,35 @@ mod tests {
         // only the user's visible session counts, a starting one is waited for
         assert!(script.contains("$_.SessionId -eq $own"));
         assert!(script.contains("MainWindowHandle -ne [IntPtr]::Zero"));
-        assert!(script.contains("if (-not (Ask { $app.Visible } $deadline))"));
-        assert!(script.contains("Ask { $app.StartupProcessCompleted } $deadline"));
+        assert!(script.contains("if (-not (Ask { Read-Sw $app 'Visible' } $deadline))"));
+        assert!(script.contains("Ask { Read-Sw $app 'StartupProcessCompleted' } $deadline"));
         // the installation: another one only when the group pins no version
-        assert!(script.contains("Ask { $app.GetExecutablePath() } $deadline"));
+        assert!(script.contains("Ask { Invoke-Sw $app 'GetExecutablePath' } $deadline"));
         assert!(script.contains("if ($dir -match '\\.exe$') { $dir = Split-Path -Parent $dir }"));
         assert!(script.contains(
             "if (-not $AnyVersion -and -not (Same $dir $InstallDir)) { Say \"version $dir\""
         ));
         // no project: SOLIDWORKS has none, the app passes none
         assert!(!script.contains("$Project"));
-        // the window is raised by the app, not by the background script
-        assert!(script.contains("Ask { $app.Frame().GetHWndx64() } $deadline"));
+        // the window is raised by the app, not by the background script: the
+        // one of the visible process of this installation (the Frame method
+        // cannot be called late-bound); an elevated one without a readable
+        // path is left out, and with two the window is not guessed
+        assert!(script.contains("$_.Path -and (Same (Split-Path -Parent $_.Path) $dir)"));
+        assert!(
+            script.contains("if ($main.Count -eq 1) { $hwnd = [int64]$main[0].MainWindowHandle }")
+        );
+        assert!(!script.contains(".Frame("));
         assert!(!script.contains("AppActivate"));
         // the answer comes before the file is opened or activated
         let opening = script.find("Say \"opening$where\"").unwrap();
         for call in [
-            "GetOpenDocumentByName($Path)",
-            "GetOpenDocSpec($Path)",
-            "OpenDoc7($spec)",
-            "ActivateDoc3($name, $true, 0, [ref]$errors)",
+            "Invoke-Sw $app 'GetOpenDocumentByName' @($Path)",
+            "Invoke-Sw $app 'GetOpenDocSpec' @($Path)",
+            "Invoke-Sw $app 'OpenDoc7' @($spec)",
+            "Read-Sw $spec 'Error'",
+            // Errors, the out parameter, by reference
+            "Invoke-Sw $app 'ActivateDoc3' @($name, $true, 0, [int]0) 3",
         ] {
             assert!(script.find(call).unwrap() > opening, "{call}");
         }
@@ -2779,16 +2816,21 @@ mod tests {
         assert!(script.contains("($Until -and [DateTime]::UtcNow -ge $Until)"));
     }
 
-    /// Every question to SOLIDWORKS goes through `Ask`, and every one before
-    /// the answer is inside the `try` that answers `unreachable busy`, with
-    /// the deadline. Its objects are held only in `$app`, `$loaded`, `$spec`
-    /// and `$doc`.
+    /// Every question to SOLIDWORKS goes late-bound through `Read-Sw` or
+    /// `Invoke-Sw` inside `Ask`, and every one before the answer is inside
+    /// the `try` that answers `unreachable busy`, with the deadline. Its
+    /// objects are held only in `$app`, `$loaded`, `$spec` and `$doc`.
     #[test]
     fn every_question_to_solidworks_is_asked_again_and_answered() {
         let script = SOLIDWORKS_OPEN_SCRIPT;
         let rot = script.find("GetActiveObject").unwrap();
         for line in script[rot..].lines() {
+            // a member read with a dot is empty when the registry names a
+            // missing type library (an uninstalled version)
             for object in ["$app.", "$loaded.", "$spec.", "$doc."] {
+                assert!(!line.contains(object), "a member read with a dot: {line}");
+            }
+            for object in ["-Sw $app", "-Sw $loaded", "-Sw $spec", "-Sw $doc"] {
                 for (at, _) in line.match_indices(object) {
                     let asked = line[..at].rfind("Ask {").is_some_and(|ask| {
                         let inside = &line[ask..at];
@@ -2807,14 +2849,14 @@ mod tests {
         }
         let opening = script.find("Say \"opening$where\"").unwrap();
         let start = script
-            .find("try {\n    if (-not (Ask { $app.Visible }")
+            .find("try {\n    if (-not (Ask { Read-Sw $app 'Visible' }")
             .unwrap();
         let end = start
             + script[start..]
                 .find("} catch { Say 'unreachable busy'")
                 .unwrap();
         assert!(end < opening);
-        for (at, _) in script[rot..opening].match_indices("$app.") {
+        for (at, _) in script[rot..opening].match_indices("-Sw $app") {
             let at = rot + at;
             assert!(at > start && at < end, "outside the try: {}", &script[at..]);
         }
@@ -2825,8 +2867,8 @@ mod tests {
         for line in &asked {
             assert!(line.contains("} $deadline"), "no deadline: {line}");
         }
-        // Visible, StartupProcessCompleted, GetExecutablePath, the main window
-        assert_eq!(asked.len(), 4);
+        // Visible, StartupProcessCompleted, GetExecutablePath
+        assert_eq!(asked.len(), 3);
     }
 
     #[test]
