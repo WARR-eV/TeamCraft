@@ -17,11 +17,6 @@ after it? Investigated on 2026-12-19, when *Proofing* was closed.
   and a new `z` a compatible one [C1, C2]. TeamCraft's desktop app already
   works like that – before 1.0 app and server must share `0.y`
   (`desktop/src/compat.rs`).
-* SolidCraft, the CAD program TeamCraft has a plugin for, numbers its
-  releases `0.MINOR.PATCH` with a new MINOR for every release – 0.52.0 on
-  2026-11-29, 0.68.0 on 2026-12-19 – and a PATCH only for a fix of one
-  (0.60.1, 0.60.2, 0.67.1) [SC1]. Its plugin interface has a version of
-  its own (`craft:plugin@0.2.0`).
 * Installers rule out suffixes: a Windows `.msi` takes a version of three
   numbers (255.255.65535 at most) [M1], and Tauri accepts only a numeric
   pre-release part for it [T1], so `1.0.0-rc.1` – the release candidate the
@@ -48,24 +43,6 @@ after it? Investigated on 2026-12-19, when *Proofing* was closed.
   suffix, `:latest` (`release.yml`). The GitHub Release of every `0.x`
   version is marked as a pre-release.
 
-## How SolidCraft numbers its releases
-
-Read from its release list on 2026-12-19 [SC1]:
-
-* A regular release is `v0.MINOR.0`, nearly one a day: 17 of them from
-  0.52.0 (2026-11-29) to 0.68.0 (2026-12-19). The newest one is GitHub's
-  *Latest* release.
-* A fix of a release raises PATCH: 0.60.1 and 0.60.2 the same day as 0.60.0,
-  0.67.1 a few hours after 0.67.0. A fix that is still being tried out is
-  marked as a pre-release (0.58.1 to 0.58.3).
-* Nightly builds are separate pre-releases with a suffix,
-  `v0.68.0-nightly.20261219.226.1` (version, date, run number). The suffix
-  appears in the file names of their installers, `.msi` included;
-  SolidCraft does not build with Tauri, which refuses such a version
-  [T1].
-* Every release note says what an upgrade means for existing files:
-  "Designs from every earlier version open in this one."
-
 ## Constraints from the outside
 
 | Where | Rule | Source |
@@ -83,12 +60,12 @@ Read from its release list on 2026-12-19 [SC1]:
    releases in between. The numbers jump, a late milestone has no number
    left, and patch releases carry features, so the patch number promises
    nothing.
-2. **A new MINOR for every release (SolidCraft).** `0.3.0`, `0.4.0`, … one
-   step per release, `0.3.1` only for a fix of 0.3.0. The number counts
-   releases; the stage a release belongs to is written in its notes. It
-   matches SemVer's `0.y.z` and Cargo's reading, and the version notice of
-   the desktop app becomes useful: an app of another release learns that it
-   should be updated.
+2. **A new MINOR for every release.** `0.3.0`, `0.4.0`, … one step per
+   release, `0.3.1` only for a fix of 0.3.0. The number counts releases; the
+   stage a release belongs to is written in its notes. It matches SemVer's
+   `0.y.z` and Cargo's reading, and the version notice of the desktop app
+   becomes useful: an app of another release learns that it should be
+   updated.
 3. **Calendar versions** (`2026.12`, [V1]). Says how recent a release is,
    but not whether it breaks anything; it also leaves no room for the 1.0
    promise the road map is built around.
@@ -112,16 +89,13 @@ Option 2.
   says how long a MINOR gets fixes.
 * **No suffixes** (`-rc.1`, `-beta`). A candidate for 1.0 is a normal 0.x
   release; the soak of the release checklist runs on the nightly build of
-  the commit to tag. SolidCraft's nightly pre-releases are not taken over:
-  TeamCraft's nightly builds stay workflow artifacts and the `:edge` image,
-  because Tauri would refuse their suffix.
-* **Each release note says what the upgrade means for the other side,** as
-  SolidCraft's does for designs: TeamCraft's *Mixed versions* part.
+  the commit to tag (workflow artifacts and the `:edge` image).
 * **The road map names stages, not numbers.** A stage takes as many
   releases as it needs; the release that completes it says so in its notes.
-* **Interfaces keep their own versions,** as SolidCraft's plugin interface
-  does: `/api/v1`, the CAD add-in protocol `teamcraft.cad` v1, the
-  SolidCraft bridge files (`"version": 1`).
+* **Each release note says what the upgrade means for the other side:** the
+  *Mixed versions* part of the changelog.
+* **Interfaces keep their own versions:** `/api/v1`, the CAD add-in
+  protocol `teamcraft.cad` v1, the plugin bridge files (`"version": 1`).
 
 Consequences:
 
@@ -151,10 +125,6 @@ Consequences:
 * [R1] RPM, *Spec file format* (`Version`, `~`) –
   <https://rpm.org/docs/6.0.x/manual/spec.html>
 * [V1] Calendar Versioning – <https://calver.org/>
-* [SC1] SolidCraft's releases, read with `gh release list` and
-  `gh release view` on 2026-12-19 –
-  <https://github.com/tangency-labs/solidcraft/releases>; its plugin
-  interface: `plugins/solidcraft/wit/plugin.wit`.
 
 ## Status
 
