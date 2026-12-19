@@ -1143,7 +1143,7 @@ pub async fn denied_groups(pool: &PgPool, interfaces: &[Interface]) -> AppResult
         return Ok(Vec::new());
     }
     Ok(
-        sqlx::query_scalar::<_, Uuid>(&denied_groups_sql(interfaces))
+        sqlx::query_scalar::<_, Uuid>(sqlx::AssertSqlSafe(denied_groups_sql(interfaces)))
             .fetch_all(pool)
             .await?,
     )

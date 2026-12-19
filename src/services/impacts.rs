@@ -552,7 +552,7 @@ async fn flag_dependents(
     );
     let mut flagged = Vec::new();
     for sql in [by_file, by_simulation, by_reference, by_bom] {
-        let ids = sqlx::query_scalar::<_, Uuid>(&sql)
+        let ids = sqlx::query_scalar::<_, Uuid>(sqlx::AssertSqlSafe(sql))
             .bind(source.item_id)
             .bind(source.id)
             .bind(event)
@@ -1037,7 +1037,7 @@ pub async fn analysis(
                 .collect::<HashSet<_>>()
                 .into_iter()
                 .collect();
-            let edges = sqlx::query_as::<_, Edge>(&sql)
+            let edges = sqlx::query_as::<_, Edge>(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(&targets)
                 .bind(&actor.hidden_projects)
                 .fetch_all(pool)

@@ -34,7 +34,7 @@ async fn token(app: &common::TestApp, actor: &Actor, scope: TokenScope) -> Strin
 }
 
 async fn count(app: &common::TestApp, table: &str) -> i64 {
-    sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+    sqlx::query_scalar(teamcraft::sql!("SELECT COUNT(*) FROM {table}"))
         .fetch_one(&app.pool)
         .await
         .unwrap()
@@ -575,7 +575,7 @@ async fn the_use_of_a_token_is_recorded_once_a_minute() {
     let age = |column: &'static str| {
         let pool = app.pool.clone();
         async move {
-            sqlx::query_scalar::<_, f64>(&format!(
+            sqlx::query_scalar::<_, f64>(teamcraft::sql!(
                 "SELECT EXTRACT(EPOCH FROM {column} - now())::float8 FROM api_tokens WHERE id = $1"
             ))
             .bind(record.id)

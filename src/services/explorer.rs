@@ -174,8 +174,8 @@ pub async fn list(
     query: &str,
 ) -> AppResult<Vec<Entry>> {
     let (sql, id, pattern) = listing_sql(pool, actor, listing, query).await?;
-    let sql = format!("{sql} ORDER BY i.number LIMIT {LIMIT}");
-    let mut entries = sqlx::query_as::<_, Entry>(&sql)
+    let sql = sql!("{sql} ORDER BY i.number LIMIT {LIMIT}");
+    let mut entries = sqlx::query_as::<_, Entry>(sql)
         .bind(id)
         .bind(&pattern)
         .bind(&actor.hidden_projects)
@@ -215,8 +215,8 @@ pub async fn matching(
         return Ok(Vec::new());
     }
     let (sql, id, pattern) = listing_sql(pool, actor, listing, query).await?;
-    let narrowed = format!("SELECT DISTINCT m.item_id FROM ({sql} AND i.id = ANY($4::uuid[])) m");
-    let found: Vec<Uuid> = sqlx::query_scalar(&narrowed)
+    let narrowed = sql!("SELECT DISTINCT m.item_id FROM ({sql} AND i.id = ANY($4::uuid[])) m");
+    let found: Vec<Uuid> = sqlx::query_scalar(narrowed)
         .bind(id)
         .bind(&pattern)
         .bind(&actor.hidden_projects)
@@ -227,11 +227,11 @@ pub async fn matching(
         return Ok(found);
     }
     // the rows `list` shows: a long listing ends at LIMIT
-    let shown = format!(
+    let shown = sql!(
         "SELECT DISTINCT m.item_id FROM ({sql} ORDER BY i.number LIMIT {LIMIT}) m
          WHERE m.item_id = ANY($4::uuid[])"
     );
-    Ok(sqlx::query_scalar::<_, Uuid>(&shown)
+    Ok(sqlx::query_scalar::<_, Uuid>(shown)
         .bind(id)
         .bind(&pattern)
         .bind(&actor.hidden_projects)

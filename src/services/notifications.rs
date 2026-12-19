@@ -291,7 +291,7 @@ async fn is_confidential(conn: &mut PgConnection, notice: &Notice) -> AppResult<
         ),
         Subject::Personal => return Ok(false),
     };
-    let mut confidential = sqlx::query_scalar::<_, bool>(&sql)
+    let mut confidential = sqlx::query_scalar::<_, bool>(sqlx::AssertSqlSafe(sql))
         .bind(subject_id(notice.subject))
         .fetch_one(&mut *conn)
         .await?;

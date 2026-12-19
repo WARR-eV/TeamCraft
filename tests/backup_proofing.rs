@@ -217,7 +217,7 @@ async fn a_backup_of_an_older_schema_restores_and_then_migrates() {
         let content = format!("content {i} of v0.1.0").into_bytes();
         let real = sha(&content);
         for table in ["files", "file_versions", "change_request_attachments"] {
-            sqlx::query(&format!("UPDATE {table} SET sha256 = $2 WHERE sha256 = $1"))
+            sqlx::query(teamcraft::sql!("UPDATE {table} SET sha256 = $2 WHERE sha256 = $1"))
                 .bind(fake)
                 .bind(&real)
                 .execute(&old.pool)

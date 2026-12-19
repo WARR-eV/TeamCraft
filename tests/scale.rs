@@ -755,7 +755,7 @@ async fn table_counts(pool: &PgPool) -> Vec<(String, i64)> {
         .into_iter()
         .chain(BIG_TABLES)
     {
-        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+        let n: i64 = sqlx::query_scalar(teamcraft::sql!("SELECT COUNT(*) FROM {table}"))
             .fetch_one(pool)
             .await
             .expect("count rows");

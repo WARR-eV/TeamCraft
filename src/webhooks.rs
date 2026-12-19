@@ -525,7 +525,7 @@ impl Dispatcher {
     /// Claims up to `limit` due deliveries (`FOR UPDATE SKIP LOCKED`).
     async fn claim(&self, pool: &PgPool, limit: i64) -> AppResult<Vec<Claimed>> {
         Ok(
-            sqlx::query_as::<_, Claimed>(&claim_sql("d.next_attempt_at <= now()"))
+            sqlx::query_as::<_, Claimed>(sqlx::AssertSqlSafe(claim_sql("d.next_attempt_at <= now()")))
                 .bind(limit)
                 .bind(LEASE.as_secs_f64())
                 .fetch_all(pool)
@@ -570,7 +570,9 @@ impl Dispatcher {
     ) -> AppResult<Option<Outcome>> {
         withhold(pool).await?;
         let claimed =
-            sqlx::query_as::<_, Claimed>(&claim_sql("d.id = $3 AND d.next_attempt_at <= now()"))
+            sqlx::query_as::<_, Claimed>(sqlx::AssertSqlSafe(claim_sql(
+                "d.id = $3 AND d.next_attempt_at <= now()",
+            )))
                 .bind(1i64)
                 .bind(LEASE.as_secs_f64())
                 .bind(delivery_id)

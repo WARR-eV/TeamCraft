@@ -79,7 +79,7 @@ async fn row_counts(pool: &sqlx::PgPool) -> BTreeMap<String, i64> {
     .unwrap();
     let mut counts = BTreeMap::new();
     for t in tables {
-        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM \"{t}\""))
+        let n: i64 = sqlx::query_scalar(teamcraft::sql!("SELECT COUNT(*) FROM \"{t}\""))
             .fetch_one(pool)
             .await
             .unwrap();
@@ -113,7 +113,7 @@ async fn content(pool: &sqlx::PgPool, table: &str, columns: &[String]) -> String
         .map(|c| format!("\"{c}\"::text"))
         .collect::<Vec<_>>()
         .join(", ");
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(teamcraft::sql!(
         "SELECT coalesce(md5(string_agg(r, '|' ORDER BY r)), '') FROM
          (SELECT ROW({list})::text AS r FROM \"{table}\") x"
     ))
@@ -520,7 +520,7 @@ async fn give_the_seeded_files_content(app: &common::TestApp) {
             .await
             .unwrap();
         for table in ["files", "file_versions", "change_request_attachments"] {
-            sqlx::query(&format!(
+            sqlx::query(teamcraft::sql!(
                 "UPDATE {table} SET sha256 = $1, size_bytes = $2 WHERE sha256 = $3"
             ))
             .bind(&blob.sha256)
@@ -591,7 +591,7 @@ async fn a_backup_from_before_the_newest_migrations_restores_and_migrates() {
     assert_eq!(schema_of(&restored.pool).await, old_schema);
     before.assert_kept_in(&restored.pool, "restored").await;
     for table in ["files", "change_request_attachments"] {
-        let sha: String = sqlx::query_scalar(&format!("SELECT sha256 FROM {table} LIMIT 1"))
+        let sha: String = sqlx::query_scalar(teamcraft::sql!("SELECT sha256 FROM {table} LIMIT 1"))
             .fetch_one(&restored.pool)
             .await
             .unwrap();

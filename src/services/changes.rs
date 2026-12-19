@@ -457,7 +457,7 @@ pub(crate) async fn change_editors(
     conn: &mut PgConnection,
     change_id: Uuid,
 ) -> AppResult<Vec<Uuid>> {
-    Ok(sqlx::query_scalar::<_, Uuid>(&editors_sql(2))
+    Ok(sqlx::query_scalar::<_, Uuid>(sqlx::AssertSqlSafe(editors_sql(2)))
         .bind(change_id)
         .bind(crate::services::reviewers::EDIT_ACTIONS)
         .fetch_all(&mut *conn)

@@ -259,7 +259,7 @@ async fn row_counts(pool: &sqlx::PgPool) -> BTreeMap<String, i64> {
     .unwrap();
     let mut counts = BTreeMap::new();
     for t in tables {
-        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM \"{t}\""))
+        let n: i64 = sqlx::query_scalar(teamcraft::sql!("SELECT COUNT(*) FROM \"{t}\""))
             .fetch_one(pool)
             .await
             .unwrap();
@@ -276,7 +276,7 @@ async fn content(pool: &sqlx::PgPool, table: &str, columns: &[String]) -> String
         .map(|c| format!("\"{c}\"::text"))
         .collect::<Vec<_>>()
         .join(", ");
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(teamcraft::sql!(
         "SELECT coalesce(md5(string_agg(r, '|' ORDER BY r)), '') FROM
          (SELECT ROW({list})::text AS r FROM \"{table}\") x"
     ))
@@ -388,7 +388,7 @@ async fn a_v0_1_0_database_with_data_upgrades_without_loss() {
     for (table, name, def) in &checks {
         let expr = def.strip_prefix("CHECK ").expect(def);
         let violating: i64 =
-            sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table} WHERE NOT {expr}"))
+            sqlx::query_scalar(teamcraft::sql!("SELECT COUNT(*) FROM {table} WHERE NOT {expr}"))
                 .fetch_one(&other.pool)
                 .await
                 .unwrap();

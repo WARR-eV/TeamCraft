@@ -250,7 +250,7 @@ pub async fn suggest(
         sees = access::user_sees_project("u", "si.project_id"),
         editors = changes::editors_sql(6),
     );
-    let signals = sqlx::query_as::<_, Signal>(&sql)
+    let signals = sqlx::query_as::<_, Signal>(sqlx::AssertSqlSafe(sql))
         .bind(change_id)
         .bind(change.created_by)
         .bind(MAX_ITEMS)

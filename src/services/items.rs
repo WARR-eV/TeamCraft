@@ -338,7 +338,7 @@ pub async fn search(
              LIMIT $8 OFFSET $9"
         )
     };
-    let rows = sqlx::query_as::<_, Row>(&rows_sql)
+    let rows = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(rows_sql))
         .bind(&pattern)
         .bind(item_type)
         .bind(filter.project_id)
@@ -1577,7 +1577,7 @@ pub async fn where_used_levels(
         if frontier.is_empty() || remaining <= 0 {
             break;
         }
-        let rows = sqlx::query_as::<_, WhereUsedLevel>(&sql)
+        let rows = sqlx::query_as::<_, WhereUsedLevel>(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(&frontier)
             .bind(level)
             .bind(remaining)

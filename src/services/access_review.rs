@@ -286,7 +286,7 @@ pub async fn report(pool: &PgPool, actor: &Actor, project_id: Uuid) -> AppResult
     // the policy view enforces the management permission
     let policy = project_policy::get(pool, actor, project_id).await?;
     let (code, name) = restricted_code(pool, project_id).await?;
-    let members = sqlx::query_as::<_, ReviewMember>(&member_select())
+    let members = sqlx::query_as::<_, ReviewMember>(sqlx::AssertSqlSafe(member_select()))
         .bind(project_id)
         .bind(STALE_DAYS as i32)
         .fetch_all(pool)
@@ -365,7 +365,7 @@ pub async fn confirm(
             project.0
         )));
     }
-    let members = sqlx::query_as::<_, ReviewMember>(&member_select())
+    let members = sqlx::query_as::<_, ReviewMember>(sqlx::AssertSqlSafe(member_select()))
         .bind(project_id)
         .bind(STALE_DAYS as i32)
         .fetch_all(&mut *tx)
