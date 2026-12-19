@@ -176,7 +176,7 @@ src/swpart.rs      SOLIDWORKS 2015+ section container: Deflate sections (bounded
                    referenced files and placements (assembly previews, also via services/assemblies.rs)
 src/invpart.rs     Inventor files: OLE storage RSeStorage, zlib or Zstandard segments (meta stream: section lengths + class UUID table),
                    sections, typed arrays; src/invplace.rs: assembly components (UFRxDoc: files, visibility) + placements
-                   (AmRxSegment), composed by services/assemblies.rs; src/invasm.rs: occurrence counts per referenced
+                   (AmRxSegment) + design views (DesignViewSegment, `?view=` of the mesh routes), composed by services/assemblies.rs; src/invasm.rs: occurrence counts per referenced
                    file (BOM quantities, suppressed occurrences left out)
 src/catprod.rs     CATIA V5 products: container table (document UUIDs), CATProdCont object stream → instances, part numbers,
                    placements; components found by document UUID or part number in services/assemblies.rs

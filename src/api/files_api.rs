@@ -88,11 +88,13 @@ pub(super) async fn file_mesh(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
     Path(id): Path<Uuid>,
+    axum::extract::Query(query): axum::extract::Query<web::MeshQuery>,
     headers: axum::http::HeaderMap,
 ) -> AppResult<Response> {
     let file = files::get(&st.db, &me, id).await?;
     let sha = file.sha256.clone();
-    web::mesh_response(&st, &me, &file, &sha, web::accepts_gzip(&headers)).await
+    let gzip = web::accepts_gzip(&headers);
+    web::mesh_response(&st, &me, &file, &sha, gzip, query.view.as_deref()).await
 }
 
 /// 3D preview mesh of a file version.
@@ -100,18 +102,14 @@ pub(super) async fn version_mesh(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
     Path(id): Path<Uuid>,
+    axum::extract::Query(query): axum::extract::Query<web::MeshQuery>,
     headers: axum::http::HeaderMap,
 ) -> AppResult<Response> {
     let (version, _) = files::get_version(&st.db, &me, id).await?;
     let file = files::get(&st.db, &me, version.file_id).await?;
-    web::mesh_response(
-        &st,
-        &me,
-        &file,
-        &version.sha256,
-        web::accepts_gzip(&headers),
-    )
-    .await
+    let gzip = web::accepts_gzip(&headers);
+    let view = query.view.as_deref();
+    web::mesh_response(&st, &me, &file, &version.sha256, gzip, view).await
 }
 
 pub(super) async fn file_meta(
@@ -222,4 +220,46 @@ pub(super) async fn delete_file(
 ) -> AppResult<StatusCode> {
     files::delete(&st.db, &me, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The design views of an Inventor assembly as JSON: the active one and
+/// every view with the number of components it hides. A file without
+/// design views TeamCraft reads (another format, an Inventor assembly
+/// before the Inventor 2027 form) answers `{"active": null, "views": []}`.
+pub(crate) fn design_views_json(views: Option<crate::invplace::DesignViews>) -> Value {
+    match views {
+        Some(v) => json!({
+            "active": v.active,
+            "views": v.views.iter().map(|view| json!({
+                "name": view.name,
+                "hidden": view.hidden.len(),
+            })).collect::<Vec<_>>(),
+        }),
+        None => json!({ "active": null, "views": [] }),
+    }
+}
+
+/// `GET /files/{id}/design-views`: the design views of the current version
+/// (choose one with `?view=` on `/files/{id}/mesh`).
+pub(super) async fn file_design_views(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let file = files::get(&st.db, &me, id).await?;
+    let views = crate::services::assemblies::design_views(&st, &file.sha256, &file.format).await?;
+    Ok(Json(design_views_json(views)))
+}
+
+/// `GET /file-versions/{id}/design-views`: the design views of one version.
+pub(super) async fn version_design_views(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Value>> {
+    let (version, _) = files::get_version(&st.db, &me, id).await?;
+    let file = files::get(&st.db, &me, version.file_id).await?;
+    let views =
+        crate::services::assemblies::design_views(&st, &version.sha256, &file.format).await?;
+    Ok(Json(design_views_json(views)))
 }

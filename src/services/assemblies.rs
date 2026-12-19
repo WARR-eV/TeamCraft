@@ -266,13 +266,27 @@ const MAX_TREE: u64 = 64 * 1024 * 1024;
 /// lists its parts, sub-assemblies resolved; an Inventor assembly lists its
 /// visible parts and sub-assemblies.
 async fn kind(st: &AppState, sha256: &str, format: &str) -> AppResult<Kind> {
+    kind_in_view(st, sha256, format, None).await
+}
+
+/// [`kind`], with the components the Inventor design view `view` shows
+/// (`None`: the active one).
+async fn kind_in_view(
+    st: &AppState,
+    sha256: &str,
+    format: &str,
+    view: Option<&str>,
+) -> AppResult<Kind> {
     let path = st.vault.object_path(sha256)?;
     let format = format.to_string();
+    let view = view.map(str::to_string);
     tokio::task::spawn_blocking(move || match format.as_str() {
         "solidworks-part" => Kind::Part(Vec::new()),
         "solidworks-assembly" => solidworks_assembly(&path).unwrap_or(Kind::Other),
         "inventor-part" => Kind::Part(Vec::new()),
-        "inventor-assembly" => crate::invplace::kind_of(&path).unwrap_or(Kind::Other),
+        "inventor-assembly" => {
+            crate::invplace::kind_in_view(&path, view.as_deref()).unwrap_or(Kind::Other)
+        }
         "catia-part" => Kind::Part(Vec::new()),
         "catia-product" => crate::catprod::kind_of(&path).unwrap_or(Kind::Other),
         "creo-part" => Kind::Part(Vec::new()),
@@ -299,19 +313,79 @@ fn solidworks_assembly(path: &std::path::Path) -> std::io::Result<Kind> {
     )
 }
 
+/// Longest design view name accepted from a request (UTF-8 bytes).
+pub const MAX_VIEW_NAME: usize = 512;
+
+/// The design views of the Inventor assembly `sha256` (Inventor 2027 form,
+/// see `invplace::design_views`); `None` for other files and assemblies
+/// whose views are not read.
+pub async fn design_views(
+    st: &AppState,
+    sha256: &str,
+    format: &str,
+) -> AppResult<Option<crate::invplace::DesignViews>> {
+    if format != "inventor-assembly" {
+        return Ok(None);
+    }
+    let path = st.vault.object_path(sha256)?;
+    tokio::task::spawn_blocking(move || crate::invplace::design_views(&path).ok().flatten())
+        .await
+        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the design views failed: {e}")))
+}
+
+/// The design view `view` asked for, checked against the file: `None` for
+/// no view and for the active one (the default preview), the name for
+/// another view the file has. Any other name is refused, so a request
+/// cannot make the server compose (and cache) previews of views that do
+/// not exist.
+async fn checked_view(
+    st: &AppState,
+    sha256: &str,
+    format: &str,
+    view: Option<&str>,
+) -> AppResult<Option<String>> {
+    let Some(view) = view else {
+        return Ok(None);
+    };
+    if view.is_empty() || view.len() > MAX_VIEW_NAME {
+        return Err(AppError::BadRequest("Invalid design view name.".into()));
+    }
+    if format != "inventor-assembly" {
+        return Err(AppError::BadRequest(
+            "Design views are read from Inventor assemblies only.".into(),
+        ));
+    }
+    let Some(views) = design_views(st, sha256, format).await? else {
+        return Err(AppError::BadRequest(
+            "This assembly stores no design views TeamCraft can read (Inventor 2027 files only)."
+                .into(),
+        ));
+    };
+    if views.get(view).is_none() {
+        return Err(AppError::BadRequest(format!(
+            "The assembly has no design view named \u{201c}{view}\u{201d}."
+        )));
+    }
+    Ok((view != views.active).then(|| view.to_string()))
+}
+
 /// The parts of the assembly `sha256` (a file of `revision_id` in the
-/// format `format`), or `None` when it is no assembly.
+/// format `format`), or `None` when it is no assembly. `view`: the design
+/// view of an Inventor assembly to show instead of the active one (checked
+/// by [`checked_view`]); sub-assemblies keep their active view.
 pub async fn plan(
     st: &AppState,
     actor: &Actor,
     revision_id: Uuid,
     sha256: &str,
     format: &str,
+    view: Option<&str>,
 ) -> AppResult<Option<Plan>> {
     let Some(family) = Family::of(format) else {
         return Ok(None);
     };
-    let Kind::Assembly(top) = kind(st, sha256, format).await? else {
+    let view = checked_view(st, sha256, format, view).await?;
+    let Kind::Assembly(top) = kind_in_view(st, sha256, format, view.as_deref()).await? else {
         return Ok(None);
     };
     let identity = nxasm::identity();
@@ -323,6 +397,12 @@ pub async fn plan(
     };
     let mut hasher = Sha256::new();
     hasher.update(sha256.as_bytes());
+    if let Some(view) = &view {
+        // another design view: another composition (the active one keeps
+        // the key it always had)
+        hasher.update(b"\0view:");
+        hasher.update(view.as_bytes());
+    }
     // (components, placement of the assembly, its revision, path of hashes,
     // poses the levels above give components further down – Inventor)
     let mut stack = vec![(
@@ -392,15 +472,17 @@ pub async fn plan(
 }
 
 /// The composed preview mesh of an assembly (cached), or `None` when the
-/// file is no assembly or none of its parts is in TeamCraft.
+/// file is no assembly or none of its parts is in TeamCraft. `view`: an
+/// Inventor design view other than the active one ([`plan`]).
 pub async fn mesh(
     st: &AppState,
     actor: &Actor,
     revision_id: Uuid,
     sha256: &str,
     format: &str,
+    view: Option<&str>,
 ) -> AppResult<Option<PathBuf>> {
-    let Some(plan) = plan(st, actor, revision_id, sha256, format).await? else {
+    let Some(plan) = plan(st, actor, revision_id, sha256, format, view).await? else {
         return Ok(None);
     };
     let path = st.previews.assembly_path(sha256, &plan.key)?;

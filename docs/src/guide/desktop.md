@@ -524,7 +524,9 @@ and 3D viewer as the web interface; the models are converted by the server,
 and *Loading* or the reason a model cannot be shown appears on the canvas of
 the *3D viewer* tab (see [Files](files.md), also for rotating, panning and
 the mouse setting below the view); point clouds (PTS, XYZ, LAS, E57) and simulation results with a result field have no
-*Export STL*, and a thinned cloud says so below the view. *Settings → Appearance*: *TeamCraft* (the
+*Export STL*, and a thinned cloud says so below the view. An Inventor 2027 assembly with several design views gets the *Design
+view* list next to *Reset view* (see [Files](files.md)); with a server older than this version the list is
+not shown. *Settings → Appearance*: *TeamCraft* (the
 default) follows the light or dark
 appearance of the operating system and switches with it, *TeamCraft Light*
 and *TeamCraft Dark* stay fixed, the distribution skins are dark. *Settings → Language*: *As the system* (the

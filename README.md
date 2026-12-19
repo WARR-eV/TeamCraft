@@ -122,6 +122,7 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
 - **3D preview** – in the browser, converted on the server, no plug-ins:
     - STEP, NX, SOLIDWORKS and Inventor parts and assemblies (put together
       from their part files, hidden components left out);
+    - the design views of Inventor 2027 assemblies, chosen in the viewer;
     - CATIA V5 parts and products (products from their parts, found by
       document), Creo parts (tessellated from their exact B-rep) and
       assemblies (from their parts);

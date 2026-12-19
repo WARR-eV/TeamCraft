@@ -48,7 +48,7 @@ pub(crate) use requests::{attachment_response, receive_attachment};
 pub(crate) use revisions::{
     accepts_gzip, file_response, mesh_response, receive_uploads, revision_thumbnail_response,
     take_session_uploads, thumbnail_response, upload_files, version_response, warm_previews,
-    Received,
+    MeshQuery, Received,
 };
 
 use axum::{

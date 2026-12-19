@@ -13,6 +13,20 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Added
+
+- **Design views of Inventor assemblies in the 3D viewer:** an Inventor 2027
+  assembly with more than one design view (*View representation*) gets a
+  *Design view* list in the toolbar of the 3D viewer – in the browser and in
+  the desktop app. Choosing a view shows the assembly without the components
+  that view hides; the view active at the last save stays the default.
+  Sub-assemblies keep their own active view. New routes
+  `GET /api/v1/files/{id}/design-views` and
+  `GET /api/v1/file-versions/{id}/design-views`; the mesh routes take
+  `?view=<name>`. A name the file does not have is refused (400), so no
+  preview is composed or cached for it. Older Inventor files offer no list yet; a desktop app
+  connected to an older server shows none.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

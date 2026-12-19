@@ -4425,6 +4425,35 @@ async fn inventor_assemblies_are_put_together_from_their_parts() {
         let side = teamcraft::thumbnail::RENDERED_SIZE;
         assert_eq!(png_size(&r.body), (side, side));
     }
+    // design views: this form of assembly (titled records, before
+    // Inventor 2027) offers none, and no view can be asked for – neither
+    // of it nor of a part; the switch itself is tested in src/invplace.rs
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{}/design-views", ids[0]),
+            &eng,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json(), json!({ "active": null, "views": [] }));
+    for (id, view) in [
+        (&ids[0], "Default"),
+        (&ids[0], ""),
+        (&ids[2], "Default"),
+        (&ids[0], &"x".repeat(600)[..]),
+    ] {
+        let r = app
+            .api(
+                Method::GET,
+                &format!("/api/v1/files/{id}/mesh?view={view}"),
+                &eng,
+                None,
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{view}: {}", r.text());
+    }
     app.teardown().await;
 }
 

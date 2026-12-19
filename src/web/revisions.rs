@@ -1228,7 +1228,8 @@ async fn rendered_thumbnail(
             .map_err(store_failed);
     }
     let Some(mesh_path) =
-        crate::services::assemblies::mesh(st, me, file.revision_id, &sha256, &file.format).await?
+        crate::services::assemblies::mesh(st, me, file.revision_id, &sha256, &file.format, None)
+            .await?
     else {
         return Ok(None);
     };
@@ -1384,10 +1385,11 @@ pub async fn preview(
     State(st): State<AppState>,
     ctx: WebCtx,
     Path(id): Path<Uuid>,
+    Query(query): Query<MeshQuery>,
 ) -> AppResult<Response> {
     let file = files::get(&st.db, &ctx.me, id).await?;
     let current = file.version;
-    preview_page(&st, &ctx, file, current).await
+    preview_page(&st, &ctx, file, current, query.view).await
 }
 
 /// The where-used warning of a file before it is removed: the readable CAD
@@ -1474,10 +1476,11 @@ pub async fn preview_version(
     State(st): State<AppState>,
     ctx: WebCtx,
     Path(id): Path<Uuid>,
+    Query(query): Query<MeshQuery>,
 ) -> AppResult<Response> {
     let (version, _) = files::get_version(&st.db, &ctx.me, id).await?;
     let file = files::get(&st.db, &ctx.me, version.file_id).await?;
-    preview_page(&st, &ctx, file, version.version).await
+    preview_page(&st, &ctx, file, version.version, query.view).await
 }
 
 fn no_preview() -> AppError {
@@ -1494,6 +1497,7 @@ async fn preview_page(
     ctx: &WebCtx,
     file: FileRecord,
     version: i32,
+    view: Option<String>,
 ) -> AppResult<Response> {
     let format = preview_of(&file).ok_or_else(no_preview)?;
     let (versions, rev) = tokio::try_join!(
@@ -1511,6 +1515,21 @@ async fn preview_page(
         Vec::new()
     } else {
         files::compare_candidates(&st.db, &ctx.me, file.id, &shown.sha256).await?
+    };
+    // the design views of an Inventor assembly (a switch over the canvas
+    // when there are two or more); the chosen one when the file has it
+    let views = crate::services::assemblies::design_views(st, &shown.sha256, &file.format)
+        .await?
+        .filter(|v| v.views.len() > 1);
+    let chosen = views.as_ref().map(|v| {
+        view.as_deref()
+            .filter(|name| v.get(name).is_some())
+            .unwrap_or(v.active.as_str())
+            .to_string()
+    });
+    let view_param = match (&views, &chosen) {
+        (Some(v), Some(c)) if *c != v.active => Some(c.clone()),
+        _ => None,
     };
     // start the conversion while the browser loads the page (with the
     // shape signature, unless it is a point cloud)
@@ -1534,6 +1553,13 @@ async fn preview_page(
             "is_brep": format.is_brep(),
             "is_points": format.is_point_cloud(),
             "is_result": format.is_result(),
+            "design_views": views.as_ref().map(|v| v.views.iter().map(|d| json!({
+                "name": d.name,
+                "hidden": d.hidden.len(),
+            })).collect::<Vec<_>>()),
+            "active_view": views.as_ref().map(|v| v.active.clone()),
+            "chosen_view": chosen,
+            "view_param": view_param,
         }),
     )
 }
@@ -1546,22 +1572,38 @@ async fn preview_page(
 /// mesh is compressed while it is sent (#574) – an assembly preview of a few
 /// hundred parts is over 100 MB, mostly coordinates that compress well. The
 /// browser and the desktop app take it apart on their own.
+///
+/// `view`: an Inventor design view other than the active one (`?view=`,
+/// [`MeshQuery`]); refused for every other file.
 pub(crate) async fn mesh_response(
     st: &AppState,
     me: &Actor,
     file: &FileRecord,
     sha256: &str,
     gzip: bool,
+    view: Option<&str>,
 ) -> AppResult<Response> {
     let format = preview_of(file).ok_or_else(no_preview)?;
-    let path = match st.previews.mesh(&st.vault, sha256, format).await {
+    // another design view of an Inventor assembly: always composed
+    let direct = match view {
+        None => st.previews.mesh(&st.vault, sha256, format).await,
+        Some(_) => Err(AppError::BadRequest(
+            "Design views are read from Inventor assemblies only.".into(),
+        )),
+    };
+    let path = match direct {
         Ok(path) => path,
         // an NX or SOLIDWORKS assembly: put together from its parts' previews
-        Err(e) if format.may_be_assembly() => {
-            crate::services::assemblies::mesh(st, me, file.revision_id, sha256, format.as_str())
-                .await?
-                .ok_or(e)?
-        }
+        Err(e) if format.may_be_assembly() => crate::services::assemblies::mesh(
+            st,
+            me,
+            file.revision_id,
+            sha256,
+            format.as_str(),
+            view,
+        )
+        .await?
+        .ok_or(e)?,
         Err(e) => return Err(e),
     };
     let handle = tokio::fs::File::open(&path)
@@ -1646,16 +1688,25 @@ fn gzip_body(file: std::fs::File) -> Body {
     Body::from_stream(ReaderStream::new(reader))
 }
 
+/// `?view=` of the preview mesh routes: the Inventor design view to show
+/// instead of the active one.
+#[derive(Debug, Default, Deserialize)]
+pub struct MeshQuery {
+    pub view: Option<String>,
+}
+
 /// Preview mesh of the current version of a file.
 pub async fn mesh(
     State(st): State<AppState>,
     WebUser(me): WebUser,
     Path(id): Path<Uuid>,
+    Query(query): Query<MeshQuery>,
     headers: HeaderMap,
 ) -> AppResult<Response> {
     let file = files::get(&st.db, &me, id).await?;
     let sha = file.sha256.clone();
-    let mut response = mesh_response(&st, &me, &file, &sha, accepts_gzip(&headers)).await?;
+    let gzip = accepts_gzip(&headers);
+    let mut response = mesh_response(&st, &me, &file, &sha, gzip, query.view.as_deref()).await?;
     // "current version" changes with every check-in
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -1669,11 +1720,21 @@ pub async fn mesh_version(
     State(st): State<AppState>,
     WebUser(me): WebUser,
     Path(id): Path<Uuid>,
+    Query(query): Query<MeshQuery>,
     headers: HeaderMap,
 ) -> AppResult<Response> {
     let (version, _) = files::get_version(&st.db, &me, id).await?;
     let file = files::get(&st.db, &me, version.file_id).await?;
-    mesh_response(&st, &me, &file, &version.sha256, accepts_gzip(&headers)).await
+    let gzip = accepts_gzip(&headers);
+    mesh_response(
+        &st,
+        &me,
+        &file,
+        &version.sha256,
+        gzip,
+        query.view.as_deref(),
+    )
+    .await
 }
 
 #[derive(Deserialize)]

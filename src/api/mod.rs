@@ -399,6 +399,11 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/file-versions/{id}/content", get(download_version))
         .route("/files/{id}/mesh", get(file_mesh))
         .route("/file-versions/{id}/mesh", get(version_mesh))
+        .route("/files/{id}/design-views", get(file_design_views))
+        .route(
+            "/file-versions/{id}/design-views",
+            get(version_design_views),
+        )
         .route(
             "/file-versions/{id}/annotations",
             get(version_annotations).post(add_version_annotation),

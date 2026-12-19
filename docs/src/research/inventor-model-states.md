@@ -118,7 +118,7 @@ BOM shown should say which model state it is for.
 | Which model state each occurrence places (BOM row = file + state)| open                                                            | not found; needs files that place other model states                   |
 | Part number / iProperties per model state                        | open                                                            | stored somewhere else than the shared iProperty streams; not looked at |
 | Suppressed features of a part per model state (3D preview)       | hard                                                            | the display tessellation is stored for the active state only (likely) |
-| Design views of an assembly: switch in the 3D viewer             | **yes** for Inventor 2027 files                                  | names and hidden lists in `DesignViewSegment`, already read            |
+| Design views of an assembly: switch in the 3D viewer             | **done** for Inventor 2027 files                                 | names and hidden lists in `DesignViewSegment`; switch in the viewer (2026-12-19) |
 | Design views of older files (Inventor 2019–2025)                 | publicly described                                                            | see [Public readers](inventor-public-readers.md)                                                           |
 
 ## What is missing: test files
@@ -153,8 +153,10 @@ suppressed occurrences, member per occurrence, part numbers).
   with a switch (default: `[Primary]`), and name the model state the BOM is
   for. Rows by file **and** model state once the member per occurrence is
   found.
-* Independent of that, possible now: switch between the design views of an
-  Inventor 2027 assembly in the 3D viewer.
+* Independent of that: the design views of an Inventor 2027 assembly can be
+  chosen in the 3D viewer since 2026-12-19 (`invplace::design_views`,
+  `?view=` on the mesh routes, `GET …/design-views`). Sub-assemblies keep
+  their active view; older files follow once the reader covers them.
 
 ## Sources
 

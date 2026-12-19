@@ -954,7 +954,9 @@ needs an issue with a reason first (see *Direction*).
   is in `UFRxDoc`, design views of Inventor 2027 assemblies in `DesignViewSegment`. Blocked on test files: the
   public corpus has only `[Primary]`, so a second model state and the model state each occurrence places are not
   known (the page lists the five files needed). Meanwhile the BOM from CAD follows the model state active at the
-  last save, without saying so. Possible now: switching design views of Inventor 2027 assemblies.
+  last save, without saying so. Done: the *Design view* list in the 3D viewer (web and desktop) for Inventor 2027
+  assemblies (`GET /api/v1/files/{id}/design-views`, `?view=` on the mesh routes). Left: design views of older
+  files, a view chosen for sub-assemblies (they keep their active view).
   Public prior work (`docs/src/research/inventor-public-readers.md`): design views of releases 2012–2027 are
   described in public (extend the reader to older files from it); model states are not.
 - [ ] Move files to other folders without a check-out. Done: desktop *Move to…* (file row icon, `Ctrl/Cmd+click` picks
