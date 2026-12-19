@@ -344,13 +344,25 @@ pub async fn check_in_all(
     actor.require(domain::Role::Editor)?;
     let mine = revisions::checked_out_by(pool, actor).await?;
     let mut outcomes = Vec::new();
+    let requested: Option<HashSet<Uuid>> = only.map(|ids| ids.iter().copied().collect());
     if let Some(ids) = only {
-        // Requested revisions that are not (or no longer) checked out by the actor.
-        for id in ids {
-            if mine.iter().any(|r| r.id == *id) {
-                continue;
-            }
-            if let Ok(rev) = revisions::get(pool, actor, *id).await {
+        // Requested revisions that are not (or no longer) checked out by the
+        // actor, each once, looked up in one query however long the list is
+        // (one lookup per id let one request cause ~50 000 queries).
+        let held: HashSet<Uuid> = mine.iter().map(|r| r.id).collect();
+        let mut seen = HashSet::new();
+        let foreign: Vec<Uuid> = ids
+            .iter()
+            .copied()
+            .filter(|id| !held.contains(id) && seen.insert(*id))
+            .collect();
+        let mut found: HashMap<Uuid, Revision> = revisions::visible_among(pool, actor, &foreign)
+            .await?
+            .into_iter()
+            .map(|r| (r.id, r))
+            .collect();
+        for id in &foreign {
+            if let Some(rev) = found.remove(id) {
                 outcomes.push(CheckInOutcome::of(
                     &rev,
                     Err(AppError::Conflict(format!(
@@ -362,7 +374,7 @@ pub async fn check_in_all(
         }
     }
     for rev in mine {
-        if only.is_some_and(|ids| !ids.contains(&rev.id)) {
+        if requested.as_ref().is_some_and(|ids| !ids.contains(&rev.id)) {
             continue;
         }
         let result = files::check_in(pool, actor, rev.id, &[], BULK_COMMENT)

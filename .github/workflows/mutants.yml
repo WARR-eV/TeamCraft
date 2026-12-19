@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Diff against the base branch
@@ -115,7 +115,7 @@ jobs:
             2|3) echo "::warning::cargo-mutants found missed or timed-out mutants in the changed code (report-only, see the summary)" ;;
             *) echo "::error::cargo-mutants failed with exit code $status"; exit 1 ;;
           esac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && steps.select.outputs.count != '0'
         with:
           name: mutants-pr
@@ -136,7 +136,7 @@ jobs:
         # strategy.job-total
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -161,7 +161,7 @@ jobs:
             124) echo "::warning::shard ${{ matrix.shard }} stopped after 225 min, its results are partial" ;;
             *) exit "$status" ;;
           esac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mutants-shard-${{ matrix.shard }}
@@ -175,7 +175,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: mutants-shard-*

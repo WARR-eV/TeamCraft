@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::{revision_at, ApiJson};
+use super::{optional_json, revision_at, ApiJson};
 use crate::{
     auth::{Actor, ApiUser},
     domain::{Priority, RequestDecision, RequestReason, RequestStatus},
@@ -357,12 +357,7 @@ pub(super) async fn create_change(
     raw: axum::body::Bytes,
 ) -> AppResult<Response> {
     // the body is optional: no body = the defaults
-    let body: CreateChangeBody = if raw.iter().all(u8::is_ascii_whitespace) {
-        CreateChangeBody::default()
-    } else {
-        serde_json::from_slice(&raw)
-            .map_err(|e| AppError::BadRequest(format!("Invalid JSON: {e}")))?
-    };
+    let body: CreateChangeBody = optional_json(&raw)?.unwrap_or_default();
     let priority = match body.priority.as_deref() {
         Some(p) => Some(priority_of(Some(p))?),
         None => None,
