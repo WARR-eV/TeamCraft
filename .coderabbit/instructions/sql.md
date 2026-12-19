@@ -7,10 +7,12 @@ paths:
 ---
 
 - **Bind every value** (`$1` with `.bind(…)`, `ANY($n)` for lists).
-  `format!` into SQL text is allowed only for compile-time constants (column
-  lists such as `COLUMNS`) and the guard fragments of `services::access`.
-  Flag any `format!`, `push_str` or `+` that puts a request value, a name,
-  file content or database text into the SQL string.
+  `format!` into SQL text – written `sql!(…)` (src/lib.rs, sqlx 0.9's audit
+  marker) or `sqlx::AssertSqlSafe(…)` for SQL held in a variable – is allowed
+  only for compile-time constants (column lists such as `COLUMNS`) and the
+  guard fragments of `services::access`. Flag any `sql!`, `AssertSqlSafe`,
+  `format!`, `push_str` or `+` that puts a request value, a name, file content
+  or database text into the SQL string.
 - Sort columns, directions and other identifiers come from a fixed `match`
   or list, never from the request.
 - `LIKE` / `ILIKE` patterns from users escape `%`, `_` and `\`.

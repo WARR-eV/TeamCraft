@@ -688,6 +688,13 @@ const NOT_GUARDED: &[(&str, &str)] = &[
          revisions::ensure_editable; reads only that revision's values",
     ),
     (
+        "thumbnails::main_for_revisions",
+        "returns only the main file's id and hash of the revisions its caller passes; every \
+         caller passes rows it read through a guarded query (api::worklist the actor's \
+         check-outs from revisions::checked_out_by, item_visible), and the picture itself is \
+         served by web::thumbnail_response, which checks the file for the actor again",
+    ),
+    (
         "uploads::abort",
         "the actor's own upload session (uploads::load answers other users' sessions like \
          unknown ones); returns nothing",

@@ -7,8 +7,9 @@ docs/src/dev/threat-model.md (risks marked "accepted" there are not findings).
 Also check these project-specific categories:
 
 - SQL injection: every value is a sqlx bind parameter. format! into SQL text
-  is fine only for compile-time constants and the guard fragments of
-  services::access.
+  (written sql!(…), or sqlx::AssertSqlSafe(…) around SQL in a variable – the
+  audit markers of sqlx 0.9) is fine only for compile-time constants and the
+  guard fragments of services::access.
 - Broken access control: reads of items, revisions, files and tables that
   copy their content need the access::* visibility guard for the actor;
   writes need Actor::require / revisions::ensure_editable in src/services; a

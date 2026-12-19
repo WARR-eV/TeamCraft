@@ -163,6 +163,22 @@ see the notices in the README.
   Argon2 salt is 16 random bytes encoded with `SaltString::encode_b64`,
   because argon2's own salt generator needs an older rand. The jitter of the
   live stream's lifetime uses `rand::random_range`.
+- `main` builds again after the update to sqlx 0.9 (#635). sqlx 0.9 takes only
+  SQL written as a literal unless the text is marked as audited
+  (`SqlSafeStr`). SQL that TeamCraft puts together at run time from its own
+  parts (the shared column lists, the `services::access` filters, placeholder
+  numbers) is now built with the `sql!` macro (`src/lib.rs`), and SQL held in a
+  variable is wrapped in `sqlx::AssertSqlSafe` where it is used. Request data
+  still goes in only as bind parameters. The tests that build a partial
+  migrator copy the migrator's new fields (`table_name`, `create_schemas`), and
+  the test hash helper uses `hex::encode` (sha2 0.11 digests no longer format
+  with `{:x}`).
+- The architecture guard *every read for an actor applies the visibility
+  guard* failed on `main` since *Check in all* shows a picture per check-out
+  (#613): the worklist handler calls `thumbnails::main_for_revisions`
+  directly. It passes only the actor's own check-outs, read through
+  `access::item_visible`, and the picture route checks the file again; the
+  function is now listed in the guard's `NOT_GUARDED` with that reason.
 
 ## [0.2.20] - 2026-12-17
 
