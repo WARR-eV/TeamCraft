@@ -1057,7 +1057,8 @@ matching HTTP status (400, 401, 403, 404, 409, 413, 500).
 
 JSON request bodies are at most 2 MB; the optional bodies the server reads
 itself – release, `worklist/checkin-all`, `file-status`, `uploads/{id}/finish`,
-`notifications/read`, `POST /changes` and the MCP endpoint – at most 1 MiB,
+`notifications/read`, `change-requests/{number}/create-change` and the MCP
+endpoint – at most 1 MiB,
 checked before they are parsed (413 `payload_too_large`; on the MCP endpoint
 a JSON-RPC error). File uploads (`TEAMCRAFT_MAX_UPLOAD_MB`), imports and
 attachments have their own limits.

@@ -413,7 +413,7 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   dismiss them in the GitHub UI as false positive, "admin CLI echoes the account names the operator asked for") and
   whether the path-injection barrier model (#160/#161) closed its 16 alerts
 - [x] CodeQL `rust/unsafe-deserialization` #70–#75 (2026-12-19, branch `security`): the six places that parse
-  request bytes themselves (release, check-in all, file status, upload finish, mark read, `POST /changes`, MCP) go
+  request bytes themselves (release, check-in all, file status, upload finish, mark read, create change from a request, MCP) go
   through `api::bounded_json_body` (1 MiB, 413) – a barrier in
   `.github/codeql/extensions/teamcraft-models/models/json-body.model.yml`; one real finding: *Check in all* looked
   up every listed id on its own (~50 000 queries for a 2 MB body), now one query. Left: check that the six alerts
