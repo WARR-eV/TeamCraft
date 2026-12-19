@@ -75,7 +75,7 @@ async fn counts(pool: &sqlx::PgPool) -> Vec<(String, i64)> {
         "audit_log",
         "_sqlx_migrations",
     ] {
-        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+        let n: i64 = sqlx::query_scalar(teamcraft::sql!("SELECT COUNT(*) FROM {table}"))
             .fetch_one(pool)
             .await
             .unwrap_or_else(|e| panic!("count {table}: {e}"));

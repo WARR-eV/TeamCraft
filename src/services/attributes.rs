@@ -33,7 +33,7 @@ pub(crate) async fn list_conn(
     conn: &mut PgConnection,
     active_only: bool,
 ) -> AppResult<Vec<AttributeDef>> {
-    Ok(sqlx::query_as::<_, AttributeDef>(&format!(
+    Ok(sqlx::query_as::<_, AttributeDef>(sql!(
         "SELECT {COLUMNS} FROM attribute_defs WHERE active OR NOT $1 ORDER BY position, label"
     ))
     .bind(active_only)
@@ -57,23 +57,19 @@ pub async fn for_item_type(pool: &PgPool, item_type: &str) -> AppResult<Vec<Attr
 
 pub async fn get_by_key(pool: &PgPool, key: &str) -> AppResult<AttributeDef> {
     let key = domain::normalize_attribute_key(key)?;
-    sqlx::query_as::<_, AttributeDef>(&format!(
-        "SELECT {COLUMNS} FROM attribute_defs WHERE key = $1"
-    ))
-    .bind(&key)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| AppError::not_found(format!("Attribute '{key}' not found.")))
+    sqlx::query_as::<_, AttributeDef>(sql!("SELECT {COLUMNS} FROM attribute_defs WHERE key = $1"))
+        .bind(&key)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| AppError::not_found(format!("Attribute '{key}' not found.")))
 }
 
 pub async fn get(pool: &PgPool, id: Uuid) -> AppResult<AttributeDef> {
-    sqlx::query_as::<_, AttributeDef>(&format!(
-        "SELECT {COLUMNS} FROM attribute_defs WHERE id = $1"
-    ))
-    .bind(id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| AppError::not_found("Attribute not found."))
+    sqlx::query_as::<_, AttributeDef>(sql!("SELECT {COLUMNS} FROM attribute_defs WHERE id = $1"))
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| AppError::not_found("Attribute not found."))
 }
 
 /// How many revisions store a value of the attribute.
@@ -164,7 +160,7 @@ pub async fn create(
     })?;
     let s = clean(&settings, data_type)?;
     let mut tx = pool.begin().await?;
-    let def = sqlx::query_as::<_, AttributeDef>(&format!(
+    let def = sqlx::query_as::<_, AttributeDef>(sql!(
         "INSERT INTO attribute_defs (id, key, label, data_type, unit, choices, item_types,
                                      position, active, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9)
@@ -217,7 +213,7 @@ pub async fn update(
 ) -> AppResult<AttributeDef> {
     actor.require(Role::Admin)?;
     let mut tx = pool.begin().await?;
-    let current = sqlx::query_as::<_, AttributeDef>(&format!(
+    let current = sqlx::query_as::<_, AttributeDef>(sql!(
         "SELECT {COLUMNS} FROM attribute_defs WHERE id = $1 FOR UPDATE"
     ))
     .bind(id)
@@ -225,7 +221,7 @@ pub async fn update(
     .await?
     .ok_or_else(|| AppError::not_found("Attribute not found."))?;
     let s = clean(&settings, data_type_of(&current))?;
-    let def = sqlx::query_as::<_, AttributeDef>(&format!(
+    let def = sqlx::query_as::<_, AttributeDef>(sql!(
         "UPDATE attribute_defs SET label = $2, unit = $3, choices = $4, item_types = $5,
                                    position = $6, active = $7
          WHERE id = $1 RETURNING {COLUMNS}"

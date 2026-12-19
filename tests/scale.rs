@@ -255,7 +255,7 @@ async fn prepare(admin: &PgConnectOptions, db_name: &str) -> (PgPool, Seeded) {
             .await
             .expect("look up the scale database");
     if !exists {
-        conn.execute(format!("CREATE DATABASE {db_name}").as_str())
+        conn.execute(teamcraft::sql!("CREATE DATABASE {db_name}"))
             .await
             .expect("CREATE DATABASE (the role needs CREATEDB)");
     }
@@ -491,7 +491,7 @@ async fn login(router: &Router, pool: &PgPool) -> String {
 }
 
 async fn uuid_of(pool: &PgPool, sql: &str) -> Uuid {
-    sqlx::query_scalar::<_, Uuid>(sql)
+    sqlx::query_scalar::<_, Uuid>(sqlx::AssertSqlSafe(sql))
         .fetch_one(pool)
         .await
         .unwrap_or_else(|e| panic!("{e}: {sql}"))
@@ -755,7 +755,7 @@ async fn table_counts(pool: &PgPool) -> Vec<(String, i64)> {
         .into_iter()
         .chain(BIG_TABLES)
     {
-        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+        let n: i64 = sqlx::query_scalar(teamcraft::sql!("SELECT COUNT(*) FROM {table}"))
             .fetch_one(pool)
             .await
             .expect("count rows");

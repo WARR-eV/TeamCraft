@@ -75,7 +75,7 @@ pub(crate) async fn releases_of(
             Option<chrono::DateTime<chrono::Utc>>,
             bool,
         ),
-    >(&format!(
+    >(sql!(
         "SELECT ci.revision_id, c.id, c.number, c.title, c.closed_at, {visible}
          FROM change_items ci JOIN changes c ON c.id = ci.change_id
          WHERE ci.revision_id = ANY($1) AND ci.action = 'release' AND c.status = 'released'",
@@ -137,7 +137,7 @@ pub async fn list(
 ) -> AppResult<(Vec<Change>, i64)> {
     let status = status.map(ChangeStatus::as_str);
     let guard = access::change_visible("c", 4, 5);
-    let rows = sqlx::query_as::<_, Change>(&format!(
+    let rows = sqlx::query_as::<_, Change>(sql!(
         "{CHANGE_SELECT} WHERE ($1::text IS NULL OR c.status = $1) AND {guard}
          ORDER BY c.created_at DESC LIMIT $2 OFFSET $3"
     ))
@@ -148,7 +148,7 @@ pub async fn list(
     .bind(&actor.hidden_projects)
     .fetch_all(pool)
     .await?;
-    let total = sqlx::query_scalar::<_, i64>(&format!(
+    let total = sqlx::query_scalar::<_, i64>(sql!(
         "SELECT COUNT(*) FROM changes c WHERE ($1::text IS NULL OR c.status = $1) AND {}",
         access::change_visible("c", 2, 3)
     ))
@@ -166,7 +166,7 @@ pub(crate) async fn is_visible(
     actor: &Actor,
     change_id: Uuid,
 ) -> AppResult<bool> {
-    Ok(sqlx::query_scalar::<_, bool>(&format!(
+    Ok(sqlx::query_scalar::<_, bool>(sql!(
         "SELECT EXISTS(SELECT 1 FROM changes c WHERE c.id = $1 AND {})",
         access::change_visible("c", 2, 3)
     ))
@@ -187,7 +187,7 @@ pub(crate) async fn sees_all_items(
     if actor.hidden_projects.is_empty() {
         return Ok(true);
     }
-    Ok(!sqlx::query_scalar::<_, bool>(&format!(
+    Ok(!sqlx::query_scalar::<_, bool>(sql!(
         "SELECT EXISTS(SELECT 1 FROM change_items ci
                        JOIN revisions r ON r.id = ci.revision_id
                        JOIN items i ON i.id = r.item_id
@@ -211,7 +211,7 @@ fn ensure_sees_all(sees_all: bool) -> AppResult<()> {
 }
 
 pub(crate) async fn get_unchecked(pool: &PgPool, id: Uuid) -> AppResult<Change> {
-    sqlx::query_as::<_, Change>(&format!("{CHANGE_SELECT} WHERE c.id = $1"))
+    sqlx::query_as::<_, Change>(sql!("{CHANGE_SELECT} WHERE c.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -232,7 +232,7 @@ pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Change> {
 pub async fn get_by_number(pool: &PgPool, actor: &Actor, number: &str) -> AppResult<Change> {
     let number = number.trim().to_ascii_uppercase();
     let missing = || AppError::not_found(format!("Change '{number}' not found."));
-    let change = sqlx::query_as::<_, Change>(&format!("{CHANGE_SELECT} WHERE c.number = $1"))
+    let change = sqlx::query_as::<_, Change>(sql!("{CHANGE_SELECT} WHERE c.number = $1"))
         .bind(&number)
         .fetch_optional(pool)
         .await?
@@ -247,7 +247,7 @@ pub async fn get_by_number(pool: &PgPool, actor: &Actor, number: &str) -> AppRes
 /// Locks a change the actor may see (hidden ones answer "not found").
 async fn lock(conn: &mut PgConnection, actor: &Actor, id: Uuid) -> AppResult<Change> {
     let change =
-        sqlx::query_as::<_, Change>(&format!("{CHANGE_SELECT} WHERE c.id = $1 FOR UPDATE OF c"))
+        sqlx::query_as::<_, Change>(sql!("{CHANGE_SELECT} WHERE c.id = $1 FOR UPDATE OF c"))
             .bind(id)
             .fetch_optional(&mut *conn)
             .await?
@@ -297,7 +297,7 @@ pub(crate) async fn items_unchecked(pool: &PgPool, change_id: Uuid) -> AppResult
 /// decide (deactivated, below the editor role, blind to an affected item) is
 /// flagged in `absent`.
 pub async fn reviews(pool: &PgPool, change_id: Uuid) -> AppResult<Vec<ChangeReview>> {
-    Ok(sqlx::query_as::<_, ChangeReview>(&format!(
+    Ok(sqlx::query_as::<_, ChangeReview>(sql!(
         "SELECT cr.reviewer_id, u.username AS reviewer_username, u.display_name AS reviewer_name,
                 cr.decision, cr.comment, cr.decided_at, cr.sign_off_method, cr.sign_off_meaning,
                 CASE WHEN cr.decision <> 'pending' THEN NULL
@@ -352,7 +352,7 @@ pub async fn for_revision(
     actor: &Actor,
     revision_id: Uuid,
 ) -> AppResult<(Vec<Change>, i64)> {
-    let all = sqlx::query_as::<_, Change>(&format!(
+    let all = sqlx::query_as::<_, Change>(sql!(
         "{CHANGE_SELECT} JOIN change_items ci ON ci.change_id = c.id
          WHERE ci.revision_id = $1 ORDER BY c.created_at DESC"
     ))
@@ -378,7 +378,7 @@ pub(crate) async fn visible_ids(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(sqlx::query_scalar::<_, Uuid>(&format!(
+    Ok(sqlx::query_scalar::<_, Uuid>(sql!(
         "SELECT c.id FROM changes c WHERE c.id = ANY($1) AND {}",
         access::change_visible("c", 2, 3)
     ))
@@ -392,7 +392,7 @@ pub(crate) async fn visible_ids(
 /// Changes in review that wait for a decision of the actor (only those it
 /// can still see completely).
 pub async fn pending_reviews(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Change>> {
-    Ok(sqlx::query_as::<_, Change>(&format!(
+    Ok(sqlx::query_as::<_, Change>(sql!(
         "{CHANGE_SELECT} JOIN change_reviews cr ON cr.change_id = c.id
          WHERE c.status = 'in_review' AND cr.reviewer_id = $1 AND cr.decision = 'pending'
            AND NOT EXISTS (SELECT 1 FROM change_items pci
@@ -410,7 +410,7 @@ pub async fn pending_reviews(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Chan
 
 /// Open changes authored by the actor.
 pub async fn open_by(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Change>> {
-    Ok(sqlx::query_as::<_, Change>(&format!(
+    Ok(sqlx::query_as::<_, Change>(sql!(
         "{CHANGE_SELECT} WHERE c.created_by = $1 AND c.status IN ('draft', 'in_review', 'rejected')
          ORDER BY c.updated_at DESC"
     ))
@@ -421,7 +421,7 @@ pub async fn open_by(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Change>> {
 
 /// Draft changes the actor may see (targets for "add revision to change").
 pub async fn drafts(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Change>> {
-    Ok(sqlx::query_as::<_, Change>(&format!(
+    Ok(sqlx::query_as::<_, Change>(sql!(
         "{CHANGE_SELECT} WHERE c.status = 'draft' AND {} ORDER BY c.number DESC",
         access::change_visible("c", 1, 2)
     ))
@@ -457,11 +457,13 @@ pub(crate) async fn change_editors(
     conn: &mut PgConnection,
     change_id: Uuid,
 ) -> AppResult<Vec<Uuid>> {
-    Ok(sqlx::query_scalar::<_, Uuid>(&editors_sql(2))
-        .bind(change_id)
-        .bind(crate::services::reviewers::EDIT_ACTIONS)
-        .fetch_all(&mut *conn)
-        .await?)
+    Ok(
+        sqlx::query_scalar::<_, Uuid>(sqlx::AssertSqlSafe(editors_sql(2)))
+            .bind(change_id)
+            .bind(crate::services::reviewers::EDIT_ACTIONS)
+            .fetch_all(&mut *conn)
+            .await?,
+    )
 }
 
 /// Audit actions on a change order that count as preparing it.
@@ -1120,7 +1122,7 @@ async fn add_item_tx(
     }
     // The other change is named only if the actor may see it (it can hold
     // restricted items of other groups).
-    let other = sqlx::query_as::<_, (String, bool)>(&format!(
+    let other = sqlx::query_as::<_, (String, bool)>(sql!(
         "SELECT c.number, {} FROM change_items ci JOIN changes c ON c.id = ci.change_id
          WHERE ci.revision_id = $1 AND c.id <> $2 AND c.status IN ('draft', 'in_review', 'rejected')
          LIMIT 1",
@@ -1146,7 +1148,7 @@ async fn add_item_tx(
         }));
     }
     // Every reviewer must be able to see the new item (the caller sees it).
-    let blind = sqlx::query_scalar::<_, String>(&format!(
+    let blind = sqlx::query_scalar::<_, String>(sql!(
         "SELECT u.display_name FROM change_reviews cr JOIN users u ON u.id = cr.reviewer_id
          WHERE cr.change_id = $1 AND NOT {} LIMIT 1",
         access::user_sees_project("u", "$2::uuid")
@@ -1452,7 +1454,7 @@ pub async fn add_reviewer(
         )));
     }
     // A reviewer must see everything they approve.
-    let blind = sqlx::query_scalar::<_, bool>(&format!(
+    let blind = sqlx::query_scalar::<_, bool>(sql!(
         "SELECT EXISTS(SELECT 1 FROM change_items ci
                        JOIN revisions r ON r.id = ci.revision_id
                        JOIN items i ON i.id = r.item_id
@@ -1582,7 +1584,7 @@ pub async fn replace_reviewer(
             conflict.describe()
         )));
     }
-    let blind = sqlx::query_scalar::<_, bool>(&format!(
+    let blind = sqlx::query_scalar::<_, bool>(sql!(
         "SELECT EXISTS(SELECT 1 FROM change_items ci
                        JOIN revisions r ON r.id = ci.revision_id
                        JOIN items i ON i.id = r.item_id

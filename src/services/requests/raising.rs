@@ -273,7 +273,7 @@ pub async fn add_item(
     access::ensure_visible(actor, project, access::not_found_item())?;
     // The assignee must be able to see every affected item (as in `assign`).
     if let Some(assignee) = request.assignee {
-        let blind = sqlx::query_scalar::<_, String>(&format!(
+        let blind = sqlx::query_scalar::<_, String>(sql!(
             "SELECT u.display_name FROM users u WHERE u.id = $1 AND NOT {}",
             access::user_sees_project("u", "$2::uuid")
         ))

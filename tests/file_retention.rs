@@ -94,7 +94,7 @@ fn old_blob(vault: &teamcraft::vault::Vault, content: &[u8]) {
 
 fn sha(content: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(content))
+    hex::encode(Sha256::digest(content))
 }
 
 async fn set_retention(

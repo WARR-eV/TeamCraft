@@ -109,7 +109,7 @@ fn ensure_item_editable(actor: &Actor, item: &Item) -> AppResult<()> {
 /// Items that may be used instead of `item_id` (only those the actor may
 /// read).
 pub async fn alternates(pool: &PgPool, actor: &Actor, item_id: Uuid) -> AppResult<Vec<LinkedItem>> {
-    Ok(sqlx::query_as::<_, LinkedItem>(&format!(
+    Ok(sqlx::query_as::<_, LinkedItem>(sql!(
         "SELECT {LINKED_COLUMNS}, a.note, a.created_at,
                 EXISTS (SELECT 1 FROM item_alternates b
                         WHERE b.item_id = a.alternate_item_id AND b.alternate_item_id = a.item_id) AS two_way
@@ -134,7 +134,7 @@ pub async fn alternate_for(
     actor: &Actor,
     item_id: Uuid,
 ) -> AppResult<Vec<LinkedItem>> {
-    Ok(sqlx::query_as::<_, LinkedItem>(&format!(
+    Ok(sqlx::query_as::<_, LinkedItem>(sql!(
         "SELECT {LINKED_COLUMNS}, a.note, a.created_at, FALSE AS two_way
          FROM item_alternates a
          JOIN items li ON li.id = a.item_id
@@ -332,7 +332,7 @@ pub async fn successor(
     actor: &Actor,
     item_id: Uuid,
 ) -> AppResult<Option<LinkedItem>> {
-    let row = sqlx::query_as::<_, LinkedItem>(&format!(
+    let row = sqlx::query_as::<_, LinkedItem>(sql!(
         "SELECT {LINKED_COLUMNS}, s.note, s.created_at, FALSE AS two_way
          FROM item_supersessions s
          JOIN items li ON li.id = s.successor_item_id
@@ -357,7 +357,7 @@ pub async fn predecessors(
     actor: &Actor,
     item_id: Uuid,
 ) -> AppResult<Vec<LinkedItem>> {
-    Ok(sqlx::query_as::<_, LinkedItem>(&format!(
+    Ok(sqlx::query_as::<_, LinkedItem>(sql!(
         "SELECT {LINKED_COLUMNS}, s.note, s.created_at, FALSE AS two_way
          FROM item_supersessions s
          JOIN items li ON li.id = s.item_id
@@ -729,7 +729,7 @@ async fn load_plan(
     } else {
         ""
     };
-    let mut rows = sqlx::query_as::<_, ReplaceRow>(&format!(
+    let mut rows = sqlx::query_as::<_, ReplaceRow>(sql!(
         "{REPLACE_ROWS} AND {}{lock_clause}",
         access::item_visible("i", 2)
     ))
@@ -744,7 +744,7 @@ async fn load_plan(
     let hidden = if actor.hidden_projects.is_empty() {
         0
     } else {
-        sqlx::query_scalar::<_, i64>(&format!(
+        sqlx::query_scalar::<_, i64>(sql!(
             "SELECT COUNT(DISTINCT i.id) FROM ({REPLACE_ROWS}) x JOIN items i ON i.id = x.parent_item_id
              WHERE NOT {}",
             access::item_visible("i", 2)

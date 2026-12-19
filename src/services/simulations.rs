@@ -187,7 +187,7 @@ pub async fn bases(
     revision_id: Uuid,
 ) -> AppResult<Vec<SimulationBasis>> {
     ensure_revision_visible(pool, actor, revision_id).await?;
-    let mut rows: Vec<SimulationBasis> = sqlx::query_as::<_, SimulationBasis>(&format!(
+    let mut rows: Vec<SimulationBasis> = sqlx::query_as::<_, SimulationBasis>(sql!(
         "{BASIS_SELECT} WHERE sb.revision_id = $1 ORDER BY sb.role, bi.number, sb.file_name"
     ))
     .bind(revision_id)
@@ -208,7 +208,7 @@ pub async fn get_basis(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Simu
 
 /// [`get_basis`] without the placeholder (for the audit trail of a write).
 async fn get_basis_unmasked(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<SimulationBasis> {
-    let b = sqlx::query_as::<_, SimulationBasis>(&format!("{BASIS_SELECT} WHERE sb.id = $1"))
+    let b = sqlx::query_as::<_, SimulationBasis>(sql!("{BASIS_SELECT} WHERE sb.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -248,7 +248,7 @@ pub async fn based_on_item(
 ) -> AppResult<(Vec<BasedSimulation>, i64)> {
     let all = based_on_item_unchecked(pool, item_id).await?;
     let ids: Vec<Uuid> = all.iter().map(|s| s.simulation_item_id).collect();
-    let visible: std::collections::HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(&format!(
+    let visible: std::collections::HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(sql!(
         "SELECT i.id FROM items i WHERE i.id = ANY($1) AND {}",
         access::item_visible("i", 2)
     ))
@@ -273,7 +273,7 @@ pub async fn based_on_item(
 }
 
 async fn based_on_item_unchecked(pool: &PgPool, item_id: Uuid) -> AppResult<Vec<BasedSimulation>> {
-    let rows = sqlx::query_as::<_, BasedSimulation>(&format!(
+    let rows = sqlx::query_as::<_, BasedSimulation>(sql!(
         "SELECT s.*, si.id AS simulation_item_id, si.number AS simulation_number,
                 sr.code AS simulation_code, sr.state AS simulation_state, sr.name AS simulation_name,
                 (SELECT COUNT(*) FROM simulation_results x WHERE x.revision_id = sr.id) AS result_count,
@@ -799,7 +799,7 @@ pub(crate) async fn results_unchecked(
     pool: &PgPool,
     revision_id: Uuid,
 ) -> AppResult<Vec<SimulationResult>> {
-    Ok(sqlx::query_as::<_, SimulationResult>(&format!(
+    Ok(sqlx::query_as::<_, SimulationResult>(sql!(
         "{RESULT_SELECT} WHERE revision_id = $1 ORDER BY position, lower(load_case), lower(name)"
     ))
     .bind(revision_id)
@@ -811,7 +811,7 @@ pub(crate) async fn results_unchecked(
 }
 
 pub async fn get_result(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<SimulationResult> {
-    let r = sqlx::query_as::<_, SimulationResult>(&format!("{RESULT_SELECT} WHERE id = $1"))
+    let r = sqlx::query_as::<_, SimulationResult>(sql!("{RESULT_SELECT} WHERE id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -2107,7 +2107,7 @@ pub async fn needing_attention(
     actor: &Actor,
     limit: usize,
 ) -> AppResult<(Vec<AttentionSimulation>, usize, bool)> {
-    let mut sims = sqlx::query_as::<_, AttentionSimulation>(&format!(
+    let mut sims = sqlx::query_as::<_, AttentionSimulation>(sql!(
         "SELECT i.id AS item_id, i.number, lr.name, lr.id AS revision_id, lr.code AS revision_code,
                 lr.state,
                 (SELECT COUNT(*) FROM simulation_results sr
@@ -2132,12 +2132,11 @@ pub async fn needing_attention(
     .await?;
     let capped = sims.len() as i64 >= MAX_ATTENTION_SCAN;
     let ids: Vec<Uuid> = sims.iter().map(|s| s.revision_id).collect();
-    let bases = sqlx::query_as::<_, SimulationBasis>(&format!(
-        "{BASIS_SELECT} WHERE sb.revision_id = ANY($1)"
-    ))
-    .bind(&ids)
-    .fetch_all(pool)
-    .await?;
+    let bases =
+        sqlx::query_as::<_, SimulationBasis>(sql!("{BASIS_SELECT} WHERE sb.revision_id = ANY($1)"))
+            .bind(&ids)
+            .fetch_all(pool)
+            .await?;
     let mut reasons: HashMap<Uuid, Vec<String>> = HashMap::new();
     for b in bases {
         let revision_id = b.revision_id;

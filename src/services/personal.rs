@@ -34,7 +34,7 @@ pub async fn is_favorite(pool: &PgPool, user_id: Uuid, item_id: Uuid) -> AppResu
 /// Adds the item to the actor's favorites (`on`) or removes it.
 pub async fn set_favorite(pool: &PgPool, actor: &Actor, item_id: Uuid, on: bool) -> AppResult<()> {
     // Hidden items give the same "not found" as missing ones.
-    let exists: bool = sqlx::query_scalar(&format!(
+    let exists: bool = sqlx::query_scalar(sql!(
         "SELECT EXISTS (SELECT 1 FROM items i WHERE i.id = $1 AND {})",
         crate::services::access::item_visible("i", 2)
     ))

@@ -114,7 +114,7 @@ async fn notification_titles(app: &common::TestApp, token: &str) -> Vec<String> 
 }
 
 async fn count(app: &common::TestApp, sql: &str) -> i64 {
-    sqlx::query_scalar(sql)
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
         .fetch_one(&app.pool)
         .await
         .expect("count")

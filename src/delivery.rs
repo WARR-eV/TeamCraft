@@ -254,7 +254,7 @@ impl Delivery {
         // queued: the recipient may no longer read it, so it is not sent.
         // Neither to a recipient deactivated since (deactivation keeps the
         // memberships, but the account reads nothing any more).
-        sqlx::query(&format!(
+        sqlx::query(sql!(
             "UPDATE notifications n
              SET email_state = CASE WHEN n.email_state = 'pending' THEN 'skipped' ELSE n.email_state END,
                  chat_state = CASE WHEN n.chat_state = 'pending' THEN 'skipped' ELSE n.chat_state END
@@ -271,7 +271,7 @@ impl Delivery {
         .await?;
         // `confidential` is evaluated now: a group restricted after the row
         // was queued keeps the text out of a shared channel.
-        let rows = sqlx::query_as::<_, Pending>(&format!(
+        let rows = sqlx::query_as::<_, Pending>(sql!(
             "SELECT n.id, n.user_id, n.title, n.body, n.link, n.email_state, n.chat_state,
                     n.delivery_attempts,
                     u.email, u.display_name, COALESCE(u.mattermost_username, u.username) AS chat_user,

@@ -41,7 +41,7 @@ pub fn label(rev: &Revision) -> String {
 }
 
 pub(crate) async fn get_unchecked(pool: &PgPool, id: Uuid) -> AppResult<Revision> {
-    sqlx::query_as::<_, Revision>(&format!("{REVISION_SELECT} WHERE r.id = $1"))
+    sqlx::query_as::<_, Revision>(sql!("{REVISION_SELECT} WHERE r.id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -53,7 +53,7 @@ pub(crate) async fn get_by_code_unchecked(
     item_id: Uuid,
     code: &str,
 ) -> AppResult<Revision> {
-    sqlx::query_as::<_, Revision>(&format!(
+    sqlx::query_as::<_, Revision>(sql!(
         "{REVISION_SELECT} WHERE r.item_id = $1 AND r.code = $2"
     ))
     .bind(item_id)
@@ -71,13 +71,12 @@ pub(crate) async fn get_by_code_unchecked(
 /// for this lock sees an archive committed meanwhile – the item row joined
 /// by the locking statement may be the older one.
 pub(crate) async fn lock(conn: &mut PgConnection, id: Uuid) -> AppResult<Revision> {
-    let mut rev = sqlx::query_as::<_, Revision>(&format!(
-        "{REVISION_SELECT} WHERE r.id = $1 FOR UPDATE OF r"
-    ))
-    .bind(id)
-    .fetch_optional(&mut *conn)
-    .await?
-    .ok_or_else(|| AppError::not_found("Revision not found."))?;
+    let mut rev =
+        sqlx::query_as::<_, Revision>(sql!("{REVISION_SELECT} WHERE r.id = $1 FOR UPDATE OF r"))
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or_else(|| AppError::not_found("Revision not found."))?;
     rev.item_archived_at = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
         "SELECT archived_at FROM items WHERE id = $1",
     )
@@ -114,7 +113,7 @@ pub async fn get_by_code(
 /// read: a user who left a restricted group asks a manager of the group or
 /// an admin to cancel them, see [`cancel_checkout`]).
 pub async fn checked_out_by(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Revision>> {
-    Ok(sqlx::query_as::<_, Revision>(&format!(
+    Ok(sqlx::query_as::<_, Revision>(sql!(
         "{REVISION_SELECT} WHERE r.checked_out_by = $1 AND {}
          ORDER BY r.checked_out_at DESC",
         access::item_visible("i", 2)
@@ -132,7 +131,7 @@ pub async fn visible_among(pool: &PgPool, actor: &Actor, ids: &[Uuid]) -> AppRes
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(sqlx::query_as::<_, Revision>(&format!(
+    Ok(sqlx::query_as::<_, Revision>(sql!(
         "{REVISION_SELECT} WHERE r.id = ANY($1) AND {}",
         access::item_visible("i", 2)
     ))
@@ -179,7 +178,7 @@ pub async fn stamps(pool: &PgPool, actor: &Actor, ids: &[Uuid]) -> AppResult<Vec
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(sqlx::query_as::<_, RevisionStamp>(&format!(
+    Ok(sqlx::query_as::<_, RevisionStamp>(sql!(
         "SELECT r.id, md5(concat_ws('|',
              r.updated_at::text, r.state,
              coalesce(r.checked_out_by::text, ''), coalesce(r.checked_out_at::text, ''),

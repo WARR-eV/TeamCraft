@@ -50,6 +50,8 @@ fn migrator_of(keep: impl Fn(i64) -> bool) -> Migrator {
         ignore_missing: MIGRATOR.ignore_missing,
         locking: MIGRATOR.locking,
         no_tx: MIGRATOR.no_tx,
+        table_name: MIGRATOR.table_name.clone(),
+        create_schemas: MIGRATOR.create_schemas.clone(),
     }
 }
 
@@ -79,7 +81,7 @@ async fn row_counts(pool: &sqlx::PgPool) -> BTreeMap<String, i64> {
     .unwrap();
     let mut counts = BTreeMap::new();
     for t in tables {
-        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM \"{t}\""))
+        let n: i64 = sqlx::query_scalar(teamcraft::sql!("SELECT COUNT(*) FROM \"{t}\""))
             .fetch_one(pool)
             .await
             .unwrap();
@@ -113,7 +115,7 @@ async fn content(pool: &sqlx::PgPool, table: &str, columns: &[String]) -> String
         .map(|c| format!("\"{c}\"::text"))
         .collect::<Vec<_>>()
         .join(", ");
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(teamcraft::sql!(
         "SELECT coalesce(md5(string_agg(r, '|' ORDER BY r)), '') FROM
          (SELECT ROW({list})::text AS r FROM \"{table}\") x"
     ))
@@ -183,7 +185,7 @@ async fn seeded_database_at(app: &common::TestApp, suffix: &str, last: i64) -> c
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/migrations/v0.1.0-seed.sql"),
     )
     .unwrap();
-    sqlx::raw_sql(&seed)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(seed))
         .execute(&other.pool)
         .await
         .unwrap_or_else(|e| panic!("seed on the schema of migration {last}: {e}"));
@@ -336,7 +338,7 @@ fn migrator_with_failing_migration(base: &Migrator, sql: &'static str) -> Migrat
         next,
         Cow::Borrowed("failing test migration"),
         MigrationType::Simple,
-        Cow::Borrowed(sql),
+        sqlx::SqlStr::from_static(sql),
         false,
     ));
     Migrator {
@@ -344,6 +346,8 @@ fn migrator_with_failing_migration(base: &Migrator, sql: &'static str) -> Migrat
         ignore_missing: base.ignore_missing,
         locking: base.locking,
         no_tx: base.no_tx,
+        table_name: base.table_name.clone(),
+        create_schemas: base.create_schemas.clone(),
     }
 }
 
@@ -520,7 +524,7 @@ async fn give_the_seeded_files_content(app: &common::TestApp) {
             .await
             .unwrap();
         for table in ["files", "file_versions", "change_request_attachments"] {
-            sqlx::query(&format!(
+            sqlx::query(teamcraft::sql!(
                 "UPDATE {table} SET sha256 = $1, size_bytes = $2 WHERE sha256 = $3"
             ))
             .bind(&blob.sha256)
@@ -591,7 +595,7 @@ async fn a_backup_from_before_the_newest_migrations_restores_and_migrates() {
     assert_eq!(schema_of(&restored.pool).await, old_schema);
     before.assert_kept_in(&restored.pool, "restored").await;
     for table in ["files", "change_request_attachments"] {
-        let sha: String = sqlx::query_scalar(&format!("SELECT sha256 FROM {table} LIMIT 1"))
+        let sha: String = sqlx::query_scalar(teamcraft::sql!("SELECT sha256 FROM {table} LIMIT 1"))
             .fetch_one(&restored.pool)
             .await
             .unwrap();

@@ -517,7 +517,7 @@ async fn visible_revision_id_by_code(
     item: &str,
     code: &str,
 ) -> AppResult<Option<Uuid>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sql!(
         "SELECT r.id FROM revisions r JOIN items i ON i.id = r.item_id
           WHERE i.number = $1 AND ($2 = 'LATEST' OR r.code = $2) AND {}
           ORDER BY r.seq DESC
@@ -534,7 +534,7 @@ async fn visible_revision_id_by_code(
 /// `id` if it names a revision the actor may read, else `None` (missing and
 /// hidden alike).
 async fn visible_revision_id(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Option<Uuid>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sql!(
         "SELECT r.id FROM revisions r JOIN items i ON i.id = r.item_id
           WHERE r.id = $1 AND {}",
         access::item_visible("i", 2)
@@ -633,13 +633,11 @@ pub async fn checkout_many(
         .bind(&ids)
         .execute(&mut *tx)
         .await?;
-    let rows: Vec<Revision> = sqlx::query_as::<_, Revision>(&format!(
-        "{} WHERE r.id = ANY($1)",
-        revisions::REVISION_SELECT
-    ))
-    .bind(&ids)
-    .fetch_all(&mut *tx)
-    .await?;
+    let rows: Vec<Revision> =
+        sqlx::query_as::<_, Revision>(sql!("{} WHERE r.id = ANY($1)", revisions::REVISION_SELECT))
+            .bind(&ids)
+            .fetch_all(&mut *tx)
+            .await?;
     let by_id: HashMap<Uuid, &Revision> = rows.iter().map(|r| (r.id, r)).collect();
 
     let mut outcomes = Vec::with_capacity(slots.len());
@@ -813,7 +811,7 @@ pub async fn release_held_because(
         }
         Some(ids)
     };
-    let held = sqlx::query_as::<_, Revision>(&format!(
+    let held = sqlx::query_as::<_, Revision>(sql!(
         "{} WHERE r.checked_out_by = $1 AND {}
            AND ($3::uuid IS NULL OR i.project_id = $3)
            AND ($4::uuid[] IS NULL OR i.project_id = ANY($4))
@@ -841,7 +839,7 @@ pub async fn release_held_because(
 /// How many revisions `holder` has checked out that the actor may read – the
 /// number [`release_held`] would look at for an administrator.
 pub async fn held_count(pool: &PgPool, actor: &Actor, holder: Uuid) -> AppResult<i64> {
-    Ok(sqlx::query_scalar::<_, i64>(&format!(
+    Ok(sqlx::query_scalar::<_, i64>(sql!(
         "SELECT COUNT(*) FROM revisions r JOIN items i ON i.id = r.item_id
          WHERE r.checked_out_by = $1 AND {}",
         access::item_visible("i", 2)

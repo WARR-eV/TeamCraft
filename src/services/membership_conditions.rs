@@ -471,7 +471,7 @@ pub async fn apply(pool: &PgPool, actor: Actor, origin: &Origin) -> AppResult<Ac
     if actor.id.is_nil() {
         return Ok(actor);
     }
-    let rows = sqlx::query_as::<_, Conditioned>(&format!(
+    let rows = sqlx::query_as::<_, Conditioned>(sql!(
         "SELECT p.id AS project_id, p.code, pp.allowed_networks,
                 {stored} AS stored_unmet,
                 EXISTS (SELECT 1 FROM project_members pm

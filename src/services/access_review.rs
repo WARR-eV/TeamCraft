@@ -118,7 +118,7 @@ const SCHEDULE_JOINS: &str = "LEFT JOIN project_policies pp ON pp.project_id = p
 /// The review schedule of a group (no permission check: the callers show it
 /// to people who manage the group).
 pub async fn schedule(pool: &PgPool, project_id: Uuid) -> AppResult<ReviewSchedule> {
-    Ok(sqlx::query_as::<_, ReviewSchedule>(&format!(
+    Ok(sqlx::query_as::<_, ReviewSchedule>(sql!(
         "SELECT {SCHEDULE_COLUMNS} FROM projects p {SCHEDULE_JOINS} WHERE p.id = $1"
     ))
     .bind(project_id)
@@ -130,7 +130,7 @@ pub async fn schedule(pool: &PgPool, project_id: Uuid) -> AppResult<ReviewSchedu
 /// The groups whose access review is due and that the actor manages (all of
 /// them for administrators), for the "review due" flag of the group list.
 pub async fn due_for(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Uuid>> {
-    Ok(sqlx::query_scalar::<_, Uuid>(&format!(
+    Ok(sqlx::query_scalar::<_, Uuid>(sql!(
         "SELECT p.id FROM projects p {SCHEDULE_JOINS}
          WHERE p.active AND {DUE_CONDITION}
            AND ($2 OR EXISTS (SELECT 1 FROM project_members pm
@@ -162,7 +162,7 @@ const DUE_CONDITION: &str = "p.visibility = 'restricted' AND pp.review_interval_
 ///   **webhooks:** none.
 /// * **Atomic:** one transaction per group.
 pub async fn remind_due(pool: &PgPool) -> AppResult<u64> {
-    let due: Vec<Uuid> = sqlx::query_scalar(&format!(
+    let due: Vec<Uuid> = sqlx::query_scalar(sql!(
         "SELECT p.id FROM projects p {SCHEDULE_JOINS}
          WHERE p.active AND {DUE_CONDITION}
            AND (pp.review_reminded_at IS NULL
@@ -175,7 +175,7 @@ pub async fn remind_due(pool: &PgPool) -> AppResult<u64> {
     for project_id in due {
         let mut tx = pool.begin().await?;
         // checked again under the lock: another server may have reminded
-        let still: Option<(String, i32)> = sqlx::query_as(&format!(
+        let still: Option<(String, i32)> = sqlx::query_as(sql!(
             "SELECT p.code, pp.review_interval_days FROM projects p {SCHEDULE_JOINS}
              WHERE p.id = $1 AND p.active AND {DUE_CONDITION}
                AND (pp.review_reminded_at IS NULL
@@ -286,7 +286,7 @@ pub async fn report(pool: &PgPool, actor: &Actor, project_id: Uuid) -> AppResult
     // the policy view enforces the management permission
     let policy = project_policy::get(pool, actor, project_id).await?;
     let (code, name) = restricted_code(pool, project_id).await?;
-    let members = sqlx::query_as::<_, ReviewMember>(&member_select())
+    let members = sqlx::query_as::<_, ReviewMember>(sqlx::AssertSqlSafe(member_select()))
         .bind(project_id)
         .bind(STALE_DAYS as i32)
         .fetch_all(pool)
@@ -365,7 +365,7 @@ pub async fn confirm(
             project.0
         )));
     }
-    let members = sqlx::query_as::<_, ReviewMember>(&member_select())
+    let members = sqlx::query_as::<_, ReviewMember>(sqlx::AssertSqlSafe(member_select()))
         .bind(project_id)
         .bind(STALE_DAYS as i32)
         .fetch_all(&mut *tx)

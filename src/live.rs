@@ -30,7 +30,6 @@ use axum::{
     http::{header, HeaderName},
     response::{IntoResponse, Response},
 };
-use rand::Rng;
 use sqlx::PgPool;
 use tokio::{
     io::{AsyncRead, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf},
@@ -284,7 +283,7 @@ pub fn response(live: &Arc<Live>, user: Uuid) -> Result<Response, AppError> {
         ),
     })?;
     let jitter = u64::try_from(LIFETIME_JITTER.as_millis()).unwrap_or(0);
-    let lifetime = LIFETIME + Duration::from_millis(rand::thread_rng().gen_range(0..=jitter));
+    let lifetime = LIFETIME + Duration::from_millis(rand::random_range(0..=jitter));
     let (writer, reader, gone) = pipe();
     tokio::spawn(pump(writer, signal, gone, lifetime, ticket));
     let body = Body::from_stream(tokio_util::io::ReaderStream::new(reader));

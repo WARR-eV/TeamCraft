@@ -165,7 +165,7 @@ async fn resolve(
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect();
-    let rows = sqlx::query_as::<_, Found>(&format!(
+    let rows = sqlx::query_as::<_, Found>(sql!(
         "SELECT lower(f.filename) AS key, f.sha256, COALESCE(f.format, '') AS format,
                 f.revision_id
          FROM files f
@@ -211,7 +211,7 @@ async fn resolve_catia(
     };
     let keys: Vec<String> = components.iter().flat_map(names).collect();
     let by_name = resolve(&st.db, actor, revision_id, &keys).await?;
-    let mut candidates = sqlx::query_as::<_, Found>(&format!(
+    let mut candidates = sqlx::query_as::<_, Found>(sql!(
         "SELECT lower(f.filename) AS key, f.sha256, COALESCE(f.format, '') AS format,
                 f.revision_id
          FROM files f
