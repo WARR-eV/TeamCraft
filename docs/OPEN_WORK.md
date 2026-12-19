@@ -455,6 +455,12 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 
 **Fixes**
 
+- [x] Desktop: the UI answers every click at once, also during slow work – a task list in the status bar
+  (`desktop/ui/js/tasks.js`, rules in `task-rules.js`, `scripts/desktop-task-rules.test.mjs`): scopes per revision or
+  the whole working folder, one Get and one upload at a time, holds for the dialog flows (check-in, *Check in all*,
+  sign-out, working folder, server), duplicates refused; *Discard changes* takes its rows out at the click
+  (`liveDrops`/`shownLocalPlan` in `local-changes.js`, `scripts/desktop-local-changes.test.mjs`). Left: the manual check
+  in the installed app on each OS (quick ↶ clicks on many rows, Get + Discard of one revision, sign-out while a Get runs)
 - [x] Desktop: the known waits for the operating system left the main thread – the keychain (sign-out,
   connections), the working folder (session, working folder, *Open folder*, ignore list), the browser and files
   opened with their program, the crash store, the settings readers and usage counts go through `blocking`

@@ -221,7 +221,10 @@ deploy/            production Docker install: docker-compose.yml (teamcraft + po
                    scripts/ci-changes.sh = the one table from changed files to the jobs of ci/desktop/codeql/docs.yml
                    (self-test in every `changes` job) – a test that reads a new file outside its area adds it there
 desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part of the server build); UI in desktop/ui/js
-                   (plain ES modules, no build step): graph.js = the *Graph* tab (navigable BOM/reference graph, SVG +
+                   (plain ES modules, no build step): tasks.js + task-rules.js = the task list of the status bar: every slow
+                   action on the working folder is a task (a click returns at once); scopes (revisions / whole folder),
+                   lanes get + upload (one at a time) and free, holds for dialog flows, duplicates refused
+                   (scripts/desktop-task-rules.test.mjs); graph.js = the *Graph* tab (navigable BOM/reference graph, SVG +
                    HTML card layer, checked by scripts/desktop-graph-check.mjs = desktop.yml job graph; graph-rules.js = which neighbours it draws,
                    scripts/desktop-graph-rules.test.mjs), files-view.js = the *Files* view (rail entry, #513),
                    home-rules.js = the pinned *Home* tab (recently opened, worklist counts; tabs.js renderWelcome, #513),

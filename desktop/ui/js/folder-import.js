@@ -9,6 +9,8 @@ import { activeProject, selectView } from "./navigator.js";
 import { table } from "./tabs.js";
 import { openRevision } from "./revision.js";
 import { cadFormats, detectFolderProgram } from "./cad-open.js";
+import { removeIfWaiting, withScope } from "./tasks.js";
+import { isAbort, revsScope, taskKey } from "./task-rules.js";
 
 // ------------------------------------------- import of a CAD folder tree
 // (docs/src/research/cad-folder-import.md)
@@ -318,6 +320,10 @@ export function openImportFolderDialog() {
   var bar = h("progress.hidden", { max: "1", value: "0" });
   var status = h("p.small", { role: "status" });
   var scanned = null, scannedPath = "", kinds = null, plan = null, running = false, stop = false;
+  // the import holds the upload lane of the task list (tasks.js): it uploads
+  // item after item, and an upload started meanwhile – a check-in – would
+  // take over the backend's one *Cancel* switch of uploads
+  var importHold = null, importTaskKey = null;
   // the CAD program of the folder (cad-open.js) and the offer to make it the group's default
   var detected = null;
   var cadBox = h("input", { type: "checkbox" });
@@ -349,7 +355,10 @@ export function openImportFolderDialog() {
   }
 
   function options() { return { numbersFromNames: fromNames.checked, extras: extras.checked }; }
-  function progress(done, total, text) { bar.classList.remove("hidden"); bar.max = Math.max(total, 1); bar.value = done; status.textContent = text; }
+  function progress(done, total, text) {
+    bar.classList.remove("hidden"); bar.max = Math.max(total, 1); bar.value = done; status.textContent = text;
+    if (importHold) importHold.progress({ fraction: total ? (done - 1) / total : null, detail: text });
+  }
 
   function showPlan() {
     plan = planImport(scanned, kinds, options());
@@ -400,83 +409,102 @@ export function openImportFolderDialog() {
     var todo = plan.items.filter(function (it) { return !importDone(log, it.key); });
     var created = [], failed = [], files = 0, checkedIn = 0;
     running = true; stop = false;
-    // a counted transfer: the update window does not replace the app meanwhile (#466)
-    var endTransfer = beginTransfer();
-    var cadSet = null;
-    todo.reduce(function (chain, it, i) {
-      return chain.then(function () {
-        if (stop) return;
-        progress(i + 1, todo.length, "Item " + (i + 1) + " of " + todo.length + ": " + it.name);
-        // An item an earlier run created without all its files: checked out
-        // again and completed (its revision A is still in work).
-        var pendingNumber = loggedPending(log[it.key]) ? loggedNumber(log[it.key]) : null;
-        var start = pendingNumber
-          ? api("POST", "/items/" + enc(pendingNumber) + "/revisions/A/checkout").catch(function (err) {
-              // checked out to me already (e.g. the earlier run stopped before its check-in)
-              return api("GET", "/items/" + enc(pendingNumber) + "/revisions/A").then(function (r) {
-                var rev = r.revision || r;
-                if (rev.checked_out_by === state.me.id) return rev;
-                throw err;
-              });
-            })
-          : importKey(group, path, it.key).then(function (key) {
-              // the same key on every run: an item whose answer was lost is
-              // returned by the server, not created a second time
-              return api("POST", "/items", { item_type: it.type, name: it.name, project: group, number: it.number, idempotency_key: key });
-            }).then(function (rev) { return pendingNumber ? rev : resumeReplayed(rev, it); });
-        return start.then(function (rev) {
-          if (rev.done) {
-            // created and checked in completely by an earlier run whose log was lost
-            log[it.key] = rev.item_number; saveImportLog(group, path, log);
-            created.push({ rev: rev, item: it });
-            return;
-          }
-          if (!pendingNumber) {
-            // remembered at once, so a second run never creates it twice –
-            // pending until its files are in
-            log[it.key] = { number: rev.item_number, pending: true }; saveImportLog(group, path, log);
-          }
-          created.push({ rev: rev, item: it });
-          return call("upload_files", { item: rev.item_number, code: rev.code, paths: it.files.map(function (f) { return f.path; }),
-            comment: "Imported from " + scanned.folder_name, folders: importFolders(it.files, scanned.folder_name) })
-            .then(function (records) {
-              files += it.files.length;
-              log[it.key] = rev.item_number; saveImportLog(group, path, log);
-              return describeFromDesign(rev, records);
-            },
-              function (err) { failed.push(rev.item_number + " (" + it.name + "): files not uploaded – " + errorText(err) + " – scan and import again to complete it"); })
-            // Checked in right away: an import that is interrupted (app closed,
-            // sign-in expired, network gone, an error in a later step) never
-            // leaves the items created so far in "My check-outs".
-            .then(function () { return checkInImported(rev); })
-            .then(function () { checkedIn++; },
-              function (err) { failed.push(rev.item_number + ": check-in – " + errorText(err)); });
-        }, function (err) { failed.push(it.name + ": " + errorText(err)); });
-      });
-    }, setDefaultCad(group, failed).then(function (name) { cadSet = name; })).then(function () {
-      // the assemblies are checked out once more for their BOM lines – and always checked in again
-      return bom.checked ? bomFromReferences(created, progress, failed) : { lines: 0, assumed: 0 };
-    }).catch(function (err) {
-      failed.push(errorText(err));
-      return { lines: 0, assumed: 0 };
-    }).then(function (lines) {
-      // Items of this folder that an earlier, interrupted run left checked out.
-      return releaseImported(log, failed).then(function () { return lines; });
-    }).then(function (lines) {
+    importTaskKey = taskKey("import-folder", group, path);
+    status.textContent = "Waiting for the upload in the task list to end …";
+    // no revision of its own yet: it waits only for the other uploads and for
+    // work on the whole working folder
+    withScope({ title: "Import " + (scanned.folder_name || path), key: importTaskKey, lane: "upload", scope: revsScope([]),
+      describe: function () { return stop ? "Stopped" : created.length + " item(s) created"; } }, function (hold) {
+      importHold = hold;
+      hold.progress({ fraction: null, detail: "Importing …" });
+      return runImport();
+    }).then(function () { importHold = null; }, function (err) {
+      importHold = null;
+      if (!isAbort(err)) return;
+      // closed while it waited, or this folder is imported already
       running = false;
-      endTransfer();
-      bar.classList.add("hidden");
-      status.textContent = "";
-      if (created.length) { delete state.expanded[group]; if (state.view === "home") selectView("home"); refreshWorklistCount(); }
-      d.close();
-      // usage statistics (#383): one per folder import that created something
-      if (created.length) call("usage_count", { action: "import_folder" }).catch(function () {});
-      importFinishedDialog({
-        stopped: stop, created: created, files: files, skipped: plan.items.length - todo.length,
-        bom: bom.checked, lines: lines.lines, assumed: lines.assumed, checkedIn: checkedIn, failed: failed,
-        folder: scanned.folder_name, project: group, cad: cadSet
-      });
-    }).then(null, function (err) { running = false; endTransfer(); toast(errorText(err), "error"); });
+      status.textContent = err.duplicate ? "This folder is being imported already – see the task list." : "";
+    });
+
+    function runImport() {
+      // a counted transfer: the update window does not replace the app meanwhile (#466)
+      var endTransfer = beginTransfer();
+      var cadSet = null;
+      return todo.reduce(function (chain, it, i) {
+        return chain.then(function () {
+          if (stop) return;
+          progress(i + 1, todo.length, "Item " + (i + 1) + " of " + todo.length + ": " + it.name);
+          // An item an earlier run created without all its files: checked out
+          // again and completed (its revision A is still in work).
+          var pendingNumber = loggedPending(log[it.key]) ? loggedNumber(log[it.key]) : null;
+          var start = pendingNumber
+            ? api("POST", "/items/" + enc(pendingNumber) + "/revisions/A/checkout").catch(function (err) {
+                // checked out to me already (e.g. the earlier run stopped before its check-in)
+                return api("GET", "/items/" + enc(pendingNumber) + "/revisions/A").then(function (r) {
+                  var rev = r.revision || r;
+                  if (rev.checked_out_by === state.me.id) return rev;
+                  throw err;
+                });
+              })
+            : importKey(group, path, it.key).then(function (key) {
+                // the same key on every run: an item whose answer was lost is
+                // returned by the server, not created a second time
+                return api("POST", "/items", { item_type: it.type, name: it.name, project: group, number: it.number, idempotency_key: key });
+              }).then(function (rev) { return pendingNumber ? rev : resumeReplayed(rev, it); });
+          return start.then(function (rev) {
+            if (rev.done) {
+              // created and checked in completely by an earlier run whose log was lost
+              log[it.key] = rev.item_number; saveImportLog(group, path, log);
+              created.push({ rev: rev, item: it });
+              return;
+            }
+            if (!pendingNumber) {
+              // remembered at once, so a second run never creates it twice –
+              // pending until its files are in
+              log[it.key] = { number: rev.item_number, pending: true }; saveImportLog(group, path, log);
+            }
+            created.push({ rev: rev, item: it });
+            return call("upload_files", { item: rev.item_number, code: rev.code, paths: it.files.map(function (f) { return f.path; }),
+              comment: "Imported from " + scanned.folder_name, folders: importFolders(it.files, scanned.folder_name) })
+              .then(function (records) {
+                files += it.files.length;
+                log[it.key] = rev.item_number; saveImportLog(group, path, log);
+                return describeFromDesign(rev, records);
+              },
+                function (err) { failed.push(rev.item_number + " (" + it.name + "): files not uploaded – " + errorText(err) + " – scan and import again to complete it"); })
+              // Checked in right away: an import that is interrupted (app closed,
+              // sign-in expired, network gone, an error in a later step) never
+              // leaves the items created so far in "My check-outs".
+              .then(function () { return checkInImported(rev); })
+              .then(function () { checkedIn++; },
+                function (err) { failed.push(rev.item_number + ": check-in – " + errorText(err)); });
+          }, function (err) { failed.push(it.name + ": " + errorText(err)); });
+        });
+      }, setDefaultCad(group, failed).then(function (name) { cadSet = name; })).then(function () {
+        // the assemblies are checked out once more for their BOM lines – and always checked in again
+        return bom.checked ? bomFromReferences(created, progress, failed) : { lines: 0, assumed: 0 };
+      }).catch(function (err) {
+        failed.push(errorText(err));
+        return { lines: 0, assumed: 0 };
+      }).then(function (lines) {
+        // Items of this folder that an earlier, interrupted run left checked out.
+        return releaseImported(log, failed).then(function () { return lines; });
+      }).then(function (lines) {
+        running = false;
+        endTransfer();
+        bar.classList.add("hidden");
+        status.textContent = "";
+        if (created.length) { delete state.expanded[group]; if (state.view === "home") selectView("home"); refreshWorklistCount(); }
+        d.close();
+        // usage statistics (#383): one per folder import that created something
+        if (created.length) call("usage_count", { action: "import_folder" }).catch(function () {});
+        importFinishedDialog({
+          stopped: stop, created: created, files: files, skipped: plan.items.length - todo.length,
+          bom: bom.checked, lines: lines.lines, assumed: lines.assumed, checkedIn: checkedIn, failed: failed,
+          folder: scanned.folder_name, project: group, cad: cadSet
+        });
+      }).then(null, function (err) { running = false; endTransfer(); toast(errorText(err), "error"); });
+    }
   }
 
   dialog("Import a CAD folder", h("div.stack", null, [
@@ -490,7 +518,12 @@ export function openImportFolderDialog() {
     cadRow,
     report, bar, status
   ]), [
-    { label: "Close", onClick: function (d) { stop = true; d.close(); } },
+    { label: "Close", onClick: function (d) {
+      stop = true;
+      // still waiting for its turn: it leaves the list, nothing was imported
+      if (importTaskKey) removeIfWaiting(importTaskKey, "Closed – nothing was imported");
+      d.close();
+    } },
     { label: "Scan", onClick: function (d) { if (!running) scanNow(d); } },
     { label: "Import", primary: true, submit: true, onClick: importNow }
   ], { wide: true, inputs: function () {

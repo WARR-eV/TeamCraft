@@ -13,8 +13,36 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Added
+
+- Desktop app: a **task list** in the status bar. Every slow action on the
+  working folder – Get, check-out, check-in, park, *Discard changes*,
+  *Cancel check-out*, *Add files…*, *Get project groups*, *Add to item*, the
+  local copies following *Move to…*, *Delete locally* – is a task: the click
+  answers at once and the work runs in the background. The status bar shows
+  the running task with its progress, *Stop* and how many wait; the list
+  above it shows every task in order – running with *Stop*, waiting with
+  what it waits for and × to take it out, finished with its result for a
+  few seconds (never while the pointer is on the list). Tasks on the same
+  revision run in the order of the clicks; one Get and one upload run at a
+  time; tasks on the whole working folder wait for the tasks before them;
+  everything else runs side by side. A task that waits or runs already is
+  not added again – its line flashes. Changing the working folder, signing
+  out and switching the server or account wait for the running tasks and
+  then drop the ones still waiting. *Check out* takes the lock at the click,
+  also when its files have to wait for their turn. *Import CAD Folder…* and
+  a check-in no longer run their uploads at the same time, so *Cancel* in
+  the check-in dialog always stops its own upload.
+
 ### Changed
 
+- Desktop app: *Discard changes* in *Local changes* takes the rows out at
+  the click, before the files are put back – the next row moves up, so ↶ in
+  the same place discards the next file, however fast you click; if putting
+  back fails, the rows come back. Before, quick clicks while a discard was
+  still running could hit the same row again and show errors.
+- Desktop app: *Get project groups* can be closed while it runs; the Get
+  goes on in the task list and its result comes as a message.
 - Desktop app: the update check runs more often. The app asks GitHub for a
   newer release at most once an hour instead of once a day (a running app
   looks again every 30 minutes instead of every 6 hours, from the last

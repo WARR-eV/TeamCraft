@@ -2,13 +2,16 @@
 // TeamCraft Desktop – Settings, sign-out and About.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, SKINS, TAURI, api, call, confirmDialog, dialog, errorText, field, h, run, state, toast } from "./core.js";
+import { SKINS, TAURI, api, call, confirmDialog, dialog, errorText, field, h, run, state, toast } from "./core.js";
 import { label } from "/static/shared/js/format.js";
 import { LANGUAGES, negotiate, t } from "/static/shared/js/i18n.js";
 import { applySkin } from "./skins.js";
 import { settingInputs } from "./report-inputs.js";
 import { checkServerUrl, showConnect } from "./connect.js";
 import { atRisk, checkUpdate, checkoutsWithChanges, forgetWorklist, localChangesList, refreshWorklistCount, sendLocalChanges, showDonateTag } from "./shell.js";
+import { changeWorkspaceDir } from "./workspace.js";
+import { dropWaiting, tasksBusy, withScope } from "./tasks.js";
+import { ALL_SCOPE, abortError, isAbort } from "./task-rules.js";
 import { resetCompanyAi } from "./assistant.js";
 import { agent, agentSettingsDialog, endAgentPermissions, localAgentsAllowed, localAgentsOffText } from "./agent.js";
 
@@ -191,21 +194,45 @@ export function openSettings() {
     { label: t("settings.close"), onClick: function (d) { d.close(); } },
     {
       label: t("settings.save"), primary: true, submit: true, onClick: function (d) {
-        var workspaceChanged = ws.value.trim() !== String(state.session.workspace_dir);
-        var saveWorkspace = workspaceChanged
-          ? call("set_workspace_dir", { dir: ws.value.trim() }).then(function () {
-            state.session.workspace_dir = ws.value.trim();
-            $("status-ws").textContent = "Workspace: " + state.session.workspace_dir;
-          })
-          : Promise.resolve();
-        saveWorkspace.then(function () { return notify.save(); }).then(function (saved) {
+        var dir = ws.value.trim();
+        var workspaceChanged = dir !== String(state.session.workspace_dir);
+        // tasks of the list run on the old folder: the change waits for them
+        // (its line in the list) – the dialog does not
+        var later = workspaceChanged && tasksBusy();
+        var saving = (workspaceChanged ? changeWorkspaceDir(dir) : Promise.resolve()).then(function () { return notify.save(); });
+        if (later) {
+          d.close();
+          toast("The working folder changes once the tasks in the list have ended.", "info");
+          saving.then(function () { toast("Settings saved"); }, function (err) {
+            if (!isAbort(err)) toast(errorText(err), "error", "Saving the settings");
+          });
+          return;
+        }
+        saving.then(function (saved) {
           d.close();
           if (workspaceChanged || saved) toast("Settings saved");
-        }, function (err) { d.fail(err); });
+        }, function (err) {
+          // asked for already, or dropped (signed out meanwhile): no error of this dialog
+          if (isAbort(err)) { d.close(); return; }
+          d.fail(err);
+        });
       }
     }
   ], { wide: true });
   notify.load();
+}
+
+/** Switching the connection or adding an account: the window reloads with
+ *  another server or user, so it waits until no task of the list runs (a
+ *  hold of the whole working folder, tasks.js) – the tasks asked for
+ *  meanwhile are dropped with the page. */
+function contextChange(title, command, args, action) {
+  withScope({ title: title, key: "connection", scope: ALL_SCOPE }, function () {
+    return call(command, args).then(function () {
+      dropWaiting("The connection changed – it did not run");
+      window.location.reload();
+    });
+  }).catch(function (e) { if (!isAbort(e)) toast(errorText(e), "error", action); });
 }
 
 /**
@@ -217,8 +244,7 @@ export function openSettings() {
 function connectionsBox(closeSettings) {
   var box = h("div.stack", null, [h("p.hint", { text: "Loading …" })]);
   function switchTo(id) {
-    call("switch_connection", { id: id }).then(function () { window.location.reload(); },
-      function (e) { toast(errorText(e), "error", "Switching the connection"); });
+    contextChange("Switch the connection", "switch_connection", { id: id }, "Switching the connection");
   }
   function draw(list) {
     var rows = list.map(function (c) {
@@ -251,7 +277,7 @@ function connectionsBox(closeSettings) {
       h("div.row", null, [
         h("button", { type: "button", title: "Sign in with another account on " + (state.session.server_url || "this server") + "; your current sign-in is kept", on: { click: function () {
           closeSettings();
-          call("add_account").then(function () { window.location.reload(); }, function (e) { toast(errorText(e), "error", "Adding an account"); });
+          contextChange("Add another account", "add_account", {}, "Adding an account");
         } } }, "Add another account…")
       ])
     );
@@ -344,53 +370,81 @@ export function passwordDialog() {
  * the working folder stays, but work that is only on this computer is not
  * safe there – a lost laptop or a forced release later keeps it nowhere else. */
 export function signOut(changeServer) {
-  if (!state.session.signed_in) { finishSignOut(changeServer); return; }
-  run("Looking for local changes in your check-outs", function () {
+  if (!state.session.signed_in) { finishSignOut(changeServer).catch(function () { /* shown */ }); return; }
+  // the whole working folder is held from the click to the sign-out: it
+  // waits for the tasks before it, and the tasks asked for meanwhile do not
+  // run for the next user (tasks.js)
+  withScope({ title: changeServer ? "Change the server" : "Sign out", key: "sign-out", scope: ALL_SCOPE,
+    describe: function (line) { return line || ""; } }, function (hold) {
+    return signOutFlow(changeServer, hold);
+  }).catch(function (err) { if (!isAbort(err)) console.error(err); });
+}
+
+/** The steps of signOut while the working folder is held; resolves with the
+ *  result line, rejects with an AbortError when the user stays signed in. */
+function signOutFlow(changeServer, hold) {
+  hold.progress({ fraction: null, detail: "Looking for local changes in your check-outs …" });
+  return run("Looking for local changes in your check-outs", function () {
     return refreshWorklistCount().then(function (w) { return checkoutsWithChanges((w && w.checkouts) || []); });
   }).then(function (report) {
-    if (!atRisk(report)) { finishSignOut(changeServer); return; }
+    if (!atRisk(report)) return finishSignOut(changeServer);
+    hold.progress({ fraction: null, detail: "Waiting for your answer …", idle: true });
     var what = changeServer ? "changing the server" : "signing out";
-    dialog("Local changes before " + what, h("div.stack", null, [
-      h("p", { text: atRisk(report) + (atRisk(report) === 1 ? " check-out has" : " check-outs have") + " changes in the working folder that are not on the server yet:" }),
-      localChangesList(report),
-      h("p.small.muted", { text: "Check in: new versions, the locks are released. Park: new versions, you keep the check-outs. " +
-        "Either way your work is on the server even if this computer is lost. Check-outs with a conflict stay as they are – merge them in their Workspace tab." })
-    ]), [
-      { label: "Cancel", onClick: function (d) { d.close(); } },
-      { label: "Sign out anyway", danger: true, onClick: function (d) { d.close(); finishSignOut(changeServer); } },
-      { label: "Park and sign out", onClick: function (d) { d.close(); sendThenSignOut(report, true, changeServer); } },
-      { label: "Check in and sign out", primary: true, submit: true, onClick: function (d) { d.close(); sendThenSignOut(report, false, changeServer); } }
-    ], { wide: true });
-  }, function () {
+    return new Promise(function (resolve, reject) {
+      var chosen = false;
+      function choose(d, next) { chosen = true; d.close(); resolve(next()); }
+      dialog("Local changes before " + what, h("div.stack", null, [
+        h("p", { text: atRisk(report) + (atRisk(report) === 1 ? " check-out has" : " check-outs have") + " changes in the working folder that are not on the server yet:" }),
+        localChangesList(report),
+        h("p.small.muted", { text: "Check in: new versions, the locks are released. Park: new versions, you keep the check-outs. " +
+          "Either way your work is on the server even if this computer is lost. Check-outs with a conflict stay as they are – merge them in their Workspace tab." })
+      ]), [
+        { label: "Cancel", onClick: function (d) { d.close(); } },
+        { label: "Sign out anyway", danger: true, onClick: function (d) { choose(d, function () { return finishSignOut(changeServer); }); } },
+        { label: "Park and sign out", onClick: function (d) { choose(d, function () { return sendThenSignOut(report, true, changeServer, hold); }); } },
+        { label: "Check in and sign out", primary: true, submit: true, onClick: function (d) { choose(d, function () { return sendThenSignOut(report, false, changeServer, hold); }); } }
+      ], { wide: true, onClose: function () { if (!chosen) reject(abortError("Stayed signed in")); } });
+    });
+  }, function (err) {
+    if (isAbort(err)) throw err;
     // the server cannot be asked: say so instead of signing out blindly
-    confirmDialog("Sign out", "Your check-outs could not be compared with the working folder. " +
+    return confirmDialog("Sign out", "Your check-outs could not be compared with the working folder. " +
       "Changes that are only on this computer stay in the working folder. Sign out anyway?", "Sign out", true)
-      .then(function (ok) { if (ok) finishSignOut(changeServer); });
+      .then(function (ok) {
+        if (!ok) throw abortError("Stayed signed in");
+        return finishSignOut(changeServer);
+      });
   });
 }
 
 /** Checks in or parks the local changes, then signs out – unless something
  * was left behind, which is shown first. */
-function sendThenSignOut(report, park, changeServer) {
-  sendLocalChanges(report, park, park ? "" : "Checked in before signing out").then(function (sent) {
+function sendThenSignOut(report, park, changeServer, hold) {
+  return sendLocalChanges(report, park, park ? "" : "Checked in before signing out", { hold: hold }).then(function (sent) {
     refreshWorklistCount().catch(function () {});
     if (!sent.kept.length && !sent.failed.length) {
       toast((park ? "Parked " : "Checked in ") + sent.done.length + " check-out(s) with their local changes");
-      finishSignOut(changeServer);
-      return;
+      return finishSignOut(changeServer);
     }
-    dialog("Not everything is on the server", h("div.stack", null, [
-      sent.done.length ? h("p", { text: (park ? "Parked: " : "Checked in: ") + sent.done.join(", ") }) : null,
-      h("ul.small", null, sent.kept.concat(sent.failed).map(function (t) { return h("li", { text: t }); }))
-    ]), [
-      { label: "Stay signed in", primary: true, submit: true, onClick: function (d) { d.close(); } },
-      { label: "Sign out anyway", danger: true, onClick: function (d) { d.close(); finishSignOut(changeServer); } }
-    ], { wide: true });
+    hold.progress({ fraction: null, detail: "Waiting for your answer …", idle: true });
+    return new Promise(function (resolve) {
+      var chosen = false;
+      dialog("Not everything is on the server", h("div.stack", null, [
+        sent.done.length ? h("p", { text: (park ? "Parked: " : "Checked in: ") + sent.done.join(", ") }) : null,
+        h("ul.small", null, sent.kept.concat(sent.failed).map(function (t) { return h("li", { text: t }); }))
+      ]), [
+        { label: "Stay signed in", primary: true, submit: true, onClick: function (d) { d.close(); } },
+        { label: "Sign out anyway", danger: true, onClick: function (d) { chosen = true; d.close(); resolve(finishSignOut(changeServer)); } }
+      ], { wide: true, onClose: function () { if (!chosen) resolve("Stayed signed in"); } });
+    });
   });
 }
 
+/** Signs out; resolves with the result line. The tasks still waiting in the
+ *  list are dropped first – they were asked for by the user signing out. */
 function finishSignOut(changeServer) {
-  call("sign_out").then(function () {
+  return call("sign_out").then(function () {
+    dropWaiting("Signed out – it did not run");
     state.session.signed_in = false;
     state.tabs = [];
     state.active = null;
@@ -405,7 +459,11 @@ function finishSignOut(changeServer) {
     agent.backend = null; // the next sign-in asks the server again (agent_policy)
     agent.available = [];
     showConnect(changeServer ? "server" : "signin");
-  }, function (e) { toast(errorText(e), "error", changeServer ? "Changing the server" : "Signing out"); });
+    return "Signed out";
+  }, function (e) {
+    toast(errorText(e), "error", changeServer ? "Changing the server" : "Signing out");
+    throw e;
+  });
 }
 
 export function openAbout() {
