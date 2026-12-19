@@ -1,0 +1,25 @@
+# A pull request that adds a dependency with a known vulnerability (GitHub
+# Advisory Database, the one Dependabot uses) fails this check; CodeRabbit
+# reads the result (docs/src/dev/ci.md, "Automated security review").
+# Licences are `cargo deny`'s job in CI. Needs the dependency graph
+# (Settings → Code security), on by default for public repositories.
+name: Dependency review
+on:
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - ".github/workflows/**"
+      - "plugins/**/*.csproj"
+permissions:
+  contents: read
+jobs:
+  dependency-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v5
+        with:
+          license-check: false

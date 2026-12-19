@@ -62,6 +62,10 @@ reviews:
       enabled: true
     checkov:
       enabled: true
+    # waits for the GitHub checks and reads their results and logs: CodeQL,
+    # Dependency review, cargo deny
+    github-checks:
+      enabled: true
     # prose and Markdown style are not what this review is for
     languagetool:
       enabled: false

@@ -415,10 +415,12 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 - [ ] Dependabot (or Renovate) for Cargo and GitHub Actions, and a `Cargo.lock` for `fuzz/`
 - [x] Automated security review of pull requests: CodeRabbit (`.coderabbit.yaml`, `.coderabbit/instructions/`,
   `.coderabbit/pre-merge-checks/`) and the Claude security review (`.github/workflows/security-review.yml`, branches of
-  this repository only) – docs/src/dev/ci.md, "Automated security review". Left: install the CodeRabbit app (an
-  owner of the organisation approves it); the secret `CLAUDE_API_KEY` (own key, low spend limit); *Require approval
-  for all external contributors*; secret scanning with push protection; the pre-merge checks from *warning* to *error*
-  once they stay quiet
+  this repository only, with the open CodeQL and Dependabot alerts), the *Dependency review* check
+  (`.github/workflows/dependency-review.yml`) – docs/src/dev/ci.md, "Automated security review". Left: install the
+  CodeRabbit app (an owner of the organisation approves it); the secret `CLAUDE_API_KEY` (own key, low spend limit);
+  *Require approval for all external contributors*; secret scanning with push protection and Dependabot alerts; check
+  the first Claude run with the key (the alert step and its `security-events` permission are untested); the pre-merge
+  checks from *warning* to *error* once they stay quiet
 
 ### 2. Structure
 

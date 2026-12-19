@@ -126,9 +126,10 @@ git diff --name-only origin/main... | bash scripts/ci-changes.sh --files
 bash scripts/ci-changes.sh --self-test
 ```
 
-Mutation testing, the release builds, the screenshots and the two plugin
-workflows keep their own path filters (`.github/workflows/mutants.yml`,
-`release.yml`, `screenshots.yml`; `solidcraft-plugin.yml` for
+Mutation testing, the release builds, the screenshots, the dependency review
+and the two plugin workflows keep their own path filters
+(`.github/workflows/mutants.yml`, `release.yml`, `screenshots.yml`,
+`dependency-review.yml`; `solidcraft-plugin.yml` for
 `plugins/solidcraft/`, `cad-addins.yml` for `plugins/cad-addins/` – the
 add-ins' core and Windows parts built and tested with the .NET 8 SDK on
 Linux, the Inventor shell not, since CI has no Inventor);
@@ -136,7 +137,8 @@ fuzzing and the scale check run on a schedule only.
 
 ## Automated security review
 
-Two AI reviewers check pull requests, security first. They add to the
+Two AI reviewers check pull requests, security first, and read the results
+of CodeQL and the dependency review. They add to the
 maintainers' review, CodeQL, `cargo deny` and the guard tests; they replace
 none of them.
 
@@ -151,19 +153,30 @@ none of them.
   dependencies). Both are Markdown files with front matter
   ([CodeRabbit: instruction and check documents](https://docs.coderabbit.ai/configuration/documents)).
   Scanners run beside it: Gitleaks, TruffleHog, Semgrep, OSV-Scanner,
-  actionlint, ShellCheck, Hadolint and Checkov. Only members of the
-  organisation can talk to it in comments, so an outsider cannot steer it or
-  teach it rules. A pull request from a fork is reviewed with the
-  configuration on `main`, never with its own copy.
+  actionlint, ShellCheck, Hadolint and Checkov. It waits for the GitHub
+  checks and reads their results and logs, so a failing *CodeQL*,
+  *Dependency review* or `cargo deny` check is part of its review. Only
+  members of the organisation can talk to it in comments, so an outsider
+  cannot steer it or teach it rules. A pull request from a fork is reviewed
+  with the configuration on `main`, never with its own copy.
 * **Claude security review** (`.github/workflows/security-review.yml`,
   [claude-code-security-review](https://github.com/anthropics/claude-code-security-review))
   runs for pull requests from branches of this
   repository only: GitHub gives fork pull requests no secrets. The project
-  rules it adds to its own: `.github/security-scan-instructions.txt`. It
-  needs the repository secret `CLAUDE_API_KEY` – an Anthropic API key used
-  for this repository only, with a low monthly spend limit, since anyone
-  with write access can read the secret through a workflow. Without the
-  secret the job skips its steps and stays green, with a notice.
+  rules it adds to its own: `.github/security-scan-instructions.txt`, plus
+  the open CodeQL alerts of the pull request and the open Dependabot alerts
+  of the repository – the job waits up to 25 minutes for the CodeQL run of
+  the commit. It needs the repository secret `CLAUDE_API_KEY` – an Anthropic
+  API key used for this repository only, with a low monthly spend limit,
+  since anyone with write access can read the secret through a workflow.
+  Without the secret the job skips its steps and stays green, with a notice.
+* **Dependency review** (`.github/workflows/dependency-review.yml`,
+  [dependency-review-action](https://github.com/actions/dependency-review-action))
+  fails a pull request that adds a dependency with a known vulnerability –
+  the GitHub Advisory Database that Dependabot uses. It runs when Cargo
+  files, workflows or the add-ins' project files change; licences stay
+  `cargo deny`'s job. It needs the dependency graph (*Settings → Code
+  security*, on by default for public repositories).
 
 A change to these files changes what the reviewers look for, and both flag
 it. Their comments are public: a serious finding moves to a private

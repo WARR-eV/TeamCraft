@@ -24,9 +24,13 @@ see the notices in the README.
   it. A Claude security review (`.github/workflows/security-review.yml`,
   project rules in `.github/security-scan-instructions.txt`) runs for pull
   requests from branches of this repository once the secret
-  `CLAUDE_API_KEY` is set (without it, it skips quietly). Forks are reviewed
-  with the configuration on `main`, and only members of the organisation can
-  talk to CodeRabbit. Details: *Checks, CI and merging*, "Automated security
+  `CLAUDE_API_KEY` is set (without it, it skips quietly). Both read CodeQL:
+  CodeRabbit the results of the checks, Claude the open CodeQL alerts of the
+  pull request and the open Dependabot alerts. A new *Dependency review*
+  check (`.github/workflows/dependency-review.yml`) fails a pull request that
+  adds a dependency with a known vulnerability. Forks are reviewed with the
+  configuration on `main`, and only members of the organisation can talk to
+  CodeRabbit. Details: *Checks, CI and merging*, "Automated security
   review".
 - Desktop app: a **task list** in the status bar. Every slow action on the
   working folder – Get, check-out, check-in, park, *Discard changes*, *Cancel check-out*, *Add files…*, *Get project

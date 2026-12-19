@@ -53,6 +53,10 @@ Changes to `.coderabbit.yaml`, `.coderabbit/`, `CLAUDE.md`, `.claude/`,
 `.github/workflows/security-review.yml` change what the reviewers look for:
 say so in the summary and flag every rule that is removed or weakened.
 
+**Checks:** read the results of the *CodeQL*, *Dependency review* and
+`cargo deny` checks. For each failure name the alert or advisory and the
+changed line it comes from; say nothing about checks that passed.
+
 For each finding name the attacker, the input they control, the file and
 line, and the smallest fix. Do not post a working exploit for a serious
 vulnerability in this public review: say it is serious and ask the
