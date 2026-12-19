@@ -301,7 +301,7 @@ backups are described under [Enterprise management](#enterprise-management).
   image, linked designs, BOM and properties; the desktop app exports them to
   STEP, and a TeamCraft plugin works inside SolidCraft – design, export and
   analysis in one revision ([more](https://warr-ev.github.io/TeamCraft/reference/interop.html)).
-- **Inventor add-in (first version, Windows)** – a *TeamCraft* tab and panel
+- **Inventor add-in (first version, Windows; briefly tested in Inventor)** – a *TeamCraft* tab and panel
   inside Autodesk Inventor 2025 and later: the state of every open file,
   *Check out*, *Save and check in*, *Get latest*, *Show in TeamCraft*, and a
   warning before you change or save a file you cannot check in. It holds no
