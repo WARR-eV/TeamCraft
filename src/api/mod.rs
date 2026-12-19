@@ -530,7 +530,7 @@ where
 /// Checked before parsing, whatever body limit the route has (axum's default
 /// is 2 MB); uploads and imports are not read this way and keep their own
 /// limits.
-pub(crate) const MAX_JSON_BODY: usize = 1024 * 1024;
+pub const MAX_JSON_BODY: usize = 1024 * 1024;
 
 /// `body` once it is known to be at most [`MAX_JSON_BODY`] bytes (413
 /// otherwise) – the one way raw request bytes reach `serde_json` in the API
@@ -540,8 +540,10 @@ pub(crate) const MAX_JSON_BODY: usize = 1024 * 1024;
 /// service (`checkouts::check_in_all`, `checkout_many`, `requests::create`).
 ///
 /// CodeQL: a barrier for `rust/unsafe-deserialization`
-/// (`.github/codeql/extensions/teamcraft-models/models/json-body.model.yml`).
-pub(crate) fn bounded_json_body(body: &[u8]) -> AppResult<&[u8]> {
+/// (`.github/codeql/extensions/teamcraft-models/models/json-body.model.yml`
+/// names it by its public path `teamcraft::api::bounded_json_body` – keep
+/// the name, the module and `pub` in step with that row).
+pub fn bounded_json_body(body: &[u8]) -> AppResult<&[u8]> {
     if body.len() > MAX_JSON_BODY {
         return Err(AppError::PayloadTooLarge(format!(
             "The JSON body is larger than {} KiB.",
