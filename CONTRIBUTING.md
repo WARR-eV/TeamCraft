@@ -19,14 +19,15 @@ How to build, run and test TeamCraft from source is in the README under
    not matter – commit as often as you like.
 3. **Any size is fine:** a pull request can be a one-line fix, or a set of
    features and fixes that work together or depend on one another.
-4. **CI does not have to be green for a merge.** A failing check can be fixed
-   later in its own commit. Before a release, though, CI on `main` must pass,
-   so many red commits delay the next release – if you want your change in
-   the next release quickly, make CI green.
+4. **CI must be green for a merge.** `main` accepts a pull request only when
+   the check *CI result* passed – every CI job passed or was skipped because
+   the change does not touch it. Fix a failing check in further commits on
+   your branch.
    Releases follow the
    [release checklist](docs/src/dev/release-checklist.md), including the
    manual [desktop update test](docs/src/dev/release-checklist.md#desktop-update-test)
-   per install type for each release candidate.
+   per install type for each release. Until 1.0 every release raises the
+   middle version number (0.3.0, 0.4.0, …).
 5. **Security is the strictest part.** Pull requests from people outside the
    maintainers get a strict security and vulnerability review, with an
    automated first pass by CodeRabbit ([Automated security review](docs/src/dev/ci.md#automated-security-review)).

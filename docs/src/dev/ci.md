@@ -253,9 +253,11 @@ workflow by hand (`gh workflow run scale.yml --ref <branch>`) and download the
 
 * Pull requests are **squash-merged**: each lands on `main` as one commit
   with the pull request's title, whatever its branch history looked like.
-* **CI does not have to be green for a merge**; a fix can follow in its own
-  pull request. Before a **release**, though, CI on `main` must pass – so
-  red commits on `main` delay the next release (see the
+* **CI must be green for a merge** (since 2026-12-19). The ruleset *Protect*
+  on the default branch requires the check *CI result*, forbids deleting
+  `main` and force-pushing to it, and has no bypass – a commit reaches `main`
+  only with a green *CI result*, a direct push included. Before a **release**,
+  the other workflows on `main` must pass too (see the
   [Release checklist](release-checklist.md)).
 * **CI result** is the one check that sums up the CI workflow: green when
   every job passed or was skipped on purpose (a job runs only for the files

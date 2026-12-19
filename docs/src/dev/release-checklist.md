@@ -8,11 +8,18 @@ workflow is `.github/workflows/release.yml`. Nothing is published before the
 maintainer pushes the tag. CI on `main` must be green before a release
 ([Merging](ci.md#merging)).
 
-Version numbers follow [Semantic Versioning](https://semver.org). While the
-version is `0.x`, a release may contain breaking changes. From `1.0` on, the
-rules of the [support policy](../admin/support-policy.md) apply.
+**Version numbers.** Until 1.0 every regular release raises the middle number
+(0.3.0, 0.4.0, …), and the last number is only for a fix of the latest
+release (0.3.1): no new feature, no migration the fix does not need. A
+release may contain breaking changes while the version is `0.x`. 1.0.0 is the
+first release without the work-in-progress notices; from then on
+[Semantic Versioning](https://semver.org) and the
+[support policy](../admin/support-policy.md) apply. Versions have no
+suffixes (`-rc.1`, `-beta`): the Windows installer accepts numbers only. The
+reasons are in the research page
+[Version numbers until 1.0 and after](../research/version-numbers.md).
 
-## 1. Before the release candidate
+## 1. Before the release
 
 - [ ] `main` is green: the CI workflow (`ci.yml`, fmt, clippy, tests on
   PostgreSQL 16 and 18, macOS and Windows builds), `docs.yml` and
@@ -37,10 +44,11 @@ rules of the [support policy](../admin/support-policy.md) apply.
   `docs/src/index.md`, the web footer and the desktop *About* dialog, unless
   the maintainer decides that this release is the first stable one.
 
-## 2. Version bump and release candidate
+## 2. Version bump
 
 The version must be the same in three files. The release workflow refuses a
-mismatch.
+mismatch. A regular release raises the middle number and sets the last one to
+0 (0.3.0 → 0.4.0); a fix release raises only the last one (0.3.0 → 0.3.1).
 
 - [ ] `Cargo.toml` (`version`)
 - [ ] `desktop/Cargo.toml` (`version`)
@@ -52,15 +60,18 @@ mismatch.
   through a pull request.
 - [ ] Move the *Unreleased* entries of `CHANGELOG.md` under the new version
   heading, with the date, and leave an empty *Unreleased* section.
-- [ ] Tag a release candidate: `git tag -a v1.0.0-rc.1 -m "TeamCraft 1.0.0-rc.1"`
-  and `git push origin v1.0.0-rc.1`. A suffixed tag is a pre-release. It
-  gets no `:latest` image tag and no `:<major>.<minor>` update.
+- [ ] Once the bump is merged, start `release.yml` with *Run workflow* on
+  `main` (or wait for the nightly build). Its installers (workflow artifacts)
+  and the `:edge` image are the **candidate**: the build of the commit that
+  will be tagged. Nothing is published as a release yet.
 
 ## 3. Soak time
 
-- [ ] Let the release candidate run for the soak period before the final tag.
-  The project's proposed minimum is **7 days**, with no new open bug
-  rated as blocking. A fix during the soak needs a new candidate (`-rc.2`) and the soak starts again.
+- [ ] Run the candidate for the soak period before the tag. Before 1.0 that
+  is as long as the checks below take; from the road map stage *Release
+  candidates* on, at least **7 days**, and 1.0.0 needs two weeks without a
+  blocker. A bug rated as blocking is fixed on `main`, and the soak starts
+  again with the build of the fix.
 - [ ] Test the candidate: the install from the container image with
   `deploy/install.sh`, an upgrade from the previous release with data, and
   one desktop installer per platform. With one installer *with local
@@ -126,14 +137,15 @@ mismatch.
 - [ ] Note what was found in the soak in the changelog or in the release
   notes.
 
-## 4. Final tag
+## 4. Tag
 
-- [ ] Tag the same commit as the last candidate, without a suffix:
-  `git tag -a v1.0.0 -m "TeamCraft 1.0.0"` and `git push origin v1.0.0`.
-  Do not move a tag that was pushed; use a new version instead.
+- [ ] Tag the commit the candidate was built from:
+  `git tag -a v0.3.0 -m "TeamCraft 0.3.0"` and `git push origin v0.3.0`.
+  Do not move a tag that was pushed; use a new version instead (a fix of
+  0.3.0 is 0.3.1).
 - [ ] Watch `release.yml` for the tag. It builds everything again from the tag,
   runs the install smoke test against the new image, and creates the GitHub
-  Release. A `-rc` or `0.x` version is marked as a pre-release.
+  Release. Every `0.x` version is marked as a pre-release.
 
 ## 5. Verify the assets
 
@@ -156,10 +168,9 @@ mismatch.
 
 The image `ghcr.io/warr-ev/teamcraft` is published by CI only.
 
-- [ ] The workflow sets `:<version>`, `:<major>.<minor>` and, for a version
-  without a suffix, `:latest` (also for `0.x`). For `v1.0.0` that is `1.0.0`,
-  `1.0` and `latest`. There is no `:<major>` tag.
-- [ ] For a suffixed candidate such as `v1.0.0-rc.1`, `:latest` must not move.
+- [ ] The workflow sets `:<version>`, `:<major>.<minor>` and `:latest` (also
+  for `0.x`). For `v0.3.0` that is `0.3.0`, `0.3` and `latest`; a fix
+  `v0.3.1` moves `0.3` and `latest` to it. There is no `:<major>` tag.
   Check the tags on the registry after the run and report any mismatch.
 - [ ] The `:edge` tag comes from `main`; it is not a release.
 - [ ] Pull the image by its release tag and check `/readyz` on a test
@@ -182,19 +193,15 @@ The image `ghcr.io/warr-ev/teamcraft` is published by CI only.
 
 ## Desktop update test
 
-Run this for each release candidate and once more after the final tag, on
-one computer per install type (#469). It checks the update notice and the
-update window (#377) against the **published** release, so it starts from the
-previous release installed the normal way. Releases before the fix of #493
-(0.2.13 and older) never find an update; start from a later one.
-
-The app offers a release candidate (`-rc.N`) only to an app that is a
-candidate itself. To test a candidate, start from the previous candidate. A
-first candidate is checked after its final tag.
+Run this for each release right after its tag, on one computer per install
+type (#469). It checks the update notice and the update window (#377)
+against the **published** release, so it starts from the previous release
+installed the normal way. Releases before the fix of #493 (0.2.13 and older)
+never find an update; start from a later one.
 
 **Before every install type**
 
-- [ ] Install the previous release (or candidate) and sign in to a test
+- [ ] Install the previous release and sign in to a test
   server. *Settings → Updates → Tell me when a new version is out* is on.
 - [ ] *Help → Check for Updates…* names the new version. The green pill
   *TeamCraft x.y.z is available* is in the status bar, and its tooltip names
@@ -251,8 +258,8 @@ error message with *Report…* and leaves no partial file in *Downloads*.
 `CheckForUpdates = 0` disables the switch (*Set by your organization*), shows
 no pill and refuses *Help → Check for Updates…*.
 
-Write down what failed in the release notes or as an issue before the final
-tag.
+Write down what failed in the release notes or as an issue; a failure that
+blocks the update is fixed in a fix release (0.3.1).
 
 ## Mixed versions of server and desktop
 
@@ -285,10 +292,12 @@ v<previous>..v<new> -- src/api src/services desktop/ui/js desktop/src`):
   features that need the new server to work fully.
 - **Version notice:** the app warns only when the versions do not fit
   (`desktop/src/compat.rs`). Before 1.0 that means a different
-  `major.minor`, so a patch release in between shows **no** notice; after 1.0,
-  an app newer than the server warns, and an older app does not. Say whether
-  the notice appears, and whether the previous app's update notice offers the
-  new release (releases before #493 never did).
+  `major.minor` – and since every regular release raises the middle number,
+  an app one release behind or ahead of its server **always** shows the
+  notice; a fix release (0.3.1 with 0.3.0) shows none. After 1.0, an app newer
+  than the server warns, and an older app does not. The notice does not
+  block the sign-in, so say what still works and whether the previous app's
+  update notice offers the new release (releases before #493 never did).
 - **Migrations and settings** are covered by the upgrade guide row; here, only
   what they mean for the other side.
 
@@ -309,9 +318,10 @@ update first.
 
 ## How releases are built
 
-`main` is the development branch. Version numbers follow
-[Semantic Versioning](https://semver.org); while the version is `0.x`, any
-release may contain breaking changes.
+`main` is the development branch. Until 1.0 every release raises the middle
+number and any release may contain breaking changes; from 1.0 on, version
+numbers follow [Semantic Versioning](https://semver.org) (see the top of this
+page).
 
 **Paused for the next releases** (since 2026-11-22, to make releases faster):
 the job `local-server` is switched off (`if: false && …`) and the `server`
@@ -353,8 +363,9 @@ everything before it is merged.
 **Container image.** The same workflow builds `ghcr.io/warr-ev/teamcraft`
 from the `Dockerfile` on an amd64 and an arm64 runner and publishes it:
 `:edge` from `main` (nightly, or *Run workflow* on `main`), `:<version>`,
-`:<major>.<minor>` and `:latest` for a tag (`latest` also for 0.x, not for
-suffixed versions such as `-rc.1`). A pull request that changes the
+`:<major>.<minor>` and `:latest` for a tag (`latest` also for 0.x; the
+workflow would leave it alone for a suffixed version such as `-rc.1`, which
+releases no longer use). A pull request that changes the
 `Dockerfile` or `deploy/` builds the image without publishing it. Before
 anything is published, a smoke test runs `deploy/install.sh` with the fresh
 image against PostgreSQL and checks `/readyz`, an administrator, the health
@@ -367,11 +378,11 @@ check, an upgrade run and the uninstall. Images are built by CI only.
    `desktop/tauri.conf.json` (the workflow refuses a mismatch), run
    `cargo check` and `cargo check --manifest-path desktop/Cargo.toml` so both
    `Cargo.lock` files follow, and merge it.
-2. Tag the merge commit and push: `git tag -a v0.2.0 -m "TeamCraft 0.2.0"`
-   and `git push origin v0.2.0`.
+2. Tag the merge commit and push: `git tag -a v0.3.0 -m "TeamCraft 0.3.0"`
+   and `git push origin v0.3.0`.
 3. The workflow builds everything again from the tag, writes
    `SHA256SUMS.txt` and creates the GitHub Release with generated notes – as a
-   **pre-release** for `0.x` and suffixed versions (`1.0.0-rc.1`). The desktop
+   **pre-release** for every `0.x` version. The desktop
    app's *Update now* (#377) picks its file by these names
    (`TeamCraft_<version>_x64_en-US.msi`, `_x64-setup.exe`, `_x64_portable.zip`,
    `_aarch64.dmg`, `_amd64.AppImage`, `TeamCraft-with-local-server_…`) and

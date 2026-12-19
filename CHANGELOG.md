@@ -13,6 +13,27 @@ see the notices in the README.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
+0.3.0 closes the first stage of the road map, *Proofing*, and starts the new
+version numbers: from now on every release raises the middle number.
+
+### Mixed versions
+
+- **This server, a 0.2 desktop app:** works as before, but the app shows its
+  version notice once per server: before 1.0, app and server must share
+  `0.MINOR`, so a 0.2 app says *"This desktop app is version 0.2.x, the
+  server runs 0.3.0. They may not work together. Install TeamCraft Desktop
+  0.3.x …"* – the sign-in is not blocked. No route was removed or changed
+  meaning; `GET /api/v1/worklist` only gains the thumbnail fields, and the
+  1 MiB limit of the JSON bodies the server reads itself is far above what
+  the app sends. Apps from 0.2.14 on offer 0.3.0 as an update.
+- **0.3.0 desktop app, a 0.2 server:** works, with the same notice the other
+  way round (it asks for a server upgrade or a 0.2 app). *Check in all* shows
+  a type icon instead of each check-out's picture; the comment per
+  check-out, the task list and *Get latest for N outdated files* need nothing
+  new from the server.
+
 ### Added
 
 - **Automated security review of pull requests.** CodeRabbit reviews the
@@ -77,6 +98,20 @@ see the notices in the README.
 
 ### Changed
 
+- **New version numbers.** Every release raises MINOR (0.3.0, 0.4.0, …);
+  PATCH (0.3.1) is only for a fix of the latest release. 1.0.0 will be the
+  first release without the work-in-progress notices, with Semantic
+  Versioning in full from then on. No `-rc` or `-beta` suffixes: the Windows
+  installer takes numeric versions only. The road map
+  (`docs/OPEN_WORK.md`) names stages instead of reserving version numbers;
+  0.3.0 completes the first one, *Proofing*. Because two releases in a row
+  now differ in MINOR, a desktop app one release behind or ahead of its
+  server shows the version notice. Details: *Support policy*, the release
+  checklist and the research page *Version numbers until 1.0 and after*.
+- **`main` requires the check *CI result*:** a ruleset on the default branch
+  lets a pull request merge only when every CI job passed or was skipped on
+  purpose, and forbids deleting `main` or force-pushing to it. Before, CI
+  did not have to be green for a merge.
 - Desktop *Check in all* opens one dialog with every check-out in a line:
   its picture, its name and, for each one with changed files, a *Describe
   change* field with a grey suggestion (*Updated a.ipt, added a.step*) – an
@@ -3086,7 +3121,8 @@ Changes since the `v0.2.0` tag.
   app keeps the private file and shows a warning. Server addresses with plain
   `http://` to another computer get a warning.
 
-[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.20...HEAD
+[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.20...v0.3.0
 [0.2.20]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.17...v0.2.18
