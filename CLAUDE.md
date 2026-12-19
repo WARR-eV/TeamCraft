@@ -277,10 +277,14 @@ plugins/cad-addins add-ins for CAD programs (C#, .NET 8; Autodesk Inventor 2025+
   transitions (`LifecycleState::can_transition_to`) and write `audit::record` in
   the same transaction. Web and API handlers stay thin and call the same functions.
 * **SQL:** runtime queries (`sqlx::query_as::<_, T>` + `FromRow`), no `query!`
-  macros. Schema changes = a new numbered file in `migrations/`; never edit an
-  existing migration (the user's dev database has applied them). Exceptions
-  only when the user asks: the version then goes into
-  `db::EDITED_BEFORE_RELEASE`, which updates the stored checksum.
+  macros. sqlx 0.9 takes a `&'static str` as is; SQL put together at run time
+  from the crate's own parts uses `sql!("{ITEM_SELECT} WHERE …")` (src/lib.rs,
+  `teamcraft::sql!` in tests), SQL in a variable `sqlx::AssertSqlSafe(sql)` –
+  both are audit markers: nothing a user typed may reach the text, request
+  data goes in with `.bind()`. Schema changes = a new numbered file in
+  `migrations/`; never edit an existing migration (the user's dev database has
+  applied them). Exceptions only when the user asks: the version then goes
+  into `db::EDITED_BEFORE_RELEASE`, which updates the stored checksum.
 * **Enums** are TEXT columns with CHECK constraints; Rust enums in `domain.rs`
   provide `as_str()` / `parse()`.
 * **Errors:** `AppError` (`error.rs`). User errors are shown to users; internal
