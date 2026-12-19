@@ -416,7 +416,9 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 - [x] Automated security review of pull requests: CodeRabbit (`.coderabbit.yaml`, `.coderabbit/instructions/`,
   `.coderabbit/pre-merge-checks/`) and the Claude security review (`.github/workflows/security-review.yml`, branches of
   this repository only, with the open CodeQL and Dependabot alerts), the *Dependency review* check
-  (`.github/workflows/dependency-review.yml`) – docs/src/dev/ci.md, "Automated security review". Left: install the
+  (`.github/workflows/dependency-review.yml`), the *CodeRabbit guard* check against `@coderabbitai ignore` in outside
+  pull requests (`.github/workflows/coderabbit-guard.yml`) – docs/src/dev/ci.md, "Automated security review". Left:
+  install the
   CodeRabbit app (by the owner account `WARR-eV`); keep `ignore_usernames` in `.coderabbit.yaml` in step with the
   collaborators; the secret `CLAUDE_API_KEY` (own key, low spend limit);
   *Require approval for all external contributors*; secret scanning with push protection (Dependabot alerts: on); check

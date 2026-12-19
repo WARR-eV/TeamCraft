@@ -29,9 +29,11 @@ see the notices in the README.
   CodeRabbit the results of the checks, Claude the open CodeQL alerts of the
   pull request and the open Dependabot alerts. A new *Dependency review*
   check (`.github/workflows/dependency-review.yml`) fails a pull request that
-  adds a dependency with a known vulnerability. Forks are reviewed with the
-  configuration on `main`. Details: *Checks, CI and merging*, "Automated
-  security review".
+  adds a dependency with a known vulnerability, and the *CodeRabbit guard*
+  check (`.github/workflows/coderabbit-guard.yml`) fails an outside pull
+  request whose description skips CodeRabbit's review with
+  `@coderabbitai ignore`. Forks are reviewed with the configuration on
+  `main`. Details: *Checks, CI and merging*, "Automated security review".
 - Desktop app: a **task list** in the status bar. Every slow action on the
   working folder – Get, check-out, check-in, park, *Discard changes*, *Cancel check-out*, *Add files…*, *Get project
   groups*, *Add to item*, the

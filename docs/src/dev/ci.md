@@ -161,14 +161,17 @@ none of them.
   checks and reads their results and logs, so a failing *CodeQL*,
   *Dependency review* or `cargo deny` check is part of its review. A pull
   request from a fork is reviewed with the configuration on `main`, never
-  with its own copy, so it cannot add its author to the list. Two gaps
-  remain: the words `@coderabbitai ignore` in a pull request's description
-  skip the automatic review (CodeRabbit has no setting against it), and
-  anyone can talk to CodeRabbit in comments – `chat.allow_non_org_members:
-  false` only works for repositories of an organisation, and `WARR-eV` is a
-  personal account. An outside pull request without a CodeRabbit review gets
-  a `@coderabbitai review` from a maintainer, and an outsider's replies to
-  CodeRabbit do not settle a finding.
+  with its own copy, so it cannot add its author to the list. The words
+  `@coderabbitai ignore` in a pull request's description skip the automatic
+  review, and CodeRabbit has no setting against it: the *CodeRabbit guard*
+  check (`.github/workflows/coderabbit-guard.yml`) fails an outside pull
+  request whose description holds them, also inside an HTML comment that
+  the page does not show. Anyone can talk to CodeRabbit in comments –
+  `chat.allow_non_org_members: false` only works for repositories of an
+  organisation, and `WARR-eV` is a personal account – so an outsider's
+  replies to CodeRabbit do not settle a finding. An outside pull request
+  without a CodeRabbit review gets a `@coderabbitai review` from a
+  maintainer.
 * **Claude security review** (`.github/workflows/security-review.yml`,
   [claude-code-security-review](https://github.com/anthropics/claude-code-security-review))
   runs for pull requests from branches of this

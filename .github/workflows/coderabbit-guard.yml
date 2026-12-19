@@ -1,0 +1,31 @@
+# CodeRabbit skips its automatic review of a pull request whose description
+# contains `@coderabbitai ignore` – in any letter case, also inside an HTML
+# comment that the page does not show – and has no setting against it. This
+# check fails such a pull request of an outside contributor, so a maintainer
+# sees it (docs/src/dev/ci.md, "Automated security review"). The description
+# comes from the event in an environment variable, never written into the
+# script.
+name: CodeRabbit guard
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+permissions: {}
+concurrency:
+  group: coderabbit-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  review-not-skipped:
+    # maintainers' pull requests get no automatic review anyway
+    # (ignore_usernames in .coderabbit.yaml)
+    if: ${{ !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: No '@coderabbitai ignore' in the description
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if printf '%s' "$BODY" | grep -qiE '@coderabbitai[[:space:]]+ignore'; then
+            echo "::error::The description contains '@coderabbitai ignore', which skips CodeRabbit's automatic review. Remove it from the description; a maintainer can also start the review with a '@coderabbitai review' comment."
+            exit 1
+          fi
