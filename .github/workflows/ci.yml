@@ -62,7 +62,7 @@ jobs:
       guards: ${{ steps.c.outputs.guards }}
       deny: ${{ steps.c.outputs.deny }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - name: Self-test of the change table
@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -132,7 +132,7 @@ jobs:
       # tests/backup_restore.rs runs pg_dump/pg_restore against the server
       TEAMCRAFT_REQUIRE_PG_TOOLS: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The debug builds of every test binary filled the runner's disk (PR
       # #295): drop preinstalled SDKs this job never uses (about 20 GB). In the
       # background – deleting takes 1–2 minutes – while the toolchain and the
@@ -213,7 +213,7 @@ jobs:
         if: ${{ matrix.coverage && !cancelled() }}
         run: cargo llvm-cov report --html
       - if: ${{ matrix.coverage && !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-html
           path: |
@@ -245,7 +245,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -275,7 +275,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -300,7 +300,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       # the cache of the PostgreSQL 16 test job (see there), read only
       - uses: Swatinem/rust-cache@v2
@@ -325,7 +325,7 @@ jobs:
       matrix:
         manifest: ${{ fromJSON(needs.changes.outputs.deny) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           manifest-path: ${{ matrix.manifest }}

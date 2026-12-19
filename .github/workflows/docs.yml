@@ -55,7 +55,7 @@ jobs:
     name: local links and images
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check that every local link and image target exists
         run: scripts/check-doc-links.sh
 
@@ -68,7 +68,7 @@ jobs:
     outputs:
       site: ${{ steps.c.outputs.docs_site }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - name: Self-test of the change table
@@ -84,7 +84,7 @@ jobs:
     if: needs.changes.outputs.site == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install mdBook
@@ -106,7 +106,7 @@ jobs:
           test -f site/index.html
           test -f site/guide/getting-started.html
           test -f site/api/teamcraft/index.html
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
@@ -122,4 +122,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
