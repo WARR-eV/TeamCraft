@@ -82,7 +82,7 @@ pub(super) async fn get_change(
     let mut value = change_json(&st, &me, &number).await?;
     let change = changes::get_by_number(&st.db, &me, &number).await?;
     value["watching"] =
-        json!(notifications::is_watching(&st.db, me.id, "change", change.id).await?);
+        json!(notifications::is_watching(&st.db, me.user_id(), "change", change.id).await?);
     Ok(Json(value))
 }
 
@@ -147,7 +147,7 @@ pub(super) async fn add_change_item(
                 })?
         }
     };
-    changes::add_item(&st.db, &me, change.id, rev.id).await?;
+    changes::add_item(&st.db, &me, change.typed_id(), rev.typed_id()).await?;
     Ok(Json(change_json(&st, &me, &number).await?))
 }
 
@@ -253,7 +253,7 @@ pub(super) async fn submit_change(
     Path(number): Path<String>,
 ) -> AppResult<Json<Value>> {
     let change = changes::get_by_number(&st.db, &me, &number).await?;
-    changes::submit(&st.db, &me, change.id).await?;
+    changes::submit(&st.db, &me, change.typed_id()).await?;
     Ok(Json(change_json(&st, &me, &number).await?))
 }
 
@@ -299,7 +299,7 @@ pub(super) async fn withdraw_change(
     Path(number): Path<String>,
 ) -> AppResult<Json<Value>> {
     let change = changes::get_by_number(&st.db, &me, &number).await?;
-    changes::withdraw(&st.db, &me, change.id).await?;
+    changes::withdraw(&st.db, &me, change.typed_id()).await?;
     Ok(Json(change_json(&st, &me, &number).await?))
 }
 
@@ -326,6 +326,6 @@ pub(super) async fn remove_change_reviewer(
     let reviewer = users::find_by_username(&st.db, &username)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Unknown user '{username}'.")))?;
-    changes::remove_reviewer(&st.db, &me, change.id, reviewer.id).await?;
+    changes::remove_reviewer(&st.db, &me, change.typed_id(), reviewer.typed_id()).await?;
     Ok(Json(change_json(&st, &me, &number).await?))
 }

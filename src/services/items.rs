@@ -5,6 +5,7 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::{ItemId, ProjectId, RevisionId};
 use crate::{
     auth::Actor,
     domain::{self, Classification, ItemType, LifecycleState, ProjectVisibility, Role},
@@ -758,8 +759,8 @@ pub(crate) async fn open_revision_unchecked(
 }
 
 /// An item the actor may read; hidden items answer like missing ones.
-pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Item> {
-    let item = get_unchecked(pool, id).await?;
+pub async fn get(pool: &PgPool, actor: &Actor, id: ItemId) -> AppResult<Item> {
+    let item = get_unchecked(pool, id.uuid()).await?;
     access::ensure_visible(actor, item.project_id, access::not_found_item())?;
     Ok(item)
 }
@@ -864,7 +865,7 @@ pub async fn create(pool: &PgPool, actor: &Actor, input: NewItem) -> AppResult<R
     let mut tx = pool.begin().await?;
     let created = create_tx(&mut tx, actor, input).await?;
     tx.commit().await?;
-    revisions::get(pool, actor, created.revision_id).await
+    revisions::get(pool, actor, RevisionId(created.revision_id)).await
 }
 
 /// The longest idempotency key accepted.
@@ -934,7 +935,10 @@ pub async fn create_idempotent(
         let revision_id = revision_id.ok_or_else(|| {
             AppError::Conflict("The request with this idempotency key is still running.".into())
         })?;
-        return Ok((revisions::get(pool, actor, revision_id).await?, true));
+        return Ok((
+            revisions::get(pool, actor, RevisionId(revision_id)).await?,
+            true,
+        ));
     }
     let created = create_tx(&mut tx, actor, input).await?;
     sqlx::query("UPDATE item_idempotency SET revision_id = $3 WHERE user_id = $1 AND key = $2")
@@ -945,7 +949,7 @@ pub async fn create_idempotent(
         .await?;
     tx.commit().await?;
     Ok((
-        revisions::get(pool, actor, created.revision_id).await?,
+        revisions::get(pool, actor, RevisionId(created.revision_id)).await?,
         false,
     ))
 }
@@ -978,7 +982,7 @@ pub async fn create_with_files(
         files::store_uploads(&mut tx, actor, &rev, uploads, "").await?;
     }
     tx.commit().await?;
-    revisions::get(pool, actor, created.revision_id).await
+    revisions::get(pool, actor, RevisionId(created.revision_id)).await
 }
 
 /// What [`create_tx`] created.
@@ -1225,12 +1229,13 @@ pub(crate) async fn create_tx(
 pub async fn update_master(
     pool: &PgPool,
     actor: &Actor,
-    item_id: Uuid,
-    project_id: Option<Uuid>,
+    item_id: ItemId,
+    project_id: Option<ProjectId>,
     unit: &str,
     classification: Option<Classification>,
     folder: Option<&str>,
 ) -> AppResult<Item> {
+    let (item_id, project_id) = (item_id.uuid(), project_id.map(ProjectId::uuid));
     actor.require(Role::Editor)?;
     let unit = validate_unit(unit)?;
     let folder = folder.map(domain::normalize_folder).transpose()?;
@@ -1323,7 +1328,7 @@ pub async fn update_master(
     )
     .await?;
     tx.commit().await?;
-    get(pool, actor, item_id).await
+    get(pool, actor, ItemId(item_id)).await
 }
 
 /// Fails unless the actor may move or copy data out of the project group

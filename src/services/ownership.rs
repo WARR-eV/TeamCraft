@@ -20,6 +20,7 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::ItemId;
 use crate::{
     auth::Actor,
     domain::Role,
@@ -269,7 +270,7 @@ pub async fn set_item_owner(
         .await?;
     }
     tx.commit().await?;
-    items::get(pool, actor, item_id).await
+    items::get(pool, actor, ItemId(item_id)).await
 }
 
 /// Users who can become the owner of an item of `project_id`: active CAD

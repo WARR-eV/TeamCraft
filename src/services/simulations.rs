@@ -29,6 +29,7 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::RevisionId;
 use crate::{
     auth::Actor,
     bomtable,
@@ -124,7 +125,9 @@ impl SimulationBasis {
 
 /// Fails with "not found" unless the actor may read the revision.
 async fn ensure_revision_visible(pool: &PgPool, actor: &Actor, revision_id: Uuid) -> AppResult<()> {
-    revisions::get(pool, actor, revision_id).await.map(|_| ())
+    revisions::get(pool, actor, RevisionId(revision_id))
+        .await
+        .map(|_| ())
 }
 
 const BASIS_SELECT: &str = "
@@ -544,7 +547,7 @@ pub async fn prefill_from_basis(
     actor: &Actor,
     revision_id: Uuid,
 ) -> AppResult<BasisPrefill> {
-    let basis = revisions::get(pool, actor, revision_id).await?;
+    let basis = revisions::get(pool, actor, RevisionId(revision_id)).await?;
     let label = revisions::label(&basis);
     Ok(BasisPrefill {
         revision_id: basis.id,
@@ -636,7 +639,7 @@ pub async fn create_with_basis(
     };
     insert_basis_tx(&mut tx, actor, &rev, basis, &new_basis, "").await?;
     tx.commit().await?;
-    revisions::get(pool, actor, created.revision_id).await
+    revisions::get(pool, actor, RevisionId(created.revision_id)).await
 }
 
 /// The input of [`create_with_basis`].

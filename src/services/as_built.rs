@@ -31,6 +31,7 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::{ItemId, RevisionId};
 use crate::{
     auth::Actor,
     domain::{self, Classification, DeviationKind, Disposition, ItemType, LifecycleState},
@@ -156,7 +157,7 @@ pub async fn record(
     actor: &Actor,
     revision_id: Uuid,
 ) -> AppResult<Option<BuildRecord>> {
-    revisions::get(pool, actor, revision_id).await?;
+    revisions::get(pool, actor, RevisionId(revision_id)).await?;
     Ok(
         sqlx::query_as::<_, BuildRecord>(sql!("{RECORD_SELECT} WHERE rec.revision_id = $1"))
             .bind(revision_id)
@@ -432,7 +433,7 @@ pub async fn record_unit(
     input: NewUnit,
 ) -> AppResult<Revision> {
     let facts = validate_facts(&input.serial_number, &input.note)?;
-    let design = revisions::get(pool, actor, design_revision_id).await?;
+    let design = revisions::get(pool, actor, RevisionId(design_revision_id)).await?;
     let name = match input.name.trim() {
         "" if facts.serial_number.is_empty() => format!("{} – as built", design.name),
         "" => format!("{} – SN {}", design.name, facts.serial_number),
@@ -498,7 +499,7 @@ pub async fn record_unit(
     )
     .await?;
     tx.commit().await?;
-    revisions::get(pool, actor, created.revision_id).await
+    revisions::get(pool, actor, RevisionId(created.revision_id)).await
 }
 
 // ---------------------------------------------------------------------------
@@ -541,7 +542,7 @@ pub async fn deviations(
     actor: &Actor,
     revision_id: Uuid,
 ) -> AppResult<Vec<Deviation>> {
-    revisions::get(pool, actor, revision_id).await?;
+    revisions::get(pool, actor, RevisionId(revision_id)).await?;
     Ok(sqlx::query_as::<_, Deviation>(sql!(
         "{DEVIATION_SELECT} WHERE d.revision_id = $1 ORDER BY d.position, d.created_at"
     ))
@@ -556,7 +557,7 @@ pub async fn get_deviation(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<
         .fetch_optional(pool)
         .await?
         .ok_or_else(|| AppError::not_found("Deviation not found."))?;
-    revisions::get(pool, actor, d.revision_id)
+    revisions::get(pool, actor, RevisionId(d.revision_id))
         .await
         .map_err(|_| AppError::not_found("Deviation not found."))?;
     Ok(d)
@@ -1018,7 +1019,7 @@ pub async fn confirm_concession(pool: &PgPool, actor: &Actor, id: Uuid) -> AppRe
             Disposition::parse(&disposition).map_or("?", Disposition::label)
         )));
     }
-    let rev = revisions::get(pool, actor, revision_id).await?;
+    let rev = revisions::get(pool, actor, RevisionId(revision_id)).await?;
     let change = sqlx::query_scalar::<_, String>(
         "SELECT c.number FROM changes c
          JOIN change_items ci ON ci.change_id = c.id
@@ -1112,7 +1113,7 @@ pub async fn built_units(
     actor: &Actor,
     design_item_id: Uuid,
 ) -> AppResult<(Vec<BuiltUnit>, i64)> {
-    items::get(pool, actor, design_item_id).await?;
+    items::get(pool, actor, ItemId(design_item_id)).await?;
     let latest = "ar.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = ar.item_id)";
     let rows = sqlx::query_as::<_, BuiltUnit>(sql!(
         "SELECT ai.id AS unit_item_id, ai.number AS unit_number, ar.id AS unit_revision_id,

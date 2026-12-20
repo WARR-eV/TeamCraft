@@ -54,6 +54,7 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::RevisionId;
 use crate::{
     auth::Actor,
     cadformat::FormatKind,
@@ -391,7 +392,7 @@ async fn hidden_names(
 /// parsed for their instance counts with no pooled connection held: a plan
 /// of a large assembly never keeps a connection busy while it reads.
 pub async fn plan(st: &AppState, actor: &Actor, revision_id: Uuid) -> AppResult<Plan> {
-    let rev = revisions::get(&st.db, actor, revision_id).await?;
+    let rev = revisions::get(&st.db, actor, RevisionId(revision_id)).await?;
     access::ensure_visible(actor, rev.project_id, access::not_found_revision())?;
     let (files, rows) = {
         let mut conn = st.db.acquire().await?;
@@ -548,7 +549,7 @@ pub async fn apply(
     revision_id: Uuid,
     req: &ApplyRequest,
 ) -> AppResult<ApplyResult> {
-    let rev = revisions::get(&st.db, actor, revision_id).await?;
+    let rev = revisions::get(&st.db, actor, RevisionId(revision_id)).await?;
     revisions::ensure_editable(&rev, actor)?;
     if req.children.is_empty() {
         return Err(AppError::BadRequest(

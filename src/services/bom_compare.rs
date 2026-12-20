@@ -10,6 +10,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::ids::RevisionId;
 use crate::{
     auth::Actor,
     domain::RevisionRule,
@@ -284,11 +285,12 @@ pub fn diff_trees(before: &[BomNode], after: &[BomNode]) -> Vec<LineDiff> {
 pub async fn compare(
     pool: &PgPool,
     actor: &Actor,
-    before: Uuid,
-    after: Uuid,
+    before: RevisionId,
+    after: RevisionId,
     depth: Depth,
     rule: RevisionRule,
 ) -> AppResult<Vec<LineDiff>> {
+    let (before, after) = (before.uuid(), after.uuid());
     match depth {
         Depth::Single => {
             let (a, b) = tokio::try_join!(

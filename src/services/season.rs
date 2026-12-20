@@ -14,6 +14,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::ids::{ProjectId, UserId};
 use crate::{
     auth::Actor,
     error::{AppError, AppResult},
@@ -280,7 +281,7 @@ pub async fn run(
     }
     for id in &plan.remove {
         let name = name_of(id).unwrap_or_default();
-        let result = projects::remove_member(pool, actor, project_id, *id)
+        let result = projects::remove_member(pool, actor, ProjectId(project_id), UserId(*id))
             .await
             .map(|_| ());
         report.removed.push(step(Some(*id), &name, result));

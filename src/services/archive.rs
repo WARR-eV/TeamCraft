@@ -35,6 +35,7 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::ItemId;
 use crate::{
     auth::Actor,
     domain::{self, ArchiveRequestStatus, NotificationKind, Role, TrashAction, MAX_ARCHIVE_TEXT},
@@ -419,7 +420,7 @@ fn clean_text(field: &str, value: &str) -> AppResult<String> {
 
 /// The archive state of an item for the actor (item page, desktop toolbar).
 pub async fn info(pool: &PgPool, actor: &Actor, item_id: Uuid) -> AppResult<ArchiveInfo> {
-    let item = items::get(pool, actor, item_id).await?;
+    let item = items::get(pool, actor, ItemId(item_id)).await?;
     let mut conn = pool.acquire().await?;
     let row = read_item(&mut conn, item_id)
         .await?
@@ -568,7 +569,7 @@ pub async fn send_to_trash(
         }
     };
     tx.commit().await?;
-    let item_now = items::get(pool, actor, item_id).await?;
+    let item_now = items::get(pool, actor, ItemId(item_id)).await?;
     let request = if outcome == "requested" {
         let mut conn = pool.acquire().await?;
         pending_of(&mut conn, item_id).await?
@@ -910,7 +911,7 @@ pub async fn restore(pool: &PgPool, actor: &Actor, item_id: Uuid) -> AppResult<I
     )
     .await?;
     tx.commit().await?;
-    items::get(pool, actor, item_id).await
+    items::get(pool, actor, ItemId(item_id)).await
 }
 
 /// Open trash requests the actor decides: of the groups they manage, all
@@ -959,7 +960,7 @@ pub async fn open_request_of(
     actor: &Actor,
     item_id: Uuid,
 ) -> AppResult<ArchiveRequest> {
-    items::get(pool, actor, item_id).await?;
+    items::get(pool, actor, ItemId(item_id)).await?;
     let mut conn = pool.acquire().await?;
     pending_of(&mut conn, item_id).await?.ok_or_else(|| {
         AppError::not_found("There is no open trash request for this item (any more).")
@@ -972,7 +973,7 @@ pub async fn of_item(
     actor: &Actor,
     item_id: Uuid,
 ) -> AppResult<Vec<ArchiveRequest>> {
-    items::get(pool, actor, item_id).await?;
+    items::get(pool, actor, ItemId(item_id)).await?;
     Ok(sqlx::query_as::<_, ArchiveRequest>(sql!(
         "{REQUEST_SELECT} WHERE ar.item_id = $1 ORDER BY ar.requested_at DESC LIMIT $2"
     ))

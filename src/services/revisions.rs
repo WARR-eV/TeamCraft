@@ -4,6 +4,7 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::RevisionId;
 use crate::{
     auth::Actor,
     domain::{self, LifecycleState, NotificationKind, Role, WebhookEvent},
@@ -87,8 +88,8 @@ pub(crate) async fn lock(conn: &mut PgConnection, id: Uuid) -> AppResult<Revisio
 }
 
 /// A revision the actor may read; hidden ones answer like missing ones.
-pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Revision> {
-    let rev = get_unchecked(pool, id).await?;
+pub async fn get(pool: &PgPool, actor: &Actor, id: RevisionId) -> AppResult<Revision> {
+    let rev = get_unchecked(pool, id.uuid()).await?;
     access::ensure_visible(actor, rev.project_id, access::not_found_revision())?;
     Ok(rev)
 }
@@ -367,7 +368,7 @@ pub async fn update(
     )
     .await?;
     tx.commit().await?;
-    get(pool, actor, id).await
+    get(pool, actor, RevisionId(id)).await
 }
 
 /// Takes the exclusive edit lock of an in-work revision.
@@ -405,7 +406,7 @@ pub async fn checkout(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Revis
     )
     .await?;
     tx.commit().await?;
-    get(pool, actor, id).await
+    get(pool, actor, RevisionId(id)).await
 }
 
 /// Releases the edit lock without uploading anything ("cancel check-out").
@@ -513,7 +514,7 @@ pub async fn cancel_checkout(
         notifications::notify(&mut tx, Some(actor), &[owner], &notice).await?;
     }
     tx.commit().await?;
-    get(pool, actor, id).await
+    get(pool, actor, RevisionId(id)).await
 }
 
 /// Shortest reason for releasing an active member's check-out.
@@ -780,7 +781,7 @@ pub async fn revise(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Revisio
     )
     .await?;
     tx.commit().await?;
-    get(pool, actor, new_id).await
+    get(pool, actor, RevisionId(new_id)).await
 }
 
 /// Marks a released revision as obsolete.
@@ -813,7 +814,7 @@ pub async fn obsolete(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Revis
     }
     obsolete_in(&mut tx, actor, &rev).await?;
     tx.commit().await?;
-    get(pool, actor, id).await
+    get(pool, actor, RevisionId(id)).await
 }
 
 /// The obsoleting itself, in the caller's transaction: used by [`obsolete`] and when a

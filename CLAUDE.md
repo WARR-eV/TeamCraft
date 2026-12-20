@@ -93,6 +93,8 @@ src/localserver.rs `teamcraft local`: private PostgreSQL cluster (bundled postgr
                    after the server, port file against a second instance, --exit-with-stdin for the desktop app
 src/lib.rs         AppState, router (healthz/readyz, /api/v1, web UI), security headers, request ids (x-request-id,
                    outermost layer; RequestId extension read by web::html_errors), tracing
+src/ids.rs         typed ids (ItemId, RevisionId, ChangeId, ProjectId, UserId): newtypes over Uuid, transparent for serde/sqlx, no From<Uuid>;
+                   the kind is given where an id is made (`ItemId(id)` from a path, `row.typed_id()`, `Actor::user_id()`)
 src/config.rs      env configuration; every variable also as NAME_FILE; all optional for local use
 src/domain.rs      pure rules: Role, ItemType, LifecycleState, ChangeStatus, revision letters, numbering schemes, skins, validation
 src/services/      business logic – the only code that writes to the database

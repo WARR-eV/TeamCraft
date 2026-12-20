@@ -14,6 +14,7 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::{ProjectId, UserId};
 use crate::{
     auth::Actor,
     domain::{self, ItemType, ProjectVisibility, Role},
@@ -124,8 +125,8 @@ pub(crate) async fn get_unchecked(pool: &PgPool, id: Uuid) -> AppResult<Project>
 
 /// A project group the actor may see (restricted groups answer "not found"
 /// to non-members).
-pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Project> {
-    let project = get_unchecked(pool, id).await?;
+pub async fn get(pool: &PgPool, actor: &Actor, id: ProjectId) -> AppResult<Project> {
+    let project = get_unchecked(pool, id.uuid()).await?;
     access::ensure_visible(actor, Some(project.id), access::not_found_project())?;
     Ok(project)
 }
@@ -137,7 +138,7 @@ pub async fn get_for_management(pool: &PgPool, actor: &Actor, id: Uuid) -> AppRe
     if actor.is_admin() {
         return get_unchecked(pool, id).await;
     }
-    get(pool, actor, id).await
+    get(pool, actor, ProjectId(id)).await
 }
 
 /// [`get_for_management`] by code.
@@ -899,9 +900,10 @@ pub async fn add_member(
 pub async fn remove_member(
     pool: &PgPool,
     actor: &Actor,
-    project_id: Uuid,
-    user_id: Uuid,
+    project_id: ProjectId,
+    user_id: UserId,
 ) -> AppResult<i64> {
+    let (project_id, user_id) = (project_id.uuid(), user_id.uuid());
     let project = get_for_management(pool, actor, project_id).await?;
     let mut tx = pool.begin().await?;
     // serialise membership changes of this group

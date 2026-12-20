@@ -96,7 +96,9 @@ async fn a_manager_releases_an_active_members_lock_only_with_a_reason() {
     let (max, _) = app.user_in("max", Role::Editor, &["ROCKET"]).await;
     make_manager(&app, "ROCKET", tom.id).await;
     let (_, rev) = part(&app, &lena_token, "ROCKET").await;
-    let loaded = revisions::get(&app.pool, &tom, rev).await.unwrap();
+    let loaded = revisions::get(&app.pool, &tom, teamcraft::ids::RevisionId(rev))
+        .await
+        .unwrap();
 
     // the pages: a manager gets the reason form, a plain member nothing
     assert_eq!(

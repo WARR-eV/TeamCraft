@@ -480,7 +480,17 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 - [ ] One request/response contract for web, REST and MCP where they do the same thing (e.g. BOM, where-used,
   change requests): shared view structs in `services::*` instead of three hand-built JSON/HTML shapes
 - [ ] Typed ids (`ItemId`, `RevisionId`, `ChangeId`, … as newtypes over `Uuid`) at the service boundary, so that ids
-  cannot be swapped – start with the services that take several ids
+  cannot be swapped – started (stays open until the rest below is done): `src/ids.rs` (`ItemId`, `RevisionId`,
+  `ChangeId`, `ProjectId`, `UserId`; transparent for serde and sqlx, no `From<Uuid>`), `typed_id()` on `Item`,
+  `Revision`, `Change`, `User`, `Project`, `Actor::user_id()`. Typed: `changes::add_item`, `remove_item`,
+  `remove_reviewer`, `submit`, `withdraw`; `interchange::remove_alternate`, `supersede`, `replace`,
+  `clear_supersession`; `bom_compare::compare`; `bom::add`; `personal::is_favorite`; `projects::remove_member`,
+  `get`; `notifications::is_watching`; `items::update_master`, `get`; `uploads::complete`; `revisions::get`; and the
+  web routes `/changes/{id}/items/{revision_id}/remove`, `/changes/{id}/reviewers/{user_id}/remove`,
+  `/projects/{id}/members/{user_id}/remove`. Next: the single-id services `src/mcp/` calls (`bom::lines`,
+  `bom::tree`, `items::open_revision`, `items::revisions`, `files::list`, `changes::get`, `changes::items`, the
+  `interchange` readers); `revisions::lock` and the other transaction helpers; `changes::add_item_in` and
+  `services::requests`; `ImportOptions`; then the `id` fields of the models themselves
 - [ ] Document the invariants per service function (permission check, rows locked, audit action, notifications and
   webhooks emitted) in its doc comment; `cargo doc` then is the reference for reviewers – started with an
   `# Invariants` section on `files::check_in`, `changes::review`, `interchange::replace`, `save_as::save_as`,

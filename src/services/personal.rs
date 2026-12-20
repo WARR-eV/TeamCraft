@@ -6,6 +6,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::ids::{ItemId, UserId};
 use crate::{
     auth::Actor,
     domain,
@@ -21,7 +22,7 @@ pub const SEARCH_KEYS: [&str; 8] = [
 /// Most saved searches per user.
 pub const MAX_SAVED_SEARCHES: i64 = 50;
 
-pub async fn is_favorite(pool: &PgPool, user_id: Uuid, item_id: Uuid) -> AppResult<bool> {
+pub async fn is_favorite(pool: &PgPool, user_id: UserId, item_id: ItemId) -> AppResult<bool> {
     Ok(sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM favorites WHERE user_id = $1 AND item_id = $2)",
     )

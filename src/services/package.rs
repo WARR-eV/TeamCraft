@@ -24,6 +24,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
+use crate::ids::RevisionId;
 use crate::{
     auth::Actor,
     domain::RevisionRule,
@@ -58,7 +59,7 @@ pub async fn build(
     rule: RevisionRule,
     log: &AccessCtx,
 ) -> AppResult<Package> {
-    let root = revisions::get(pool, actor, root_revision_id).await?;
+    let root = revisions::get(pool, actor, RevisionId(root_revision_id)).await?;
     // groups that switched packages off: the root refuses, other items are left out
     let narrowed = project_policy::package_actor(pool, actor, root.project_id).await?;
     let actor = &narrowed;

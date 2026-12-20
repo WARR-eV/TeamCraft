@@ -8,6 +8,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::ids::RevisionId;
 use crate::{
     auth::Actor,
     domain::RevisionRule,
@@ -251,7 +252,7 @@ pub async fn duplicate_files(
     limit: i64,
 ) -> AppResult<Vec<DuplicateFile>> {
     if let Some(id) = revision_id {
-        revisions::get(pool, actor, id).await?;
+        revisions::get(pool, actor, RevisionId(id)).await?;
     }
     Ok(sqlx::query_as::<_, DuplicateFile>(sql!(
         "WITH latest AS (
