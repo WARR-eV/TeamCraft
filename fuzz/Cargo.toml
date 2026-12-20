@@ -138,3 +138,17 @@ path = "fuzz_targets/e57.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "simmesh"
+path = "fuzz_targets/simmesh.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdftext"
+path = "fuzz_targets/pdftext.rs"
+test = false
+doc = false
+bench = false

@@ -27,7 +27,7 @@ recomputed, so the fuzzer gets past the CRC-32C to the XML, the packets and the
 bit-packed streams; seed `fuzz/seeds/e57/three-points.e57`), `cadformat` (the
 format detection over a file's first 1024 bytes) and `resultscan` (the
 extraction templates and the exchange file) and `solversummary` (the solver
-summary of Fluent, Nastran and STAR-CCM+ output).
+summary of Fluent, Nastran and STAR-CCM+ output), `simmesh` (the VTK and FRD readers directly, so the fuzzer spends all its time there) and `pdftext` (the text layer of PDF reports through `pdf_oxide`).
 
 Two readers catch panics of a library on purpose: the STEP kernel in
 `mesh::step` (its preview conversion also runs in a child process with a
@@ -42,7 +42,7 @@ Every reader of untrusted files denies `clippy::unwrap_used`, `expect_used`,
 `indexing_slicing`, `panic` and `unreachable` with `#![deny(...)]` at the
 top of the module. These are `swpart`, `mesh` with its submodules,
 `simmesh`, `stepbom`, `nxpart`, `thumbnail`, `scdesign`, `cadrefs`, `bomtable`,
-`textindex`, `htmltext`, `resultscan` and `cadformat`, and `config` too. Clippy in CI therefore
+`textindex`, `htmltext`, `resultscan`, `cadformat` and `pdftext`, and `config` too. Clippy in CI therefore
 refuses a new `data[at]`, `data[a..b]` or `.unwrap()` there. Read through the
 bounded helpers in `mesh` (`bytes_at`, `u16_le`, `u32_le`, `f32_le`, `range`,
 `quads`) or `get`, slice patterns (`let [x, y, z] = *v.as_slice() else { … }`),

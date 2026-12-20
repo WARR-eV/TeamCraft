@@ -2,7 +2,6 @@
 //! decision and the hand-over to a change order.
 
 use axum::{
-    body::Body,
     extract::{Multipart, Path, Query, State},
     http::header,
     response::Response,
@@ -10,7 +9,6 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
 use super::{
@@ -619,13 +617,25 @@ pub(crate) async fn attachment_response(
     inline: bool,
 ) -> AppResult<Response> {
     let a = requests::attachment(&st.db, me, id).await?;
-    let file = st.vault.open_blob(&a.sha256).await?;
+    let body = super::revisions::verified_body(
+        st,
+        &a.sha256,
+        a.size_bytes,
+        &a.filename,
+        super::revisions::DownloadOf {
+            actor: me,
+            entity_type: "change_request_attachment",
+            entity_id: a.id,
+        },
+    )
+    .await?;
     let mut disposition = util::content_disposition(&a.filename);
-    if inline && a.content_type.starts_with("image/") {
+    let content_type = crate::cadformat::served_content_type(&a.content_type);
+    if inline && content_type.starts_with("image/") {
         disposition = disposition.replacen("attachment", "inline", 1);
     }
     Response::builder()
-        .header(header::CONTENT_TYPE, a.content_type.as_str())
+        .header(header::CONTENT_TYPE, content_type)
         .header(header::CONTENT_LENGTH, a.size_bytes)
         .header(header::CONTENT_DISPOSITION, disposition)
         .header(header::CACHE_CONTROL, "private, no-cache")
@@ -634,7 +644,7 @@ pub(crate) async fn attachment_response(
             header::CONTENT_SECURITY_POLICY,
             "default-src 'none'; sandbox",
         )
-        .body(Body::from_stream(ReaderStream::new(file)))
+        .body(body)
         .map_err(|e| {
             AppError::Other(anyhow::anyhow!(
                 "building the attachment response failed: {e}"
