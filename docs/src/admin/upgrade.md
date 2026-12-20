@@ -184,7 +184,7 @@ read-permission migrations 0024 – 0028 change behaviour for everybody:
 see [Read permissions → Upgrading](permissions.md#upgrading).
 
 The proof behind these statements is in `tests/migrations.rs` (an empty
-database, every migration one at a time, a v0.1.0 database with data) and
+database, every migration one at a time, a database of the published v0.1.0 and one of the first v0.1.0 tag, both with data) and
 `tests/upgrade_restore.rs` (a seeded database one and several migrations
 behind head, a migration that fails and rolls back, an older server on a newer
 database, a backup from before the newest migrations restored and migrated, a
