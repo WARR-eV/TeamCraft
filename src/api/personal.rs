@@ -194,7 +194,15 @@ async fn compare_at(
     } else {
         me.clone()
     };
-    let diffs = bom_compare::compare(&st.db, &reader, before.id, after.id, depth, rule).await?;
+    let diffs = bom_compare::compare(
+        &st.db,
+        &reader,
+        before.typed_id(),
+        after.typed_id(),
+        depth,
+        rule,
+    )
+    .await?;
     Ok((before, after, diffs))
 }
 

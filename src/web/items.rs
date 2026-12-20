@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::{
     finish, is_user_error, pagination, parse_opt_uuid, redirect, render, WebCtx, PER_PAGE,
 };
+use crate::ids::{ItemId, ProjectId, RevisionId};
 use crate::{
     domain::{self, Classification, ItemType, LifecycleState, COMMON_UNITS},
     error::{AppError, AppResult},
@@ -505,7 +506,7 @@ pub async fn create(State(st): State<AppState>, ctx: WebCtx, req: Request) -> Ap
     }
     // A basis the user may not read is a plain 404 (nothing is echoed).
     let basis = match parse_opt_uuid("Basis", Some(&form.basis)) {
-        Ok(Some(id)) => Some(revisions::get(&st.db, &ctx.me, id).await?),
+        Ok(Some(id)) => Some(revisions::get(&st.db, &ctx.me, RevisionId(id)).await?),
         Ok(None) => None,
         Err(e) => return Err(e),
     };
@@ -725,8 +726,8 @@ pub async fn update_master(
             items::update_master(
                 &st.db,
                 &ctx.me,
-                id,
-                project_id,
+                ItemId(id),
+                project_id.map(ProjectId),
                 &form.unit,
                 classification,
                 form.folder.as_deref(),

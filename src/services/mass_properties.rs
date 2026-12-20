@@ -27,6 +27,7 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::RevisionId;
 use crate::{
     auth::Actor,
     domain::{self, RevisionRule, Role},
@@ -412,7 +413,7 @@ pub async fn revision_settings(
     actor: &Actor,
     revision_id: Uuid,
 ) -> AppResult<RevisionMass> {
-    let rev = revisions::get(pool, actor, revision_id).await?;
+    let rev = revisions::get(pool, actor, RevisionId(revision_id)).await?;
     let settings = settings_of(pool, &[rev.id])
         .await?
         .remove(&rev.id)
@@ -1296,7 +1297,7 @@ pub async fn rollup(
         ));
     }
     let pool = &st.db;
-    let root = revisions::get(pool, actor, root_id).await?;
+    let root = revisions::get(pool, actor, RevisionId(root_id)).await?;
     let (lines_by_rev, _) = bom::load_structure(pool, actor, root.id, rule).await?;
     let tree = bom::assemble(
         rule,

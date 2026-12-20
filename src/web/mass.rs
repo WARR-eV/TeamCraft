@@ -12,6 +12,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{finish, render, WebCtx};
+use crate::ids::RevisionId;
 use crate::{
     auth::WebUser,
     domain::{RevisionRule, Role},
@@ -58,7 +59,7 @@ pub async fn show(
     Query(q): Query<MassQuery>,
 ) -> AppResult<Response> {
     let me = &ctx.me;
-    let rev = revisions::get(&st.db, me, id).await?;
+    let rev = revisions::get(&st.db, me, RevisionId(id)).await?;
     let rule = rule_of(&q);
     let (reference, reference_error) = match mass::parse_point(q.reference.as_deref()) {
         Ok(p) => (p, None),
@@ -114,7 +115,7 @@ async fn export(
     id: Uuid,
     q: &MassQuery,
 ) -> AppResult<(crate::models::Revision, RevisionRule, mass::MassReport)> {
-    let rev = revisions::get(&st.db, me, id).await?;
+    let rev = revisions::get(&st.db, me, RevisionId(id)).await?;
     let rule = rule_of(q);
     let reference = mass::parse_point(q.reference.as_deref())?;
     let reader = project_policy::package_actor(&st.db, me, rev.project_id).await?;

@@ -51,6 +51,7 @@ pub mod fuzz_harness;
 pub mod htmltext;
 pub mod httprange;
 pub mod i18n;
+pub mod ids;
 pub mod invasm;
 pub mod invpart;
 pub mod invplace;

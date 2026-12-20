@@ -22,6 +22,7 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::ids::RevisionId;
 use crate::{
     api::{uploads_api, ApiJson},
     auth::WebUser,
@@ -48,7 +49,7 @@ pub(super) async fn create(
 ) -> AppResult<Response> {
     // Unknown and unreadable revisions answer 404, like the revision page.
     let revision_id = match body.revision_id {
-        Some(id) => Some(revisions::get(&st.db, &me, id).await?.id),
+        Some(id) => Some(revisions::get(&st.db, &me, RevisionId(id)).await?.id),
         None => None,
     };
     uploads_api::start(

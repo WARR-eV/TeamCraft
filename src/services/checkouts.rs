@@ -14,6 +14,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::ids::RevisionId;
 use crate::{
     auth::Actor,
     domain::{self, BaseVersion, FileSyncState, ServerFile},
@@ -188,7 +189,7 @@ pub async fn file_status(
     revision_id: Uuid,
     client: &[ClientFile],
 ) -> AppResult<RevisionStatus> {
-    let rev = revisions::get(pool, actor, revision_id).await?;
+    let rev = revisions::get(pool, actor, RevisionId(revision_id)).await?;
     let (list, versions, bom_structure) = tokio::try_join!(
         files::list(pool, actor, revision_id),
         files::versions_of_revision(pool, revision_id),

@@ -155,9 +155,14 @@ async fn edits_after_assignment_are_caught_on_submit_and_review() {
         .fetch_one(&app.pool)
         .await
         .unwrap();
-    teamcraft::services::changes::remove_reviewer(&app.pool, &erika_actor, change_id, rolf_user.id)
-        .await
-        .unwrap();
+    teamcraft::services::changes::remove_reviewer(
+        &app.pool,
+        &erika_actor,
+        teamcraft::ids::ChangeId(change_id),
+        rolf_user.user_id(),
+    )
+    .await
+    .unwrap();
     let r = app.api(Method::POST, &submit, &erika, None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
     seed_edit(&app, sara_user.id, rev).await;

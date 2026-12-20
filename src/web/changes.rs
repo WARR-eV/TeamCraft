@@ -13,6 +13,7 @@ use super::{
     finish, is_user_error, pagination, parse_opt_uuid, redirect_flash, render, Flash, WebCtx,
     PER_PAGE,
 };
+use crate::ids::{ChangeId, RevisionId, UserId};
 use crate::{
     domain::{ChangeStatus, Decision, LifecycleState, LineAction, Priority, Role, SignOffMethod},
     error::{AppError, AppResult},
@@ -88,7 +89,7 @@ async fn render_new(
     error: Option<String>,
 ) -> AppResult<Response> {
     let revision = match parse_opt_uuid("Revision", Some(&form.revision_id)).unwrap_or(None) {
-        Some(id) => Some(revisions::get(&st.db, &ctx.me, id).await?),
+        Some(id) => Some(revisions::get(&st.db, &ctx.me, RevisionId(id)).await?),
         None => None,
     };
     render(
@@ -140,7 +141,9 @@ pub async fn create(
     };
     let to = format!("/changes/{}", change.id);
     if let Some(rev_id) = parse_opt_uuid("Revision", Some(&form.revision_id))? {
-        if let Err(e) = changes::add_item(&st.db, &ctx.me, change.id, rev_id).await {
+        if let Err(e) =
+            changes::add_item(&st.db, &ctx.me, change.typed_id(), RevisionId(rev_id)).await
+        {
             if !is_user_error(&e) {
                 return Err(e);
             }
@@ -183,7 +186,7 @@ pub async fn show(
     // dependents; the page lists the nearest ones (the API has all).
     let impact_total = impact.len();
     impact.truncate(IMPACT_SHOWN);
-    let watching = notifications::is_watching(&st.db, ctx.me.id, "change", id).await?;
+    let watching = notifications::is_watching(&st.db, ctx.me.user_id(), "change", id).await?;
     let implements = requests::for_change(&st.db, me, id).await?;
     let status = changes::status_of(&change);
     // Release readiness: only meaningful before the change goes into review.
@@ -337,7 +340,7 @@ pub async fn add_item(
                 revisions::label(&rev)
             )));
         }
-        changes::add_item(&st.db, &ctx.me, id, rev.id).await?;
+        changes::add_item(&st.db, &ctx.me, ChangeId(id), rev.typed_id()).await?;
         Ok(revisions::label(&rev))
     }
     .await;
@@ -421,7 +424,7 @@ pub async fn add_from_revision(
     let result = async {
         let change_id = parse_opt_uuid("Change", Some(&form.change_id))?
             .ok_or_else(|| AppError::BadRequest("Choose a change.".into()))?;
-        changes::add_item(&st.db, &ctx.me, change_id, rev_id).await?;
+        changes::add_item(&st.db, &ctx.me, ChangeId(change_id), RevisionId(rev_id)).await?;
         changes::get(&st.db, &ctx.me, change_id).await
     }
     .await;
@@ -439,7 +442,7 @@ pub async fn remove_item(
     Path((id, revision_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Response> {
     let back = format!("/changes/{id}");
-    let result = changes::remove_item(&st.db, &ctx.me, id, revision_id).await;
+    let result = changes::remove_item(&st.db, &ctx.me, ChangeId(id), RevisionId(revision_id)).await;
     finish(&st, result, &back, |_| {
         (back.clone(), "Removed the revision from the change".into())
     })
@@ -473,7 +476,7 @@ pub async fn remove_reviewer(
     Path((id, user_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Response> {
     let back = format!("/changes/{id}");
-    let result = changes::remove_reviewer(&st.db, &ctx.me, id, user_id).await;
+    let result = changes::remove_reviewer(&st.db, &ctx.me, ChangeId(id), UserId(user_id)).await;
     finish(&st, result, &back, |_| {
         (back.clone(), "Removed the reviewer".into())
     })
@@ -501,7 +504,7 @@ pub async fn submit(
     Path(id): Path<Uuid>,
 ) -> AppResult<Response> {
     let back = format!("/changes/{id}");
-    let result = changes::submit(&st.db, &ctx.me, id).await;
+    let result = changes::submit(&st.db, &ctx.me, ChangeId(id)).await;
     finish(&st, result, &back, |c| {
         (
             back.clone(),
@@ -588,7 +591,7 @@ pub async fn withdraw(
     Path(id): Path<Uuid>,
 ) -> AppResult<Response> {
     let back = format!("/changes/{id}");
-    let result = changes::withdraw(&st.db, &ctx.me, id).await;
+    let result = changes::withdraw(&st.db, &ctx.me, ChangeId(id)).await;
     finish(&st, result, &back, |c| {
         (back.clone(), format!("{} is a draft again", c.number))
     })

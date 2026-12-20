@@ -168,7 +168,9 @@ async fn a_manager_releases_a_deactivated_members_lock() {
     assert!(matches!(err, AppError::Forbidden(_)), "{err:?}");
     assert_eq!(holder(&app, rev).await, Some(lena.id));
     // the manager can: the holder is still a member, but deactivated
-    let loaded = revisions::get(&app.pool, &tom, rev).await.unwrap();
+    let loaded = revisions::get(&app.pool, &tom, teamcraft::ids::RevisionId(rev))
+        .await
+        .unwrap();
     assert!(revisions::may_cancel_checkout(&app.pool, &tom, &loaded)
         .await
         .unwrap());
@@ -199,24 +201,39 @@ async fn a_deactivated_users_idp_membership_can_be_removed() {
     set_source(&app, "ROCKET", lena.id, "oidc").await;
 
     for actor in [&tom, &root] {
-        let err = projects::remove_member(&app.pool, actor, rocket, lena.id)
-            .await
-            .unwrap_err();
+        let err = projects::remove_member(
+            &app.pool,
+            actor,
+            teamcraft::ids::ProjectId(rocket),
+            teamcraft::ids::UserId(lena.id),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, AppError::Conflict(_)), "active: {err:?}");
     }
     assert!(is_member(&app, rocket, lena.id).await.is_some());
 
     deactivate(&app, lena.id).await;
     let before = audit_count(&app, "project.remove_member").await;
-    projects::remove_member(&app.pool, &tom, rocket, lena.id)
-        .await
-        .expect("a deactivated user's IdP membership cannot come back");
+    projects::remove_member(
+        &app.pool,
+        &tom,
+        teamcraft::ids::ProjectId(rocket),
+        teamcraft::ids::UserId(lena.id),
+    )
+    .await
+    .expect("a deactivated user's IdP membership cannot come back");
     assert!(is_member(&app, rocket, lena.id).await.is_none());
     assert_eq!(audit_count(&app, "project.remove_member").await, before + 1);
     // removing again: not a member
-    let err = projects::remove_member(&app.pool, &tom, rocket, lena.id)
-        .await
-        .unwrap_err();
+    let err = projects::remove_member(
+        &app.pool,
+        &tom,
+        teamcraft::ids::ProjectId(rocket),
+        teamcraft::ids::UserId(lena.id),
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(err, AppError::NotFound(_)), "{err:?}");
     app.teardown().await;
 }
@@ -235,9 +252,14 @@ async fn only_active_managers_count_and_managers_demote() {
     deactivate(&app, olga.id).await;
 
     // olga is a manager but deactivated: tom is the only active one
-    let err = projects::remove_member(&app.pool, &tom, rocket, tom.id)
-        .await
-        .unwrap_err();
+    let err = projects::remove_member(
+        &app.pool,
+        &tom,
+        teamcraft::ids::ProjectId(rocket),
+        teamcraft::ids::UserId(tom.id),
+    )
+    .await
+    .unwrap_err();
     assert!(
         matches!(&err, AppError::Conflict(m) if m.contains("active manager")),
         "{err:?}"
@@ -360,9 +382,14 @@ async fn submit_refuses_a_deactivated_reviewer() {
         .fetch_one(&app.pool)
         .await
         .unwrap();
-    changes::remove_reviewer(&app.pool, &app.actor("anna").await, change_id, rex.id)
-        .await
-        .unwrap();
+    changes::remove_reviewer(
+        &app.pool,
+        &app.actor("anna").await,
+        teamcraft::ids::ChangeId(change_id),
+        teamcraft::ids::UserId(rex.id),
+    )
+    .await
+    .unwrap();
     let r = app
         .api(
             Method::POST,
@@ -441,9 +468,14 @@ async fn a_managers_bulk_release_stays_in_their_groups_and_with_gone_members() {
     let (_, arm1) = part(&app, &token, "ARM").await;
 
     // lena leaves ROVER but stays active
-    let held = projects::remove_member(&app.pool, &tom, rover, lena.id)
-        .await
-        .unwrap();
+    let held = projects::remove_member(
+        &app.pool,
+        &tom,
+        teamcraft::ids::ProjectId(rover),
+        teamcraft::ids::UserId(lena.id),
+    )
+    .await
+    .unwrap();
     assert_eq!(held, 1);
     let former = projects::former_holders(&app.pool, &tom, rover)
         .await
@@ -719,7 +751,9 @@ async fn managers_of_every_affected_group_act_for_a_deactivated_author() {
     );
 
     // stand-ins without taking over: withdraw and cancel
-    changes::withdraw(&app.pool, &tom, c3_id).await.unwrap();
+    changes::withdraw(&app.pool, &tom, teamcraft::ids::ChangeId(c3_id))
+        .await
+        .unwrap();
     changes::cancel(&app.pool, &tom, c2_id).await.unwrap();
     // a change without items has no manager to stand in
     let err = changes::cancel(&app.pool, &tom, c4_id).await.unwrap_err();

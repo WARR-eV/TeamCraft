@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::ids::RevisionId;
 use crate::{
     assistant::{self, Answer, AssistantError, McpTools, Question, ToolUse, Trace},
     auth::Actor,
@@ -398,7 +399,7 @@ pub async fn fill_result_values(
     if !enabled(st) {
         return Err(AssistantError::Disabled.into_app_error());
     }
-    let rev = crate::services::revisions::get(&st.db, me, revision_id).await?;
+    let rev = crate::services::revisions::get(&st.db, me, RevisionId(revision_id)).await?;
     let denied = project_policy::denied_groups(&st.db, &[Interface::Assistant]).await?;
     if rev.project_id.is_some_and(|p| denied.contains(&p)) {
         return Err(crate::services::access::not_found_revision());

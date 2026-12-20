@@ -24,6 +24,7 @@ use serde::Serialize;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::RevisionId;
 use crate::{
     auth::Actor,
     domain::{self, BaseVersion},
@@ -481,8 +482,9 @@ pub async fn complete(
     vault: &Vault,
     actor: &Actor,
     id: Uuid,
-    revision_id: Option<Uuid>,
+    revision_id: Option<RevisionId>,
 ) -> AppResult<files::Upload> {
+    let revision_id = revision_id.map(RevisionId::uuid);
     let scope = match revision_id {
         Some(rid) => Scope::Revision(rid),
         None => Scope::Any,

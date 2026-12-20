@@ -609,8 +609,18 @@ async fn two_managers_leaving_at_once_keep_one_manager() {
     let (a1, a2) = (app.actor("mia").await, app.actor("mo").await);
     for _ in 0..3 {
         let (x, y) = tokio::join!(
-            projects::remove_member(&app.pool, &a1, project, m1.id),
-            projects::remove_member(&app.pool, &a2, project, m2.id)
+            projects::remove_member(
+                &app.pool,
+                &a1,
+                teamcraft::ids::ProjectId(project),
+                teamcraft::ids::UserId(m1.id)
+            ),
+            projects::remove_member(
+                &app.pool,
+                &a2,
+                teamcraft::ids::ProjectId(project),
+                teamcraft::ids::UserId(m2.id)
+            )
         );
         // one leaves; the other is the last manager (409) and stays
         assert!(
@@ -638,8 +648,18 @@ async fn managers_removing_each_other_at_once_leave_one_manager() {
     make_manager(&app.pool, project, m2.id).await;
     let (a1, a2) = (app.actor("mia").await, app.actor("mo").await);
     let (x, y) = tokio::join!(
-        projects::remove_member(&app.pool, &a1, project, m2.id),
-        projects::remove_member(&app.pool, &a2, project, m1.id)
+        projects::remove_member(
+            &app.pool,
+            &a1,
+            teamcraft::ids::ProjectId(project),
+            teamcraft::ids::UserId(m2.id)
+        ),
+        projects::remove_member(
+            &app.pool,
+            &a2,
+            teamcraft::ids::ProjectId(project),
+            teamcraft::ids::UserId(m1.id)
+        )
     );
     // the second one is no manager any more when it gets its turn (403) or
     // would remove the last manager (409): never both removed

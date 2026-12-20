@@ -28,6 +28,7 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::UserId;
 use crate::{
     auth::Actor,
     domain::{self, NotificationKind},
@@ -793,7 +794,7 @@ pub async fn set_watch(
 
 pub async fn is_watching(
     pool: &PgPool,
-    user_id: Uuid,
+    user_id: UserId,
     entity_type: &str,
     entity_id: Uuid,
 ) -> AppResult<bool> {

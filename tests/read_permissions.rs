@@ -1830,8 +1830,8 @@ async fn visibility_is_managed_and_audited() {
     let moved = teamcraft::services::items::update_master(
         &app.pool,
         &item,
-        item_id,
-        Some(rover),
+        teamcraft::ids::ItemId(item_id),
+        Some(teamcraft::ids::ProjectId(rover)),
         "each",
         None,
         None,
@@ -2923,9 +2923,14 @@ async fn second_review_round_leaks_are_closed() {
         &hd_id.to_string(),
     )
     .await;
-    teamcraft::services::changes::remove_item(&app.pool, &mona_actor, chg2_id, hd_rev)
-        .await
-        .expect("remove from the change");
+    teamcraft::services::changes::remove_item(
+        &app.pool,
+        &mona_actor,
+        teamcraft::ids::ChangeId(chg2_id),
+        teamcraft::ids::RevisionId(hd_rev),
+    )
+    .await
+    .expect("remove from the change");
     teamcraft::services::items::delete(&app.pool, &mona_actor, hd_id)
         .await
         .expect("delete");
@@ -3268,10 +3273,14 @@ async fn third_review_round_leaks_are_closed() {
     let r = app.api(Method::POST, &cancel, &mona, None).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.text());
     let rex_id = app.actor("rex").await.id;
-    let held =
-        teamcraft::services::projects::remove_member(&app.pool, &mona_actor, group_id, rex_id)
-            .await
-            .expect("remove rex");
+    let held = teamcraft::services::projects::remove_member(
+        &app.pool,
+        &mona_actor,
+        teamcraft::ids::ProjectId(group_id),
+        teamcraft::ids::UserId(rex_id),
+    )
+    .await
+    .expect("remove rex");
     assert_eq!(held, 1);
     // a former member's lock: a manager releases it, nobody else
     let r = app.api(Method::POST, &cancel, &otto, None).await;
@@ -3715,9 +3724,14 @@ async fn fourth_review_round_leaks_are_closed() {
     )
     .await;
     let bob_id = app.actor("bob").await.id;
-    teamcraft::services::projects::remove_member(&app.pool, &mona_actor, group_id, bob_id)
-        .await
-        .expect("remove bob");
+    teamcraft::services::projects::remove_member(
+        &app.pool,
+        &mona_actor,
+        teamcraft::ids::ProjectId(group_id),
+        teamcraft::ids::UserId(bob_id),
+    )
+    .await
+    .expect("remove bob");
     let bob_actor = app.actor("bob").await;
     assert!(bob_actor.hidden_projects.contains(&group_id));
     let pub_q = new_item(&app, &otto, "part", "ROVER").await;
@@ -3882,8 +3896,13 @@ async fn fourth_review_round_leaks_are_closed() {
         Some(("oidc".to_string(), true)),
         "promoting keeps the membership synchronised"
     );
-    let removed =
-        teamcraft::services::projects::remove_member(&app.pool, &admin_actor, rocket, sam_id).await;
+    let removed = teamcraft::services::projects::remove_member(
+        &app.pool,
+        &admin_actor,
+        teamcraft::ids::ProjectId(rocket),
+        teamcraft::ids::UserId(sam_id),
+    )
+    .await;
     assert!(
         matches!(removed, Err(teamcraft::error::AppError::Conflict(_))),
         "an IdP membership would come back: {removed:?}"

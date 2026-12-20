@@ -18,6 +18,7 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::ids::{ChangeId, RevisionId, UserId};
 use crate::{
     auth::Actor,
     domain::{
@@ -1062,11 +1063,11 @@ pub async fn update(
 pub async fn add_item(
     pool: &PgPool,
     actor: &Actor,
-    change_id: Uuid,
-    revision_id: Uuid,
+    change_id: ChangeId,
+    revision_id: RevisionId,
 ) -> AppResult<()> {
     let mut tx = pool.begin().await?;
-    add_item_in(&mut tx, actor, change_id, revision_id).await?;
+    add_item_in(&mut tx, actor, change_id.uuid(), revision_id.uuid()).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -1369,9 +1370,10 @@ pub async fn add_dependencies(
 pub async fn remove_item(
     pool: &PgPool,
     actor: &Actor,
-    change_id: Uuid,
-    revision_id: Uuid,
+    change_id: ChangeId,
+    revision_id: RevisionId,
 ) -> AppResult<()> {
+    let (change_id, revision_id) = (change_id.uuid(), revision_id.uuid());
     let mut tx = pool.begin().await?;
     let change = lock(&mut tx, actor, change_id).await?;
     ensure_owner(&change, actor)?;
@@ -1651,9 +1653,10 @@ pub async fn replace_reviewer(
 pub async fn remove_reviewer(
     pool: &PgPool,
     actor: &Actor,
-    change_id: Uuid,
-    reviewer_id: Uuid,
+    change_id: ChangeId,
+    reviewer_id: UserId,
 ) -> AppResult<()> {
+    let (change_id, reviewer_id) = (change_id.uuid(), reviewer_id.uuid());
     let mut tx = pool.begin().await?;
     let change = lock(&mut tx, actor, change_id).await?;
     ensure_owner(&change, actor)?;
@@ -1704,7 +1707,8 @@ pub async fn remove_reviewer(
 /// * **Data:** the revisions go to in review (a check-out is cleared) and all reviews are reset
 ///   to pending.
 /// * **Atomic:** one transaction.
-pub async fn submit(pool: &PgPool, actor: &Actor, change_id: Uuid) -> AppResult<Change> {
+pub async fn submit(pool: &PgPool, actor: &Actor, change_id: ChangeId) -> AppResult<Change> {
+    let change_id = change_id.uuid();
     let mut tx = pool.begin().await?;
     let change = lock(&mut tx, actor, change_id).await?;
     ensure_owner(&change, actor)?;
@@ -2257,7 +2261,8 @@ async fn emit_review_events(
 /// * **Webhooks:** none.
 /// * **Data:** the revisions go back to in work and all reviews are reset to pending.
 /// * **Atomic:** one transaction.
-pub async fn withdraw(pool: &PgPool, actor: &Actor, change_id: Uuid) -> AppResult<Change> {
+pub async fn withdraw(pool: &PgPool, actor: &Actor, change_id: ChangeId) -> AppResult<Change> {
+    let change_id = change_id.uuid();
     let mut tx = pool.begin().await?;
     let change = lock(&mut tx, actor, change_id).await?;
     ensure_owner_or_stand_in(&mut tx, &change, actor).await?;

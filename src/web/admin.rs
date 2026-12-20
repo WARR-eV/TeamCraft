@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{finish, pagination, render, WebCtx, PER_PAGE};
+use crate::ids::{ProjectId, UserId};
 use crate::{
     domain::{self, AdminRead, ProjectVisibility, Role},
     error::{AppError, AppResult},
@@ -616,7 +617,7 @@ pub async fn remove_member(
 ) -> AppResult<Response> {
     let back = format!("/projects/{id}");
     let leaving = user_id == ctx.me.id;
-    let result = projects::remove_member(&st.db, &ctx.me, id, user_id).await;
+    let result = projects::remove_member(&st.db, &ctx.me, ProjectId(id), UserId(user_id)).await;
     finish(&st, result, &back, |held| {
         let mut message = if leaving {
             "You left the project group".to_string()
@@ -1124,7 +1125,7 @@ pub async fn add_result_template(
 ) -> AppResult<Response> {
     let back = format!("/projects/{id}#result-templates");
     // a hidden group answers like a missing one before the form is looked at
-    projects::get(&st.db, &ctx.me, id).await?;
+    projects::get(&st.db, &ctx.me, ProjectId(id)).await?;
     let result = match form.input() {
         Ok(input) => result_templates::create(&st.db, &ctx.me, id, input).await,
         Err(e) => Err(e),

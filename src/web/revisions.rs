@@ -13,6 +13,7 @@ use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
 use super::{finish, items::BackForm, render, WebCtx};
+use crate::ids::RevisionId;
 use crate::{
     auth::{Actor, WebUser},
     cadformat::{self, FormatKind},
@@ -159,9 +160,9 @@ pub async fn show(
     Path(id): Path<Uuid>,
 ) -> AppResult<Response> {
     let me = &ctx.me;
-    let rev = revisions::get(&st.db, me, id).await?;
+    let rev = revisions::get(&st.db, me, RevisionId(id)).await?;
     access_log::record_revision(&st.db, &log, me, &rev, access_log::Kind::View).await?;
-    let item = items::get(&st.db, me, rev.item_id).await?;
+    let item = items::get(&st.db, me, rev.typed_item_id()).await?;
     // independent queries run concurrently
     let (
         all_revisions,
@@ -190,7 +191,7 @@ pub async fn show(
         references::files_of_revision(&st.db, me, id),
         references::file_referrers(&st.db, me, id),
         impacts::for_item(&st.db, me, item.id),
-        notifications::is_watching(&st.db, ctx.me.id, "item", item.id),
+        notifications::is_watching(&st.db, ctx.me.user_id(), "item", item.id),
         changes::for_revision(&st.db, me, id),
         // target groups for moving the item (only groups the user may edit)
         projects::editable_by(&st.db, &ctx.me),
@@ -201,7 +202,8 @@ pub async fn show(
         items::hidden_parents(&st.db, me, item.id),
         references::incoming_hidden(&st.db, me, item.id),
     )?;
-    let favorite = crate::services::personal::is_favorite(&st.db, ctx.me.id, item.id).await?;
+    let favorite =
+        crate::services::personal::is_favorite(&st.db, ctx.me.user_id(), item.typed_id()).await?;
     // alternates and supersession of the item, superseded children of the BOM
     let child_ids: Vec<Uuid> = lines
         .iter()
@@ -586,7 +588,7 @@ pub async fn edit_form(
     ctx: WebCtx,
     Path(id): Path<Uuid>,
 ) -> AppResult<Response> {
-    let rev = revisions::get(&st.db, &ctx.me, id).await?;
+    let rev = revisions::get(&st.db, &ctx.me, RevisionId(id)).await?;
     revisions::ensure_editable(&rev, &ctx.me)?;
     let fields = attribute_fields(&st, &rev, None).await?;
     render(
@@ -655,7 +657,7 @@ pub async fn update(
         )),
         Err(e) if super::is_user_error(&e) => {
             // Re-render the form with the submitted values.
-            let mut rev = revisions::get(&st.db, &ctx.me, id).await?;
+            let mut rev = revisions::get(&st.db, &ctx.me, RevisionId(id)).await?;
             rev.name = form.name;
             rev.description = form.description;
             rev.material = form.material;
@@ -710,7 +712,7 @@ pub async fn checkin(
 ) -> AppResult<Response> {
     let back = back_of(id, &query);
     let result = async {
-        let rev = revisions::get(&st.db, &ctx.me, id).await?;
+        let rev = revisions::get(&st.db, &ctx.me, RevisionId(id)).await?;
         if rev.checked_out_by != Some(ctx.me.id) {
             return Err(AppError::Conflict(format!(
                 "You have not checked out {}.",
@@ -1426,7 +1428,7 @@ pub(crate) async fn revision_thumbnail_response(
     revision_id: Uuid,
     request: &HeaderMap,
 ) -> AppResult<Response> {
-    let rev = revisions::get(&st.db, me, revision_id).await?;
+    let rev = revisions::get(&st.db, me, RevisionId(revision_id)).await?;
     let file_list = files::list(&st.db, me, rev.id).await?;
     let Some(main) = main_thumbnail(&file_list) else {
         return Err(AppError::not_found("This revision has no preview image."));
@@ -1575,7 +1577,7 @@ async fn preview_page(
     let format = preview_of(&file).ok_or_else(no_preview)?;
     let (versions, rev) = tokio::try_join!(
         files::versions(&st.db, &ctx.me, file.id),
-        revisions::get(&st.db, &ctx.me, file.revision_id)
+        revisions::get(&st.db, &ctx.me, RevisionId(file.revision_id))
     )?;
     let shown = versions
         .iter()
