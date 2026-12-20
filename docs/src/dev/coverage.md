@@ -101,7 +101,7 @@ measure of quality. The CI numbers in the tables above are still from
 | Error notifications              | `notify` (1)                                                                                                                                                  |
 | Backup, restore, migrations      | `backup_restore` (1), `backup_errors` (7), `backup_proofing` (5), `migrations` (6)                                                                            |
 | Assistant, MCP, agent tools      | `assistant` (3), `assistant_threads` (3), `agent_tools` (4), `mcp` (3), `mcp_contract` (2)                                                                    |
-| Web UI                           | `web_ui` (16)                                                                                                                                                 |
+| Web UI                           | `web_ui` (16), `web_request_handlers` (3), `web_simulation_handlers` (1), `web_admin_handlers` (4)                                                                                                                                                 |
 | Command line                     | `cli` (4)                                                                                                                                                     |
 | Desktop app and server versions  | `desktop_compat` (4, the version handshake rules, no database)                                                                                                |
 | Architecture rules               | `architecture_guards` (11, reads the sources, no database)                                                                                                     |
@@ -185,10 +185,19 @@ state.
 | 15 | `vault.rs`                                                                | Content-addressed storage: the bytes of every revision           | `domain_and_vault`; since #93 every backup hashes every object and requires every referenced one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 30 / 324                                            | –                                        |
 
 Thin, outside the top 15: `services/requests.rs` (162 of 1,587 lines missed),
-`web/requests.rs`, `web/simulations.rs`, `web/attributes.rs` and `web/admin.rs`
-(a quarter of their lines missed each), `desktop/src/commands.rs`. Covered
-since (the numbers in the table below are from before, until the next
-coverage run):
+`desktop/src/commands.rs`. `web/requests.rs`, `web/simulations.rs`,
+`web/attributes.rs` and `web/admin.rs` (a quarter of their lines missed each)
+were thin too. Covered since (the numbers in the table below are from before,
+until the next coverage run):
+
+* `web/requests.rs`, `web/simulations.rs`, `web/attributes.rs`,
+  `web/admin.rs` – `tests/web_request_handlers.rs`,
+  `web_simulation_handlers.rs` and `web_admin_handlers.rs`: the forms through
+  the real router. Who may triage, decide, reopen, withdraw and comment on a
+  request; bad input comes back in the form with the text kept; the
+  cross-site guard; requests about a restricted group; simulation bases,
+  results and proposals; user, password, project group and attribute forms;
+  the last administrator stays one.
 
 * `notify.rs` (48 of 65 missed) – `tests/notify.rs`: an internal error of a
   request reaches a local stand-in for Mattermost, further errors within the
