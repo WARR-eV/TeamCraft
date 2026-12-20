@@ -202,6 +202,22 @@ impl Vault {
         }
     }
 
+    /// Opens a blob for a download that checks its SHA-256 while it is read
+    /// (threat model F8): see [`VerifiedBlob`].
+    pub async fn open_verified(&self, sha256: &str, size: u64) -> AppResult<VerifiedBlob> {
+        use tokio::io::AsyncReadExt;
+        let file = self.open_blob(sha256).await?;
+        Ok(VerifiedBlob {
+            // a file that grew on disk is cut at the stored size, its hash decides
+            inner: file.take(size),
+            hasher: Some(Sha256::new()),
+            expected: sha256.to_ascii_lowercase(),
+            size,
+            seen: 0,
+            on_mismatch: None,
+        })
+    }
+
     /// Re-hashes a blob and compares it with its name.
     pub async fn verify(&self, sha256: &str) -> AppResult<bool> {
         use tokio::io::AsyncReadExt;
@@ -518,6 +534,80 @@ impl Drop for Upload {
     }
 }
 
+/// What a [`VerifiedBlob`] calls once when the content does not match: the
+/// SHA-256 it read and the number of bytes.
+pub type MismatchHook = Box<dyn FnOnce(String, u64) + Send + Sync>;
+
+/// A blob being downloaded, hashed as it is read (threat model F8). The
+/// read that reaches the stored size, or the end of a shorter file, compares
+/// the SHA-256: on a mismatch it returns an error **instead of** its bytes.
+/// `ReaderStream` drops them and ends the body, so the client gets fewer
+/// bytes than `Content-Length` announced and discards the download. The
+/// chunks before went out already, unchecked – a download is only complete
+/// once the hash matched. No buffer beyond the reader's own chunk.
+pub struct VerifiedBlob {
+    inner: tokio::io::Take<fs::File>,
+    hasher: Option<Sha256>,
+    expected: String,
+    size: u64,
+    seen: u64,
+    on_mismatch: Option<MismatchHook>,
+}
+
+impl VerifiedBlob {
+    /// Called once on a mismatch (logging and the audit record).
+    pub fn on_mismatch(mut self, hook: MismatchHook) -> Self {
+        self.on_mismatch = Some(hook);
+        self
+    }
+}
+
+impl tokio::io::AsyncRead for VerifiedBlob {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        use std::task::Poll;
+        let this = self.get_mut();
+        let before = buf.filled().len();
+        // no room is not the end of the file
+        let room = buf.remaining() > 0;
+        match std::pin::Pin::new(&mut this.inner).poll_read(cx, buf) {
+            Poll::Ready(Ok(())) => {}
+            other => return other,
+        }
+        let new = buf.filled().get(before..).unwrap_or_default();
+        this.seen += new.len() as u64;
+        let at_end = (new.is_empty() && room) || this.seen >= this.size;
+        if let Some(hasher) = this.hasher.as_mut() {
+            hasher.update(new);
+        }
+        if at_end {
+            if let Some(hasher) = this.hasher.take() {
+                let actual = hex::encode(hasher.finalize());
+                if this.seen != this.size || actual != this.expected {
+                    tracing::error!(
+                        sha256 = %this.expected,
+                        actual = %actual,
+                        bytes = this.seen,
+                        size = this.size,
+                        "vault object does not match its checksum – download aborted"
+                    );
+                    if let Some(hook) = this.on_mismatch.take() {
+                        hook(actual, this.seen);
+                    }
+                    return Poll::Ready(Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "the stored file does not match its checksum",
+                    )));
+                }
+            }
+        }
+        Poll::Ready(Ok(()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,6 +630,88 @@ mod tests {
         // the temporary directory is empty again
         let mut tmp = fs::read_dir(root.join("tmp")).await.unwrap();
         assert!(tmp.next_entry().await.unwrap().is_none());
+        fs::remove_dir_all(root).await.ok();
+    }
+
+    /// Reads a verified blob in 4-byte chunks the way `ReaderStream` feeds a
+    /// download body (a failed read sends nothing): the bytes that went
+    /// out, whether the body failed, the hook's calls.
+    async fn download(vault: &Vault, sha256: &str, size: u64) -> (Vec<u8>, bool, usize) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use tokio::io::AsyncReadExt;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        let mut blob = vault
+            .open_verified(sha256, size)
+            .await
+            .unwrap()
+            .on_mismatch(Box::new(move |_, _| {
+                counted.fetch_add(1, Ordering::SeqCst);
+            }));
+        let mut sent = Vec::new();
+        let mut chunk = [0u8; 4];
+        let failed = loop {
+            match blob.read(&mut chunk).await {
+                Ok(0) => break false,
+                Ok(n) => sent.extend_from_slice(&chunk[..n]),
+                Err(_) => break true,
+            }
+        };
+        (sent, failed, calls.load(Ordering::SeqCst))
+    }
+
+    /// Overwrites a vault object in place (it may be read-only on disk).
+    fn tamper(vault: &Vault, sha256: &str, content: &[u8]) {
+        let path = vault.object_path(sha256).unwrap();
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        std::fs::set_permissions(&path, perms).unwrap();
+        std::fs::write(&path, content).unwrap();
+    }
+
+    #[tokio::test]
+    async fn downloads_check_the_hash_while_streaming() {
+        let root = temp_root();
+        let vault = Vault::open(&root).await.unwrap();
+        let content = b"the original drawing, 37 bytes long.";
+        let blob = vault.store_bytes(content).await.unwrap();
+        let size = blob.size;
+
+        // intact: every byte, no error, no hook
+        let (sent, failed, calls) = download(&vault, &blob.sha256, size).await;
+        assert_eq!((sent.as_slice(), failed, calls), (&content[..], false, 0));
+
+        // changed on disk, same size: the last chunk is held back
+        tamper(
+            &vault,
+            &blob.sha256,
+            b"the 0riginal drawing, 37 bytes long.",
+        );
+        let (sent, failed, calls) = download(&vault, &blob.sha256, size).await;
+        assert!(failed);
+        assert_eq!(calls, 1);
+        assert!((sent.len() as u64) < size, "{} bytes went out", sent.len());
+
+        // shorter on disk
+        tamper(&vault, &blob.sha256, &content[..10]);
+        let (sent, failed, calls) = download(&vault, &blob.sha256, size).await;
+        assert!(failed && calls == 1 && (sent.len() as u64) < size);
+
+        // longer on disk: cut at the stored size, then the hash matches
+        let mut longer = content.to_vec();
+        longer.extend_from_slice(b" appended");
+        tamper(&vault, &blob.sha256, &longer);
+        let (sent, failed, calls) = download(&vault, &blob.sha256, size).await;
+        assert_eq!((sent.as_slice(), failed, calls), (&content[..], false, 0));
+
+        // an empty blob
+        let empty = vault.store_bytes(b"").await;
+        if let Ok(empty) = empty {
+            let (sent, failed, calls) = download(&vault, &empty.sha256, 0).await;
+            assert_eq!((sent.len(), failed, calls), (0, false, 0));
+        }
         fs::remove_dir_all(root).await.ok();
     }
 

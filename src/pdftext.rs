@@ -12,6 +12,13 @@
 //! and spreadsheets of BOM and result imports (`--format sheet`, see
 //! [`crate::bomtable::run_sheet_job`], GHSA-54vc-vgp2-8whr); `extract_isolated`
 //! and `run_isolated_bytes` run them.
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable
+)]
 
 use std::{
     path::Path,

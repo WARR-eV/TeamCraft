@@ -27,6 +27,21 @@ see the notices in the README.
   preview is composed or cached for it. Older Inventor files offer no list yet; a desktop app
   connected to an older server shows none.
 
+### Security
+
+- **Downloads re-check the file (threat model F8, F10):** a download hashes
+  the blob while it streams and compares the SHA-256 at the end. A blob
+  changed on disk ends the answer with an error (the client sees a cut-off
+  download, never a wrong file) and is written to the audit log. Downloads
+  carry the Content-Type of the file format, or a passive document type; HTML,
+  SVG, scripts and unknown types a client sent are served as
+  `application/octet-stream`, also for files stored before.
+- **`teamcraft mcp` bridge (F17):** it follows no redirects (a `3xx` answer is
+  an error that names the target) and refuses `http://` to another machine
+  unless `--allow-http` is given, then with a warning.
+- **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
+  seeds; `pdftext` is under the no-panic lints.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

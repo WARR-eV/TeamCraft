@@ -120,10 +120,11 @@ says so in its notes, and nothing moves to the next stage with an open blocker.
     - [x] F7: end TeamCraft sessions of users removed at the IdP – OpenID Connect back-channel logout
       (`/auth/oidc/backchannel-logout`, #173 step 9). Left: shorter SSO sessions for providers without back-channel
       logout (`TEAMCRAFT_OIDC_SESSION_HOURS`, unpublished `ga/oidc-hardening` work)
-    - [ ] F8: re-check the hash of a blob while it is downloaded (or periodically), not only in `vault check`
+    - [x] F8: a download hashes the blob while it streams and ends short on a mismatch (`vault::VerifiedBlob`, audit
+      record `vault.checksum_mismatch`, `tests/download_integrity.rs`). Left: `Range` answers are not hash-checked
     - [x] F9: disk quota per user and in total for uploads (`services::quotas`, `teamcraft user quota` /
       `teamcraft vault quota`, `tests/quotas.rs`)
-    - [ ] F10: serve downloads with a Content-Type derived from the format (the download headers are pinned in
+    - [x] F10: downloads are served with a Content-Type of the format or a passive document type, else `application/octet-stream` (`cadformat::served_content_type`; pinned in
       `tests/web_security.rs`)
     - [x] F11: a memory limit for the preview and text children on Windows (job object, GHSA-7q9q-g6rr-pc58). Left:
       a smaller cap for 3MF entries
@@ -132,12 +133,12 @@ says so in its notes, and nothing moves to the next stage with an open blocker.
       unpacked-size check (GHSA-54vc-vgp2-8whr)
     - [x] Malware scan: files too large for clamd are refused unless `TEAMCRAFT_CLAMD_OVERSIZE=store`
       (GHSA-qw27-m6gj-m6wm). Left: mark files stored unscanned in the UI, API and webhooks
-    - [ ] F14: fuzz targets for `simmesh` and `pdftext` (`resultscan` and `cadformat` have theirs since #156; the
+    - [x] F14: fuzz targets for `simmesh` and `pdftext` with seeds, `pdftext` under the no-panic lints (`resultscan` and `cadformat` have theirs since #156; the
       no-panic lints and the 3DS and Kelvin fixes are in `main` since #106/#108)
     - [ ] F15: prompt injection: confirmation of assistant drafts per write, or taint for MCP sessions as well
     - [x] F16: per-user daily quota for the assistant (`TEAMCRAFT_ASSISTANT_DAILY_RUNS` / `_TOKENS`, #306);
       left: a request rate limit for MCP (no model cost, load only)
-    - [ ] F17: `teamcraft mcp`: no redirects, a warning (or refusal) for `http://` servers other than `localhost`
+    - [x] F17: `teamcraft mcp`: no redirects, `http://` to another machine refused unless `--allow-http` (then a warning) (`tests/mcp_bridge.rs`)
     - [x] F18: desktop token in the OS keychain (Windows Credential Manager, macOS Keychain, Secret Service); warn on
       `http://` server URLs – file fallback with a warning where there is no keychain
     - [ ] F19: backups written with mode 0600/0700, a signed manifest (optional encryption done:

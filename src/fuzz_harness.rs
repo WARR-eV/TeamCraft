@@ -268,6 +268,21 @@ pub fn mesh_step(data: &[u8]) {
     let _ = crate::mesh::read("step", data);
 }
 
+/// Simulation result meshes read directly (VTK legacy, VTK XML, CalculiX
+/// FRD) – `mesh` reaches them by format id, this target spends all its time
+/// there.
+pub fn simmesh(data: &[u8]) {
+    let _ = crate::simmesh::vtk_legacy(data);
+    let _ = crate::simmesh::vtk_xml(data);
+    let _ = crate::simmesh::frd(data);
+}
+
+/// The text layer of PDF reports (`pdf_oxide`; the server runs it in the
+/// `text-extract` child with time and memory limits, the fuzzer in-process).
+pub fn pdftext(data: &[u8]) {
+    let _ = crate::pdftext::extract(data);
+}
+
 /// A target: its name (as in `fuzz/fuzz_targets/<name>.rs`) and entry point.
 pub type Target = (&'static str, fn(&[u8]));
 
@@ -305,6 +320,8 @@ pub const TARGETS: &[Target] = &[
     ("e57", e57),
     ("cadformat", cadformat),
     ("resultscan", resultscan),
+    ("simmesh", simmesh),
+    ("pdftext", pdftext),
     ("solversummary", solversummary),
 ];
 
