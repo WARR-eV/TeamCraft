@@ -863,6 +863,58 @@ pub fn content_type(format: Option<&CadFormat>, client: &str) -> String {
     }
 }
 
+/// Content types a client may set that a browser only ever shows or hands to
+/// another program (no script): kept on download when the format is unknown.
+const PASSIVE_TYPES: &[&str] = &[
+    "application/pdf",
+    "application/json",
+    "application/zip",
+    "application/gzip",
+    "application/x-tar",
+    "application/x-7z-compressed",
+    "application/msword",
+    "application/rtf",
+    "text/plain",
+    "text/csv",
+    "text/tab-separated-values",
+    "text/markdown",
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/bmp",
+    "image/tiff",
+    "video/mp4",
+    "video/webm",
+    "video/quicktime",
+    "audio/mpeg",
+    "audio/wav",
+];
+
+/// Prefixes of office document types (Word, Excel, PowerPoint, OpenDocument).
+const PASSIVE_PREFIXES: &[&str] = &[
+    "application/vnd.openxmlformats-officedocument.",
+    "application/vnd.oasis.opendocument.",
+    "application/vnd.ms-",
+];
+
+/// The Content-Type a stored file is served with (threat model F10): a type
+/// of the format registry or a passive document type, without parameters;
+/// everything else the client may have sent – HTML, SVG, XHTML, JavaScript,
+/// unknown types – as `application/octet-stream`. Applied when serving, so
+/// rows stored before this rule are covered as well.
+pub fn served_content_type(stored: &str) -> &str {
+    let essence = stored.split(';').next().unwrap_or("").trim();
+    let known = FORMATS.iter().any(|f| f.mime == essence)
+        || PASSIVE_TYPES.contains(&essence)
+        || PASSIVE_PREFIXES.iter().any(|p| essence.starts_with(p));
+    if known && !essence.is_empty() {
+        essence
+    } else {
+        OCTET
+    }
+}
+
 /// Classifies a stored file: reads the first [`HEAD_LEN`] bytes of `path`
 /// (a missing or unreadable file is classified by its name only).
 pub async fn detect_stored(path: &std::path::Path, name: &str) -> Option<&'static CadFormat> {
@@ -1974,6 +2026,41 @@ mod tests {
             assert_eq!(content_type(by_id(id), "x/y"), "x/y", "{id}");
         }
         assert_eq!(content_type(by_id("nastran-bulk"), OCTET), "text/plain");
+    }
+
+    #[test]
+    fn active_content_types_are_served_as_octet_stream() {
+        for active in [
+            "text/html",
+            "TEXT/HTML",
+            "text/html; charset=utf-8",
+            "image/svg+xml",
+            "application/xhtml+xml",
+            "text/javascript",
+            "application/javascript",
+            "application/x-whatever",
+            "",
+            ";",
+        ] {
+            assert_eq!(served_content_type(active), OCTET, "{active:?}");
+        }
+        assert_eq!(served_content_type("model/step"), "model/step");
+        assert_eq!(served_content_type("application/pdf"), "application/pdf");
+        assert_eq!(
+            served_content_type("text/plain; charset=utf-8"),
+            "text/plain",
+            "parameters are dropped"
+        );
+        assert_eq!(
+            served_content_type(
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            ),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        );
+        // Every type the registry assigns is served as it is.
+        for f in FORMATS.iter().filter(|f| !f.mime.is_empty()) {
+            assert_eq!(served_content_type(f.mime), f.mime, "{}", f.id);
+        }
     }
 
     #[test]

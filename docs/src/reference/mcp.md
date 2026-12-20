@@ -88,6 +88,13 @@ from `TEAMCRAFT_TOKEN` or `--token-file <path>` and is never printed.
 `--server` defaults to `TEAMCRAFT_SERVER`, or else
 `http://localhost:8080`. Messages longer than 4 MiB are rejected.
 
+The bridge keeps the token to the address you give it. It follows no
+redirects: a `3xx` answer becomes an error that names the target, so pass
+the final address as `--server`. It refuses `http://` to another machine,
+because the token would travel unencrypted. `localhost`, `*.localhost` and
+loopback addresses need no flag. On a network you trust, `--allow-http`
+starts it anyway, with a warning on stderr.
+
 ## Tools
 
 All tools return compact JSON that uses item numbers and revision codes

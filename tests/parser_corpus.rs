@@ -28,6 +28,8 @@ fn fixture_types(target: &str) -> Option<&'static [&'static str]> {
         "mesh_step" => &["stp"],
         "mesh" => &["3dm"],
         "e57" => &["e57"],
+        // Simulation meshes and PDF reports: no CAD fixture is one, the seeds are the corpus.
+        "simmesh" | "pdftext" => &[],
         _ => return None,
     })
 }

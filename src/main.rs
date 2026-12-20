@@ -118,6 +118,10 @@ enum Command {
         /// File that contains the personal access token (instead of TEAMCRAFT_TOKEN).
         #[arg(long)]
         token_file: Option<std::path::PathBuf>,
+        /// Allow http:// to another machine (the token then travels
+        /// unencrypted); localhost needs no flag.
+        #[arg(long)]
+        allow_http: bool,
     },
     /// Exit with status 0 if the server answers on /healthz (for container health checks).
     Healthcheck {
@@ -404,7 +408,11 @@ async fn run(cli: Cli) -> ExitCode {
         Command::PreviewMesh { .. } => unreachable!("handled above"),
         Command::TextExtract { .. } => unreachable!("handled above"),
         Command::Healthcheck { addr } => return healthcheck(addr),
-        Command::Mcp { server, token_file } => mcp_bridge(&server, token_file.as_deref()).await,
+        Command::Mcp {
+            server,
+            token_file,
+            allow_http,
+        } => mcp_bridge(&server, token_file.as_deref(), allow_http).await,
         Command::Serve { no_migrate } => serve(no_migrate).await,
         Command::Local {
             data_dir,
@@ -1452,6 +1460,46 @@ fn mcp_endpoint(server: &str) -> Result<String> {
     })
 }
 
+/// Whether the endpoint sends the token in clear text to another machine:
+/// `http://` to anything but `localhost` or a loopback address (threat
+/// model F17). An unparsable URL counts as remote.
+fn mcp_cleartext_remote(endpoint: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(endpoint) else {
+        return true;
+    };
+    if url.scheme() != "http" {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return true;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return !ip.is_loopback();
+    }
+    let name = host.trim_end_matches('.').to_ascii_lowercase();
+    !(name == "localhost" || name.ends_with(".localhost"))
+}
+
+/// Refuses `http://` to another machine unless `--allow-http` is given;
+/// with it, warns on stderr.
+fn mcp_check_transport(endpoint: &str, allow_http: bool) -> Result<()> {
+    if !mcp_cleartext_remote(endpoint) {
+        return Ok(());
+    }
+    if !allow_http {
+        bail!(
+            "--server uses http:// to another machine, which would send the personal access token \
+             unencrypted: use https://, or pass --allow-http on a network you trust"
+        );
+    }
+    eprintln!(
+        "teamcraft mcp: warning: the personal access token goes unencrypted over http:// \
+         to another machine"
+    );
+    Ok(())
+}
+
 #[derive(Debug, PartialEq)]
 enum Line {
     Eof,
@@ -1538,6 +1586,22 @@ async fn mcp_forward(
     if status == reqwest::StatusCode::ACCEPTED {
         return Ok(None);
     }
+    if status.is_redirection() {
+        // Never followed: the token would go along to wherever it points.
+        let target = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("?")
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(200)
+            .collect::<String>();
+        return Err(format!(
+            "TeamCraft answered with a redirect (HTTP {status}) to {target}; the bridge does not \
+             follow redirects – pass the final address as --server"
+        ));
+    }
     let bytes = response
         .bytes()
         .await
@@ -1558,7 +1622,11 @@ async fn mcp_forward(
 /// `teamcraft mcp`: newline-delimited JSON-RPC from stdin to
 /// `POST /api/v1/mcp`, answers to stdout. Diagnostics go to stderr; the
 /// token is never printed.
-async fn mcp_bridge(server: &str, token_file: Option<&std::path::Path>) -> Result<ExitCode> {
+async fn mcp_bridge(
+    server: &str,
+    token_file: Option<&std::path::Path>,
+    allow_http: bool,
+) -> Result<ExitCode> {
     use tokio::io::AsyncWriteExt;
     let token = match token_file {
         Some(path) => std::fs::read_to_string(path)
@@ -1571,9 +1639,11 @@ async fn mcp_bridge(server: &str, token_file: Option<&std::path::Path>) -> Resul
         bail!("the personal access token is empty or malformed");
     }
     let endpoint = mcp_endpoint(server)?;
+    mcp_check_transport(&endpoint, allow_http)?;
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(300))
+        .redirect(reqwest::redirect::Policy::none())
         .user_agent(concat!("teamcraft-mcp/", env!("CARGO_PKG_VERSION")))
         .build()?;
     let mut stdin = tokio::io::BufReader::new(tokio::io::stdin());
@@ -1634,6 +1704,35 @@ mod tests {
             "https://pdm.example/api/v1/mcp"
         );
         assert!(mcp_endpoint("pdm:8080").is_err());
+    }
+
+    #[test]
+    fn cleartext_is_remote_unless_loopback() {
+        for local in [
+            "http://localhost:8080/api/v1/mcp",
+            "http://LOCALHOST./api/v1/mcp",
+            "http://pdm.localhost/api/v1/mcp",
+            "http://127.0.0.1:8080/api/v1/mcp",
+            "http://127.1.2.3/api/v1/mcp",
+            "http://[::1]:8080/api/v1/mcp",
+            "https://pdm.example/api/v1/mcp",
+            "https://10.0.0.5/api/v1/mcp",
+        ] {
+            assert!(!mcp_cleartext_remote(local), "{local}");
+        }
+        for remote in [
+            "http://pdm.example/api/v1/mcp",
+            "http://10.0.0.5:8080/api/v1/mcp",
+            "http://localhost.evil.example/api/v1/mcp",
+            "http://[2001:db8::1]/api/v1/mcp",
+            "http://0.0.0.0/api/v1/mcp",
+            "not a url",
+        ] {
+            assert!(mcp_cleartext_remote(remote), "{remote}");
+        }
+        assert!(mcp_check_transport("http://pdm.example/api/v1/mcp", false).is_err());
+        assert!(mcp_check_transport("http://pdm.example/api/v1/mcp", true).is_ok());
+        assert!(mcp_check_transport("http://localhost/api/v1/mcp", false).is_ok());
     }
 
     #[tokio::test]

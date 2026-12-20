@@ -184,8 +184,8 @@ async fn a_backup_of_an_older_schema_restores_and_then_migrates() {
     let old_vault = scratch("v010vault");
     let old = app.open(&old_db, old_vault.clone()).await;
     V0_1_0.install(&old.pool).await;
-    // the fixture names invented hashes: give every referenced content a
-    // real object in the old vault
+    // the fixture names invented hashes and sizes: give every referenced
+    // content a real object in the old vault (downloads check both, F8)
     let referenced = teamcraft::services::files::all_hashes(&old.pool)
         .await
         .unwrap();
@@ -195,10 +195,11 @@ async fn a_backup_of_an_older_schema_restores_and_then_migrates() {
         let real = sha(&content);
         for table in ["files", "file_versions", "change_request_attachments"] {
             sqlx::query(teamcraft::sql!(
-                "UPDATE {table} SET sha256 = $2 WHERE sha256 = $1"
+                "UPDATE {table} SET sha256 = $2, size_bytes = $3 WHERE sha256 = $1"
             ))
             .bind(fake)
             .bind(&real)
+            .bind(i64::try_from(content.len()).unwrap())
             .execute(&old.pool)
             .await
             .unwrap();

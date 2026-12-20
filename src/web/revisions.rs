@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::{finish, items::BackForm, render, WebCtx};
 use crate::{
     auth::{Actor, WebUser},
-    cadformat::FormatKind,
+    cadformat::{self, FormatKind},
     domain::{
         self, BasisRole, DeviationKind, Disposition, ItemType, LifecycleState, ReferenceKind,
         COMMON_UNITS,
@@ -1016,17 +1016,74 @@ pub async fn upload(
     })
 }
 
-/// Streams a blob from the vault as a download.
+/// Who downloads what: the audit record of a download whose content does not
+/// match its checksum names them.
+pub(crate) struct DownloadOf<'a> {
+    pub actor: &'a Actor,
+    pub entity_type: &'static str,
+    pub entity_id: Uuid,
+}
+
+/// The body of a whole-blob download, hashed while it streams (threat model
+/// F8, [`crate::vault::VerifiedBlob`]): on a mismatch the body ends short,
+/// the error is logged and an audit record `vault.checksum_mismatch` is
+/// written. Range answers are not checked (they never read the whole blob).
+pub(crate) async fn verified_body(
+    st: &AppState,
+    sha256: &str,
+    size: i64,
+    filename: &str,
+    of: DownloadOf<'_>,
+) -> AppResult<Body> {
+    let pool = st.db.clone();
+    let actor = of.actor.clone();
+    let (entity_type, entity_id) = (of.entity_type, of.entity_id);
+    let (expected, filename) = (sha256.to_string(), filename.to_string());
+    let blob = st
+        .vault
+        .open_verified(sha256, u64::try_from(size).unwrap_or(0))
+        .await?
+        .on_mismatch(Box::new(move |actual, bytes| {
+            tokio::spawn(async move {
+                let recorded = async {
+                    let mut conn = pool.acquire().await?;
+                    audit::record(
+                        &mut conn,
+                        Some(&actor),
+                        "vault.checksum_mismatch",
+                        entity_type,
+                        Some(entity_id),
+                        format!(
+                            "Download of {filename} aborted: the stored content does not match \
+                             its checksum (run `teamcraft vault check --verify-hashes`)"
+                        ),
+                        serde_json::json!({ "sha256": expected, "actual": actual, "bytes": bytes }),
+                    )
+                    .await
+                };
+                if let Err(e) = recorded.await {
+                    tracing::error!(error = %e, "recording the checksum mismatch failed");
+                }
+            });
+        }));
+    Ok(Body::from_stream(ReaderStream::new(blob)))
+}
+
+/// Streams a blob from the vault as a download, checking its hash.
 pub(crate) async fn blob_response(
     st: &AppState,
     sha256: &str,
     filename: &str,
     content_type: &str,
     size: i64,
+    of: DownloadOf<'_>,
 ) -> AppResult<Response> {
-    let file = st.vault.open_blob(sha256).await?;
+    let body = verified_body(st, sha256, size, filename, of).await?;
     Response::builder()
-        .header(header::CONTENT_TYPE, content_type)
+        .header(
+            header::CONTENT_TYPE,
+            cadformat::served_content_type(content_type),
+        )
         .header(header::CONTENT_LENGTH, size)
         .header(
             header::CONTENT_DISPOSITION,
@@ -1034,7 +1091,7 @@ pub(crate) async fn blob_response(
         )
         .header(header::CACHE_CONTROL, "private, no-cache")
         .header("x-content-sha256", sha256)
-        .body(Body::from_stream(ReaderStream::new(file)))
+        .body(body)
         .map_err(|e| {
             AppError::Other(anyhow::anyhow!(
                 "building the download response failed: {e}"
@@ -1045,7 +1102,9 @@ pub(crate) async fn blob_response(
 /// [`blob_response`] that answers `Range` / `If-Range` (a client resuming
 /// a download half-way, see `httprange`): `206` with the asked bytes, `416`
 /// past the end, otherwise the whole file. Every answer names
-/// `Accept-Ranges: bytes` and the ETag `"<sha256>"`.
+/// `Accept-Ranges: bytes` and the ETag `"<sha256>"`. Only the whole file is
+/// hash-checked while it streams; a range is not (the client's own check of
+/// the assembled file against the ETag, the SHA-256, covers it).
 pub(crate) async fn blob_response_ranged(
     st: &AppState,
     sha256: &str,
@@ -1053,6 +1112,7 @@ pub(crate) async fn blob_response_ranged(
     content_type: &str,
     size: i64,
     headers: &HeaderMap,
+    of: DownloadOf<'_>,
 ) -> AppResult<Response> {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     let etag = httprange::etag_of(sha256);
@@ -1061,7 +1121,7 @@ pub(crate) async fn blob_response_ranged(
     let decision = httprange::decide(value(header::RANGE), value(header::IF_RANGE), &etag, total);
     let built = match decision {
         httprange::RangeDecision::Full => {
-            let mut response = blob_response(st, sha256, filename, content_type, size).await?;
+            let mut response = blob_response(st, sha256, filename, content_type, size, of).await?;
             let h = response.headers_mut();
             h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
             if let Ok(v) = HeaderValue::from_str(&etag) {
@@ -1083,7 +1143,10 @@ pub(crate) async fn blob_response_ranged(
             let len = end - start + 1;
             Response::builder()
                 .status(StatusCode::PARTIAL_CONTENT)
-                .header(header::CONTENT_TYPE, content_type)
+                .header(
+                    header::CONTENT_TYPE,
+                    cadformat::served_content_type(content_type),
+                )
                 .header(header::CONTENT_LENGTH, len)
                 .header(
                     header::CONTENT_RANGE,
@@ -1124,6 +1187,11 @@ pub(crate) async fn file_response(
         &f.content_type,
         f.size_bytes,
         headers,
+        DownloadOf {
+            actor: me,
+            entity_type: "file",
+            entity_id: f.id,
+        },
     )
     .await
 }
@@ -1150,6 +1218,11 @@ pub(crate) async fn version_response(
         &v.content_type,
         v.size_bytes,
         headers,
+        DownloadOf {
+            actor: me,
+            entity_type: "file_version",
+            entity_id: v.id,
+        },
     )
     .await
 }

@@ -1,6 +1,6 @@
 //! Web hardening pinned by tests (threat model F4, F5, F10, F3, F1): a form post
 //! needs `Origin` or `Referer`, HSTS follows the public URL, downloads are
-//! attachments with `nosniff` and the CSP, the security headers of every
+//! attachments with `nosniff` and the CSP that never carry an active Content-Type the client sent, the security headers of every
 //! answer, sign-in events in the audit log, and the sign-in throttle.
 
 mod common;
@@ -404,4 +404,114 @@ async fn failed_sign_ins_are_throttled_per_name_and_address() {
     // refused attempts are not audited as failed sign-ins (no flood)
     assert_eq!(audited(&app, "user.sign_in_failed").await, 10);
     app.teardown().await;
+}
+
+/// Uploads one file with the given client Content-Type (a raw multipart body,
+/// since `api_upload` always sends `text/plain`) and returns its id.
+async fn upload_typed(
+    app: &common::TestApp,
+    token: &str,
+    number: &str,
+    filename: &str,
+    content_type: &str,
+    content: &[u8],
+) -> String {
+    use axum::body::Body;
+    use axum::http::{header, Request};
+    let boundary = "f10-boundary";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(content);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/api/v1/items/{number}/revisions/A/files"))
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let r = app.send(request).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    r.json()[0]["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn downloads_never_carry_an_active_client_content_type() {
+    let app = app_or_skip!(&[]);
+    let (_, token) = app.user_in("erika", Role::Editor, &["ROCKET"]).await;
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/items",
+            &token,
+            Some(json!({ "item_type": "part", "name": "Frame", "project": "ROCKET" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let number = r.json()["item_number"].as_str().unwrap().to_string();
+
+    let cases: [(&str, &str, &[u8], &str); 4] = [
+        (
+            "evil.html",
+            "text/html",
+            b"<script>alert(1)</script>",
+            "application/octet-stream",
+        ),
+        (
+            "drawing.svg",
+            "image/svg+xml",
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>",
+            "application/octet-stream",
+        ),
+        (
+            "notes.txt",
+            "text/plain; charset=utf-8",
+            b"plain notes",
+            "text/plain",
+        ),
+        // A known format keeps its registered type, whatever the client says.
+        (
+            "bracket.step",
+            "text/html",
+            b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n",
+            "model/step",
+        ),
+    ];
+    for (filename, sent, content, served) in cases {
+        let id = upload_typed(&app, &token, &number, filename, sent, content).await;
+        let r = app
+            .api(
+                Method::GET,
+                &format!("/api/v1/files/{id}/content"),
+                &token,
+                None,
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{filename}");
+        assert_eq!(
+            r.header("content-type").as_deref(),
+            Some(served),
+            "{filename}"
+        );
+        // A resumed download (Range) is served with the same type.
+        let request = axum::http::Request::builder()
+            .method(Method::GET)
+            .uri(format!("/api/v1/files/{id}/content"))
+            .header("authorization", format!("Bearer {token}"))
+            .header("range", "bytes=0-3")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let r = app.send(request).await;
+        assert_eq!(r.status, StatusCode::PARTIAL_CONTENT, "{filename}");
+        assert_eq!(
+            r.header("content-type").as_deref(),
+            Some(served),
+            "{filename}"
+        );
+    }
 }

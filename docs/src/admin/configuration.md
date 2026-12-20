@@ -473,5 +473,5 @@ machine, reads these. The server does not (see [MCP server](../reference/mcp.md)
 
 | Variable           | Meaning                                                                   |
 |--------------------|---------------------------------------------------------------------------|
-| `TEAMCRAFT_SERVER` | base URL of the TeamCraft server (default `http://localhost:8080`)        |
+| `TEAMCRAFT_SERVER` | base URL of the TeamCraft server (default `http://localhost:8080`); `http://` to another machine needs `--allow-http` |
 | `TEAMCRAFT_TOKEN`  | the user's personal access token (or `--token-file`); it is never printed |
