@@ -195,6 +195,12 @@ and say what to change ([what they check](docs/src/dev/ci.md#what-the-guard-test
 * **SQL** uses runtime queries (`sqlx::query_as::<_, T>` with `FromRow`), not
   the `query!` macros. Schema changes go into a new numbered file in
   `migrations/`; never edit a migration that is already on `main`.
+  `tests/migrations.rs` upgrades databases of the released schemas with data
+  (`tests/common/releases.rs`, seeds in `tests/fixtures/migrations/`) and
+  fails when a migration loses rows, changes old values or narrows a `CHECK`
+  list that old rows still use (a new enum value is fine, removing one needs a
+  data migration). After a release, add its schema there with a seed for its
+  new tables and enum values; the test fails on a table or value without a row.
 * **Web UI:** forms follow POST → redirect → GET; new templates are registered
   in `TEMPLATES` (`src/templates.rs`) and the `every_template_renders` test;
   no inline JavaScript or styles (the Content Security Policy blocks them);
