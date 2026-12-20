@@ -314,9 +314,11 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   grows (plan lookups, per-row statements, counters) and make it linear; then lower `MAX_TEN_FOLD_GROWTH` in
   `tests/import_scale_and_concurrency.rs` from 60 towards 20
 - [x] **Atomic processes** – the folder import per item is covered too (see *Import*); the rest is done, see *Done*
-- [ ] Coverage map: keep the feature → tests table of #65 in `CONTRIBUTING.md` (or `docs/src/dev/`) up to date, and
+- [x] Coverage map: keep the feature → tests table of #65 in `CONTRIBUTING.md` (or `docs/src/dev/`) up to date, and
   make CI fail when the integration tests are skipped (`TEAMCRAFT_REQUIRE_DB_TESTS=1`, already set) – #65 was merged
-  with two failing integration tests; merge only with green checks
+  with two failing integration tests; merge only with green checks. The table is *Feature to test map* in
+  [docs/src/dev/coverage.md](src/dev/coverage.md#feature-to-test-map); `CONTRIBUTING.md` asks a pull request that adds a
+  feature or a test file to update it
 
 **Parsers and CI gates**
 
