@@ -207,7 +207,8 @@ and say what to change ([what they check](docs/src/dev/ci.md#what-the-guard-test
   `docs/src/admin/configuration.md`, and it stays optional.
 * **Tests and documentation:** new behaviour comes with tests (unit tests next
   to the code, end-to-end tests in `tests/`). The documentation and an entry
-  under *Unreleased* in `CHANGELOG.md` change in the same pull request.
+  under *Unreleased* in `CHANGELOG.md` change in the same pull request. A new feature or a new file in `tests/` also goes into the
+  [feature to test map](docs/src/dev/coverage.md#feature-to-test-map).
 
 ## Dependencies, research and branding
 
