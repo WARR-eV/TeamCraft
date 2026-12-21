@@ -87,9 +87,10 @@ pub fn protect_secrets() {
 pub fn support() -> &'static str {
     #[cfg(target_os = "linux")]
     {
-        match landlock::LandlockStatus::current() {
-            landlock::LandlockStatus::Available { .. } => "files and system calls",
-            _ => "system calls only (the kernel offers no Landlock)",
+        if linux::kernel_has_landlock() {
+            "files and system calls"
+        } else {
+            "system calls only (the kernel offers no Landlock)"
         }
     }
     #[cfg(not(target_os = "linux"))]
@@ -155,6 +156,24 @@ mod linux {
     #[cfg(target_arch = "x86_64")]
     const X32_ONLY: [libc::c_long; 5] = [520, 521, 539, 540, 545];
 
+    /// Asks the kernel for its Landlock version (the crate keeps its own answer
+    /// private): an error when it is missing or switched off.
+    pub fn kernel_has_landlock() -> bool {
+        const VERSION: libc::c_ulong = 1; // LANDLOCK_CREATE_RULESET_VERSION
+        let (no_attributes, no_size) = (std::ptr::null::<libc::c_void>(), 0usize);
+        // SAFETY: with this flag the call takes no attributes (null, size 0),
+        // creates nothing and only returns a number.
+        let version = unsafe {
+            libc::syscall(
+                libc::SYS_landlock_create_ruleset,
+                no_attributes,
+                no_size,
+                VERSION,
+            )
+        };
+        version > 0
+    }
+
     pub fn restrict_files(read: &[&Path], write: &[&Path]) -> bool {
         let rules = || -> Result<RulesetStatus, RulesetError> {
             let status = Ruleset::default()
@@ -178,12 +197,11 @@ mod linux {
 
     fn filter() -> Option<BpfProgram> {
         // an empty rule list matches the call whatever its arguments are
-        let mut calls: BTreeMap<i64, Vec<seccompiler::SeccompRule>> =
-            DENIED.iter().map(|nr| (*nr, Vec::new())).collect();
+        let calls = DENIED.iter().copied();
         #[cfg(target_arch = "x86_64")]
-        for nr in DENIED.iter().chain(&X32_ONLY) {
-            calls.insert(*nr | X32_BIT, Vec::new());
-        }
+        let calls = calls.chain(DENIED.iter().chain(&X32_ONLY).map(|nr| nr | X32_BIT));
+        let calls: BTreeMap<i64, Vec<seccompiler::SeccompRule>> =
+            calls.map(|nr| (nr, Vec::new())).collect();
         let filter = SeccompFilter::new(
             calls,
             SeccompAction::Allow,
