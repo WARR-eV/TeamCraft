@@ -213,8 +213,9 @@ platforms/         short build-and-test guides: linux.md, macos.md, windows.md
 Dockerfile         server image (rust builder → distroless/cc, non-root, HEALTHCHECK), built by CI only
 deploy/            production Docker install: docker-compose.yml (teamcraft + postgres), teamcraft.env.example, install.sh;
                    desktop-policies/ = ADMX/ADML, macOS profile and Linux JSON of the desktop policies (#378);
-                   demo/demo.sh = snapshot and nightly reset of a hosted live demo (TEAMCRAFT_DEMO_USER: read-only
-                   public account, auth::refuse_demo_write; data from scripts/seed-demo.sh over screenshots.sh seed_*)
+                   demo/demo.sh = snapshot, nightly update (newest image + reset) and reseed of a hosted live demo
+                   (TEAMCRAFT_DEMO_USER: read-only public account, auth::refuse_demo_write; data from
+                   scripts/seed-demo.sh over screenshots.sh seed_* plus its own demo_* – data no screenshot shows)
 .coderabbit.yaml   CodeRabbit (AI review, security first, short comments; automatic for outside contributors only,
                    maintainers in reviews.auto_review.ignore_usernames); .coderabbit/instructions/ = review rules per area,
                    .coderabbit/pre-merge-checks/ = checks (warning) – Markdown with front matter; forks are reviewed with main's copy

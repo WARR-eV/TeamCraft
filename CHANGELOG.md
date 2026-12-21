@@ -26,6 +26,18 @@ see the notices in the README.
   `?view=<name>`. A name the file does not have is refused (400), so no
   preview is composed or cached for it. Older Inventor files offer no list yet; a desktop app
   connected to an older server shows none.
+- **Live demo: today's features and a one-step refresh.** `scripts/seed-demo.sh`
+  adds what only the demo shows: a material library and the STEP geometry of
+  the bracket and the clamp (the mass properties of the sensor mast come from
+  the 3D files), custom attributes with values, make/buy/standard classes and
+  ROVER's default CAD program, an alternate of the hex nut, a superseded
+  prototype in the CAD archive, an open trash request, the internal group
+  *CAD format gallery* (CATIA V5, Creo, STEP AP242, Rhino and SketchUp models,
+  its own numbering scheme) and a change order waiting for the demo
+  account's review; at the end it converts every 3D preview and thumbnail
+  once. `deploy/demo/demo.sh` has two new commands: `update` pulls the newest
+  image and resets (the nightly job now), `reseed <checkout>` empties the
+  database, seeds it again and takes a new snapshot.
 
 ### Security
 

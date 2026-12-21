@@ -613,9 +613,12 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 - [x] Host the live demo (**maintainer action**): <https://teamcraft-demo.tailc7ef5b.ts.net> (`demo` /
   `try-teamcraft`), seeded with `scripts/seed-demo.sh`, snapshot and nightly reset with `deploy/demo/demo.sh`,
   HTTPS through Tailscale Funnel (no own domain yet); linked from the top of the README and from
-  `docs/src/index.md`. Runbook: [docs/src/admin/live-demo.md](src/admin/live-demo.md). Left: confirm that wrong
-  passwords for `demo` are counted per visitor behind Funnel (check in the runbook, step 3b); later an own domain
-  with Caddy for more traffic.
+  `docs/src/index.md`. Runbook: [docs/src/admin/live-demo.md](src/admin/live-demo.md). Demo data brought up to date
+  (2026-12-21): mass properties, attributes, alternates, CAD archive, a CATIA/Creo/Rhino/SketchUp gallery, a review
+  for the visitor; `demo.sh update` (nightly, newest image) and `demo.sh reseed`. Left: run `demo.sh reseed` on the
+  hosted demo and switch its cron line to `update` (**maintainer action**); confirm that wrong passwords for `demo`
+  are counted per visitor behind Funnel (check in the runbook, step 3b); later an own domain with Caddy for more
+  traffic.
 - [ ] Test e-mail (SMTP) and Mattermost notifications against real servers (so far only against fakes)
 - [ ] Enable private vulnerability reporting (*Settings → Code security → Private vulnerability reporting*), which
   `SECURITY.md` points to
