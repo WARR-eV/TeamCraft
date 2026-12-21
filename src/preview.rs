@@ -437,6 +437,24 @@ pub fn convert_within(
 /// mesh (only its shape signature is computed).
 pub const CACHED_MESH: &str = "tcm";
 
+/// Prepares the preview process for a file it must not trust: refuses an
+/// input above the size limit, creates the files [`run_job`] will write and
+/// gives up everything else ([`crate::sandbox::confine`]). A failed job
+/// leaves the empty files behind – the sandbox cannot remove them; the server
+/// does ([`Previews`]).
+pub fn confine_job(input: &Path, outputs: &[&Path], max_input_bytes: u64) -> anyhow::Result<()> {
+    check_size(input, max_input_bytes)?;
+    for path in outputs {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+    }
+    crate::sandbox::confine(&[input], outputs);
+    Ok(())
+}
+
 /// One job of the preview process (`teamcraft preview-mesh`): converts
 /// `input` into the preview mesh at `output` and/or writes the shape
 /// signature (a [`shape::Outcome`] as JSON) to `signature`. With

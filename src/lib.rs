@@ -73,6 +73,7 @@ pub mod pagecontext;
 pub mod pdftext;
 pub mod preview;
 pub mod resultscan;
+pub mod sandbox;
 pub mod scbom;
 pub mod scdesign;
 pub mod services;
@@ -241,6 +242,16 @@ pub fn router(state: AppState) -> Router {
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(CONTENT_SECURITY_POLICY),
+        ))
+        // other sites neither share a window with these pages nor embed
+        // their answers (images, downloads)
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("cross-origin-opener-policy"),
+            HeaderValue::from_static("same-origin"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("cross-origin-resource-policy"),
+            HeaderValue::from_static("same-origin"),
         ))
         .layer(SetResponseHeaderLayer::if_not_present(
             HeaderName::from_static("permissions-policy"),

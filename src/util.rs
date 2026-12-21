@@ -73,9 +73,12 @@ pub fn content_disposition(filename: &str) -> String {
 }
 
 /// Escapes a CSV field (RFC 4180). Fields starting with characters that
-/// spreadsheet programs interpret as formulas are prefixed with `'`.
+/// spreadsheet programs interpret as formulas are prefixed with `'` – also
+/// after white space, which some programs drop when they open the file.
 pub fn csv_field(value: &str) -> String {
-    let value = if value.starts_with(['=', '+', '-', '@']) {
+    let value = if value.trim_start().starts_with(['=', '+', '-', '@'])
+        || value.starts_with(['\t', '\r'])
+    {
         format!("'{value}")
     } else {
         value.to_string()
@@ -114,10 +117,18 @@ pub fn format_bytes(bytes: i64) -> String {
 }
 
 /// Only accept local, absolute paths as redirect targets (prevents open
-/// redirects via `?next=https://evil.example`).
+/// redirects via `?next=https://evil.example`). Control characters are refused:
+/// browsers drop tabs and line breaks from an address, so `/<tab>/evil.example`
+/// would become `//evil.example`.
 pub fn safe_redirect_target(next: Option<&str>) -> String {
     match next {
-        Some(n) if n.starts_with('/') && !n.starts_with("//") && !n.contains('\\') => n.to_string(),
+        Some(n)
+            if n.starts_with('/')
+                && !n.starts_with("//")
+                && !n.contains(|c: char| c == '\\' || c.is_control()) =>
+        {
+            n.to_string()
+        }
         _ => "/".to_string(),
     }
 }
@@ -177,6 +188,12 @@ mod tests {
         assert_eq!(csv_field("a,b"), "\"a,b\"");
         assert_eq!(csv_field("say \"hi\""), "\"say \"\"hi\"\"\"");
         assert_eq!(csv_field("=SUM(A1)"), "'=SUM(A1)");
+        for formula in ["+1", "-1", "@SUM(A1)", " =1", "\t=1", "\tx"] {
+            assert_eq!(csv_field(formula), format!("'{formula}"));
+        }
+        // a line break also needs the quotes
+        assert_eq!(csv_field("\r=1"), "\"'\r=1\"");
+        assert_eq!(csv_field("a =1"), "a =1");
     }
 
     #[test]
@@ -207,6 +224,14 @@ mod tests {
         assert_eq!(safe_redirect_target(Some("//evil.example")), "/");
         assert_eq!(safe_redirect_target(Some("https://evil.example")), "/");
         assert_eq!(safe_redirect_target(Some("/\\evil.example")), "/");
+        for next in [
+            "/\t/evil.example",
+            "/\n/evil.example",
+            "\t//evil.example",
+            "/a\r\nb",
+        ] {
+            assert_eq!(safe_redirect_target(Some(next)), "/", "{next:?}");
+        }
         assert_eq!(safe_redirect_target(None), "/");
     }
 }

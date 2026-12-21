@@ -83,6 +83,117 @@ pub fn safe_name(name: &str) -> String {
     }
 }
 
+/// File types the system runs, installs or follows instead of showing them
+/// when they are opened – on any system, a file may be shared from another.
+const PROGRAM_TYPES: &[&str] = &[
+    // Windows programs, installers and their settings
+    "exe",
+    "com",
+    "scr",
+    "pif",
+    "msi",
+    "msp",
+    "mst",
+    "msix",
+    "msixbundle",
+    "appx",
+    "appxbundle",
+    "appinstaller",
+    "application",
+    "appref-ms",
+    "cpl",
+    "msc",
+    "gadget",
+    "dll",
+    "sys",
+    "inf",
+    "reg",
+    // scripts
+    "bat",
+    "cmd",
+    "ps1",
+    "psm1",
+    "psd1",
+    "ps1xml",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "mjs",
+    "ws",
+    "wsf",
+    "wsc",
+    "wsh",
+    "sct",
+    "hta",
+    "py",
+    "pyw",
+    "pyc",
+    "pyz",
+    "pyzw",
+    "rb",
+    "pl",
+    "sh",
+    "bash",
+    "zsh",
+    "ksh",
+    "csh",
+    "fish",
+    "run",
+    "jar",
+    "jnlp",
+    // links and help files that start something else
+    "lnk",
+    "url",
+    "scf",
+    "website",
+    "library-ms",
+    "search-ms",
+    "settingcontent-ms",
+    "chm",
+    "hlp",
+    // macOS and Linux
+    "app",
+    "command",
+    "tool",
+    "terminal",
+    "workflow",
+    "action",
+    "scpt",
+    "scptd",
+    "applescript",
+    "pkg",
+    "mpkg",
+    "webloc",
+    "inetloc",
+    "fileloc",
+    "desktop",
+    "appimage",
+    "deb",
+    "rpm",
+    "flatpakref",
+];
+
+/// Folders macOS starts like a program.
+const PROGRAM_FOLDERS: &[&str] = &["app", "workflow", "action", "scptd", "mpkg", "pkg"];
+
+/// Whether the system would run something when it opens `path`, going by the
+/// last ending – the one the system goes by (`drawing.pdf.exe`).
+pub fn starts_a_program(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    // Windows ignores dots and spaces at the end
+    let name = name.trim_end_matches(['.', ' ']).to_lowercase();
+    let Some((_, ending)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let types = if path.is_dir() {
+        PROGRAM_FOLDERS
+    } else {
+        PROGRAM_TYPES
+    };
+    types.contains(&ending)
+}
+
 /// Temporary, lock and backup files of CAD and office programs are never
 /// uploaded: SolidWorks/Office `~$…` locks, AutoCAD `.dwl`/`.sv$`, KiCad
 /// `-bak`/`_autosave-`/`.lck`, Creo `trail.txt`/`std.out`, FreeCAD `.FCBak`,
@@ -1000,6 +1111,41 @@ pub fn format_utc(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn programs_and_scripts_are_not_opened() {
+        for name in [
+            "drawing.pdf.exe",
+            "Setup.MSI",
+            "run.bat",
+            "run.bat. .",
+            "part.ipt.lnk",
+            "a.command",
+            "a.desktop",
+            "tool.py",
+        ] {
+            assert!(starts_a_program(Path::new(name)), "{name}");
+        }
+        for name in [
+            "bracket.ipt",
+            "asm.prt.7",
+            "drawing.pdf",
+            "bom.xlsx",
+            "exe",
+            "readme",
+            "step.exe.step",
+        ] {
+            assert!(!starts_a_program(Path::new(name)), "{name}");
+        }
+        // a folder is only shown – except the ones macOS starts
+        let dir = std::env::temp_dir().join(format!("tc-open-{}", std::process::id()));
+        for (name, starts) in [("motor.com", false), ("motor.app", true)] {
+            let path = dir.join(name);
+            std::fs::create_dir_all(&path).unwrap();
+            assert_eq!(starts_a_program(&path), starts, "{name}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     fn server(item: &str, rev: &str, name: &str, folder: &str, sha: &str) -> ServerFile {
         ServerFile {

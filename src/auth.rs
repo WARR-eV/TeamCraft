@@ -306,6 +306,16 @@ pub fn clear_session_cookie(config: &Config) -> String {
     format!("{SESSION_COOKIE}=; {}", cookie_attributes(config, 0))
 }
 
+/// The key that ties an SSO login to this browser ([`crate::oidc::BROWSER_COOKIE`]),
+/// for as long as a login may take; sent to the SSO routes only.
+pub fn oidc_browser_cookie(config: &Config, key: &str) -> String {
+    let secure = if config.cookie_secure { "; Secure" } else { "" };
+    format!(
+        "{}={key}; Path=/auth/oidc; HttpOnly; SameSite=Lax; Max-Age=900{secure}",
+        crate::oidc::BROWSER_COOKIE
+    )
+}
+
 pub fn flash_cookie(config: &Config, encoded: &str) -> String {
     format!(
         "{FLASH_COOKIE}={encoded}; {}",

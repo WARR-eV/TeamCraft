@@ -18,6 +18,7 @@ use crate::{
     auth,
     error::{AppError, AppResult},
     models::User,
+    oidc,
     services::users,
     util, AppState,
 };
@@ -322,18 +323,30 @@ pub async fn logout(State(st): State<AppState>, headers: HeaderMap) -> AppResult
     Ok(response)
 }
 
+/// The redirect to the identity provider, with the cookie that ties the login
+/// to this browser.
+fn redirect_to_provider(st: &AppState, url: &str, browser: &str) -> Response {
+    let mut response = redirect(url);
+    if let Ok(v) = HeaderValue::from_str(&auth::oidc_browser_cookie(&st.config, browser)) {
+        response.headers_mut().append(header::SET_COOKIE, v);
+    }
+    response
+}
+
 pub async fn oidc_start(
     State(st): State<AppState>,
+    headers: HeaderMap,
     Query(q): Query<LoginQuery>,
 ) -> AppResult<Response> {
-    let oidc = st
+    let client = st
         .oidc
         .as_ref()
         .ok_or_else(|| AppError::NotFound("Single sign-on is not configured.".into()))?;
-    let url = oidc
-        .start_login(&st.db, q.next.as_deref().unwrap_or("/"))
+    let browser = oidc::browser_key(auth::cookie_value(&headers, oidc::BROWSER_COOKIE));
+    let url = client
+        .start_login(&st.db, q.next.as_deref().unwrap_or("/"), &browser)
         .await?;
-    Ok(redirect(&url))
+    Ok(redirect_to_provider(&st, &url, &browser))
 }
 
 /// `GET /auth/oidc/reauth?next=…` – a signed-in single sign-on user signs
@@ -345,17 +358,18 @@ pub async fn oidc_reauth(
     headers: HeaderMap,
     Query(q): Query<LoginQuery>,
 ) -> AppResult<Response> {
-    let oidc = st
+    let client = st
         .oidc
         .as_ref()
         .ok_or_else(|| AppError::NotFound("Single sign-on is not configured.".into()))?;
     let token = auth::cookie_value(&headers, auth::SESSION_COOKIE).ok_or(AppError::Unauthorized)?;
     let next = util::safe_redirect_target(q.next.as_deref());
     tracing::info!(username = %ctx.me.username, "SSO sign-in again to confirm a decision");
-    let url = oidc
-        .start_reauth(&st.db, &next, &auth::hash_token(&token))
+    let browser = oidc::browser_key(auth::cookie_value(&headers, oidc::BROWSER_COOKIE));
+    let url = client
+        .start_reauth(&st.db, &next, &auth::hash_token(&token), &browser)
         .await?;
-    Ok(redirect(&url))
+    Ok(redirect_to_provider(&st, &url, &browser))
 }
 
 #[derive(Deserialize)]
@@ -407,7 +421,7 @@ pub async fn oidc_callback(
     headers: HeaderMap,
     Query(q): Query<CallbackQuery>,
 ) -> AppResult<Response> {
-    let oidc = st
+    let client = st
         .oidc
         .as_ref()
         .ok_or_else(|| AppError::NotFound("Single sign-on is not configured.".into()))?;
@@ -443,9 +457,12 @@ pub async fn oidc_callback(
             "Missing code or state parameter.".into(),
         ));
     };
+    let browser = auth::cookie_value(&headers, oidc::BROWSER_COOKIE);
     // a fresh sign-in to confirm a decision marks the existing session
     // instead of opening a new one
-    let finished = oidc.finish_login(&st.db, &code, &state).await;
+    let finished = client
+        .finish_login(&st.db, &code, &state, browser.as_deref())
+        .await;
     if let Ok((identity, return_to, Some(session_hash))) = &finished {
         let user = users::upsert_oidc_user(&st.db, identity.clone()).await?;
         if !users::mark_session_reauthenticated(&st.db, user.id, session_hash).await? {

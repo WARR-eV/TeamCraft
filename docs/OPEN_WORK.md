@@ -94,7 +94,7 @@ says so in its notes, and nothing moves to the next stage with an open blocker.
 
 *Security*
 
-- Open findings of the [threat model](src/dev/threat-model.md) (F1–F20 there):
+- Open findings of the [threat model](src/dev/threat-model.md) (F1–F26 there):
     - [x] First-start setup behind a reverse proxy on the same computer: `/setup` needs the one-time code of the setup
       link the server logs (`teamcraft local` excepted)
     - [x] F20: client address from `X-Forwarded-For` only from `TEAMCRAFT_TRUSTED_PROXIES` (default loopback), read
@@ -143,6 +143,14 @@ says so in its notes, and nothing moves to the next stage with an open blocker.
       `http://` server URLs – file fallback with a warning where there is no keychain
     - [ ] F19: backups written with mode 0600/0700, a signed manifest (optional encryption done:
       `teamcraft backup --encrypt`, `src/backupcrypt.rs`)
+    - [x] F21: parser children in a sandbox on Linux (Landlock, seccomp: `src/sandbox.rs`, `tests/parser_sandbox.rs`).
+      Left: a sandbox on Windows (restricted token or AppContainer) and macOS; the parsers that run inside the
+      server process
+    - [x] F22: redirect targets with control characters refused (`util::safe_redirect_target`)
+    - [x] F23: the SSO `state` belongs to the browser that started the login (cookie `tc_oidc`)
+    - [x] F24: formulas defused in the CSV of the mass properties
+    - [x] F25: the desktop app does not open programs and scripts; agent commands confirmed in a native dialog
+    - [x] F26: third-party GitHub Actions pinned to commit hashes
 - [ ] External review or pentest of authentication, read permissions and file parsing; fuzzing of all parsers
   running continuously (section 1)
 - [ ] `cargo deny`/`cargo audit` green in CI, SBOM (CycloneDX) attached to each release, release artifacts with

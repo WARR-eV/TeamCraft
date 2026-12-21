@@ -181,8 +181,8 @@ none of them.
   of the dependency files it changes – by number, rule or package and place
   only, and Claude names them by number only, since its comments are
   public. A separate job reads the alerts (it waits up to 25 minutes for the
-  CodeQL run of the commit); the job that runs the action – taken from its
-  `main` branch, with the key – can only read the code and comment, never
+  CodeQL run of the commit); the job that runs the action – pinned to
+  a commit, with the key – can only read the code and comment, never
   read the alerts itself. It needs the repository secret `CLAUDE_API_KEY` – an Anthropic
   API key used for this repository only, with a low monthly spend limit,
   since anyone with write access can read the secret through a workflow.
@@ -212,6 +212,11 @@ in one pull request, plus the GitHub Actions in one group. A release is
 proposed only once it is 5 days old (`cooldown`), so a hijacked or broken
 release is usually found and yanked before it can merge itself; security
 updates are not held back.
+
+Actions of third parties are pinned to a commit hash with the version as a
+comment (`uses: owner/action@<hash> # v2.1.0`): a tag or branch can be moved to
+other code, a hash cannot. Only GitHub's own (`actions/*`, `github/*`) use
+version tags. A new workflow follows the same rule.
 
 Its pull requests merge themselves (`.github/workflows/dependabot-merge.yml`,
 squash merge): when every check on the pull request's latest commit has

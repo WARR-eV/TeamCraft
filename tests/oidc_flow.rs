@@ -284,6 +284,8 @@ struct Login {
     state: String,
     nonce: String,
     challenge: String,
+    /// The cookie that ties the login to this browser.
+    browser: String,
 }
 
 async fn start_login(app: &common::TestApp) -> Login {
@@ -299,17 +301,42 @@ async fn start_login(app: &common::TestApp) -> Login {
         state: q["state"].clone(),
         nonce: q["nonce"].clone(),
         challenge: q["code_challenge"].clone(),
+        browser: browser_cookie(&r),
     }
 }
 
-async fn callback(app: &common::TestApp, code: &str, state: &str) -> common::Response {
+/// The key cookie of a redirect to the provider, as the browser sends it back.
+fn browser_cookie(r: &common::Response) -> String {
+    let cookie = r
+        .headers
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find(|v| v.starts_with("tc_oidc="))
+        .expect("the cookie that ties the login to the browser");
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"));
+    assert!(cookie.contains("Path=/auth/oidc"));
+    cookie.split(';').next().unwrap().to_string()
+}
+
+/// The provider's redirect back, in the browser that started the login.
+async fn callback(app: &common::TestApp, code: &str, login: &Login) -> common::Response {
+    callback_in(app, code, &login.state, Some(&login.browser)).await
+}
+
+async fn callback_in(
+    app: &common::TestApp,
+    code: &str,
+    state: &str,
+    browser: Option<&str>,
+) -> common::Response {
     app.get_page(
         &format!(
             "/auth/oidc/callback?code={}&state={}",
             teamcraft::util::pct_encode(code),
             teamcraft::util::pct_encode(state)
         ),
-        None,
+        browser,
     )
     .await
 }
@@ -346,7 +373,7 @@ async fn a_good_login_signs_in_and_maps_the_groups() {
     };
     let login = start_login(&app).await;
     let code = provider.authorize(&login.nonce, &login.challenge, Tweak::None);
-    let r = callback(&app, &code, &login.state).await;
+    let r = callback(&app, &code, &login).await;
     assert!(r.status.is_redirection(), "{} {}", r.status, r.text());
     assert_eq!(
         r.header("location").as_deref(),
@@ -364,7 +391,7 @@ async fn a_good_login_signs_in_and_maps_the_groups() {
     assert_eq!(page.status, StatusCode::OK, "the session works");
 
     // replay: the same callback again – the state was used up
-    let r = callback(&app, &code, &login.state).await;
+    let r = callback(&app, &code, &login).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
     assert!(r.text().contains("expired or is invalid"));
     assert_eq!(sessions(&app).await, 1, "still the one session");
@@ -385,7 +412,7 @@ async fn broken_state_never_signs_in() {
     // a state the server never issued
     let login = start_login(&app).await;
     let code = provider.authorize(&login.nonce, &login.challenge, Tweak::None);
-    let r = callback(&app, &code, "forged-state").await;
+    let r = callback_in(&app, &code, "forged-state", Some(&login.browser)).await;
     refused(&app, &r, StatusCode::BAD_REQUEST, "expired or is invalid").await;
 
     // the real state, but older than 15 minutes
@@ -393,7 +420,7 @@ async fn broken_state_never_signs_in() {
         .execute(&app.pool)
         .await
         .unwrap();
-    let r = callback(&app, &code, &login.state).await;
+    let r = callback(&app, &code, &login).await;
     refused(&app, &r, StatusCode::BAD_REQUEST, "expired or is invalid").await;
 
     // an error from the provider (e.g. the user denied access)
@@ -404,6 +431,34 @@ async fn broken_state_never_signs_in() {
         )
         .await;
     refused(&app, &r, StatusCode::FORBIDDEN, "Denied by policy").await;
+    app.teardown().await;
+}
+
+/// Login CSRF: a callback works only in the browser that started the login –
+/// neither without its cookie nor with that of another browser – and a refused
+/// one does not use the login up.
+#[tokio::test]
+async fn a_login_belongs_to_the_browser_that_started_it() {
+    let provider = Provider::start().await;
+    let Some(app) = app_with(&provider).await else {
+        return;
+    };
+    let attacker = start_login(&app).await;
+    let victim = start_login(&app).await;
+    assert_ne!(attacker.browser, victim.browser);
+    let code = provider.authorize(&attacker.nonce, &attacker.challenge, Tweak::None);
+    for browser in [None, Some(victim.browser.as_str()), Some("tc_oidc=")] {
+        let r = callback_in(&app, &code, &attacker.state, browser).await;
+        refused(&app, &r, StatusCode::BAD_REQUEST, "expired or is invalid").await;
+    }
+    let r = callback(&app, &code, &attacker).await;
+    assert!(r.status.is_redirection(), "{} {}", r.status, r.text());
+
+    // a second tab of the same browser keeps the key: both logins work
+    let r = app
+        .get_page("/auth/oidc/login", Some(&victim.browser))
+        .await;
+    assert_eq!(browser_cookie(&r), victim.browser);
     app.teardown().await;
 }
 
@@ -422,10 +477,10 @@ async fn broken_id_tokens_never_sign_in() {
     ] {
         let login = start_login(&app).await;
         let code = provider.authorize(&login.nonce, &login.challenge, tweak);
-        let r = callback(&app, &code, &login.state).await;
+        let r = callback(&app, &code, &login).await;
         refused(&app, &r, StatusCode::BAD_REQUEST, needle).await;
         // and the state is used up, so the same callback cannot be retried
-        let again = callback(&app, &code, &login.state).await;
+        let again = callback(&app, &code, &login).await;
         assert_eq!(again.status, StatusCode::BAD_REQUEST, "{tweak:?}");
     }
     let users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE auth_source = 'oidc'")
@@ -447,20 +502,20 @@ async fn a_pkce_mismatch_or_a_used_code_is_refused_by_the_provider() {
     // with this browser's state): the provider refuses the verifier
     let login = start_login(&app).await;
     let code = provider.authorize(&login.nonce, "a-different-challenge", Tweak::None);
-    let r = callback(&app, &code, &login.state).await;
+    let r = callback(&app, &code, &login).await;
     refused(&app, &r, StatusCode::BAD_REQUEST, "refused the login").await;
 
     // a code that was already used, with a fresh state
     let first = start_login(&app).await;
     let code = provider.authorize(&first.nonce, &first.challenge, Tweak::None);
-    let r = callback(&app, &code, &first.state).await;
+    let r = callback(&app, &code, &first).await;
     assert!(r.status.is_redirection(), "{}", r.text());
     sqlx::query("DELETE FROM sessions")
         .execute(&app.pool)
         .await
         .unwrap();
     let second = start_login(&app).await;
-    let r = callback(&app, &code, &second.state).await;
+    let r = callback(&app, &code, &second).await;
     refused(&app, &r, StatusCode::BAD_REQUEST, "refused the login").await;
     app.teardown().await;
 }
@@ -475,7 +530,7 @@ async fn a_misconfigured_client_stays_a_server_error() {
     };
     let login = start_login(&app).await;
     let code = provider.authorize(&login.nonce, &login.challenge, Tweak::None);
-    let r = callback(&app, &code, &login.state).await;
+    let r = callback(&app, &code, &login).await;
     refused(
         &app,
         &r,
@@ -499,7 +554,7 @@ async fn forged_id_tokens_never_sign_in() {
     for tweak in [Tweak::BadSignature, Tweak::Unsigned, Tweak::ForeignKey] {
         let login = start_login(&app).await;
         let code = provider.authorize(&login.nonce, &login.challenge, tweak);
-        let r = callback(&app, &code, &login.state).await;
+        let r = callback(&app, &code, &login).await;
         refused(&app, &r, StatusCode::BAD_REQUEST, "ID token was refused").await;
     }
     let users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE auth_source = 'oidc'")
@@ -510,7 +565,7 @@ async fn forged_id_tokens_never_sign_in() {
 
     let login = start_login(&app).await;
     let code = provider.authorize(&login.nonce, &login.challenge, Tweak::ClientSecret);
-    let r = callback(&app, &code, &login.state).await;
+    let r = callback(&app, &code, &login).await;
     assert!(r.status.is_redirection(), "{} {}", r.status, r.text());
     assert!(session_cookie(&r).is_some());
     app.teardown().await;
@@ -753,6 +808,7 @@ async fn start_reauth(app: &common::TestApp, cookie: &str, next: &str) -> Login 
         state: q["state"].clone(),
         nonce: q["nonce"].clone(),
         challenge: q["code_challenge"].clone(),
+        browser: browser_cookie(&r),
     }
 }
 
@@ -778,7 +834,7 @@ async fn an_sso_reviewer_signs_in_again_to_approve() {
     // the SSO reviewer signs in once
     let login = start_login(&app).await;
     let code = provider.authorize(&login.nonce, &login.challenge, Tweak::None);
-    let cookie = session_cookie(&callback(&app, &code, &login.state).await).expect("signed in");
+    let cookie = session_cookie(&callback(&app, &code, &login).await).expect("signed in");
 
     // a change in review with the SSO user as reviewer
     let (_, erika) = app.user_in("erika", Role::Editor, &["ROVER"]).await;
@@ -832,7 +888,7 @@ async fn an_sso_reviewer_signs_in_again_to_approve() {
     let next = format!("/changes/{id}");
     let again = start_reauth(&app, &cookie, &next).await;
     let code = provider.authorize(&again.nonce, &again.challenge, Tweak::None);
-    let r = callback(&app, &code, &again.state).await;
+    let r = callback(&app, &code, &again).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
     assert!(r.text().contains("fresh sign-in"), "{}", r.text());
 
@@ -840,7 +896,7 @@ async fn an_sso_reviewer_signs_in_again_to_approve() {
     let before = sessions(&app).await;
     let again = start_reauth(&app, &cookie, &next).await;
     let code = provider.authorize(&again.nonce, &again.challenge, Tweak::Fresh);
-    let r = callback(&app, &code, &again.state).await;
+    let r = callback(&app, &code, &again).await;
     assert!(r.status.is_redirection(), "{} {}", r.status, r.text());
     assert_eq!(r.header("location").as_deref(), Some(next.as_str()));
     assert!(session_cookie(&r).is_none(), "no new session");
@@ -861,7 +917,7 @@ async fn an_sso_reviewer_signs_in_again_to_approve() {
 async fn sso_sign_in(app: &common::TestApp, provider: &Provider) -> String {
     let login = start_login(app).await;
     let code = provider.authorize(&login.nonce, &login.challenge, Tweak::None);
-    session_cookie(&callback(app, &code, &login.state).await).expect("signed in")
+    session_cookie(&callback(app, &code, &login).await).expect("signed in")
 }
 
 /// What the identity provider does: a server-to-server form post without a

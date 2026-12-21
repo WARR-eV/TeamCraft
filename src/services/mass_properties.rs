@@ -1449,14 +1449,6 @@ fn num(v: f64) -> String {
     util::format_number(v, 9)
 }
 
-fn csv_field(s: &str) -> String {
-    if s.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
-}
-
 /// The report as CSV: one row per line, the totals first as comment-free
 /// rows with `level` 0 (`TOTAL`, `INERTIA_CG`, `INERTIA_REF`).
 pub fn to_csv(r: &MassReport) -> String {
@@ -1467,21 +1459,21 @@ pub fn to_csv(r: &MassReport) -> String {
     let fmt = |v: f64| if v.is_finite() { num(v) } else { String::new() };
     out.push_str(&format!(
         "0,,TOTAL,{},{},1,{},{},{},{},{},{},{},{},{},{}\n",
-        csv_field(&r.root_label),
-        csv_field(&r.root_name),
+        util::csv_field(&r.root_label),
+        util::csv_field(&r.root_name),
         r.root_source.label(),
         num(r.mass_kg),
         num(r.mass_kg),
         fmt(cg[0]),
         fmt(cg[1]),
         fmt(cg[2]),
-        csv_field(&format!(
+        util::csv_field(&format!(
             "placed {} kg, unplaced {} kg",
             num(r.placed_mass_kg),
             num(r.unplaced_mass_kg)
         )),
-        csv_field(&r.warnings.join("; ")),
-        csv_field(
+        util::csv_field(&r.warnings.join("; ")),
+        util::csv_field(
             r.root_geometry
                 .as_ref()
                 .and_then(|g| g.file.as_deref())
@@ -1499,7 +1491,7 @@ pub fn to_csv(r: &MassReport) -> String {
                 num(p[0]),
                 num(p[1]),
                 num(p[2]),
-                csv_field(&format!(
+                util::csv_field(&format!(
                     "Ixx={} Iyy={} Izz={} Ixy={} Iyz={} Ixz={} kg·m² (tensor form)",
                     num(t[0]),
                     num(t[1]),
@@ -1517,9 +1509,9 @@ pub fn to_csv(r: &MassReport) -> String {
             "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
             l.level,
             l.find_number,
-            csv_field(&l.item_number),
-            l.revision_code.as_deref().unwrap_or(""),
-            csv_field(&l.name),
+            util::csv_field(&l.item_number),
+            util::csv_field(l.revision_code.as_deref().unwrap_or("")),
+            util::csv_field(&l.name),
             num(l.quantity),
             l.source_label,
             l.unit_mass_kg.map(num).unwrap_or_default(),
@@ -1527,9 +1519,9 @@ pub fn to_csv(r: &MassReport) -> String {
             fmt(cg[0]),
             fmt(cg[1]),
             fmt(cg[2]),
-            csv_field(&l.detail),
-            csv_field(&l.warnings.join("; ")),
-            csv_field(
+            util::csv_field(&l.detail),
+            util::csv_field(&l.warnings.join("; ")),
+            util::csv_field(
                 l.geometry
                     .as_ref()
                     .and_then(|g| g.file.as_deref())
@@ -1817,6 +1809,20 @@ mod tests {
         let r = report(&t, "PRT/A".into(), String::new(), false, &inputs, [0.0; 3]);
         assert_eq!(r.root_source, Source::Computed);
         assert!((r.mass_kg - 1.0).abs() < 1e-12);
+    }
+
+    /// Names come from users: in the CSV none of them may start a formula.
+    #[test]
+    fn the_csv_defuses_formulas() {
+        let root = Uuid::new_v4();
+        let t = tree(root, vec![]);
+        let mut inputs = HashMap::new();
+        inputs.insert(root, part(boxed([0.0; 3], [100.0; 3]), Some(1000.0), 1));
+        let name = "=HYPERLINK(1)".to_string();
+        let r = report(&t, "PRT/A".into(), name, false, &inputs, [0.0; 3]);
+        let csv = to_csv(&r);
+        assert!(csv.contains(",'=HYPERLINK(1),"), "{csv}");
+        assert!(!csv.contains(",=HYPERLINK"), "{csv}");
     }
 
     #[test]

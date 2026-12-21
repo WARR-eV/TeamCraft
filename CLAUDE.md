@@ -155,6 +155,8 @@ vendor/            vendored third-party crates as path dependencies, unchanged, 
 src/simmesh.rs     simulation results with fields: simmesh/vtk_legacy.rs, vtk_xml.rs, frd.rs over simmesh/grid.rs (cells → outer surface) and numbers.rs
 src/preview.rs     preview cache (vault/previews/), isolated conversion in a child process with time limit
                    (also the shape signatures and the mass integrals, cached per content hash)
+src/sandbox.rs     sandbox of the parser children on Linux: `confine` (Landlock: only input and outputs; seccomp: no programs, sockets,
+                   other processes), called in main.rs / preview::confine_job before the file is read; the server's `protect_secrets`
 src/massprops.rs   pure mass properties of closed meshes (Eberly), edge check, inverted-mesh fix, parallel axis
 src/textindex.rs   text extraction from uploads for the full-text search (plain text with its numbers, STEP/IGES strings;
                    PDF via pdftext, HTML via htmltext – both in the isolated `text-extract` child)
