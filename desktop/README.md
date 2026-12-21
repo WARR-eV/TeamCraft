@@ -232,7 +232,8 @@ src/scbridge.rs    the folder shared with the SolidCraft plugin: heartbeat, revi
 src/cadlock.rs     files a CAD program has open, from its lock files (SolidCraft `.~<file>.lock`; stale locks ignored)
 src/cadlink.rs     the link to the CAD add-ins: per-user named pipe / Unix socket, states of the open files, their requests (checked, then the UI)
 src/crash.rs       crash reports: panic hook, session markers (unexpected exits), UI errors – redacted, kept locally until the user shares them
-src/acp.rs         Agent Client Protocol client: agent subprocess, JSON-RPC over stdio, session, permissions, workspace-only reads
+src/acp.rs         Agent Client Protocol client: agent subprocess, JSON-RPC over stdio, session, permissions, workspace-only reads;
+                      new commands are confirmed in a native dialog (commands.rs `confirm_programs`)
 src/autoallow.rs   (pure) which permission requests are allowed without a prompt: read-only TeamCraft MCP tools only, fail closed
 ui/                index.html, app.css (layout), js/ (ES modules per view, no build step; js/main.js starts the app)
 capabilities/      Tauri permissions of the window (dialogs only – files and URLs are opened by Rust)

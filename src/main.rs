@@ -362,6 +362,9 @@ fn main() -> ExitCode {
     }) = &cli.command
     {
         teamcraft::preview::limit_memory(*max_memory_bytes);
+        // the file comes in on standard input, the text goes out on standard
+        // output: nothing else is needed
+        teamcraft::sandbox::confine(&[], &[]);
         // the parser's panic messages are not meant for users
         std::panic::set_hook(Box::new(|_| {}));
         let Some(format) = teamcraft::pdftext::TextFormat::parse(format) else {
@@ -555,6 +558,7 @@ async fn serve_with(
     no_migrate: bool,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> Result<ExitCode> {
+    teamcraft::sandbox::protect_secrets();
     notify::init(&config);
     tracing::info!(
         "starting TeamCraft {} ({})",
@@ -564,6 +568,10 @@ async fn serve_with(
     for warning in config.warnings() {
         tracing::warn!("configuration: {warning}");
     }
+    tracing::info!(
+        sandbox = teamcraft::sandbox::support(),
+        "file parsers run in child processes"
+    );
 
     let pool = db::connect(&config).await?;
     if no_migrate {
@@ -771,6 +779,11 @@ fn preview_mesh(
     }
     // the kernel's panic messages are not meant for users
     std::panic::set_hook(Box::new(|_| {}));
+    let outputs: Vec<&std::path::Path> = [output, signature, mass].into_iter().flatten().collect();
+    if let Err(e) = teamcraft::preview::confine_job(input, &outputs, max_input_bytes) {
+        eprintln!("Error: {e}");
+        return ExitCode::FAILURE;
+    }
     match teamcraft::preview::run_job(format, input, output, signature, mass, max_input_bytes) {
         Ok(mesh) => {
             // for people running it by hand (the server ignores stdout)

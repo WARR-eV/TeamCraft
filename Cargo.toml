@@ -112,6 +112,13 @@ debug = "none"
 [target."cfg(unix)".dependencies]
 rlimit = "0.12"
 
+# Sandbox of the parser child processes (src/sandbox.rs): Landlock for files
+# (MIT OR Apache-2.0), seccomp for system calls (Apache-2.0 OR BSD-3-Clause)
+[target."cfg(target_os = \"linux\")".dependencies]
+landlock = "0.4.8"
+libc = "0.2"
+seccompiler = "0.5"
+
 # Memory limit of the parser child processes on Windows (job object,
 # GHSA-7q9q-g6rr-pc58); already in the tree through tokio and mio.
 [target."cfg(windows)".dependencies]

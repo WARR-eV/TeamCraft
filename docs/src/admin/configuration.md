@@ -127,6 +127,14 @@ version*, so the defaults change nothing for existing installations. See
 
 ### 3D preview limits
 
+On Linux the processes that read uploaded files (`preview-mesh`,
+`text-extract`) run in a sandbox: they reach their input and output files and
+nothing else – no other file, program, network or process. There is nothing to
+configure. File access needs Landlock (Linux 5.13 or newer, switched on in the
+kernel); the server's log says at start `file parsers run in child processes`
+with `sandbox="files and system calls"`, or `system calls only` without it. In a
+container the host's kernel counts.
+
 The 3D preview converts a file in a separate `teamcraft preview-mesh` process
 with a time limit (one per CPU core but one at a time, `TEAMCRAFT_PREVIEW_PARALLEL`). A file above the size cap of its
 kind is **never opened**: no conversion starts, the page says it is too large

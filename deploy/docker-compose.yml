@@ -18,6 +18,7 @@ services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
     environment:
       POSTGRES_USER: teamcraft
       POSTGRES_DB: teamcraft

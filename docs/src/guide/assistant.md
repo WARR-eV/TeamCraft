@@ -286,6 +286,8 @@ assistant is configured, says that AI is switched off by the administrator (loca
 1. **Settings → Agents…** (or **Agent** in the navigation rail → **Set up an agent…**). No agent is set up by default,
    and TeamCraft
    never installs or starts one on its own.
+   When you save a new or changed program, a dialog of your system shows the
+   command and asks once more.
 2. Add an agent. The presets only fill in the fields:
 
    | Agent       | Program                    | Arguments                            | Needs                                                                                                             |

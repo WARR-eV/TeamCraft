@@ -29,6 +29,33 @@ see the notices in the README.
 
 ### Security
 
+- **Sandbox for the file parsers (threat model F21, Linux):** the child
+  processes that read uploaded files (3D preview, text of PDF, HTML and
+  spreadsheets) can no longer reach anything but their own input and output:
+  no other file, no program, no network, no other process (Landlock and
+  seccomp). The server's memory and environment are closed to other processes
+  of its user, and it writes no core dumps. The log says at start what the
+  kernel offers. Nothing to configure.
+- **SSO sign-in belongs to the browser that started it (F23):** a prepared
+  callback link no longer signs someone in as another person, and a fresh
+  sign-in for an approval counts only in the browser that asked for it. A
+  sign-in started under another address than `TEAMCRAFT_PUBLIC_URL` now has
+  to be repeated on the page that appears.
+- **Redirects after the sign-in (F22)** refuse control characters, which
+  browsers drop: `/<tab>/evil.example` led to another site.
+- **CSV exports (F24):** the mass properties report defuses names that start
+  a formula, like the other exports; all of them also after white space.
+- **Desktop app (F25):** *Open* refuses programs, scripts, installers and
+  links from the working folder (`drawing.pdf.exe`); *Show in folder* still
+  shows them. A new or changed command of a local agent is saved only after a
+  dialog of the operating system confirmed it.
+- **Headers:** every answer carries `Cross-Origin-Opener-Policy` and
+  `Cross-Origin-Resource-Policy: same-origin`. A page of another site can no
+  longer embed images of TeamCraft, for example its logo.
+- **Docker install:** the database container also runs with
+  `no-new-privileges`. An existing `docker-compose.yml` is not changed; add
+  `security_opt: ["no-new-privileges:true"]` to `db` by hand.
+- **CI (F26):** third-party GitHub Actions are pinned to commit hashes.
 - **Downloads re-check the file (threat model F8, F10):** a download hashes
   the blob while it streams and compares the SHA-256 at the end. A blob
   changed on disk ends the answer with an error (the client sees a cut-off

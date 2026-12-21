@@ -127,6 +127,13 @@ async fn open_in_browser(app: AppHandle, url: String) -> CmdResult<()> {
 /// program that takes the file: call it through [`blocking`], as
 /// [`open_file`] does.
 fn open_with_system(app: &AppHandle, path: &std::path::Path) -> CmdResult<()> {
+    // the files of the working folder come from other people
+    if crate::layout::starts_a_program(path) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        return Err(ApiError::local(format!(
+            "{name} can run commands on this computer, so TeamCraft does not open it. Use “Show in folder” and start it yourself if you trust where it comes from."
+        )));
+    }
     app.opener()
         .open_path(path.to_string_lossy().to_string(), None::<&str>)
         .map_err(|e| ApiError::local(format!("Could not open {}: {e}", path.display())))
@@ -2074,7 +2081,6 @@ mod tests {
         "problem_report",
         "quit_app",
         "server_url_insecure",
-        "set_agent_profiles",
         "set_checkout_parts",
         "set_crash_prompt",
         "set_donate_tag",
@@ -3137,13 +3143,61 @@ fn parse_profiles(agents: Vec<AgentEntry>) -> Result<Vec<acp::AgentProfile>, Str
     Ok(profiles)
 }
 
+/// The agents of `wanted` that start something the settings do not start yet.
+fn new_programs<'a>(
+    saved: &[acp::AgentProfile],
+    wanted: &'a [acp::AgentProfile],
+) -> Vec<&'a acp::AgentProfile> {
+    wanted
+        .iter()
+        .filter(|w| {
+            !saved
+                .iter()
+                .any(|s| s.command == w.command && s.args == w.args)
+        })
+        .collect()
+}
+
+/// Asks in a dialog of the system before a new program can be started as an
+/// agent: the web view alone must not decide what runs on this computer.
+async fn confirm_programs(app: &AppHandle, programs: &[&acp::AgentProfile]) -> CmdResult<bool> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let list = programs
+        .iter()
+        .map(|p| format!("{}: {} {}", p.name, p.command, join_args(&p.args)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .message(format!(
+                "TeamCraft will be able to start this program on your computer, with your rights:\n\n{list}\n\nOnly continue if you entered it yourself."
+            ))
+            .title("Local agent")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Save".into(),
+                "Cancel".into(),
+            ))
+            .blocking_show()
+    })
+    .await
+    .map_err(|e| ApiError::local(format!("The confirmation failed: {e}")))
+}
+
 #[tauri::command]
-pub fn set_agent_profiles(
+pub async fn set_agent_profiles(
+    app: AppHandle,
     state: State<'_, AppState>,
     agents: Vec<AgentEntry>,
     ask_read_only: Option<bool>,
 ) -> CmdResult<AgentProfiles> {
     let profiles = parse_profiles(agents).map_err(ApiError::local)?;
+    let saved = snapshot(&state).agents;
+    let programs = new_programs(&saved, &profiles);
+    if !programs.is_empty() && !confirm_programs(&app, &programs).await? {
+        return Err(ApiError::local("Nothing was saved."));
+    }
     // asking more takes effect at once, even if saving fails
     if ask_read_only == Some(true) {
         set_running_ask_read_only(&state, true);
@@ -3520,6 +3574,22 @@ mod agent_tests {
             },
         ];
         assert!(parse_profiles(twice).is_err());
+    }
+
+    /// A program is confirmed once: a renamed agent asks nothing, another
+    /// program or other arguments do.
+    #[test]
+    fn only_new_agent_commands_are_confirmed() {
+        let agent = |name: &str, command: &str, args: &[&str]| acp::AgentProfile {
+            name: name.into(),
+            command: command.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+        };
+        let saved = [agent("A", "npx", &["one"])];
+        assert!(new_programs(&saved, &[agent("Renamed", "npx", &["one"])]).is_empty());
+        for changed in [agent("A", "sh", &["one"]), agent("A", "npx", &["two"])] {
+            assert_eq!(new_programs(&saved, &[changed]).len(), 1);
+        }
     }
 }
 

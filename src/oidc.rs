@@ -3,8 +3,10 @@
 //!
 //! Flow:
 //! 1. `/auth/oidc/login` stores `state`, `nonce` and a PKCE verifier in the
-//!    `oidc_states` table and redirects to the provider.
+//!    `oidc_states` table and redirects to the provider. `state` belongs to
+//!    the browser: it contains a hash of the key in its [`BROWSER_COOKIE`].
 //! 2. The provider redirects back to `/auth/oidc/callback?code=…&state=…`.
+//!    A browser whose cookie does not match is refused.
 //! 3. The code is exchanged for tokens at the token endpoint (back channel,
 //!    authenticated with the client secret, over TLS).
 //! 4. Claims are taken from the ID token and the userinfo endpoint. The ID
@@ -272,8 +274,16 @@ impl OidcClient {
     }
 
     /// Starts a login and returns the URL to redirect the browser to.
-    pub async fn start_login(&self, pool: &PgPool, return_to: &str) -> AppResult<String> {
-        self.start(pool, return_to, None).await
+    ///
+    /// `browser` is the key in the browser's [`BROWSER_COOKIE`]: only that
+    /// browser can complete the login.
+    pub async fn start_login(
+        &self,
+        pool: &PgPool,
+        return_to: &str,
+        browser: &str,
+    ) -> AppResult<String> {
+        self.start(pool, return_to, None, browser).await
     }
 
     /// Starts a fresh sign-in of the user of an existing web session (the
@@ -285,8 +295,10 @@ impl OidcClient {
         pool: &PgPool,
         return_to: &str,
         session_hash: &str,
+        browser: &str,
     ) -> AppResult<String> {
-        self.start(pool, return_to, Some(session_hash)).await
+        self.start(pool, return_to, Some(session_hash), browser)
+            .await
     }
 
     async fn start(
@@ -294,9 +306,10 @@ impl OidcClient {
         pool: &PgPool,
         return_to: &str,
         reauth_session: Option<&str>,
+        browser: &str,
     ) -> AppResult<String> {
         let discovery = self.discovery().await?;
-        let state = random_urlsafe();
+        let state = bound_state(browser);
         let nonce = random_urlsafe();
         let verifier = random_urlsafe();
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -346,6 +359,7 @@ impl OidcClient {
         pool: &PgPool,
         code: &str,
         state: &str,
+        browser: Option<&str>,
     ) -> AppResult<(OidcIdentity, String, Option<String>)> {
         #[derive(sqlx::FromRow)]
         struct Pending {
@@ -353,6 +367,14 @@ impl OidcClient {
             pkce_verifier: String,
             return_to: String,
             reauth_session: Option<String>,
+        }
+        // before the state is used up: a foreign callback ends no login
+        if !browser.is_some_and(|key| state_belongs_to(state, key)) {
+            tracing::warn!("refused an SSO callback this browser did not start");
+            return Err(AppError::BadRequest(
+                "The login attempt expired or is invalid for this browser. Please sign in again."
+                    .into(),
+            ));
         }
         let pending = sqlx::query_as::<_, Pending>(
             "DELETE FROM oidc_states WHERE state = $1 AND created_at > now() - interval '15 minutes'
@@ -466,6 +488,38 @@ impl OidcClient {
 
 fn idp_error(what: &str, err: reqwest::Error) -> AppError {
     AppError::Other(anyhow::anyhow!("single sign-on failed while {what}: {err}"))
+}
+
+/// Cookie with the key that ties a login to the browser that started it.
+/// Without it, `state` alone would let an attacker have someone else's browser
+/// complete the attacker's login (login CSRF), or have a user's single sign-on
+/// confirm decisions in a stolen session.
+pub const BROWSER_COOKIE: &str = "tc_oidc";
+
+/// The browser's key: the one it already has (several tabs may sign in at the
+/// same time) or a new one.
+pub fn browser_key(cookie: Option<String>) -> String {
+    cookie
+        .filter(|k| k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit()))
+        .unwrap_or_else(random_urlsafe)
+}
+
+/// `<random>.<hash of the browser key and random>`: a `state` only the
+/// browser with that key can use.
+fn bound_state(browser: &str) -> String {
+    let random = random_urlsafe();
+    let proof = browser_proof(browser, &random);
+    format!("{random}.{proof}")
+}
+
+fn browser_proof(browser: &str, random: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(format!("{browser}.{random}")))
+}
+
+fn state_belongs_to(state: &str, browser: &str) -> bool {
+    state
+        .split_once('.')
+        .is_some_and(|(random, proof)| proof == browser_proof(browser, random))
 }
 
 fn random_urlsafe() -> String {

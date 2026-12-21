@@ -1064,6 +1064,10 @@ setting in the web UI.
   come. The check-out stays; use *Get…* and then *Open in CAD*. The same
   applies to *Open* in the Files tab and *Get latest and open* for CAD files
   (other files, such as a PDF, still open).
+* Programs, scripts, installers and links (`.exe`, `.bat`, `.ps1`, `.py`,
+  `.lnk`, `.command` …) are not opened: files in the working folder come from
+  other people. *Show in folder* shows them, and you start them yourself if you
+  trust them.
 * *Open* in the Files tab uses the same choice for CAD files.
 
 **Inside Inventor:** with the [Inventor add-in](inventor-addin.md)

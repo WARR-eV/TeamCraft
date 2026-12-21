@@ -102,7 +102,7 @@ jobs:
           cp .github/security-scan-instructions.txt "$OUT"
           printf '\n%s\n' "${ALERTS:-Alerts: could not be read}" >> "$OUT"
       - if: env.HAS_CLAUDE_KEY == 'true'
-        uses: anthropics/claude-code-security-review@main
+        uses: anthropics/claude-code-security-review@0c6a49f1fa56a1d472575da86a94dbc1edb78eda # main
         with:
           claude-api-key: ${{ secrets.CLAUDE_API_KEY }}
           custom-security-scan-instructions: ${{ runner.temp }}/security-scan-instructions.txt

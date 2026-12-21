@@ -211,6 +211,9 @@ async fn security_headers_and_hsts_for_https() {
         assert!(csp.contains(directive), "{directive} in {csp}");
     }
     assert!(!csp.contains("unsafe-inline") && !csp.contains("unsafe-eval"));
+    for name in ["cross-origin-opener-policy", "cross-origin-resource-policy"] {
+        assert_eq!(header(&r, name).as_deref(), Some("same-origin"), "{name}");
+    }
     assert!(header(&r, "permissions-policy")
         .unwrap()
         .contains("camera=()"));
@@ -514,4 +517,60 @@ async fn downloads_never_carry_an_active_client_content_type() {
             "{filename}"
         );
     }
+}
+
+/// The API takes bearer tokens only: a session cookie, which a browser would
+/// attach by itself, neither reads nor writes there.
+#[tokio::test]
+async fn a_session_cookie_is_no_credential_for_the_api() {
+    let app = app_or_skip!(&[]);
+    app.user_in("erika", Role::Admin, &["ROCKET"]).await;
+    let cookie = app.login("erika").await;
+    for uri in ["/api/v1/me", "/api/v1/items", "/api/v1/projects"] {
+        let r = app.get_page(uri, Some(&cookie)).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{uri}: {}", r.text());
+    }
+    for uri in ["/api/v1/items", "/api/v1/tokens", "/api/v1/mcp"] {
+        let r = app
+            .post_form(uri, Some(&cookie), SAME_ORIGIN, &[("name", "x")])
+            .await;
+        assert!(
+            matches!(
+                r.status,
+                StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+            ),
+            "{uri}: {} {}",
+            r.status,
+            r.text()
+        );
+    }
+    app.teardown().await;
+}
+
+/// The cookies themselves: out of reach of scripts, not sent with cross-site
+/// posts, and only over https when the public URL is https.
+#[tokio::test]
+async fn cookies_are_http_only_and_secure_for_https() {
+    let app = app_or_skip!(&[("TEAMCRAFT_PUBLIC_URL", "https://plm.example.org")]);
+    app.user_in("erika", Role::Editor, &["ROCKET"]).await;
+    let r = app
+        .post_form(
+            "/login",
+            None,
+            Some("https://plm.example.org"),
+            &[("username", "erika"), ("password", common::PASSWORD)],
+        )
+        .await;
+    let cookie = r
+        .headers
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find(|v| v.starts_with("tc_session="))
+        .expect("session cookie")
+        .to_string();
+    for attribute in ["HttpOnly", "SameSite=Lax", "Secure"] {
+        assert!(cookie.contains(attribute), "{attribute}");
+    }
+    app.teardown().await;
 }
