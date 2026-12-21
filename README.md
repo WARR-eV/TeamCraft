@@ -47,7 +47,7 @@
 
 <p align="center">
   <strong><a href="https://teamcraft-demo.tailc7ef5b.ts.net">Try the live demo</a></strong>
-  – read-only sample data (openly licensed NIST CAD models), sign in as
+  – read-only sample data (openly licensed NIST, Rhino and SketchUp models), sign in as
   <code>demo</code> / <code>try-teamcraft</code>, reset every night.
 </p>
 

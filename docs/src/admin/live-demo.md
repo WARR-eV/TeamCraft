@@ -3,9 +3,12 @@
 A public, read-only TeamCraft that visitors try in seconds: the demo data of
 the README screenshots (the openly licensed NIST CAD models, a multi-level
 BOM, change orders, a change request, simulations, an as-built unit and a
-restricted project group), one public account whose password the login page
-shows, and a reset every night. Why it works this way: [Research: a hosted
-live demo](../research/live-demo.md).
+restricted project group) plus what only the demo shows (mass properties
+from a material library, custom attributes, an alternate part, the CAD
+archive, a gallery of CATIA V5, Creo, Rhino and SketchUp models and a change
+order waiting for the visitor's review), one public account whose password
+the login page shows, and a reset to the newest image every night. Why it
+works this way: [Research: a hosted live demo](../research/live-demo.md).
 
 **What the server does.** With `TEAMCRAFT_DEMO_USER` (the public account) and
 `TEAMCRAFT_DEMO_PASSWORD` (its password, shown on the login page) set:
@@ -149,12 +152,33 @@ sudo BASE_URL=http://127.0.0.1:8080 \
 `scripts/seed-demo.sh` uses the seeding of the screenshot script
 (`scripts/screenshots.sh`): two editors, the project groups ROVER and LAB,
 the NIST files, BOM, change orders, change request, simulations, the NX
-model of the enclosure and the as-built unit; then it creates the account
-`demo` (a CAD editor of ROVER, not a member of the restricted group LAB, so
-the demo also shows what stays hidden) with `DEMO_PASSWORD`, which must be
-the value of `TEAMCRAFT_DEMO_PASSWORD`. It takes a few minutes. The 3D
-previews convert in the background: open a few models (the NX assembly takes
-longest) before you announce the demo.
+model of the enclosure and the as-built unit. Then it adds what only the demo
+shows:
+
+* a **material library** with the densities of the ROVER materials, and the
+  STEP file as the geometry of the bracket and the clamp – the *Mass
+  properties* of the sensor mast come from the 3D files;
+* **custom attributes** (surface treatment, general tolerances, protection
+  class, operating temperature, supplier part number, RoHS) with values, the
+  make/buy/standard class of the bought and standard parts, and SOLIDWORKS as
+  the default CAD program of ROVER;
+* a second-source nut as an **alternate** of the hex nut, a 3D-printed
+  prototype **superseded** by the machined bracket and sent to the **CAD
+  archive**, and an open **trash request** for the supplier's copy of the
+  bracket;
+* the internal group **GALLERY** (numbered `GALLERY-PRT-0001` …) with one
+  item per model of CATIA V5, Creo (also one stored in inches), STEP AP242
+  with PMI, Rhino and SketchUp – NIST files and the MIT-licensed test models
+  of rhino3dm and OpenSKP, each with its licence file;
+
+then it creates the account `demo` (a CAD editor of ROVER, not a member of
+the restricted group LAB, so the demo also shows what stays hidden) with
+`DEMO_PASSWORD`, which must be the value of `TEAMCRAFT_DEMO_PASSWORD`, and a
+change order that waits for its review: every visitor finds it on the
+dashboard, in the worklist and under the bell, and the review form answers
+that the demo is read-only. Last, it converts every 3D preview and thumbnail
+once (`WARM_PREVIEWS=0` skips that), so the first visitors do not wait. It
+takes several minutes.
 
 ## 5. Snapshot and nightly reset
 
@@ -168,14 +192,19 @@ sudo bash /opt/teamcraft/demo/demo.sh reset      # try it once by hand
 `snapshot` dumps the database through the database container (the TeamCraft
 image has no PostgreSQL tools) to `/opt/teamcraft/demo/demo-db.dump`;
 `reset` stops TeamCraft, empties the schema, restores the snapshot and starts
-TeamCraft again – it also starts it again when the restore fails. No Docker
-volume is deleted, and the vault stays (the demo account cannot write to it;
-the cached previews stay warm). Every night at 03:15, in
-`/etc/cron.d/teamcraft-demo`:
+TeamCraft again – it also starts it again when the restore fails. `update`
+first pulls the newest image of `TEAMCRAFT_VERSION` (with `edge`: the newest
+`main`), then resets; TeamCraft starts with that image and applies its newer
+migrations to the restored snapshot. No Docker volume is deleted, and the
+vault stays (the demo account cannot write to it; the cached previews stay
+warm). Every night at 03:15, in `/etc/cron.d/teamcraft-demo`:
 
 ```text
-15 3 * * * root bash /opt/teamcraft/demo/demo.sh reset >>/var/log/teamcraft-demo.log 2>&1
+15 3 * * * root bash /opt/teamcraft/demo/demo.sh update >>/var/log/teamcraft-demo.log 2>&1
 ```
+
+With `reset` instead of `update` the demo keeps its image until you pull one
+yourself.
 
 ## 6. Check before you announce it
 
@@ -184,8 +213,17 @@ the cached previews stay warm). Every night at 03:15, in
 * The dashboard, *Vault*, an item page, the BOM of the sensor mast assembly,
   the 3D view of the mounting bracket and of the NX enclosure, a change
   order, the simulation results and the as-built unit open.
-* *Edit* on a revision, *Check out* and *Account → API tokens* answer *This
-  is a read-only live demo*.
+* The *Mass properties* of the sensor mast show a mass, centre of gravity
+  and inertia; the mounting bracket lists its surface treatment and
+  tolerances among its attributes.
+* The group *CAD format gallery* lists its models with pictures, and the
+  CATIA V5, Creo, Rhino and SketchUp models open in 3D.
+* *Archive* lists the 3D-printed prototype; the supplier's copy of the
+  bracket shows the open trash request.
+* The dashboard of `demo` shows the hex nut change order waiting for its
+  review.
+* *Edit* on a revision, *Check out*, *Approve* in that review and *Account →
+  API tokens* answer *This is a read-only live demo*.
 * The restricted test rig shows *Restricted item* in its BOM.
 * The next morning `/var/log/teamcraft-demo.log` ends with *reset done*.
 
@@ -201,20 +239,28 @@ hosted TeamCraft demo is linked this way:
 
 ## Upgrades and new demo data
 
-* **A new image** (`docker compose pull && docker compose up -d`): nothing
-  else to do – the nightly reset restores the snapshot, and the server applies
-  the newer migrations when it starts.
-* **New demo data** (the screenshot seeding changed): empty the database, let
-  TeamCraft start fresh, create `admin` again and seed again:
+* **A new image:** the nightly `update` pulls it (step 5) – nothing else to
+  do. By hand: `sudo bash /opt/teamcraft/demo/demo.sh update`.
+* **New demo data** (the seeding changed, or the demo no longer shows what
+  TeamCraft can do): update the checkout and the copy of `demo.sh`, then
+  reseed:
 
   ```sh
-  cd /opt/teamcraft
-  sudo docker compose stop teamcraft
-  sudo docker compose exec -T db psql -U teamcraft -d teamcraft -c 'DROP SCHEMA public CASCADE' -c 'CREATE SCHEMA public'
-  sudo docker compose start teamcraft
-  sudo docker compose exec teamcraft teamcraft user create --username admin --role admin
+  git -C ~/teamcraft-src pull
+  sudo cp ~/teamcraft-src/deploy/demo/demo.sh /opt/teamcraft/demo/
+  sudo bash /opt/teamcraft/demo/demo.sh reseed ~/teamcraft-src
   ```
 
-  then steps 4 and 5 (seed, `snapshot`). The vault keeps the files of the
-  previous seeding; they are content-addressed, so the same files are stored
-  once.
+  `reseed` pulls the newest image, empties the database, starts TeamCraft,
+  creates `admin` again with the password of
+  `/opt/teamcraft/secrets/admin_password` (unless
+  `TEAMCRAFT_BOOTSTRAP_ADMIN_*` created it already), runs
+  `scripts/seed-demo.sh` of the checkout with the `TEAMCRAFT_DEMO_PASSWORD`
+  of `teamcraft.env` and takes a new snapshot – the nightly reset goes back to
+  that one from then on. The checkout must fit the image: `main` for `edge`,
+  the release's tag for a release (with the `--depth 1` clone of step 4:
+  `git fetch --depth 1 origin tag v0.3.1`, then `git checkout v0.3.1`). If the
+  seeding stops with an error, the snapshot stays the old one: `demo.sh reset`
+  (or the next night) brings the previous demo back. The vault keeps the files
+  of the previous seeding; they are content-addressed, so the same files are
+  stored once.

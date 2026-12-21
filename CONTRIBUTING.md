@@ -176,6 +176,9 @@ A new page for the README is a `shot` line in the script's `capture` function
 plus an image in the README with alt text that says what it shows. New demo
 data goes into a `seed_*` function of the script, which
 `scripts/seed-demo.sh` shares with the [live demo](docs/src/admin/live-demo.md).
+Data only the live demo shows (no screenshot) goes into a `demo_*` function
+of `scripts/seed-demo.sh`: the screenshot run's desktop clicks rely on the
+rows of its own data.
 
 ## Code conventions
 
