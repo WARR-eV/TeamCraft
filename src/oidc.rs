@@ -133,9 +133,16 @@ pub struct OidcClient {
 
 impl OidcClient {
     pub fn new(config: OidcConfig, public_url: &str) -> anyhow::Result<OidcClient> {
+        // Back-channel calls go to the configured endpoints themselves, never
+        // through a redirect: a 307/308 from the token endpoint would replay
+        // the form body – client secret, authorization code, PKCE verifier –
+        // to the redirect target, and a redirected userinfo call would carry
+        // the access token. Redirects are not followed and a 3xx answer is an
+        // error ([`direct`]).
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .user_agent(concat!("TeamCraft/", env!("CARGO_PKG_VERSION")))
+            .redirect(reqwest::redirect::Policy::none())
             .build()?;
         Ok(OidcClient {
             redirect_uri: config.redirect_uri(public_url),
@@ -163,12 +170,14 @@ impl OidcClient {
                  ID tokens and back-channel logout tokens"
             )));
         };
-        let set: JwkSet = self
+        let response = self
             .http
             .get(&uri)
             .send()
             .await
-            .and_then(|r| r.error_for_status())
+            .map_err(|e| idp_error("fetching the signing keys", e))?;
+        let set: JwkSet = direct("fetching the signing keys", response)?
+            .error_for_status()
             .map_err(|e| idp_error("fetching the signing keys", e))?
             .json()
             .await
@@ -235,12 +244,14 @@ impl OidcClient {
             "{}/.well-known/openid-configuration",
             self.config.issuer_url.trim_end_matches('/')
         );
-        let discovery: Discovery = self
+        let response = self
             .http
             .get(&url)
             .send()
             .await
-            .and_then(|r| r.error_for_status())
+            .map_err(|e| idp_error("fetching the OIDC discovery document", e))?;
+        let discovery: Discovery = direct("fetching the OIDC discovery document", response)?
+            .error_for_status()
             .map_err(|e| idp_error("fetching the OIDC discovery document", e))?
             .json()
             .await
@@ -402,6 +413,7 @@ impl OidcClient {
             .send()
             .await
             .map_err(|e| idp_error("exchanging the authorization code", e))?;
+        let response = direct("exchanging the authorization code", response)?;
         if response.status().is_client_error() {
             // RFC 6749, 5.2: `invalid_grant` is this login attempt – a code
             // that was already used or expired, or a PKCE verifier that does
@@ -473,12 +485,15 @@ impl OidcClient {
     }
 
     async fn userinfo(&self, endpoint: &str, access_token: &str) -> AppResult<Value> {
-        self.http
+        let response = self
+            .http
             .get(endpoint)
             .bearer_auth(access_token)
             .send()
             .await
-            .and_then(|r| r.error_for_status())
+            .map_err(|e| idp_error("calling the userinfo endpoint", e))?;
+        direct("calling the userinfo endpoint", response)?
+            .error_for_status()
             .map_err(|e| idp_error("calling the userinfo endpoint", e))?
             .json()
             .await
@@ -488,6 +503,21 @@ impl OidcClient {
 
 fn idp_error(what: &str, err: reqwest::Error) -> AppError {
     AppError::Other(anyhow::anyhow!("single sign-on failed while {what}: {err}"))
+}
+
+/// A back-channel answer must come from the endpoint itself. The client
+/// does not follow redirects ([`OidcClient::new`]); a 3xx answer is refused
+/// here so a redirecting endpoint fails closed instead of being parsed as a
+/// normal answer.
+fn direct(what: &str, response: reqwest::Response) -> AppResult<reqwest::Response> {
+    if response.status().is_redirection() {
+        return Err(AppError::Other(anyhow::anyhow!(
+            "single sign-on failed while {what}: the identity provider answered {} with a \
+             redirect, which is not followed",
+            response.status()
+        )));
+    }
+    Ok(response)
 }
 
 /// Cookie with the key that ties a login to the browser that started it.
