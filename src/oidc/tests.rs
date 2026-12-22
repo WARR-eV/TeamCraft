@@ -369,3 +369,28 @@ fn es384_and_hmac_id_tokens() {
     );
     assert!(check(&logout, &[], 1_800_000_000).is_err());
 }
+
+/// Back-channel answers that redirect are refused: the client does not
+/// follow redirects, and a 3xx answer is an error rather than something
+/// parsed as a normal response. A redirected token exchange would replay
+/// the client secret, the authorization code and the PKCE verifier to the
+/// redirect target; a redirected userinfo call would carry the access token.
+#[test]
+fn back_channel_redirects_are_refused() {
+    let response = |status: u16| {
+        reqwest::Response::from(
+            axum::http::Response::builder()
+                .status(status)
+                .body("")
+                .unwrap(),
+        )
+    };
+    for status in [301, 302, 303, 307, 308] {
+        let err = direct("exchanging the authorization code", response(status)).unwrap_err();
+        assert!(err.to_string().contains("redirect"), "{status}: {err}");
+    }
+    // ordinary answers pass through to the status handling of the caller
+    assert!(direct("exchanging the authorization code", response(200)).is_ok());
+    assert!(direct("exchanging the authorization code", response(400)).is_ok());
+    assert!(direct("exchanging the authorization code", response(500)).is_ok());
+}
