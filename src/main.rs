@@ -171,6 +171,25 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         max_memory_bytes: u64,
     },
+    /// Read the referenced CAD files of one stored file (used by the server,
+    /// which never parses them in its own process: the sandbox of the other
+    /// parser children, plus time and memory limits). The references go to
+    /// standard output as JSON.
+    #[command(hide = true)]
+    ScanRefs {
+        /// Format id (e.g. solidworks-assembly, nx-part, step).
+        #[arg(long)]
+        format: String,
+        /// The stored file to read.
+        #[arg(long)]
+        input: std::path::PathBuf,
+        /// The file's own name (a reference to it is not listed).
+        #[arg(long)]
+        own_name: String,
+        /// Limit the address space of this process (0 = unlimited).
+        #[arg(long, default_value_t = 0)]
+        max_memory_bytes: u64,
+    },
 }
 
 #[derive(Subcommand)]
@@ -364,7 +383,8 @@ fn main() -> ExitCode {
         teamcraft::preview::limit_memory(*max_memory_bytes);
         // the file comes in on standard input, the text goes out on standard
         // output: nothing else is needed
-        teamcraft::sandbox::confine(&[], &[]);
+        let confined = teamcraft::sandbox::confine(&[], &[]);
+        teamcraft::sandbox::warn_unconfined(confined);
         // the parser's panic messages are not meant for users
         std::panic::set_hook(Box::new(|_| {}));
         let Some(format) = teamcraft::pdftext::TextFormat::parse(format) else {
@@ -378,6 +398,36 @@ fn main() -> ExitCode {
             *max_input_bytes,
         ) {
             Ok(_) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("Error: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if let Some(Command::ScanRefs {
+        format,
+        input,
+        own_name,
+        max_memory_bytes,
+    }) = &cli.command
+    {
+        teamcraft::preview::limit_memory(*max_memory_bytes);
+        // only the input file may be read, nothing is written
+        let confined = teamcraft::sandbox::confine(&[input.as_path()], &[]);
+        teamcraft::sandbox::warn_unconfined(confined);
+        // the parser's panic messages are not meant for users
+        std::panic::set_hook(Box::new(|_| {}));
+        return match teamcraft::cadrefs::scan(input, own_name, format) {
+            Ok(refs) => match serde_json::to_string(&refs) {
+                Ok(json) => {
+                    println!("{json}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    ExitCode::FAILURE
+                }
+            },
             Err(e) => {
                 eprintln!("Error: {e}");
                 ExitCode::FAILURE
@@ -410,6 +460,7 @@ async fn run(cli: Cli) -> ExitCode {
     let result = match cli.command.unwrap_or(Command::Serve { no_migrate: false }) {
         Command::PreviewMesh { .. } => unreachable!("handled above"),
         Command::TextExtract { .. } => unreachable!("handled above"),
+        Command::ScanRefs { .. } => unreachable!("handled above"),
         Command::Healthcheck { addr } => return healthcheck(addr),
         Command::Mcp {
             server,
@@ -568,10 +619,20 @@ async fn serve_with(
     for warning in config.warnings() {
         tracing::warn!("configuration: {warning}");
     }
-    tracing::info!(
-        sandbox = teamcraft::sandbox::support(),
-        "file parsers run in child processes"
-    );
+    // the isolation of the file parsers must not fail open silently: with the
+    // regular binary name they run in confined child processes; any other
+    // name (tests, unusual installations) runs them in this process
+    match teamcraft::preview::worker_exe() {
+        Some(_) => tracing::info!(
+            sandbox = teamcraft::sandbox::support(),
+            "file parsers run in child processes"
+        ),
+        None => tracing::warn!(
+            "this binary is not named 'teamcraft' or 'teamcraft-server': file parsers run IN THIS \
+             PROCESS with the server's privileges instead of confined child processes – use the \
+             regular binary name or accept the reduced isolation"
+        ),
+    }
 
     let pool = db::connect(&config).await?;
     if no_migrate {
@@ -780,9 +841,12 @@ fn preview_mesh(
     // the kernel's panic messages are not meant for users
     std::panic::set_hook(Box::new(|_| {}));
     let outputs: Vec<&std::path::Path> = [output, signature, mass].into_iter().flatten().collect();
-    if let Err(e) = teamcraft::preview::confine_job(input, &outputs, max_input_bytes) {
-        eprintln!("Error: {e}");
-        return ExitCode::FAILURE;
+    match teamcraft::preview::confine_job(input, &outputs, max_input_bytes) {
+        Ok(confined) => teamcraft::sandbox::warn_unconfined(confined),
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return ExitCode::FAILURE;
+        }
     }
     match teamcraft::preview::run_job(format, input, output, signature, mass, max_input_bytes) {
         Ok(mesh) => {

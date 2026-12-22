@@ -441,8 +441,14 @@ pub const CACHED_MESH: &str = "tcm";
 /// input above the size limit, creates the files [`run_job`] will write and
 /// gives up everything else ([`crate::sandbox::confine`]). A failed job
 /// leaves the empty files behind – the sandbox cannot remove them; the server
-/// does ([`Previews`]).
-pub fn confine_job(input: &Path, outputs: &[&Path], max_input_bytes: u64) -> anyhow::Result<()> {
+/// does ([`Previews`]). Returns what [`crate::sandbox::confine`] put in
+/// force, so the child can report a layer that failed to apply
+/// ([`crate::sandbox::warn_unconfined`]).
+pub fn confine_job(
+    input: &Path,
+    outputs: &[&Path],
+    max_input_bytes: u64,
+) -> anyhow::Result<crate::sandbox::Confined> {
     check_size(input, max_input_bytes)?;
     for path in outputs {
         std::fs::OpenOptions::new()
@@ -451,8 +457,7 @@ pub fn confine_job(input: &Path, outputs: &[&Path], max_input_bytes: u64) -> any
             .truncate(false)
             .open(path)?;
     }
-    crate::sandbox::confine(&[input], outputs);
-    Ok(())
+    Ok(crate::sandbox::confine(&[input], outputs))
 }
 
 /// One job of the preview process (`teamcraft preview-mesh`): converts
@@ -1163,7 +1168,12 @@ async fn run_worker(exe: &Path, job: &Job) -> Result<(), String> {
             job.time_limit.as_secs()
         )),
         Ok(Err(e)) => Err(format!("The preview converter failed: {e}")),
-        Ok(Ok(out)) if out.status.success() => Ok(()),
+        Ok(Ok(out)) if out.status.success() => {
+            // a child that could not confine itself says so on stderr; the
+            // server log must show it instead of failing open silently
+            forward_sandbox_warnings("preview-mesh", &out.stderr);
+            Ok(())
+        }
         Ok(Ok(out)) => {
             #[cfg(unix)]
             let aborted = std::os::unix::process::ExitStatusExt::signal(&out.status) == Some(6);
@@ -1172,6 +1182,18 @@ async fn run_worker(exe: &Path, job: &Job) -> Result<(), String> {
             let stderr = String::from_utf8_lossy(&out.stderr);
             Err(describe_failure(aborted, &stderr, job.memory_bytes))
         }
+    }
+}
+
+/// Logs the sandbox warnings a child printed on stderr (lines starting with
+/// `sandbox:`, see [`crate::sandbox::warn_unconfined`]) – a layer that failed
+/// to apply must show in the server log instead of failing open silently.
+pub(crate) fn forward_sandbox_warnings(child: &str, stderr: &[u8]) {
+    for line in String::from_utf8_lossy(stderr)
+        .lines()
+        .filter(|l| l.starts_with("sandbox:"))
+    {
+        tracing::warn!(%child, "{line}");
     }
 }
 

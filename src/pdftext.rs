@@ -299,6 +299,9 @@ async fn run_worker(exe: &Path, input: Input, format: TextFormat) -> Result<Stri
         Err(_) => Err(format!("no result within {} s", TIME_LIMIT.as_secs())),
         Ok(Err(e)) => Err(e.to_string()),
         Ok(Ok(out)) if out.status.success() => {
+            // a child that could not confine itself says so on stderr; the
+            // server log must show it instead of failing open silently
+            crate::preview::forward_sandbox_warnings("text-extract", &out.stderr);
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         }
         Ok(Ok(out)) => {

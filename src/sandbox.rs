@@ -99,6 +99,29 @@ pub fn support() -> &'static str {
     }
 }
 
+/// Reports on stderr (in a child process) what [`confine`] could not put in
+/// force. A kernel that offers no Landlock keeps the seccomp part by design
+/// (see the module documentation) – that is not reported. What must not pass
+/// silently is a layer the kernel *does* offer failing to apply: the server
+/// forwards these lines into its log ([`crate::preview`], [`crate::pdftext`]).
+pub fn warn_unconfined(confined: Confined) {
+    #[cfg(target_os = "linux")]
+    {
+        if linux::kernel_has_landlock() && !confined.files {
+            eprintln!(
+                "sandbox: Landlock is available but could not be applied – file access is NOT confined"
+            );
+        }
+        if !confined.system_calls {
+            eprintln!("sandbox: seccomp could not be applied – system calls are NOT confined");
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = confined;
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::{collections::BTreeMap, path::Path};

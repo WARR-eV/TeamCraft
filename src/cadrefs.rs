@@ -509,7 +509,7 @@ fn from_nx_streams(streams: &[Vec<u8>], own_name: &str) -> Vec<String> {
 
 /// A file name referenced by a CAD file, with how often the file places it
 /// where its format tells (see [`instance_counts`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileRef {
     pub name: String,
     /// Instances counted in the file; `Some(0)`: only instances excluded
@@ -616,23 +616,91 @@ pub fn with_counts(names: Vec<String>, counts: Option<&HashMap<String, u32>>) ->
 /// seeks, so large files are read completely), everything else from its
 /// first [`MAX_SCAN`] bytes. The instance counts come from
 /// [`instance_counts`] for the file's `format`.
+///
+/// The parsers of untrusted files do not run in the server process: with the
+/// regular binary name the scan runs in the confined `scan-refs` child (the
+/// sandbox of the other parser children, plus time and memory limits); tests
+/// and unusual installations scan on a blocking thread, as before.
 pub async fn scan_file(path: &Path, own_name: &str, format: &str) -> Vec<FileRef> {
+    match crate::preview::worker_exe() {
+        Some(exe) => scan_isolated(&exe, path, own_name, format).await,
+        None => scan_in_process(path, own_name, format).await,
+    }
+}
+
+/// The references of one stored file, synchronously – the work of the
+/// `scan-refs` child and of the in-process fallback alike.
+pub fn scan(path: &Path, own_name: &str, format: &str) -> std::io::Result<Vec<FileRef>> {
+    let names = names_in_file(path, own_name)?;
+    let counts = if names.is_empty() {
+        None
+    } else {
+        instance_counts(path, format)
+    };
+    Ok(with_counts(names, counts.as_ref()))
+}
+
+/// The scan on a blocking thread (tests and unusual installations).
+async fn scan_in_process(path: &Path, own_name: &str, format: &str) -> Vec<FileRef> {
     let path = path.to_path_buf();
     let own = own_name.to_string();
     let format = format.to_string();
-    tokio::task::spawn_blocking(move || -> std::io::Result<Vec<FileRef>> {
-        let names = names_in_file(&path, &own)?;
-        let counts = if names.is_empty() {
-            None
-        } else {
-            instance_counts(&path, &format)
-        };
-        Ok(with_counts(names, counts.as_ref()))
-    })
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .unwrap_or_default()
+    tokio::task::spawn_blocking(move || scan(&path, &own, &format))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default()
+}
+
+/// Wall-time limit of one `scan-refs` child.
+const SCAN_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+/// Address-space limit of one `scan-refs` child: NX and SOLIDWORKS files are
+/// read with seeks, and the limit bounds what a crafted file can claim.
+const SCAN_MEMORY_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// The scan in the confined `scan-refs` child. Like the in-process scan, any
+/// failure means "no references found" – a file without references and an
+/// unreadable one were indistinguishable to the caller before as well.
+async fn scan_isolated(exe: &Path, path: &Path, own_name: &str, format: &str) -> Vec<FileRef> {
+    let outcome = async {
+        let child = tokio::process::Command::new(exe)
+            .arg("scan-refs")
+            .arg("--format")
+            .arg(format)
+            .arg("--input")
+            .arg(path)
+            .arg("--own-name")
+            .arg(own_name)
+            .arg("--max-memory-bytes")
+            .arg(SCAN_MEMORY_BYTES.to_string())
+            .env_clear()
+            .env("RUST_LOG", "error")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| format!("the reference scanner could not be started: {e}"))?;
+        let out = tokio::time::timeout(SCAN_TIME_LIMIT, child.wait_with_output())
+            .await
+            .map_err(|_| format!("no result within {} s", SCAN_TIME_LIMIT.as_secs()))?
+            .map_err(|e| format!("the reference scanner failed: {e}"))?;
+        crate::preview::forward_sandbox_warnings("scan-refs", &out.stderr);
+        if !out.status.success() {
+            let message = String::from_utf8_lossy(&out.stderr);
+            return Err(message.trim().chars().take(500).collect::<String>());
+        }
+        serde_json::from_slice::<Vec<FileRef>>(&out.stdout)
+            .map_err(|e| format!("the reference scanner answered unreadably: {e}"))
+    }
+    .await;
+    match outcome {
+        Ok(refs) => refs,
+        Err(message) => {
+            tracing::debug!(%message, "no references from the scan-refs child");
+            Vec::new()
+        }
+    }
 }
 
 fn names_in_file(path: &Path, own: &str) -> std::io::Result<Vec<String>> {
@@ -1393,5 +1461,50 @@ mod tests {
     fn scan_limits() {
         assert_eq!(MAX_SCAN, 32 * 1024 * 1024);
         assert_eq!(EXPORT_NAME_SCAN, 64 * 1024);
+    }
+
+    /// The JSON contract of the `scan-refs` child: the references cross the
+    /// process boundary as a JSON array of [`FileRef`], and a broken answer
+    /// is an error the caller turns into "no references", not a panic.
+    #[test]
+    fn the_scan_child_json_contract() {
+        let refs = vec![
+            FileRef {
+                name: "Bracket.SLDPRT".into(),
+                instances: Some(3),
+            },
+            FileRef {
+                name: "Motor mount.ipt".into(),
+                instances: None,
+            },
+        ];
+        let json = serde_json::to_string(&refs).unwrap_or_default();
+        let back: Vec<FileRef> = serde_json::from_str(&json).unwrap_or_default();
+        assert_eq!(back, refs);
+        assert!(serde_json::from_str::<Vec<FileRef>>("not json").is_err());
+        assert!(serde_json::from_str::<Vec<FileRef>>("[{\"name\":1}]").is_err());
+    }
+
+    /// The synchronous scan both the `scan-refs` child and the in-process
+    /// fallback run: a plain file's text yields its referenced CAD names.
+    #[test]
+    fn the_sync_scan_finds_references() {
+        let dir = std::env::temp_dir().join(format!("tc-scan-test-{}", std::process::id()));
+        let path = dir.join("asm.txt");
+        if std::fs::create_dir_all(&dir).is_ok()
+            && std::fs::write(
+                &path,
+                b"components: 'Bracket.SLDPRT' and \"Motor mount.ipt\"",
+            )
+            .is_ok()
+        {
+            let refs = scan(&path, "asm.txt", "solidworks-assembly").unwrap_or_default();
+            let names: Vec<&str> = refs.iter().map(|r| r.name.as_str()).collect();
+            assert!(names.contains(&"Bracket.SLDPRT"), "{names:?}");
+            assert!(names.contains(&"Motor mount.ipt"), "{names:?}");
+            // the file's own name is not listed as a reference of itself
+            assert!(!names.contains(&"asm.txt"), "{names:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

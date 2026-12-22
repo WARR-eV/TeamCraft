@@ -302,7 +302,9 @@ fixed ones are struck through and name the change.
 | F24 | ~~The CSV of the mass properties did not defuse formulas~~ – fixed (`fix/security-hardening`): `util::csv_field` like every other export, also after white space | exports |
 | F25 | ~~*Open* in the desktop app started programs and scripts from the working folder~~ – fixed (`fix/security-hardening`) | desktop |
 | F26 | ~~Third-party GitHub Actions ran from movable tags and branches, one of them with a secret~~ – fixed (`fix/security-hardening`): pinned to commit hashes | CI |
+| F27 | ~~The reference scan of every upload ran in the server process, outside the parser sandbox~~ – fixed (security audit 2026): the confined `scan-refs` child (Landlock/seccomp, time and memory limits) since `cadrefs::scan_file` routes through it; **open**: component counts, text index, thumbnails, BOM import and assembly structures still parse in-process, where a memory-safety flaw means code execution with the server's privileges | parsers |
 | F29 | ~~Webhooks of a group hidden from an administrator could be listed, read, rotated and deleted, and deliveries whose captured groups hold a hidden group stayed readable through a global webhook~~ – fixed (security audit 2026): `services::webhooks` guards `list`/`get`/`lock` (update, delete, rotate, test) with the hidden groups and checks the deliveries' own `projects` column in `deliveries`/`get_delivery`/`retry` | webhooks |
+| F30 | ~~Parser isolation failed open silently: a binary not named `teamcraft`/`teamcraft-server` parsed in-process without a word, and a sandbox layer that failed to apply was never reported~~ – fixed (security audit 2026): the server warns at startup when `worker_exe()` is none, children report unapplied layers on stderr (`sandbox::warn_unconfined`) and the server forwards them into its log | parsers |
 
 Fixed while writing this model: a password change kept the user's other
 sessions alive (`users::change_own_password`, test
