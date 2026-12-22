@@ -53,6 +53,27 @@ async fn set_policy(app: &common::TestApp, token: &str, mode: &str) -> common::R
     .await
 }
 
+/// A webhook subscribed to `change_request.created`, scoped to `project`
+/// (none: global); returns its id.
+async fn create_hook(
+    app: &common::TestApp,
+    admin: &str,
+    name: &str,
+    project: Option<&str>,
+) -> String {
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/webhooks",
+            admin,
+            Some(json!({ "name": name, "url": "https://example.org/hook",
+                         "events": ["change_request.created"], "project": project })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    r.json()["webhook"]["id"].as_str().unwrap().to_string()
+}
+
 async fn alerts(app: &common::TestApp, user: &str) -> Vec<String> {
     let actor = app.actor(user).await;
     notifications::list(&app.pool, &actor, false, 50)
@@ -596,5 +617,146 @@ async fn a_shut_out_administrator_sees_neither_audit_page_search_nor_tools_of_th
         r.status,
         r.text()
     );
+    app.teardown().await;
+}
+
+/// A webhook scoped to a group the need-to-know policy hides from an
+/// administrator is not listed, read, changed, rotated, tested or deleted
+/// (it answers like a missing one), and a delivery whose captured groups
+/// hold a hidden group is neither listed, read nor retried – not even
+/// through a global webhook that stays visible.
+#[tokio::test]
+async fn webhooks_and_deliveries_of_a_hidden_group_stay_hidden() {
+    let app = app_or_skip!();
+    let (_, erika) = app.user("erika", Role::Editor).await;
+    let (_, root) = app.user("root", Role::Admin).await;
+
+    // an internal group NTK with one item: while the group is internal a
+    // global webhook may receive its events
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/projects",
+            &erika,
+            Some(json!({ "code": "NTK", "name": "Need to know", "visibility": "internal" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let item = app
+        .create_item(
+            &erika,
+            json!({ "item_type": "part", "name": "Secret part", "project": "NTK" }),
+        )
+        .await;
+
+    // a webhook scoped to NTK and a global one, both subscribed to the event
+    let scoped = create_hook(&app, &root, "Scoped", Some("NTK")).await;
+    let global = create_hook(&app, &root, "Global", None).await;
+
+    // an event about the NTK item reaches both webhooks while NTK is internal
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/change-requests",
+            &erika,
+            Some(json!({ "title": "Seam cracks", "reason": "manufacturing",
+                         "items": [{ "item": item, "revision": "A" }] })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let delivery_id: String = sqlx::query_scalar(
+        "SELECT d.id::text FROM webhook_deliveries d
+         JOIN webhooks w ON w.id = d.webhook_id
+         WHERE w.name = 'Global' ORDER BY d.created_at DESC LIMIT 1",
+    )
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+
+    // the group becomes restricted and hidden from the administrator
+    let r = app
+        .api(
+            Method::PUT,
+            "/api/v1/projects/NTK/visibility",
+            &erika,
+            Some(json!({ "visibility": "restricted" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        set_policy(&app, &erika, "none").await.status,
+        StatusCode::OK
+    );
+
+    // the scoped webhook answers like a missing one everywhere
+    let listed = app
+        .api(Method::GET, "/api/v1/webhooks", &root, None)
+        .await
+        .text();
+    assert!(!listed.contains(&scoped), "{listed}");
+    assert!(listed.contains(&global), "{listed}");
+    for (method, uri, body) in [
+        (Method::GET, format!("/api/v1/webhooks/{scoped}"), None),
+        (
+            Method::PATCH,
+            format!("/api/v1/webhooks/{scoped}"),
+            Some(json!({ "name": "Spy" })),
+        ),
+        (Method::DELETE, format!("/api/v1/webhooks/{scoped}"), None),
+        (
+            Method::POST,
+            format!("/api/v1/webhooks/{scoped}/rotate-secret"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/api/v1/webhooks/{scoped}/test"),
+            None,
+        ),
+        (
+            Method::GET,
+            format!("/api/v1/webhooks/{scoped}/deliveries"),
+            None,
+        ),
+    ] {
+        let r = app.api(method.clone(), &uri, &root, body).await;
+        assert_eq!(
+            r.status,
+            StatusCode::NOT_FOUND,
+            "{method} {uri}: {}",
+            r.text()
+        );
+    }
+
+    // the global webhook stays visible, but the delivery that talks about the
+    // now-hidden group is not listed, read or retried through it
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/webhooks/{global}/deliveries"),
+            &root,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert!(!r.text().contains(&delivery_id), "{}", r.text());
+    let r = app
+        .api(
+            Method::POST,
+            &format!("/api/v1/webhook-deliveries/{delivery_id}/retry"),
+            &root,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text());
+    let admin = app.actor("root").await;
+    let id = uuid::Uuid::parse_str(&delivery_id).unwrap();
+    assert!(
+        teamcraft::services::webhooks::get_delivery(&app.pool, &admin, id)
+            .await
+            .is_err(),
+        "the delivery of the hidden group is still readable"
+    );
+
     app.teardown().await;
 }
