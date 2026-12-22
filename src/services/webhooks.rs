@@ -35,7 +35,7 @@ use crate::{
     domain::{self, Role, WebhookEvent},
     error::{AppError, AppResult},
     models::{Change, ChangeRequest, Revision},
-    services::audit,
+    services::{access::project_visible, audit},
     util,
     webhooks::TargetPolicy,
 };
@@ -117,6 +117,17 @@ fn hook_free(n: usize) -> String {
     format!(
         "NOT EXISTS (SELECT 1 FROM webhooks hw WHERE hw.id = webhook_id AND hw.project_id = ANY(${n}))"
     )
+}
+
+/// SQL guard: the groups a delivery was queued for (its `projects` column)
+/// hold no group the need-to-know policy hides from the administrator;
+/// `$n` = the hidden groups. The payload names the delivery's items, so a
+/// group that became restricted – or hidden from this administrator – after
+/// the event was queued stays redacted, as `migrations/0026_mentioned_projects.sql`
+/// requires of every row that captures the groups it talks about. (In a
+/// query that aliases the table, prefix the column: `d.projects`.)
+fn delivery_free(n: usize) -> String {
+    format!("NOT (projects && ${n}::uuid[])")
 }
 
 const DELIVERY_SELECT: &str = "
@@ -212,32 +223,51 @@ async fn ensure_project(
 
 pub async fn list(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Webhook>> {
     actor.require(Role::Admin)?;
+    // a webhook scoped to a group the need-to-know policy hides from the
+    // administrator is not listed (its URL and deliveries hold the group's
+    // content), exactly like `update` refuses to change one
     Ok(sqlx::query_as::<_, Webhook>(sql!(
-        "{WEBHOOK_SELECT} ORDER BY lower(w.name), w.created_at"
+        "{WEBHOOK_SELECT} WHERE {} ORDER BY lower(w.name), w.created_at",
+        project_visible("w.project_id", 1)
     ))
+    .bind(&actor.hidden_projects)
     .fetch_all(pool)
     .await?)
 }
 
 pub async fn get(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Webhook> {
     actor.require(Role::Admin)?;
-    fetch(pool, id).await
+    fetch(pool, actor, id).await
 }
 
-async fn fetch(pool: &PgPool, id: Uuid) -> AppResult<Webhook> {
-    sqlx::query_as::<_, Webhook>(sql!("{WEBHOOK_SELECT} WHERE w.id = $1"))
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| AppError::not_found("Webhook not found."))
-}
-
-/// Locks a webhook row; returns its name and URL.
-async fn lock(conn: &mut PgConnection, id: Uuid) -> AppResult<(String, String, bool)> {
-    sqlx::query_as::<_, (String, String, bool)>(
-        "SELECT name, url, active FROM webhooks WHERE id = $1 FOR UPDATE",
-    )
+/// The webhook as the actor may see it: one scoped to a hidden group answers
+/// like a missing one, so its existence is not confirmed.
+async fn fetch(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Webhook> {
+    sqlx::query_as::<_, Webhook>(sql!(
+        "{WEBHOOK_SELECT} WHERE w.id = $1 AND {}",
+        project_visible("w.project_id", 2)
+    ))
     .bind(id)
+    .bind(&actor.hidden_projects)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("Webhook not found."))
+}
+
+/// Locks a webhook row the actor may see; returns its name and URL. A webhook
+/// scoped to a group the need-to-know policy hides from the actor answers
+/// like a missing one.
+async fn lock(
+    conn: &mut PgConnection,
+    actor: &Actor,
+    id: Uuid,
+) -> AppResult<(String, String, bool)> {
+    sqlx::query_as::<_, (String, String, bool)>(sql!(
+        "SELECT name, url, active FROM webhooks WHERE id = $1 AND {} FOR UPDATE",
+        project_visible("project_id", 2)
+    ))
+    .bind(id)
+    .bind(&actor.hidden_projects)
     .fetch_optional(&mut *conn)
     .await?
     .ok_or_else(|| AppError::not_found("Webhook not found."))
@@ -308,7 +338,7 @@ pub async fn create(
     )
     .await?;
     tx.commit().await?;
-    Ok((fetch(pool, id).await?, secret))
+    Ok((fetch(pool, actor, id).await?, secret))
 }
 
 /// Changes name, URL, events, project group and the active flag. Pending
@@ -334,16 +364,9 @@ pub async fn update(
     actor.require(Role::Admin)?;
     let v = validate(policy, &input)?;
     let mut tx = pool.begin().await?;
-    let (old_name, old_url, was_active) = lock(&mut tx, id).await?;
-    // a webhook scoped to a hidden group cannot be redirected either
-    let old_project: Option<Uuid> =
-        sqlx::query_scalar("SELECT project_id FROM webhooks WHERE id = $1")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
-    if old_project.is_some_and(|p| actor.hidden_projects.contains(&p)) {
-        return Err(AppError::not_found("Webhook not found."));
-    }
+    // `lock` already refuses a webhook scoped to a hidden group, so it cannot
+    // be redirected either
+    let (old_name, old_url, was_active) = lock(&mut tx, actor, id).await?;
     ensure_project(&mut tx, actor, input.project_id).await?;
     sqlx::query(
         "UPDATE webhooks SET name = $2, url = $3, events = $4, project_id = $5, active = $6,
@@ -392,7 +415,7 @@ pub async fn update(
     )
     .await?;
     tx.commit().await?;
-    fetch(pool, id).await
+    fetch(pool, actor, id).await
 }
 
 /// Deletes a webhook together with its deliveries.
@@ -408,7 +431,7 @@ pub async fn update(
 pub async fn delete(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<String> {
     actor.require(Role::Admin)?;
     let mut tx = pool.begin().await?;
-    let (name, url, _) = lock(&mut tx, id).await?;
+    let (name, url, _) = lock(&mut tx, actor, id).await?;
     let deliveries = sqlx::query("DELETE FROM webhook_deliveries WHERE webhook_id = $1")
         .bind(id)
         .execute(&mut *tx)
@@ -447,7 +470,7 @@ pub async fn delete(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<String>
 pub async fn rotate_secret(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<(Webhook, String)> {
     actor.require(Role::Admin)?;
     let mut tx = pool.begin().await?;
-    let (name, _, _) = lock(&mut tx, id).await?;
+    let (name, _, _) = lock(&mut tx, actor, id).await?;
     let (secret, hint) = new_secret();
     sqlx::query(
         "UPDATE webhooks SET secret = $2, secret_hint = $3, secret_rotated_at = now(), updated_at = now()
@@ -469,7 +492,7 @@ pub async fn rotate_secret(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<
     )
     .await?;
     tx.commit().await?;
-    Ok((fetch(pool, id).await?, secret))
+    Ok((fetch(pool, actor, id).await?, secret))
 }
 
 /// Queues a `ping` delivery to an active webhook; returns its id (the
@@ -487,7 +510,7 @@ pub async fn rotate_secret(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<
 pub async fn send_test(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Uuid> {
     actor.require(Role::Admin)?;
     let mut tx = pool.begin().await?;
-    let (name, _, active) = lock(&mut tx, id).await?;
+    let (name, _, active) = lock(&mut tx, actor, id).await?;
     if !active {
         return Err(AppError::Conflict(format!(
             "Webhook {name} is inactive; activate it before sending a test."
@@ -548,10 +571,11 @@ pub async fn retry(pool: &PgPool, actor: &Actor, delivery_id: Uuid) -> AppResult
     let row = sqlx::query_as::<_, (Uuid, String, String, bool)>(sql!(
         "SELECT d.webhook_id, d.status, w.name, w.active
          FROM webhook_deliveries d JOIN webhooks w ON w.id = d.webhook_id
-         WHERE d.id = $1 AND {} FOR UPDATE OF d",
-        crate::services::access::project_visible("w.project_id", 2)
+         WHERE d.id = $1 AND {} AND NOT (d.projects && $3::uuid[]) FOR UPDATE OF d",
+        project_visible("w.project_id", 2)
     ))
     .bind(delivery_id)
+    .bind(&actor.hidden_projects)
     .bind(&actor.hidden_projects)
     .fetch_optional(&mut *tx)
     .await?
@@ -589,7 +613,9 @@ pub async fn retry(pool: &PgPool, actor: &Actor, delivery_id: Uuid) -> AppResult
     get_delivery(pool, actor, delivery_id).await
 }
 
-/// The latest deliveries of a webhook, newest first.
+/// The latest deliveries of a webhook, newest first. Deliveries whose
+/// captured groups (`projects`) hold a group hidden from the administrator
+/// are left out – their payloads name that group's items.
 pub async fn deliveries(
     pool: &PgPool,
     actor: &Actor,
@@ -598,12 +624,14 @@ pub async fn deliveries(
 ) -> AppResult<Vec<Delivery>> {
     actor.require(Role::Admin)?;
     Ok(sqlx::query_as::<_, Delivery>(sql!(
-        "{DELIVERY_SELECT} WHERE webhook_id = $1 AND {}
+        "{DELIVERY_SELECT} WHERE webhook_id = $1 AND {} AND {}
          ORDER BY created_at DESC, id LIMIT $2",
-        hook_free(3)
+        hook_free(3),
+        delivery_free(4)
     ))
     .bind(webhook_id)
     .bind(limit.clamp(1, 200))
+    .bind(&actor.hidden_projects)
     .bind(&actor.hidden_projects)
     .fetch_all(pool)
     .await?)
@@ -611,12 +639,17 @@ pub async fn deliveries(
 
 pub async fn get_delivery(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<Delivery> {
     actor.require(Role::Admin)?;
-    sqlx::query_as::<_, Delivery>(sql!("{DELIVERY_SELECT} WHERE id = $1 AND {}", hook_free(2)))
-        .bind(id)
-        .bind(&actor.hidden_projects)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| AppError::not_found("Delivery not found."))
+    sqlx::query_as::<_, Delivery>(sql!(
+        "{DELIVERY_SELECT} WHERE id = $1 AND {} AND {}",
+        hook_free(2),
+        delivery_free(3)
+    ))
+    .bind(id)
+    .bind(&actor.hidden_projects)
+    .bind(&actor.hidden_projects)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("Delivery not found."))
 }
 
 // ---------------------------------------------------------------------------
