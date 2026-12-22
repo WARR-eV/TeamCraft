@@ -479,6 +479,56 @@ async fn commands_without_a_database() {
     assert_eq!(r.code, 1);
     assert!(r.stderr.starts_with("Error:"), "{}", r.stderr);
 
+    // scan-refs: the references of a stored file as JSON on stdout
+    let dir = std::env::temp_dir().join(format!("cli-scanrefs-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("asm.txt");
+    std::fs::write(
+        &input,
+        b"components: 'Bracket.SLDPRT' and \"Motor mount.ipt\"",
+    )
+    .unwrap();
+    let r = run(
+        &none,
+        &[
+            "scan-refs",
+            "--format",
+            "solidworks-assembly",
+            "--input",
+            input.to_str().unwrap(),
+            "--own-name",
+            "asm.txt",
+            "--max-memory-bytes",
+            "1073741824",
+        ],
+        b"",
+    )
+    .await;
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let refs: Vec<Value> = serde_json::from_str(r.stdout.trim()).unwrap();
+    let names: Vec<&str> = refs.iter().map(|r| r["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"Bracket.SLDPRT"), "{names:?}");
+    assert!(names.contains(&"Motor mount.ipt"), "{names:?}");
+    assert!(!names.contains(&"asm.txt"), "{names:?}");
+    // an unreadable input is an error, not a panic
+    let r = run(
+        &none,
+        &[
+            "scan-refs",
+            "--format",
+            "solidworks-assembly",
+            "--input",
+            dir.join("missing.txt").to_str().unwrap(),
+            "--own-name",
+            "missing.txt",
+        ],
+        b"",
+    )
+    .await;
+    assert_eq!(r.code, 1);
+    assert!(r.stderr.starts_with("Error:"), "{}", r.stderr);
+    let _ = std::fs::remove_dir_all(&dir);
+
     // the MCP bridge needs a token and an http(s) server
     let r = run(&none, &["mcp"], b"").await;
     assert_eq!(r.code, 1);

@@ -163,3 +163,53 @@ fn the_preview_process_converts_inside_the_sandbox() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// The real `scan-refs` child is confined before it reads its input: it
+/// blocks opening a FIFO, and the seccomp filter must already be in force
+/// while it waits – the sandbox is set up before the first byte is read.
+#[test]
+fn the_scan_process_confines_itself_before_reading() {
+    let dir = std::env::temp_dir().join(format!("tc-sandbox-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let fifo = dir.join("input");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success(),
+        "mkfifo failed"
+    );
+    let child = Command::new(env!("CARGO_BIN_EXE_teamcraft"))
+        .args(["scan-refs", "--format", "solidworks-assembly", "--input"])
+        .arg(&fifo)
+        .args(["--own-name", "input"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // opening a FIFO for reading blocks until a writer appears: the filter
+    // must be there while the child waits
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !status_of(child.id()).contains("Seccomp:\t2") {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "not confined: {}",
+            status_of(child.id())
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(status_of(child.id()).contains("NoNewPrivs:\t1"));
+    // a writer appears and closes at once: the child reads the FIFO, cannot
+    // seek in it and stops with an error – what this test pins is that the
+    // filter was already in force while the child waited above
+    drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
+    let out = child.wait_with_output().unwrap();
+    assert!(!out.status.success(), "an unseekable input is an error");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).starts_with("Error:"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
