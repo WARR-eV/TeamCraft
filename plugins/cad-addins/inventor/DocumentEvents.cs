@@ -205,7 +205,12 @@ namespace TeamCraft.InventorAddIn
             if (beforeOrAfter == Inv.EventTimingEnum.kAbort)
             {
                 // cancelled, by the save guard or anyone else: nothing was written
-                WindowsHost.Guard("save aborted", () => session.SaveAborted(SaveTarget(doc, context)));
+                WindowsHost.Guard("save aborted", () =>
+                {
+                    var target = SaveTarget(doc, context);
+                    Log.Write($"aborted: {CadSession.FileName(target)}");
+                    session.SaveAborted(target);
+                });
                 return;
             }
             if (beforeOrAfter == Inv.EventTimingEnum.kBefore)
@@ -236,6 +241,7 @@ namespace TeamCraft.InventorAddIn
             WindowsHost.Guard("after save", () =>
             {
                 var now = doc.FullFileName;
+                Log.Write($"saved: {CadSession.FileName(now)}");
                 known.TryGetValue(doc, out var before);
                 known[doc] = now;
                 if (before == null || !string.Equals(before, now, StringComparison.OrdinalIgnoreCase))

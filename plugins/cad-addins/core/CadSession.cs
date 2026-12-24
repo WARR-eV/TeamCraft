@@ -868,6 +868,10 @@ namespace TeamCraft.Cad
         /// <summary>A document was saved.</summary>
         public void Saved(string path)
         {
+            if (SavedUnread(path))
+            {
+                return;
+            }
             resaved?.Add(path);
             SaveEnded(path, true);
             Stamp(path);

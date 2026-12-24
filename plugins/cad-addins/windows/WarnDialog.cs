@@ -90,7 +90,9 @@ namespace TeamCraft.Cad.Windows
             mute.Size = mute.GetPreferredSize(new Size(width, 0));
 
             var (main, byCad) = DialogRules.Split(w.Files);
-            var footer = mute.Height + Px(10) + row.Height + pad;
+            // what is unsaved is told every time: nothing to mute there
+            var muteRoom = w.Unsaved.Count > 0 ? 0 : mute.Height + Px(6);
+            var footer = muteRoom + Px(10) + row.Height + pad;
             var caption = SystemInformation.CaptionHeight + Px(8);
             FileList? list = null;
             var bottom = top - Px(12);
@@ -112,9 +114,12 @@ namespace TeamCraft.Cad.Windows
 
             mute.Location = new Point(pad, bottom + Px(10));
             mute.TabIndex = 1;
-            row.Location = new Point(pad, mute.Bottom + Px(6));
+            row.Location = new Point(pad, bottom + Px(10) + muteRoom);
             row.TabIndex = 2;
-            Controls.Add(mute);
+            if (w.Unsaved.Count == 0)
+            {
+                Controls.Add(mute);
+            }
             Controls.Add(row);
             ClientSize = new Size(width + (2 * pad), row.Bottom + pad);
             void Grow(int delta)
