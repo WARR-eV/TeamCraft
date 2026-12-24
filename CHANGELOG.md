@@ -81,6 +81,13 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop app: folders and searches with two dots work.** A folder such as
+  `v1..2` could be created but not opened, and a search for `a..b` or the
+  filter `value=10..20` ended in "Invalid API path". Only a whole `..`
+  segment of the path is refused now, also in its encoded form `%2e%2e`.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its
