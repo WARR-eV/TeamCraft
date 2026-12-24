@@ -58,12 +58,34 @@ pub async fn newest_local(dir: &Path, name: &str) -> Result<Option<PathBuf>, Api
     Ok(best.map(|(_, path)| path))
 }
 
+/// Why a local file cannot be read, with its name: the status of a revision
+/// and a check-in stop at the first such file, and the bare system message
+/// ("used by another process") does not say which one to close.
+fn unreadable(path: &Path, e: &std::io::Error) -> ApiError {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.display().to_string());
+    // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION
+    if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) {
+        return ApiError::local(format!(
+            "{name} is open in another program that does not let it be read – close it there and try again."
+        ));
+    }
+    ApiError::local(format!("{name} cannot be read: {e}"))
+}
+
 pub async fn sha256_of(path: &Path) -> Result<String, ApiError> {
-    let mut file = tokio::fs::File::open(path).await?;
+    let mut file = tokio::fs::File::open(path)
+        .await
+        .map_err(|e| unreadable(path, &e))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 256 * 1024];
     loop {
-        let n = file.read(&mut buf).await?;
+        let n = file
+            .read(&mut buf)
+            .await
+            .map_err(|e| unreadable(path, &e))?;
         if n == 0 {
             break;
         }
@@ -636,7 +658,9 @@ pub async fn fetch(
     }
     p.current.clear();
     progress(&p);
-    State::store(root, state.changes_since(&before))
+    // the downloads are stored already; of the rest, a check-in that ran in
+    // the meantime knows better
+    State::store_unless_newer(root, &before, &state)
         .map_err(|e| ApiError::local(format!("Workspace state: {e}")))?;
     Ok(report)
 }
@@ -1438,7 +1462,8 @@ pub async fn status_with(
         });
     }
     if state_changed || renamed {
-        let _ = State::store(root, state.changes_since(&before));
+        // a check-in may have recorded its new version since `before`
+        let _ = State::store_unless_newer(root, &before, &state);
     }
     out.sort_by_key(|f| (f.path.to_lowercase(), f.name.to_lowercase()));
     let dir = main_dir(root, project, &rev.files, &rev.item_folder);
@@ -1637,6 +1662,28 @@ pub async fn record_uploaded(
         State::store(root, state.changes_since(&before))?;
     }
     Ok(recorded)
+}
+
+/// The state entry of a file that was just checked in or parked as
+/// `version`; `sha`, `size` and `modified_ms` are those of the local file
+/// *now*. When it was saved again while the upload ran, the base is what the
+/// server stored, not the newer content – else that content would count as
+/// checked in, become read-only, and the next Get would replace it.
+fn uploaded_entry(
+    server: &ServerFile,
+    version: i64,
+    sha: &str,
+    size: u64,
+    modified_ms: u64,
+) -> Entry {
+    let saved_again = server.version == version && !sha.eq_ignore_ascii_case(&server.sha256);
+    let mut entry = if saved_again {
+        server.entry(&server.sha256, 0, 0)
+    } else {
+        server.entry(sha, size, modified_ms)
+    };
+    entry.version = version;
+    entry
 }
 
 async fn send_local(
@@ -1857,16 +1904,18 @@ async fn send_local(
             })
             .and_then(|s| s["version"].as_i64())
             .unwrap_or(server.version);
+        // size and time before the content: a save in between is hashed again
+        let meta = std::fs::metadata(path).ok();
         if let Ok(sha) = sha256_of(path).await {
-            let meta = std::fs::metadata(path).ok();
-            let mut entry = server.entry(&sha, meta.as_ref().map(|m| m.len()).unwrap_or(0), 0);
-            entry.version = version;
+            let size = meta.as_ref().map_or(0, |m| m.len());
+            let at_its_place = layout::rel_of(root, path)
+                .is_some_and(|r| layout::key_of(&r) == layout::key_of(&server.rel()));
+            let modified = meta
+                .as_ref()
+                .filter(|_| at_its_place)
+                .map_or(0, modified_ms);
+            let mut entry = uploaded_entry(server, version, &sha, size, modified);
             entry.checked_out = keep_lock;
-            if layout::rel_of(root, path)
-                .is_some_and(|r| layout::key_of(&r) == layout::key_of(&entry.path))
-            {
-                entry.modified_ms = meta.as_ref().map(modified_ms).unwrap_or(0);
-            }
             state.insert(entry);
         }
     }
@@ -2295,6 +2344,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_file_saved_again_during_the_check_in_stays_a_local_change() {
+        let server = ServerFile {
+            project: Some("ROVER".into()),
+            item: "PRT-000001".into(),
+            revision: "A".into(),
+            file_id: "f".into(),
+            filename: "bracket.prt".into(),
+            folder: "chassis".into(),
+            version: 3,
+            sha256: "bb".into(),
+            size: 10,
+            locked_by_me: false,
+        };
+        let same = uploaded_entry(&server, 3, "BB", 10, 5);
+        assert_eq!((same.version, same.size, same.modified_ms), (3, 10, 5));
+        assert_eq!(same.sha256, "BB");
+        // saved again: version 3 is the base, the newer content is a change
+        let newer = uploaded_entry(&server, 3, "cc", 12, 6);
+        assert_eq!((newer.version, newer.size, newer.modified_ms), (3, 0, 0));
+        assert_eq!(newer.sha256, "bb");
+        let mut state = State::default();
+        state.insert(newer);
+        let local = HashMap::from([(layout::key_of(&server.rel()), "cc".to_string())]);
+        let gone = std::collections::HashSet::new();
+        let steps = layout::plan_get(std::slice::from_ref(&server), &state, &local, &gone);
+        assert_eq!(steps[0].action, GetAction::KeepModified, "never replaced");
+        // somebody else's version 4 came in between: ours is the base
+        let mut later = server.clone();
+        (later.version, later.sha256) = (4, "dd".into());
+        assert_eq!(uploaded_entry(&later, 3, "bb", 10, 5).sha256, "bb");
+    }
+
+    #[test]
     fn not_found_revisions_are_inaccessible() {
         let not_found = ApiError {
             status: 404,
@@ -2413,6 +2495,33 @@ mod tests {
             local_info(&dir.path().join("gone"), None).await.unwrap(),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn a_file_that_cannot_be_read_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = sha256_of(&dir.path().join("gone.ipt")).await.unwrap_err();
+        assert!(err.message.starts_with("gone.ipt cannot be read: "));
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let path = dir.path().join("frame.iam");
+            std::fs::write(&path, b"assembly").unwrap();
+            let kept = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&path)
+                .unwrap();
+            let err = sha256_of(&path).await.unwrap_err();
+            assert!(
+                err.message
+                    .starts_with("frame.iam is open in another program"),
+                "{}",
+                err.message
+            );
+            drop(kept);
+            assert!(sha256_of(&path).await.is_ok());
+        }
     }
 
     #[test]

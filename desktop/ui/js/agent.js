@@ -3,7 +3,7 @@
 // server's assistant) or on a local ACP agent.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, api, append, call, clear, dialog, errorText, field, h, setStatus, state, toast, tool } from "./core.js";
+import { $, api, append, call, clear, dialog, errorText, field, h, rowKeys, setStatus, state, toast, tool } from "./core.js";
 import { markdown } from "/static/shared/js/markdown.js";
 import { label } from "/static/shared/js/format.js";
 import { refreshWorklistCount } from "./shell.js";
@@ -578,9 +578,9 @@ export function renderAgentNav() {
     })) : h("p.empty", { text: "No plan shared yet." });
     var tools = agent.toolOrder.length ? h("ul.tree", null, agent.toolOrder.slice(-40).reverse().map(function (id) {
       var t = agent.tools[id];
-      return h("li", null, h("div.node", {
+      return h("li", null, h("div.node", rowKeys({
         title: t.title, on: { click: function () { openAgent(); if (t.el) t.el.scrollIntoView({ block: "center" }); } }
-      }, [h("span.label", { text: t.title }), h("span.meta", null, h("span.badge", { text: TOOL_STATUS[t.status] || label(t.status) }))]));
+      }), [h("span.label", { text: t.title }), h("span.meta", null, h("span.badge", { text: TOOL_STATUS[t.status] || label(t.status) }))]));
     })) : h("p.empty", { text: "No tool calls yet." });
     nav.appendChild(h("div.agent-nav", null, [
       h("div.row", null, [pick, start]),

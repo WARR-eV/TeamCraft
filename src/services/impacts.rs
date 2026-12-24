@@ -22,6 +22,11 @@
 //! revision of the dependent is released, or the dependent becomes obsolete.
 //! Propagation is one level per event: when the dependent is revised and
 //! released, its own dependents are flagged in turn.
+//!
+//! An item in the CAD archive cannot be revised, so nobody is asked to check
+//! it: its impacts are stored, but they are in no worklist and send no
+//! notification until the item is restored (`services::archive`), and the
+//! impact analysis of a change does not list it.
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -149,7 +154,8 @@ pub async fn for_item(pool: &PgPool, actor: &Actor, item_id: Uuid) -> AppResult<
 }
 
 /// Open impacts the actor can resolve: on items of their project groups
-/// (all for admins, none for viewers), newest first.
+/// (all for admins, none for viewers) that are not in the archive, newest
+/// first.
 pub async fn open_for(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Impact>> {
     if !actor.can_edit() {
         return Ok(Vec::new());
@@ -158,7 +164,7 @@ pub async fn open_for(pool: &PgPool, actor: &Actor) -> AppResult<Vec<Impact>> {
     let projects: Vec<Uuid> = actor.projects.to_vec();
     let rows = sqlx::query_as::<_, Impact>(sql!(
         "{IMPACT_SELECT} WHERE im.resolved_at IS NULL AND ($1 OR i.project_id = ANY($2))
-           AND {}
+           AND i.archived_at IS NULL AND {}
          ORDER BY im.created_at DESC LIMIT 200",
         access::item_visible("i", 3)
     ))
@@ -622,7 +628,7 @@ async fn record_flags(
 }
 
 /// Tells the creator of each flagged item, the author of its latest revision
-/// and its watchers that it has to be checked.
+/// and its watchers that it has to be checked (nobody for an archived item).
 async fn notify_flagged(
     conn: &mut PgConnection,
     actor: &Actor,
@@ -648,7 +654,8 @@ async fn notify_flagged(
          JOIN items i ON i.id = im.item_id
          CROSS JOIN LATERAL (SELECT r.id, r.code, r.created_by FROM revisions r
                              WHERE r.item_id = i.id ORDER BY r.seq DESC LIMIT 1) lr
-         WHERE im.source_item_id = $1 AND im.item_id = ANY($2) AND im.resolved_at IS NULL",
+         WHERE im.source_item_id = $1 AND im.item_id = ANY($2) AND im.resolved_at IS NULL
+           AND i.archived_at IS NULL",
     )
     .bind(source.item_id)
     .bind(flagged)
@@ -912,10 +919,11 @@ const MAX_ANALYSIS_LEVELS: i32 = 12;
 /// revision uses one of them in its BOM, references it or is a simulation
 /// based on it – one query for a whole level of the analysis. `visible`
 /// tells whether the reader (hidden groups bound at `$2`) may see the
-/// dependent.
+/// dependent, `archived` whether it is in the CAD archive.
 fn dependents_sql() -> String {
     format!(
-        "SELECT e.target, e.dependent, e.relation, {} AS visible
+        "SELECT e.target, e.dependent, e.relation, {} AS visible,
+                di.archived_at IS NOT NULL AS archived
          FROM (
              SELECT bl.child_item_id AS target, pr.item_id AS dependent, 'bom'::text AS relation
              FROM bom_lines bl JOIN revisions pr ON pr.id = bl.parent_revision_id
@@ -941,7 +949,8 @@ fn dependents_sql() -> String {
 /// many dependents were left out because they belong to restricted groups
 /// (the walk does not go on through them): multi-level through BOMs and
 /// item references of the latest revisions, plus CAD files that reference
-/// their files.
+/// their files. An archived item is not listed; the walk goes on through it,
+/// because an assembly in use may still have it in its BOM.
 ///
 /// The walk goes up level by level for all revisions at once (one query per
 /// level, not one per path or per revision): every dependent is reported on
@@ -979,6 +988,7 @@ pub async fn analysis(
         dependent: Uuid,
         relation: String,
         visible: bool,
+        archived: bool,
     }
     // CAD files of other items that reference the files (one level), for
     // all revisions in one query – run while the walk below goes up. Only
@@ -1004,7 +1014,7 @@ pub async fn analysis(
                  WHERE sf.revision_id = ANY($1)
                    AND r.item_id <> sr.item_id
                    AND r.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = r.item_id)
-                   AND {}
+                   AND i.archived_at IS NULL AND {}
                  ORDER BY sf.revision_id, i.number",
                 access::item_visible("i", 2)
             ))
@@ -1054,6 +1064,10 @@ pub async fn analysis(
                         // hidden dependents end the walk on their path
                         if e.visible {
                             next.push((root, e.dependent));
+                        }
+                        // walked through, but nobody has to check it
+                        if e.archived {
+                            continue;
                         }
                         found.push(Found {
                             root,

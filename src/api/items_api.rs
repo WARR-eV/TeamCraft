@@ -396,7 +396,7 @@ pub(super) async fn add_version_annotation(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
     Path(id): Path<Uuid>,
-    Json(body): Json<NoteBody>,
+    ApiJson(body): ApiJson<NoteBody>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     let note = crate::services::annotations::add(
         &st.db,
@@ -436,7 +436,7 @@ pub(super) struct BulkBody {
 pub(super) async fn items_bulk(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
-    Json(body): Json<BulkBody>,
+    ApiJson(body): ApiJson<BulkBody>,
 ) -> AppResult<Json<Value>> {
     let action = crate::services::bulk::Action::parse(&body.action)
         .ok_or_else(|| AppError::BadRequest("The action must be 'revise' or 'obsolete'.".into()))?;
@@ -643,19 +643,17 @@ pub(super) async fn update_revision(
     ApiJson(body): ApiJson<UpdateRevision>,
 ) -> AppResult<Json<Value>> {
     let rev = revision_at(&st, &me, &number, &code).await?;
-    let updated = revisions::update(
-        &st.db,
-        &me,
-        rev.id,
-        revisions::RevisionUpdate {
-            name: body.name.unwrap_or(rev.name),
-            description: body.description.unwrap_or(rev.description),
-            material: body.material.unwrap_or(rev.material),
-            mass_kg: body.mass_kg.unwrap_or(rev.mass_kg),
-            unit_cost: body.unit_cost.unwrap_or(rev.unit_cost),
-            attributes: attribute_changes(&body.attributes)?,
-        },
-    )
+    let attributes = attribute_changes(&body.attributes)?;
+    let updated = revisions::update_with(&st.db, &me, rev.id, |now| {
+        Ok(revisions::RevisionUpdate {
+            name: body.name.unwrap_or_else(|| now.name.clone()),
+            description: body.description.unwrap_or_else(|| now.description.clone()),
+            material: body.material.unwrap_or_else(|| now.material.clone()),
+            mass_kg: body.mass_kg.unwrap_or(now.mass_kg),
+            unit_cost: body.unit_cost.unwrap_or(now.unit_cost),
+            attributes,
+        })
+    })
     .await?;
     Ok(Json(json!(updated)))
 }

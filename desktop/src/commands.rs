@@ -661,6 +661,18 @@ pub async fn set_workspace_dir(app: AppHandle, dir: PathBuf) -> CmdResult<()> {
     .await
 }
 
+/// The methods of the server's REST API the page may use through [`api`].
+fn api_method(name: &str) -> CmdResult<Method> {
+    match name.to_ascii_uppercase().as_str() {
+        "GET" => Ok(Method::GET),
+        "POST" => Ok(Method::POST),
+        "PUT" => Ok(Method::PUT),
+        "PATCH" => Ok(Method::PATCH),
+        "DELETE" => Ok(Method::DELETE),
+        other => Err(ApiError::local(format!("Unsupported method {other}."))),
+    }
+}
+
 /// Generic JSON call: `api("GET", "/items?q=x", null)`.
 #[tauri::command]
 pub async fn api(
@@ -669,13 +681,7 @@ pub async fn api(
     path: String,
     body: Option<Value>,
 ) -> CmdResult<Value> {
-    let method = match method.to_ascii_uppercase().as_str() {
-        "GET" => Method::GET,
-        "POST" => Method::POST,
-        "PATCH" => Method::PATCH,
-        "DELETE" => Method::DELETE,
-        other => return Err(ApiError::local(format!("Unsupported method {other}."))),
-    };
+    let method = api_method(&method)?;
     // The app asks for its account at every start (shell.js): a sign-in kept
     // from an older version gets its account noted on the connection (#356).
     let is_me = method == Method::GET && path == "/me";
@@ -1208,7 +1214,9 @@ pub async fn workspace_local_changes(
     let mut results = Vec::with_capacity(revisions.len());
     // (revision id, lower-case file name) → path below the working folder
     let mut rels: HashMap<(String, String), String> = HashMap::new();
+    let mut gone = Vec::new();
     for r in revisions {
+        let mut lost = Vec::new();
         let files: Result<Vec<(String, String)>, String> =
             workspace::status(&api, &root, r.project.as_deref(), &r.item, &r.code)
                 .await
@@ -1216,15 +1224,23 @@ pub async fn workspace_local_changes(
                     s.files
                         .into_iter()
                         .map(|f| {
+                            // a file that was never fetched has no base version
+                            if f.state == "missing" && f.base_version.is_some() {
+                                lost.push(f.name.clone());
+                            }
                             rels.insert((r.id.clone(), f.name.to_lowercase()), f.path);
                             (f.name, f.state)
                         })
                         .collect()
                 })
                 .map_err(|e| e.to_string());
+        if !lost.is_empty() {
+            gone.push((r.id.clone(), lost));
+        }
         results.push((r, files));
     }
     let mut report = layout::local_changes(results);
+    report.gone = gone;
     // where the files to check in are: *Check in all* reads them for the
     // names of new files they use (#561)
     for c in &mut report.changed {
@@ -2031,6 +2047,28 @@ pub fn set_zoom(app: AppHandle, state: State<'_, AppState>, level: f64) -> CmdRe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every `api("METHOD", …)` of the user interface is a method the command
+    /// knows; one it refused made a setting that could never be saved.
+    #[test]
+    fn every_method_the_page_uses_is_supported() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/ui/js");
+        let mut seen = std::collections::BTreeSet::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "js") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for call in text.split("api(\"").skip(1) {
+                let method = call.split('"').next().unwrap();
+                assert!(api_method(method).is_ok(), "{method} in {}", path.display());
+                seen.insert(method.to_string());
+            }
+        }
+        assert!(seen.contains("GET") && seen.contains("PUT"), "{seen:?}");
+        assert!(api_method("TRACE").is_err());
+    }
 
     #[test]
     fn a_design_view_goes_into_the_mesh_path_only() {

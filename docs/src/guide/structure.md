@@ -47,7 +47,7 @@ these controls yet.
 Where-used shows the parents of an item; *All levels* on the revision page
 opens the where-used page, which walks up through the sub-assemblies (1, 2,
 3, 5 or all levels). Cycles are rejected. The BOM
-exports as CSV and as Excel workbook (which the BOM import reads back), and **Pack and Go** downloads a revision with
+exports as CSV and as Excel workbook (the BOM import reads both back), and **Pack and Go** downloads a revision with
 the files of its whole structure
 as ZIP (`<item>_<revision>/`, `bom.csv`, `manifest.json` with SHA-256 per
 file). For every released revision the manifest also names the change order
@@ -200,7 +200,8 @@ and what will happen to it:
 
 A revision that was not checked out is changed directly, like check out,
 edit, check in; one checked out by you stays checked out. Older revisions keep
-their BOM. Every replaced line is recorded in the history of the assembly (`bom.replace`). Assemblies in groups you
+their BOM. Assemblies in the [CAD archive](archive.md) are left out, and an
+archived item cannot be the replacement. Every replaced line is recorded in the history of the assembly (`bom.replace`). Assemblies in groups you
 cannot see are only counted.
 
 ## References
