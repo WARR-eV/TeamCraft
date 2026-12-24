@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{finish, is_user_error, render, WebCtx};
 use crate::ids::ItemId;
 use crate::{
@@ -58,13 +59,14 @@ pub async fn add_alternate(
     )
     .await;
     finish(&st, result, &back, |()| {
-        (
-            back.clone(),
-            format!(
-                "Added {number} as {} alternate",
-                if two_way { "a two-way" } else { "a one-way" }
-            ),
-        )
+        (back.clone(), {
+            let id = if two_way {
+                "flash.alternate.added_two_way"
+            } else {
+                "flash.alternate.added_one_way"
+            };
+            tr(ctx.lang, id, &[("number", &number)])
+        })
     })
 }
 
@@ -81,9 +83,9 @@ pub async fn delete_alternate(
         (
             back.clone(),
             if n == 2 {
-                "Removed the alternate in both directions".to_string()
+                tr(ctx.lang, "flash.alternate.removed_both", &[])
             } else {
-                "Removed the alternate".to_string()
+                tr(ctx.lang, "flash.alternate.removed", &[])
             },
         )
     })
@@ -110,9 +112,7 @@ pub async fn supersede(
     finish(&st, result, &back, |()| {
         (
             back.clone(),
-            format!(
-                "Superseded by {number} – replace it in the assemblies from the where-used page"
-            ),
+            tr(ctx.lang, "flash.supersede.done", &[("number", &number)]),
         )
     })
 }
@@ -126,7 +126,7 @@ pub async fn clear_supersession(
     let back = back_to(form.back.as_deref(), id);
     let result = interchange::clear_supersession(&st.db, &ctx.me, ItemId(id)).await;
     finish(&st, result, &back, |()| {
-        (back.clone(), "No longer superseded".to_string())
+        (back.clone(), tr(ctx.lang, "flash.supersede.undone", &[]))
     })
 }
 
@@ -231,12 +231,14 @@ pub async fn replace(
     finish(&st, result, &back, |plan| {
         (
             back.clone(),
-            format!(
-                "Replaced {} by {} in {} BOM line{}",
-                plan.old_number,
-                plan.new_number,
-                plan.replaced,
-                if plan.replaced == 1 { "" } else { "s" }
+            tr(
+                ctx.lang,
+                "flash.supersede.replaced",
+                &[
+                    ("old", &plan.old_number),
+                    ("new", &plan.new_number),
+                    ("count", &plan.replaced),
+                ],
             ),
         )
     })

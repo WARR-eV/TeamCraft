@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{
     finish, is_user_error, pagination, parse_opt_uuid, redirect, render, WebCtx, PER_PAGE,
 };
@@ -542,17 +543,21 @@ pub async fn create(State(st): State<AppState>, ctx: WebCtx, req: Request) -> Ap
             super::revisions::warm_previews(&st, &received.uploads);
             let files = match received.uploads.len() {
                 0 => String::new(),
-                1 => " with 1 file".to_string(),
-                n => format!(" with {n} files"),
+                1 => tr(ctx.lang, "flash.item.with_one_file", &[]),
+                n => tr(ctx.lang, "flash.item.with_files", &[("count", &n)]),
             };
             if let Some(basis) = &basis {
                 return Ok(super::redirect_flash(
                     &st,
                     &format!("/revisions/{}#simulation-basis", rev.id),
-                    super::Flash::success(format!(
-                        "{} created, based on {}{files}; it is checked out to you.",
-                        rev.item_number,
-                        revisions::label(basis)
+                    super::Flash::success(tr(
+                        ctx.lang,
+                        "flash.item.created_based_on",
+                        &[
+                            ("number", &rev.item_number),
+                            ("basis", &revisions::label(basis)),
+                            ("files", &files),
+                        ],
                     )),
                 ));
             }
@@ -571,34 +576,43 @@ pub async fn create(State(st): State<AppState>, ctx: WebCtx, req: Request) -> Ap
             let hint = if duplicates.is_empty() {
                 String::new()
             } else {
-                format!(
-                    " Similar existing items: {} – check whether one of them can be reused.",
-                    duplicates
-                        .iter()
-                        .map(|d| format!("{} ({})", d.number, d.name))
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                let similar = duplicates
+                    .iter()
+                    .map(|d| format!("{} ({})", d.number, d.name))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                tr(ctx.lang, "flash.item.similar", &[("items", &similar)])
+            };
+            let place = if rev.item_folder.is_empty() {
+                String::new()
+            } else {
+                tr(
+                    ctx.lang,
+                    "flash.item.in_folder",
+                    &[("folder", &rev.item_folder)],
                 )
             };
+            let message = tr(
+                ctx.lang,
+                "flash.item.created",
+                &[
+                    ("number", &rev.item_number),
+                    ("name", &rev.name),
+                    ("files", &files),
+                    ("place", &place),
+                    ("hint", &hint),
+                ],
+            );
             Ok(super::redirect_flash(
                 &st,
                 &format!("/revisions/{}", rev.id),
-                super::Flash::success(format!(
-                    "Created {} – {}{files}{place}; it is checked out to you.{hint}",
-                    rev.item_number,
-                    rev.name,
-                    place = if rev.item_folder.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" in the folder {}", rev.item_folder)
-                    }
-                )),
+                super::Flash::success(message),
             ))
         }
         Err(e) if is_user_error(&e) => {
             let mut message = e.public_message();
             if !received.uploads.is_empty() {
-                message.push_str(" Choose the files again.");
+                message.push_str(&tr(ctx.lang, "flash.item.choose_files_again", &[]));
             }
             if scripted {
                 let back = format!(
@@ -739,7 +753,7 @@ pub async fn update_master(
     finish(&st, result, &back, |item| {
         (
             back.clone(),
-            format!("Updated master data of {}", item.number),
+            tr(ctx.lang, "flash.item.updated", &[("number", &item.number)]),
         )
     })
 }
@@ -753,7 +767,10 @@ pub async fn delete(
     let back = util::safe_redirect_target(form.back.as_deref());
     let result = items::delete(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |number| {
-        ("/items".to_string(), format!("Deleted {number}"))
+        (
+            "/items".to_string(),
+            tr(ctx.lang, "flash.item.deleted", &[("number", &number)]),
+        )
     })
 }
 
@@ -780,7 +797,11 @@ pub async fn set_owner(
     finish(&st, result, &back, |item| {
         (
             back.clone(),
-            format!("{} is now owned by {}", item.number, item.owner_name),
+            tr(
+                ctx.lang,
+                "flash.item.owner",
+                &[("number", &item.number), ("name", &item.owner_name)],
+            ),
         )
     })
 }

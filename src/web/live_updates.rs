@@ -80,10 +80,7 @@ pub(super) async fn feed_since(
 ) -> AppResult<Response> {
     let feed = feed::since(&st.db, &me, q.since.as_deref()).await?;
     let unread = notifications::unread_count(&st.db, &me).await?;
-    let lang = headers
-        .get(header::ACCEPT_LANGUAGE)
-        .and_then(|v| v.to_str().ok())
-        .map_or("en", i18n::negotiate);
+    let lang = super::messages::page_language(&me, &headers);
     let mut response = Json(WebFeed {
         feed,
         bell: bell(lang, unread),

@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{finish, render, WebCtx};
 use crate::ids::RevisionId;
 use crate::{
@@ -237,17 +238,24 @@ pub async fn add_line(
     .await;
     finish(&st, result, &back, |(line, superseded)| {
         let hint = match superseded {
-            Some(Some(successor)) => {
-                format!(" – note: it is superseded by {successor}, use that for new designs")
-            }
-            Some(None) => " – note: it is superseded, do not use it for new designs".to_string(),
+            Some(Some(successor)) => tr(
+                ctx.lang,
+                "flash.bom.superseded_by",
+                &[("number", &successor)],
+            ),
+            Some(None) => tr(ctx.lang, "flash.bom.superseded", &[]),
             None => String::new(),
         };
         (
             back.clone(),
-            format!(
-                "Added {} (find no. {}){hint}",
-                line.child_number, line.find_number
+            tr(
+                ctx.lang,
+                "flash.bom.added",
+                &[
+                    ("number", &line.child_number),
+                    ("find", &line.find_number),
+                    ("hint", &hint),
+                ],
             ),
         )
     })
@@ -291,7 +299,11 @@ pub async fn update_line(
     finish(&st, result, &back, |line| {
         (
             back.clone(),
-            format!("Updated BOM line {}", line.child_number),
+            tr(
+                ctx.lang,
+                "flash.bom.updated",
+                &[("number", &line.child_number)],
+            ),
         )
     })
 }
@@ -307,7 +319,11 @@ pub async fn delete_line(
     finish(&st, result, &back, |line| {
         (
             back.clone(),
-            format!("Removed {} from the BOM", line.child_number),
+            tr(
+                ctx.lang,
+                "flash.bom.removed",
+                &[("number", &line.child_number)],
+            ),
         )
     })
 }
@@ -415,15 +431,24 @@ pub async fn apply_from_references(
     }
     .await;
     finish(&st, result, &back, |r| {
-        let mut message = format!(
-            "Added {} BOM line(s) from the CAD references",
-            r.added.len()
+        let mut message = tr(
+            ctx.lang,
+            "flash.bom.from_references",
+            &[("count", &r.added.len())],
         );
         if !r.updated.is_empty() {
-            message.push_str(&format!(", changed {} quantity(ies)", r.updated.len()));
+            message.push_str(&tr(
+                ctx.lang,
+                "flash.bom.quantities",
+                &[("count", &r.updated.len())],
+            ));
         }
         if !r.refused.is_empty() {
-            message.push_str(&format!(", refused {} (circular)", r.refused.len()));
+            message.push_str(&tr(
+                ctx.lang,
+                "flash.bom.circular",
+                &[("count", &r.refused.len())],
+            ));
         }
         (done.clone(), message)
     })

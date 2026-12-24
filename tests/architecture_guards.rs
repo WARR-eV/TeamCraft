@@ -229,6 +229,7 @@ const NOT_AUDITED: &[(&str, &str)] = &[
     ("users::actor_for_api_token", "last-used time of a token"),
     ("users::purge_expired", "housekeeping of sessions"),
     ("users::set_preferred_cad", "the user's own display preference"),
+    ("users::set_language", "the user's own display preference"),
     ("users::set_skin", "the user's own display preference"),
     (
         "webhooks::emit",

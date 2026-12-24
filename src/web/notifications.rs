@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{finish, redirect, render, WebCtx};
 use crate::{domain::NotificationKind, error::AppResult, services::notifications, util, AppState};
 
@@ -51,7 +52,10 @@ pub async fn read_all(
     let back = util::safe_redirect_target(form.back.as_deref());
     let result = notifications::mark_read(&st.db, &ctx.me, None).await;
     finish(&st, result, &back, |_| {
-        (back.clone(), "All notifications marked as read".to_string())
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.notifications.all_read", &[]),
+        )
     })
 }
 
@@ -66,7 +70,7 @@ pub async fn read_one(
     let back = util::safe_redirect_target(form.back.as_deref());
     let result = notifications::mark_read(&st.db, &ctx.me, Some(&[id])).await;
     finish(&st, result, &back, |_| {
-        (back.clone(), "Marked as read".to_string())
+        (back.clone(), tr(ctx.lang, "flash.notifications.read", &[]))
     })
 }
 
@@ -86,21 +90,12 @@ async fn set_watch(
 ) -> AppResult<Response> {
     let back = util::safe_redirect_target(form.back.as_deref());
     let watch = form.watch == "1";
-    let what = if entity_type == "change_request" {
-        "change request"
-    } else {
-        entity_type
-    };
     let result = notifications::set_watch(&st.db, &ctx.me, entity_type, id, watch).await;
     finish(st, result, &back, |watching| {
-        (
-            back.clone(),
-            if watching {
-                format!("You watch this {what} now – changes show up under Notifications")
-            } else {
-                format!("You no longer watch this {what}")
-            },
-        )
+        (back.clone(), {
+            let state = if watching { "on" } else { "off" };
+            tr(ctx.lang, &format!("flash.watch.{state}.{entity_type}"), &[])
+        })
     })
 }
 
@@ -172,20 +167,23 @@ pub async fn update_settings(
     }
     .await;
     finish(&st, result, &back, |_| {
-        (back.clone(), "Saved your notification settings".to_string())
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.notifications.settings_saved", &[]),
+        )
     })
 }
 
 pub async fn send_test(State(st): State<AppState>, ctx: WebCtx) -> AppResult<Response> {
     let back = "/notifications".to_string();
     let result = notifications::send_test(&st.db, &ctx.me).await;
-    let channels = match (st.config.smtp.is_some(), st.config.mattermost.is_some()) {
-        (true, true) => " – and by e-mail and Mattermost within a minute",
-        (true, false) => " – and by e-mail within a minute",
-        (false, true) => " – and to Mattermost within a minute",
-        (false, false) => " (e-mail and Mattermost are not configured on this server)",
+    let sent = match (st.config.smtp.is_some(), st.config.mattermost.is_some()) {
+        (true, true) => "flash.notifications.test.both",
+        (true, false) => "flash.notifications.test.email",
+        (false, true) => "flash.notifications.test.mattermost",
+        (false, false) => "flash.notifications.test.none",
     };
     finish(&st, result, &back, |_| {
-        (back.clone(), format!("Sent a test notification{channels}"))
+        (back.clone(), tr(ctx.lang, sent, &[]))
     })
 }

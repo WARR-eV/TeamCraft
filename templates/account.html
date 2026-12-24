@@ -58,6 +58,24 @@
   </div>
 </section>
 
+<section class="card" id="language-choice">
+  <div class="card-head">
+    <h2>{{ t("account.language.title") }}</h2>
+    <span class="hint">{{ t("account.language.scope") }}</span>
+  </div>
+  <form class="stack" method="post" action="/account/language">
+    <label class="field">{{ t("account.language.label") }}
+      <select name="language" aria-describedby="language-choice-hint">
+        <option value="system" {% if me.language == "system" %}selected{% endif %}>{{ t("account.language.system") }}</option>
+        <option value="en" {% if me.language == "en" %}selected{% endif %}>{{ t("language.en") }}</option>
+        <option value="de" {% if me.language == "de" %}selected{% endif %}>{{ t("language.de") }}</option>
+      </select>
+      <span class="hint" id="language-choice-hint">{{ t("account.language.hint") }}</span>
+    </label>
+    <div class="actions"><button class="primary" type="submit">{{ t("account.language.save") }}</button></div>
+  </form>
+</section>
+
 <section class="card" id="cad-preference">
   <div class="card-head">
     <h2>Preferred CAD program</h2>

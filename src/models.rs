@@ -759,6 +759,7 @@ mod tests {
             role: Role::Viewer,
             skin: String::new(),
             preferred_cad: String::new(),
+            language: String::new(),
             projects: Vec::new(),
             hidden_projects: hidden,
         }

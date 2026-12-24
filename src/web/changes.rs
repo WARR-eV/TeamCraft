@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{
     finish, is_user_error, pagination, parse_opt_uuid, redirect_flash, render, Flash, WebCtx,
     PER_PAGE,
@@ -150,10 +151,10 @@ pub async fn create(
             return Ok(redirect_flash(
                 &st,
                 &to,
-                Flash::error(format!(
-                    "Created {}, but the revision could not be added: {}",
-                    change.number,
-                    e.public_message()
+                Flash::error(tr(
+                    ctx.lang,
+                    "flash.change.created_without_revision",
+                    &[("number", &change.number), ("error", &e.public_message())],
                 )),
             ));
         }
@@ -161,7 +162,11 @@ pub async fn create(
     Ok(redirect_flash(
         &st,
         &to,
-        Flash::success(format!("Created change {}", change.number)),
+        Flash::success(tr(
+            ctx.lang,
+            "flash.change.created",
+            &[("number", &change.number)],
+        )),
     ))
 }
 
@@ -306,7 +311,10 @@ pub async fn update(
         Err(e) => Err(e),
     };
     finish(&st, result, &back, |c| {
-        (back.clone(), format!("Saved {}", c.number))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.saved", &[("name", &c.number)]),
+        )
     })
 }
 
@@ -345,7 +353,10 @@ pub async fn add_item(
     }
     .await;
     finish(&st, result, &back, |label| {
-        (back.clone(), format!("Added {label}"))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.added", &[("name", &label)]),
+        )
     })
 }
 
@@ -379,10 +390,15 @@ pub async fn add_action(
     }
     .await;
     finish(&st, result, &back, |(label, action)| {
-        (
-            back.clone(),
-            format!("Added {label} to the change ({})", action.as_str()),
-        )
+        (back.clone(), {
+            let id = format!("flash.change.action.{}", action.as_str());
+            let action = tr(ctx.lang, &id, &[]);
+            tr(
+                ctx.lang,
+                "flash.change.action_added",
+                &[("name", &label), ("action", &action)],
+            )
+        })
     })
 }
 
@@ -396,12 +412,13 @@ pub async fn add_dependencies(
     let result = changes::add_dependencies(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |added| {
         let text = match added.len() {
-            0 => {
-                "Nothing to add – the remaining dependencies are in review elsewhere, not in work or in another project group"
-                    .into()
-            }
-            1 => format!("Added {}", added[0]),
-            n => format!("Added {n} revisions: {}", added.join(", ")),
+            0 => tr(ctx.lang, "flash.change.nothing_to_add", &[]),
+            1 => tr(ctx.lang, "flash.added", &[("name", &added[0])]),
+            n => tr(
+                ctx.lang,
+                "flash.change.revisions_added",
+                &[("count", &n), ("names", &added.join(", "))],
+            ),
         };
         (back.clone(), text)
     })
@@ -431,7 +448,11 @@ pub async fn add_from_revision(
     finish(&st, result, &back, |c| {
         (
             format!("/changes/{}", c.id),
-            format!("Added the revision to {}", c.number),
+            tr(
+                ctx.lang,
+                "flash.change.revision_added",
+                &[("number", &c.number)],
+            ),
         )
     })
 }
@@ -444,7 +465,10 @@ pub async fn remove_item(
     let back = format!("/changes/{id}");
     let result = changes::remove_item(&st.db, &ctx.me, ChangeId(id), RevisionId(revision_id)).await;
     finish(&st, result, &back, |_| {
-        (back.clone(), "Removed the revision from the change".into())
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.change.revision_removed", &[]),
+        )
     })
 }
 
@@ -465,7 +489,11 @@ pub async fn add_reviewer(
     finish(&st, result, &back, |_| {
         (
             back.clone(),
-            format!("Added reviewer {}", form.username.trim()),
+            tr(
+                ctx.lang,
+                "flash.change.reviewer_added",
+                &[("username", &form.username.trim())],
+            ),
         )
     })
 }
@@ -478,7 +506,10 @@ pub async fn remove_reviewer(
     let back = format!("/changes/{id}");
     let result = changes::remove_reviewer(&st.db, &ctx.me, ChangeId(id), UserId(user_id)).await;
     finish(&st, result, &back, |_| {
-        (back.clone(), "Removed the reviewer".into())
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.change.reviewer_removed", &[]),
+        )
     })
 }
 
@@ -493,7 +524,11 @@ pub async fn replace_reviewer(
     finish(&st, result, &back, |_| {
         (
             back.clone(),
-            format!("Replaced the reviewer by {}", form.username.trim()),
+            tr(
+                ctx.lang,
+                "flash.change.reviewer_replaced",
+                &[("username", &form.username.trim())],
+            ),
         )
     })
 }
@@ -508,7 +543,7 @@ pub async fn submit(
     finish(&st, result, &back, |c| {
         (
             back.clone(),
-            format!("{} was submitted for review", c.number),
+            tr(ctx.lang, "flash.change.submitted", &[("number", &c.number)]),
         )
     })
 }
@@ -576,10 +611,12 @@ pub async fn review(
     finish(&st, result, &back, |c| {
         let message = match changes::status_of(&c) {
             ChangeStatus::Released => {
-                format!("{} is approved – all revisions are released", c.number)
+                tr(ctx.lang, "flash.change.released", &[("number", &c.number)])
             }
-            ChangeStatus::Rejected => format!("{} was rejected", c.number),
-            _ => "Your decision was recorded".to_string(),
+            ChangeStatus::Rejected => {
+                tr(ctx.lang, "flash.change.rejected", &[("number", &c.number)])
+            }
+            _ => tr(ctx.lang, "flash.change.decision", &[]),
         };
         (back.clone(), message)
     })
@@ -593,7 +630,10 @@ pub async fn withdraw(
     let back = format!("/changes/{id}");
     let result = changes::withdraw(&st.db, &ctx.me, ChangeId(id)).await;
     finish(&st, result, &back, |c| {
-        (back.clone(), format!("{} is a draft again", c.number))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.change.draft", &[("number", &c.number)]),
+        )
     })
 }
 
@@ -605,7 +645,10 @@ pub async fn reopen(
     let back = format!("/changes/{id}");
     let result = changes::reopen(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |c| {
-        (back.clone(), format!("{} was reopened as draft", c.number))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.change.reopened", &[("number", &c.number)]),
+        )
     })
 }
 
@@ -621,7 +664,7 @@ pub async fn take_over(
     finish(&st, result, &back, |c| {
         (
             back.clone(),
-            format!("You are now the author of {}", c.number),
+            tr(ctx.lang, "flash.change.author", &[("number", &c.number)]),
         )
     })
 }
@@ -634,6 +677,9 @@ pub async fn cancel(
     let back = format!("/changes/{id}");
     let result = changes::cancel(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |c| {
-        (back.clone(), format!("{} was cancelled", c.number))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.change.cancelled", &[("number", &c.number)]),
+        )
     })
 }

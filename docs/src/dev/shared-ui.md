@@ -41,8 +41,11 @@ app](../research/shared-ui.md). This page covers the day-to-day work.
 
 ## Translated UI: adding a message or a language
 
-User-facing text of the web header and the desktop *Settings* dialog comes
-from the message catalogs in `shared/i18n/` (#379; more views follow):
+User-facing text of the web header, the web flash messages and the desktop
+*Settings* dialog comes from the message catalogs in `shared/i18n/` (#379;
+more views follow). The web UI uses the language saved on the account, else
+the browser's `Accept-Language` (`src/web/messages.rs`); a handler words its
+flash message with `tr(ctx.lang, "flash.area.what", &[("name", &value)])`:
 
 * **A message:** add an ID (`area.what`, e.g. `settings.updates`) with the
   English sentence to `shared/i18n/en.json`, then the same ID to every other
@@ -74,7 +77,9 @@ from the message catalogs in `shared/i18n/` (#379; more views follow):
   `shared/test-vectors/format.json`. A new language adds its rules to both.
 
 The guard tests `src/i18n.rs` (`catalogs_match_english`,
-`every_id_used_exists_in_english`) and `scripts/shared-i18n.test.mjs` fail
+`every_id_used_exists_in_english`), `src/web/messages.rs`
+(`every_message_id_of_the_web_ui_is_in_every_catalog`) and
+`scripts/shared-i18n.test.mjs` fail
 for an ID that is not in `en.json`, a catalog with an unknown ID or other
 placeholders, and an unknown plural category. Tests render in English.
 

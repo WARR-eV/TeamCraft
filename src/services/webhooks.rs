@@ -932,6 +932,7 @@ mod tests {
             role: Role::Editor,
             skin: String::new(),
             preferred_cad: String::new(),
+            language: String::new(),
             projects: Vec::new(),
             hidden_projects: Vec::new(),
         }

@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::messages::season_summary;
 use super::{finish, render, WebCtx};
 use crate::{
     error::{AppError, AppResult},
@@ -134,7 +135,7 @@ pub async fn run(
     }
     .await;
     finish(&st, result, &back, |report| {
-        (back.clone(), report.summary())
+        (back.clone(), season_summary(ctx.lang, &report))
     })
 }
 

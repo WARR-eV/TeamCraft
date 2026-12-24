@@ -1,4 +1,4 @@
-//! The signed-in user's own account: skin, password and API tokens.
+//! The signed-in user's own account: skin, language, password and API tokens.
 
 use axum::{
     extract::{Path, State},
@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::messages::{accept_language, tr};
 use super::{finish, redirect_flash, render, skin_cookie, Flash, WebCtx};
 use crate::{
     auth, domain,
@@ -92,7 +93,7 @@ pub async fn set_skin(
             let mut response = redirect_flash(
                 &st,
                 &back,
-                Flash::success(format!("Appearance changed to {name}")),
+                Flash::success(tr(ctx.lang, "flash.account.appearance", &[("name", &name)])),
             );
             if let Some(cookie) = skin_cookie(&st, &form.skin) {
                 response.headers_mut().append(header::SET_COOKIE, cookie);
@@ -123,11 +124,41 @@ pub async fn set_preferred_cad(
     let family = form.preferred_cad.trim();
     let result = users::set_preferred_cad(&st.db, &ctx.me, family).await;
     let message = match crate::cadformat::system(family) {
-        Some(s) if !family.is_empty() => format!(
-            "Preferred CAD program: {} – files of other CAD programs are shown collapsed",
-            s.short
+        Some(s) if !family.is_empty() => {
+            tr(ctx.lang, "flash.account.cad", &[("program", &s.short)])
+        }
+        _ => tr(ctx.lang, "flash.account.cad_all", &[]),
+    };
+    finish(&st, result, back, |()| (back.to_string(), message))
+}
+
+#[derive(Deserialize)]
+pub struct LanguageForm {
+    /// `en`, `de` or `system` = the browser's language.
+    #[serde(default)]
+    language: String,
+}
+
+/// Saves the language of the web UI.
+pub async fn set_language(
+    State(st): State<AppState>,
+    ctx: WebCtx,
+    headers: HeaderMap,
+    Form(form): Form<LanguageForm>,
+) -> AppResult<Response> {
+    let back = "/account#language-choice";
+    let result = users::set_language(&st.db, &ctx.me, &form.language).await;
+    // the message is already in the chosen language
+    let message = match crate::i18n::supported(&form.language) {
+        Some(lang) => {
+            let name = tr(lang, &format!("language.{lang}"), &[]);
+            tr(lang, "flash.account.language", &[("language", &name)])
+        }
+        None => tr(
+            accept_language(&headers),
+            "flash.account.language_system",
+            &[],
         ),
-        _ => "All CAD formats are shown alike".to_string(),
     };
     finish(&st, result, back, |()| (back.to_string(), message))
 }
@@ -173,7 +204,7 @@ pub async fn change_password(
     finish(&st, result, "/account", |_| {
         (
             "/account".into(),
-            "Your password was changed; your other sign-ins were signed out".into(),
+            tr(ctx.lang, "flash.account.password_changed", &[]),
         )
     })
 }
@@ -245,6 +276,9 @@ pub async fn revoke_token(
         .unwrap_or_else(|| "/account".to_string());
     let result = users::revoke_token(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |_| {
-        (back.clone(), "The token was revoked".into())
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.account.token_revoked", &[]),
+        )
     })
 }

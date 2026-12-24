@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
+use super::messages::{checkin_bom_summary, tr};
 use super::{finish, items::BackForm, render, WebCtx};
 use crate::ids::RevisionId;
 use crate::{
@@ -653,7 +654,11 @@ pub async fn update(
         Ok(rev) => Ok(super::redirect_flash(
             &st,
             &format!("/revisions/{id}"),
-            super::Flash::success(format!("Saved {}", revisions::label(&rev))),
+            super::Flash::success(tr(
+                ctx.lang,
+                "flash.saved",
+                &[("name", &revisions::label(&rev))],
+            )),
         )),
         Err(e) if super::is_user_error(&e) => {
             // Re-render the form with the submitted values.
@@ -696,7 +701,11 @@ pub async fn checkout(
     finish(&st, result, &back, |rev| {
         (
             back.clone(),
-            format!("Checked out {}", revisions::label(&rev)),
+            tr(
+                ctx.lang,
+                "flash.revision.checked_out",
+                &[("revision", &revisions::label(&rev))],
+            ),
         )
     })
 }
@@ -752,16 +761,23 @@ pub async fn checkin(
             .map(|s| format!("{} v{}", s.filename, s.version))
             .collect();
         let message = if changed.is_empty() {
-            format!("Checked in {}", revisions::label(&rev))
+            tr(
+                ctx.lang,
+                "flash.revision.checked_in",
+                &[("revision", &revisions::label(&rev))],
+            )
         } else {
-            format!(
-                "Checked in {} with {}",
-                revisions::label(&rev),
-                changed.join(", ")
+            tr(
+                ctx.lang,
+                "flash.revision.checked_in_with",
+                &[
+                    ("revision", &revisions::label(&rev)),
+                    ("files", &changed.join(", ")),
+                ],
             )
         };
         // what the BOM step changed (#407); nothing changed: no line
-        let message = match bom.as_ref().and_then(|b| b.summary()) {
+        let message = match bom.as_ref().and_then(|b| checkin_bom_summary(ctx.lang, b)) {
             Some(summary) => format!("{message} · {summary}"),
             None => message,
         };
@@ -790,7 +806,11 @@ pub async fn cancel_checkout(
     finish(&st, result, &back, |rev| {
         (
             back.clone(),
-            format!("Released the check-out of {}", revisions::label(&rev)),
+            tr(
+                ctx.lang,
+                "flash.revision.released_checkout",
+                &[("revision", &revisions::label(&rev))],
+            ),
         )
     })
 }
@@ -805,7 +825,11 @@ pub async fn revise(
     finish(&st, result, &back, |rev| {
         (
             format!("/revisions/{}", rev.id),
-            format!("Created revision {} (in work)", revisions::label(&rev)),
+            tr(
+                ctx.lang,
+                "flash.revision.created",
+                &[("revision", &revisions::label(&rev))],
+            ),
         )
     })
 }
@@ -820,7 +844,11 @@ pub async fn obsolete(
     finish(&st, result, &back, |rev| {
         (
             back.clone(),
-            format!("{} is now obsolete", revisions::label(&rev)),
+            tr(
+                ctx.lang,
+                "flash.revision.obsolete",
+                &[("revision", &revisions::label(&rev))],
+            ),
         )
     })
 }
@@ -1010,11 +1038,18 @@ pub async fn upload(
                 if s.changed {
                     format!("{} v{}", s.filename, s.version)
                 } else {
-                    format!("{} (unchanged)", s.filename)
+                    tr(ctx.lang, "flash.file.unchanged", &[("name", &s.filename)])
                 }
             })
             .collect();
-        (back.clone(), format!("Uploaded {}", names.join(", ")))
+        (
+            back.clone(),
+            tr(
+                ctx.lang,
+                "flash.file.uploaded",
+                &[("files", &names.join(", "))],
+            ),
+        )
     })
 }
 
@@ -1830,7 +1865,11 @@ pub async fn restore_version(
     finish(&st, result, &back, |f| {
         (
             back.clone(),
-            format!("Restored {} – it is now version {}", f.filename, f.version),
+            tr(
+                ctx.lang,
+                "flash.file.restored",
+                &[("name", &f.filename), ("version", &f.version)],
+            ),
         )
     })
 }
@@ -1870,9 +1909,17 @@ pub async fn set_file_folder(
         (
             format!("/revisions/{}#files", line.revision_id),
             if line.to.is_empty() {
-                format!("{} is now at the top of the project group", line.filename)
+                tr(
+                    ctx.lang,
+                    "flash.file.moved_top",
+                    &[("name", &line.filename)],
+                )
             } else {
-                format!("{} is now in {}/", line.filename, line.to)
+                tr(
+                    ctx.lang,
+                    "flash.file.moved",
+                    &[("name", &line.filename), ("folder", &line.to)],
+                )
             },
         )
     })
@@ -1904,12 +1951,13 @@ pub async fn set_file_retention(
         (
             format!("/revisions/{}#files", file.revision_id),
             if file.retention == "latest" {
-                format!(
-                    "{}: only the latest version is kept, older versions are removed after the grace period",
-                    file.filename
+                tr(
+                    ctx.lang,
+                    "flash.file.latest_only",
+                    &[("name", &file.filename)],
                 )
             } else {
-                format!("{}: every version is kept", file.filename)
+                tr(ctx.lang, "flash.file.keep_all", &[("name", &file.filename)])
             },
         )
     })
@@ -1926,7 +1974,7 @@ pub async fn delete_file(
     finish(&st, result, &back, |file| {
         (
             format!("/revisions/{}#files", file.revision_id),
-            format!("Removed {}", file.filename),
+            tr(ctx.lang, "flash.removed", &[("name", &file.filename)]),
         )
     })
 }

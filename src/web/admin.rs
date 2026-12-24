@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::messages::{deactivation_summary, handover_summary, release_summary, tr};
 use super::{finish, pagination, render, WebCtx, PER_PAGE};
 use crate::ids::{ProjectId, UserId};
 use crate::{
@@ -207,12 +208,18 @@ pub async fn update_numbering(
     finish(&st, result, &back, |p| {
         (
             back.clone(),
-            format!(
-                "Numbering scheme of {}: {}",
-                p.code,
-                p.number_scheme
-                    .as_deref()
-                    .unwrap_or(domain::DEFAULT_NUMBER_SCHEME)
+            tr(
+                ctx.lang,
+                "flash.project.numbering",
+                &[
+                    ("code", &p.code),
+                    (
+                        "scheme",
+                        &p.number_scheme
+                            .as_deref()
+                            .unwrap_or(domain::DEFAULT_NUMBER_SCHEME),
+                    ),
+                ],
             ),
         )
     })
@@ -240,9 +247,17 @@ pub async fn update_default_cad(
         (
             back.clone(),
             if label.is_empty() {
-                format!("{}: no default CAD program – the desktop app takes the newest installed program that fits the file", p.code)
+                tr(
+                    ctx.lang,
+                    "flash.project.no_default_cad",
+                    &[("code", &p.code)],
+                )
             } else {
-                format!("{}: CAD files open in {label}", p.code)
+                tr(
+                    ctx.lang,
+                    "flash.project.default_cad",
+                    &[("code", &p.code), ("program", &label)],
+                )
             },
         )
     })
@@ -284,7 +299,7 @@ pub async fn create_project(
     finish(&st, result, "/projects", |p| {
         (
             format!("/projects/{}", p.id),
-            format!("Created project group {}", p.code),
+            tr(ctx.lang, "flash.project.created", &[("code", &p.code)]),
         )
     })
 }
@@ -320,7 +335,10 @@ pub async fn update_project(
     )
     .await;
     finish(&st, result, &back, |p| {
-        (back.clone(), format!("Saved project group {}", p.code))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.project.saved", &[("code", &p.code)]),
+        )
     })
 }
 
@@ -345,10 +363,15 @@ pub async fn update_policy(
         )),
     };
     finish(&st, result, &back, |p| {
-        (
-            back.clone(),
-            format!("Administrator access: {}", p.admin_read.label()),
-        )
+        (back.clone(), {
+            let id = format!("flash.project.admin_read.{}", p.admin_read.as_str());
+            let policy = tr(ctx.lang, &id, &[]);
+            tr(
+                ctx.lang,
+                "flash.project.admin_access",
+                &[("policy", &policy)],
+            )
+        })
     })
 }
 
@@ -430,7 +453,10 @@ pub async fn update_access(
         Err(e) => Err(e),
     };
     finish(&st, result, &back, |_| {
-        (back.clone(), "Interfaces and read log saved.".to_string())
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.project.interfaces_saved", &[]),
+        )
     })
 }
 
@@ -488,7 +514,10 @@ pub async fn update_conditions(
         Err(e) => Err(e),
     };
     finish(&st, result, &back, |_| {
-        (back.clone(), "Conditions on membership saved.".to_string())
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.project.conditions_saved", &[]),
+        )
     })
 }
 
@@ -543,7 +572,10 @@ pub async fn update_review_policy(
         Err(e) => Err(e),
     };
     finish(&st, result, &back, |_| {
-        (back.clone(), "Saved the review policy".to_string())
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.project.review_policy_saved", &[]),
+        )
     })
 }
 
@@ -565,9 +597,10 @@ pub async fn elevate(
     finish(&st, result, &back, |e| {
         (
             back.clone(),
-            format!(
-                "Administrator access opened until {}",
-                e.expires_at.format("%H:%M UTC")
+            tr(
+                ctx.lang,
+                "flash.project.access_opened",
+                &[("time", &e.expires_at.format("%H:%M UTC"))],
             ),
         )
     })
@@ -582,7 +615,10 @@ pub async fn end_elevation(
     let back = format!("/projects/{id}");
     let result = project_policy::end_elevation(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |()| {
-        (back.clone(), "Administrator access ended".to_string())
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.project.access_ended", &[]),
+        )
     })
 }
 
@@ -605,7 +641,11 @@ pub async fn add_member(
     finish(&st, result, &back, |m| {
         (
             back.clone(),
-            format!("Added {} to the project group", m.display_name),
+            tr(
+                ctx.lang,
+                "flash.project.member_added",
+                &[("name", &m.display_name)],
+            ),
         )
     })
 }
@@ -620,14 +660,12 @@ pub async fn remove_member(
     let result = projects::remove_member(&st.db, &ctx.me, ProjectId(id), UserId(user_id)).await;
     finish(&st, result, &back, |held| {
         let mut message = if leaving {
-            "You left the project group".to_string()
+            tr(ctx.lang, "flash.project.left", &[])
         } else {
-            "Removed the member".to_string()
+            tr(ctx.lang, "flash.project.member_removed", &[])
         };
         if held > 0 {
-            message.push_str(&format!(
-                " – {held} check-outs in this group are still held; a manager can cancel them"
-            ));
+            message.push_str(&tr(ctx.lang, "flash.project.held", &[("count", &held)]));
         }
         // A former member of a restricted group cannot see its page any more.
         let target = if leaving {
@@ -648,10 +686,7 @@ pub async fn demote_member(
     let back = format!("/projects/{id}");
     let result = projects::demote_manager(&st.db, &ctx.me, id, user_id).await;
     finish(&st, result, &back, |()| {
-        (
-            back.clone(),
-            "The member is no longer a manager".to_string(),
-        )
+        (back.clone(), tr(ctx.lang, "flash.project.demoted", &[]))
     })
 }
 
@@ -665,7 +700,7 @@ pub async fn release_member_checkouts(
     let back = format!("/projects/{id}");
     let result = checkouts::release_held(&st.db, &ctx.me, user_id, Some(id)).await;
     finish(&st, result, &back, |outcomes| {
-        (back.clone(), checkouts::release_summary(&outcomes))
+        (back.clone(), release_summary(ctx.lang, &outcomes))
     })
 }
 
@@ -683,7 +718,7 @@ pub async fn release_user_checkouts(
     }
     .await;
     finish(&st, result, &back, |outcomes| {
-        (back.clone(), checkouts::release_summary(&outcomes))
+        (back.clone(), release_summary(ctx.lang, &outcomes))
     })
 }
 
@@ -726,12 +761,9 @@ pub async fn update_visibility(
     };
     finish(&st, result, &back, |p| {
         let message = if p.is_restricted() {
-            format!(
-                "{} is restricted: only its members and administrators see it",
-                p.code
-            )
+            tr(ctx.lang, "flash.project.restricted", &[("code", &p.code)])
         } else {
-            format!("{} is open to all users again", p.code)
+            tr(ctx.lang, "flash.project.open", &[("code", &p.code)])
         };
         (back.clone(), message)
     })
@@ -822,7 +854,7 @@ pub async fn create_user(
     finish(&st, result, "/admin/users", |u| {
         (
             "/admin/users".into(),
-            format!("Created user {}", u.username),
+            tr(ctx.lang, "flash.user.created", &[("username", &u.username)]),
         )
     })
 }
@@ -897,7 +929,10 @@ pub async fn update_user(
     }
     .await;
     finish(&st, result, &back, |u| {
-        (back.clone(), format!("Saved user {}", u.username))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.user.saved", &[("username", &u.username)]),
+        )
     })
 }
 
@@ -916,10 +951,7 @@ pub async fn reset_password(
     let back = format!("/admin/users/{id}");
     let result = users::set_password(&st.db, Some(&ctx.me), id, &form.password).await;
     finish(&st, result, &back, |_| {
-        (
-            back.clone(),
-            "Password was reset; the user was signed out everywhere".into(),
-        )
+        (back.clone(), tr(ctx.lang, "flash.user.password_reset", &[]))
     })
 }
 
@@ -1133,7 +1165,7 @@ pub async fn add_result_template(
     finish(&st, result, &back, |t| {
         (
             back.clone(),
-            format!("Extraction template {} added.", t.name),
+            tr(ctx.lang, "flash.template.added", &[("name", &t.name)]),
         )
     })
 }
@@ -1150,7 +1182,7 @@ pub async fn delete_result_template(
     finish(&st, result, &back, |t| {
         (
             back.clone(),
-            format!("Extraction template {} removed.", t.name),
+            tr(ctx.lang, "flash.template.removed", &[("name", &t.name)]),
         )
     })
 }
@@ -1329,7 +1361,11 @@ pub async fn confirm_access_review(
     finish(&st, result, &back, |r| {
         (
             back.clone(),
-            format!("Access review confirmed ({} members)", r.member_count),
+            tr(
+                ctx.lang,
+                "flash.project.access_review",
+                &[("count", &r.member_count)],
+            ),
         )
     })
 }
@@ -1400,7 +1436,7 @@ pub async fn offboard(
     }
     .await;
     finish(&st, result, &back, |report| {
-        (back.clone(), report.summary())
+        (back.clone(), deactivation_summary(ctx.lang, &report))
     })
 }
 
@@ -1414,29 +1450,6 @@ pub async fn handover(
     let back = format!("/admin/users/{id}");
     let result = ownership::hand_over(&st.db, &ctx.me, id, form.to).await;
     finish(&st, result, &back, |report| {
-        (back.clone(), handover_summary(&report))
+        (back.clone(), handover_summary(ctx.lang, &report))
     })
-}
-
-/// Flash text of a hand-over: counts and the first objects that stayed.
-fn handover_summary(report: &ownership::HandoverReport) -> String {
-    let mut text = format!(
-        "Handed over the work of {} to {}: {} items, {} changes, {} requests, {} reviews.",
-        report.from_name,
-        report.to_name,
-        report.count("item"),
-        report.count("change"),
-        report.count("request"),
-        report.count("review"),
-    );
-    if !report.skipped.is_empty() {
-        text.push_str(&format!(" {} not moved:", report.skipped.len()));
-        for e in report.skipped.iter().take(4) {
-            text.push_str(&format!(" {} {} ({});", e.kind, e.number, e.reason));
-        }
-    }
-    if report.truncated {
-        text.push_str(" More remains: run the hand-over again.");
-    }
-    text
 }

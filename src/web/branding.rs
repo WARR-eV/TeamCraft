@@ -8,6 +8,7 @@ use axum::{
 };
 use serde_json::json;
 
+use super::messages::tr;
 use super::{finish, render, revisions::multipart_error, WebCtx};
 use crate::{
     domain::Role,
@@ -129,10 +130,14 @@ pub async fn upload(
     }
     .await;
     finish(&st, result, "/admin/branding", |k| {
-        (
-            "/admin/branding".to_string(),
-            format!("The {} logo was replaced.", k.as_str()),
-        )
+        ("/admin/branding".to_string(), {
+            let kind = tr(
+                ctx.lang,
+                &format!("flash.branding.kind.{}", k.as_str()),
+                &[],
+            );
+            tr(ctx.lang, "flash.branding.replaced", &[("kind", &kind)])
+        })
     })
 }
 
@@ -148,14 +153,22 @@ pub async fn reset(
     }
     .await;
     finish(&st, result, "/admin/branding", |(k, existed)| {
-        (
-            "/admin/branding".to_string(),
+        ("/admin/branding".to_string(), {
+            let kind = tr(
+                ctx.lang,
+                &format!("flash.branding.kind.{}", k.as_str()),
+                &[],
+            );
             if existed {
-                format!("The built-in {} logo is back.", k.as_str())
+                tr(ctx.lang, "flash.branding.builtin", &[("kind", &kind)])
             } else {
-                format!("The {} logo was not customised.", k.as_str())
-            },
-        )
+                tr(
+                    ctx.lang,
+                    "flash.branding.not_customised",
+                    &[("kind", &kind)],
+                )
+            }
+        })
     })
 }
 
@@ -177,7 +190,7 @@ pub async fn set_name(
     finish(&st, result, "/admin/branding", |()| {
         (
             "/admin/branding".to_string(),
-            "The header name was saved.".to_string(),
+            tr(ctx.lang, "flash.branding.name_saved", &[]),
         )
     })
 }

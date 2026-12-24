@@ -8,6 +8,7 @@ use axum::{
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{finish, redirect_flash, render, Flash, WebCtx};
 use crate::{
     domain::{AttributeType, ItemType, Role},
@@ -117,7 +118,11 @@ pub async fn create(
         Ok(def) => Ok(redirect_flash(
             &st,
             "/admin/attributes",
-            Flash::success(format!("Created attribute {} ({})", def.label, def.key)),
+            Flash::success(tr(
+                ctx.lang,
+                "flash.attribute.created",
+                &[("label", &def.label), ("key", &def.key)],
+            )),
         )),
         Err(e) if super::is_user_error(&e) => Ok(redirect_flash(
             &st,
@@ -164,7 +169,11 @@ pub async fn update(
     finish(&st, result, &back, |d| {
         (
             "/admin/attributes".to_string(),
-            format!("Saved attribute {} ({})", d.label, d.key),
+            tr(
+                ctx.lang,
+                "flash.attribute.saved",
+                &[("label", &d.label), ("key", &d.key)],
+            ),
         )
     })
 }

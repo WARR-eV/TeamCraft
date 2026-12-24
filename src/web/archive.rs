@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{finish, render, WebCtx};
 use crate::{
     error::{AppError, AppResult},
@@ -46,14 +47,16 @@ pub async fn trash(
     .await;
     finish(&st, result, &back, |done| {
         let message = if done.outcome == "archived" {
-            format!(
-                "{} is in the archive now: left out of lists, search and Get",
-                done.item.number
+            tr(
+                ctx.lang,
+                "flash.archive.archived",
+                &[("number", &done.item.number)],
             )
         } else {
-            format!(
-                "Sent {} to the trash – a manager of its project group decides whether it goes to the archive",
-                done.item.number
+            tr(
+                ctx.lang,
+                "flash.archive.trashed",
+                &[("number", &done.item.number)],
             )
         };
         (back.clone(), message)
@@ -104,14 +107,22 @@ pub async fn decide(
     .await;
     finish(&st, result, &back, |done| {
         let message = if approve == Some(true) {
-            format!(
-                "Archived {} as {} asked",
-                done.item_number, done.requested_by_name
+            tr(
+                ctx.lang,
+                "flash.archive.approved",
+                &[
+                    ("number", &done.item_number),
+                    ("name", &done.requested_by_name),
+                ],
             )
         } else {
-            format!(
-                "Kept {} – {} is told",
-                done.item_number, done.requested_by_name
+            tr(
+                ctx.lang,
+                "flash.archive.kept",
+                &[
+                    ("number", &done.item_number),
+                    ("name", &done.requested_by_name),
+                ],
             )
         };
         (back.clone(), message)
@@ -140,7 +151,11 @@ pub async fn withdraw(
     finish(&st, result, &back, |done| {
         (
             back.clone(),
-            format!("Withdrew the trash request for {}", done.item_number),
+            tr(
+                ctx.lang,
+                "flash.archive.withdrawn",
+                &[("number", &done.item_number)],
+            ),
         )
     })
 }
@@ -157,7 +172,11 @@ pub async fn restore(
     finish(&st, result, &back, |item| {
         (
             back.clone(),
-            format!("Restored {} from the archive", item.number),
+            tr(
+                ctx.lang,
+                "flash.archive.restored",
+                &[("number", &item.number)],
+            ),
         )
     })
 }

@@ -6,6 +6,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 
+use super::messages::{checkin_summary, page_language};
 use super::{finish, redirect_flash, render, render_public, Flash, WebCtx};
 use crate::{
     auth::WebUser,
@@ -102,10 +103,7 @@ pub async fn activity(
             "activity": activity,
             "activity_filtered": filter != ActivityFilter::everyone(),
             // the dates of the fragment in the page's language (#477)
-            "lang": headers
-                .get(header::ACCEPT_LANGUAGE)
-                .and_then(|v| v.to_str().ok())
-                .map_or("en", crate::i18n::negotiate),
+            "lang": page_language(&me, &headers),
         }),
         None,
     )
@@ -138,7 +136,7 @@ pub async fn checkin_all(State(st): State<AppState>, ctx: WebCtx) -> AppResult<R
     let result = checkouts::check_in_all(&st.db, &ctx.me, None).await;
     match result {
         Ok(outcomes) => {
-            let message = checkouts::summary(&outcomes);
+            let message = checkin_summary(ctx.lang, &outcomes);
             let flash = if outcomes.iter().all(|o| o.ok) {
                 Flash::success(message)
             } else {

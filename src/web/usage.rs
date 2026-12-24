@@ -6,6 +6,7 @@ use axum::{extract::State, response::Response};
 use serde::Deserialize;
 use serde_json::json;
 
+use super::messages::tr;
 use super::{finish, render, WebCtx};
 use crate::{domain::Role, error::AppResult, services::usage, AppState};
 
@@ -42,14 +43,13 @@ pub async fn set_share(
     let on = form.share == "1";
     let result = usage::set_share(&st.db, &st.config, &ctx.me, on).await;
     finish(&st, result, "/admin/usage", |()| {
-        (
-            "/admin/usage".to_string(),
-            if on {
-                "Usage statistics are shared with the TeamCraft developers once a day."
+        ("/admin/usage".to_string(), {
+            let id = if on {
+                "flash.usage.shared"
             } else {
-                "Usage statistics are no longer shared."
-            }
-            .to_string(),
-        )
+                "flash.usage.not_shared"
+            };
+            tr(ctx.lang, id, &[])
+        })
     })
 }

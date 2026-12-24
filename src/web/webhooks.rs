@@ -8,6 +8,7 @@ use axum::{
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{finish, redirect_flash, render, Flash, WebCtx};
 use crate::{
     domain::{Role, WebhookEvent},
@@ -185,7 +186,10 @@ pub async fn update(
         Err(e) => Err(e),
     };
     finish(&st, result, &back, |w| {
-        (back.clone(), format!("Saved webhook {}", w.name))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.webhook.saved", &[("name", &w.name)]),
+        )
     })
 }
 
@@ -197,7 +201,10 @@ pub async fn delete(
     let back = format!("/admin/webhooks/{id}");
     let result = webhooks::delete(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |name| {
-        ("/admin/webhooks".into(), format!("Deleted webhook {name}"))
+        (
+            "/admin/webhooks".into(),
+            tr(ctx.lang, "flash.webhook.deleted", &[("name", &name)]),
+        )
     })
 }
 
@@ -213,22 +220,22 @@ pub async fn rotate_secret(
 }
 
 /// The flash message after an immediate attempt.
-fn outcome_flash(what: &str, outcome: Option<Outcome>) -> Flash {
+fn outcome_flash(lang: &str, what: &str, outcome: Option<Outcome>) -> Flash {
+    // `what`: `test` or `delivery`
+    let id = |end: &str| format!("flash.webhook.{what}.{end}");
     match outcome {
-        Some(o) if o.status == "sent" => Flash::success(format!(
-            "{what} delivered (HTTP {})",
-            o.status_code.unwrap_or(200)
-        )),
-        Some(o) => Flash::error(format!(
-            "{what} failed: {}.{}",
-            o.error,
+        Some(o) if o.status == "sent" => {
+            let status = o.status_code.unwrap_or(200);
+            Flash::success(tr(lang, &id("delivered"), &[("status", &status)]))
+        }
+        Some(o) => {
+            let mut message = tr(lang, &id("failed"), &[("error", &o.error)]);
             if o.status == "pending" {
-                " It is retried automatically."
-            } else {
-                ""
+                message.push_str(&tr(lang, "flash.webhook.retried", &[]));
             }
-        )),
-        None => Flash::info(format!("{what} is queued and will be sent shortly.")),
+            Flash::error(message)
+        }
+        None => Flash::info(tr(lang, &id("queued"), &[])),
     }
 }
 
@@ -244,7 +251,7 @@ pub async fn test(
             Ok(redirect_flash(
                 &st,
                 &back,
-                outcome_flash("Test delivery", outcome),
+                outcome_flash(ctx.lang, "test", outcome),
             ))
         }
         Err(e) => user_error(&st, &back, e),
@@ -263,7 +270,7 @@ pub async fn retry(
             Ok(redirect_flash(
                 &st,
                 &back,
-                outcome_flash("Delivery", outcome),
+                outcome_flash(ctx.lang, "delivery", outcome),
             ))
         }
         Err(e) => user_error(&st, &back, e),
