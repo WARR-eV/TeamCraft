@@ -12,7 +12,7 @@
 import { dialog, h } from "./core.js";
 import { thumbIco } from "./list-thumbs.js";
 import { typeIcon } from "./navigator.js";
-import { COMMENT_MAX, checkinAllIntro, checkinAllRows, commentFor, dialogWidth } from "./checkin-all-rules.js";
+import { COMMENT_MAX, checkinAllIntro, checkinAllRows, commentFor, dialogWidth, goneNotice } from "./checkin-all-rules.js";
 
 function icon(row) {
   return thumbIco(typeIcon((row.entry && row.entry.item_type) || "part"), row.entry);
@@ -68,8 +68,10 @@ export function askCheckInAll(checkouts, report, bom) {
     cleanLines.length ? h("div.ci-section.ci-clean-section", null,
       [h("div.ci-clean-head", { text: "Checked out, no changes" })].concat(cleanLines)) : null
   ]);
+  var gone = goneNotice(rows);
   var body = h("div.stack.ci-body", null, [
     h("p.ci-intro", { text: checkinAllIntro(rows) }),
+    gone ? h("p.notice.warn", { role: "status", text: gone }) : null,
     list,
     bom ? bom.node : null
   ]);

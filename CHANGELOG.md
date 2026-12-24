@@ -189,7 +189,11 @@ see the notices in the README.
     address typed under *change* and the *cancel* of a running browser sign-in
     disappeared.
 
-<!-- 692 -->
+- **Desktop check-in, renamed files:** after a file of a check-out was renamed
+  in the file manager, *Check in…* said *No modified or new files* and ended
+  the check-out; the changes stayed on the computer unnoticed. *Check in…*
+  and *Check in all* name files that are gone from the working folder and the
+  new file next to them that may be the renamed one.
 
 <!-- 694 -->
 
