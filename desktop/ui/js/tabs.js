@@ -19,6 +19,7 @@ import { loadRequest, openRequest, renderRequest } from "./requests.js";
 import { newItemDialog } from "./dialogs.js";
 import { homeStartCard } from "./onboarding.js";
 import { dropSlot, keysToClose, moveBy, moveItem, stepIndex } from "./tab-order.js";
+import { forgetOlder } from "./late-rules.js";
 
 // ======================================================================
 // Tabs
@@ -89,7 +90,14 @@ export function closeTab(key) {
   state.tabs.splice(i, 1);
   // a tab in the background: the one in front stays as it is, with its 3D
   // view and a comment typed but not sent
-  if (!wasActive) { renderTabs(); return; }
+  if (!wasActive) {
+    renderTabs();
+    // the assistants show which object they work on: it may be the closed one
+    var front = activeTab();
+    if (front && front.kind === "agent" && agent.contextKey === key) renderActive();
+    else assistantContextChanged();
+    return;
+  }
   // the neighbour comes to the front like any other tab (a Check-outs tab
   // loads again, #451; the agent's context follows)
   var next = state.tabs[i] || state.tabs[i - 1];
@@ -413,12 +421,13 @@ export function renderActive() {
     return;
   }
   body.appendChild(h("p.loading", { text: "Loading " + tab.title }));
+  var before = tab.loadRun;
   var load = tab.kind === "change" ? loadChange(tab) : tab.kind === "request" ? loadRequest(tab) :
     tab.kind === "locks" ? loadLocks(tab) : loadRevision(tab);
   var run = tab.loadRun, painting = false;
   load.then(function () {
-    // no data: the tab was loaded again meanwhile, and that load paints it
-    if (state.active !== tab.key || !tab.data) return;
+    // loaded again meanwhile and this answer was refused: that load paints it
+    if (state.active !== tab.key || !tab.data || (run !== before && tab.shownRun !== run)) return;
     painting = true;
     clear(body);
     clear(toolbar);
@@ -442,7 +451,7 @@ export function renderActive() {
 
 export function reloadActive() {
   var tab = activeTab();
-  if (tab) tab.data = null;
+  if (tab) { tab.data = null; forgetOlder(tab); }
   renderActive();
 }
 

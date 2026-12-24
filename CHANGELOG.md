@@ -88,7 +88,7 @@ see the notices in the README.
   view already left could paint over the current one, its error could wipe
   the current view, and a revision tab loaded again right after a check-out
   could fall back to "not checked out" or end in "Cannot read properties of
-  null". Only the newest load of a view or a tab shows now.
+  null". An older answer never replaces a newer one now.
 - **Desktop app: closing a tab in the background leaves the one in front
   alone.** It was drawn again: a comment typed but not sent was gone, the 3D
   view started over.

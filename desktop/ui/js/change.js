@@ -11,7 +11,7 @@ import { dd, dt, openRevision } from "./revision.js";
 import { relationText } from "./references.js";
 import { draftBlocker, reviewerProblem, withdrawAction } from "./release-rules.js";
 import { changeInputs } from "./report-inputs.js";
-import { newest } from "./late-rules.js";
+import { notOlder } from "./late-rules.js";
 
 // ======================================================================
 // Change tab
@@ -23,9 +23,9 @@ export function openChange(number) {
 
 export function loadChange(tab) {
   if (tab.data) return Promise.resolve(tab.data);
-  var isNewest = newest(tab);
+  var mayShow = notOlder(tab);
   return api("GET", "/changes/" + enc(tab.number)).then(function (r) {
-    if (!isNewest()) return tab.data;
+    if (!mayShow()) return tab.data;
     tab.data = r;
     tab.loadedAt = Date.now();
     tab.title = r.change.number + " " + r.change.title;

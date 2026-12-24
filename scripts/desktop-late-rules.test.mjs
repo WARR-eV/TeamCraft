@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const { newest } = await import(
+const { forgetOlder, newest, notOlder } = await import(
   "data:text/javascript;base64," + Buffer.from(fs.readFileSync(path.join(root, "desktop/ui/js/late-rules.js"), "utf8")).toString("base64")
 );
 
@@ -45,6 +45,25 @@ await test("a slow answer never paints over the one asked for later", async () =
   };
   await Promise.all([show("released", 30), show("draft", 5)]);
   assert.equal(shown, "draft");
+});
+
+await test("a tab one comes back to shows the first answer, and never falls back to an older one", () => {
+  const tab = {};
+  const first = notOlder(tab), second = notOlder(tab);
+  assert.equal(first(), true, "nothing newer is shown yet");
+  assert.equal(second(), true);
+  assert.equal(first(), false, "the newer answer is there");
+  assert.equal(second(), true, "a load may show more than once");
+});
+
+await test("after a reload the answers asked for before it are refused", () => {
+  const tab = {};
+  const old = notOlder(tab);
+  forgetOlder(tab); // checked out, then Refresh
+  assert.equal(old(), false);
+  const fresh = notOlder(tab);
+  assert.equal(old(), false);
+  assert.equal(fresh(), true);
 });
 
 console.log(n + " tests passed");
