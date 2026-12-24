@@ -61,7 +61,10 @@ rule that was broken:
   `NOT_GUARDED` with a reason, #312); a template that is not in `TEMPLATES` or not rendered by
   `every_template_renders`; a `TEAMCRAFT_*` variable missing from
   [Configuration](../admin/configuration.md); a language file of the desktop
-  Group Policy template whose IDs differ from `en-US`.
+  Group Policy template whose IDs differ from `en-US`; a desktop policy that
+  one of the templates or the deployment guide lacks or adds; an ADMX that
+  names an ADMX file it does not use; Group Policy texts that give another
+  update check interval than the app.
 * **Hidden data:** `tests/no_unchecked_in_handlers.rs` fails when a
   `*_unchecked` getter (for background and system code) is called from
   `src/web`, `src/api` or `src/mcp`. The leak test `tests/read_permissions.rs`
@@ -95,7 +98,7 @@ jobs that need it.
 |-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
 | server: `src/`, `tests/`, `migrations/`, `templates/`, `static/`, `shared/`, `vendor/`, `media/logos/`, `media/icons/`, `fuzz/seeds/`, `Cargo.toml`/`Cargo.lock`, `build.rs`, lint and nextest configuration | CI: fmt and clippy, tests on PostgreSQL 16 and 18, Windows build (weekly: also macOS)          |
 | the desktop files server tests compare with: `desktop/ui/app.css`, `desktop/ui/index.html`, `desktop/ui/js/{core,settings,shell}.js`, `desktop/src/compat.rs`                                               | the server jobs as well                                                                        |
-| `docs/src/`, `deploy/teamcraft.env.example`, `deploy/docker-compose.yml`, `deploy/desktop-policies/windows/`, `packaging/linux/teamcraft.env`                                                               | CI: *docs and config guards* – `config::tests` and `tests/architecture_guards.rs`, no database |
+| `docs/src/`, `deploy/teamcraft.env.example`, `deploy/docker-compose.yml`, `deploy/desktop-policies/`, `packaging/linux/teamcraft.env`, `desktop/src/policy.rs`, `desktop/src/update.rs`                     | CI: *docs and config guards* – `config::tests` and `tests/architecture_guards.rs`, no database |
 | `Cargo.toml`/`Cargo.lock`, `desktop/Cargo.*`, `deny.toml`, `vendor/`                                                                                                                                        | CI: `cargo deny` for the lock file concerned                                                   |
 | the desktop app's Rust code and configuration, `shared/`, `media/logos/`, `media/icons/`, `tests/fixtures/cad/nist/`, `plugins/cad-addins/protocol/`                                                         | Desktop app: fmt, clippy, tests, build and start-up test on every platform                    |
 | `desktop/ui/`, `static/`, `shared/`, `scripts/*.mjs`                                                                                                                                                        | Desktop app: *desktop UI* (syntax, imports, the Node tests)                                    |

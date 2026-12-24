@@ -17,7 +17,10 @@
 //!   `docs/src/admin/configuration.md`;
 //! * every language file of the desktop Group Policy template
 //!   (`deploy/desktop-policies/windows/*/TeamCraft.adml`) defines the string and
-//!   presentation IDs of en-US and every one the ADMX references.
+//!   presentation IDs of en-US and every one the ADMX references;
+//! * the desktop policies the app reads (`desktop/src/policy.rs`) are the
+//!   ones of the ADMX, the macOS profile, the Linux example and the admin
+//!   guide, and the ADMX uses no other ADMX file.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -1169,4 +1172,81 @@ fn the_policy_template_scanner_sees_ids_and_references() {
     );
     assert_eq!(strings.into_iter().collect::<Vec<_>>(), ["A", "A_Explain"]);
     assert_eq!(presentations.into_iter().collect::<Vec<_>>(), ["A"]);
+}
+
+/// The first capture group of every match.
+fn captures(text: &str, re: &str) -> BTreeSet<String> {
+    Regex::new(re)
+        .expect("regex")
+        .captures_iter(text)
+        .map(|c| c[1].to_string())
+        .collect()
+}
+
+#[test]
+fn every_desktop_policy_is_in_each_template_and_the_guide() {
+    let templates = root().join("deploy/desktop-policies");
+    let source = read(&root().join("desktop/src/policy.rs"));
+    let code = captures(without_tests(&source), r#"get\("([A-Za-z]+)"\)"#);
+    assert!(
+        code.contains("ServerUrl"),
+        "no policy names found: {code:?}"
+    );
+
+    let admx = read(&templates.join("windows/TeamCraft.admx"));
+    let linux = read(&templates.join("linux/policies.json"));
+    let profile = read(&templates.join("macos/teamcraft-policies.mobileconfig"));
+    let guide = read(&root().join("docs/src/admin/desktop-deployment.md"));
+    let others = [
+        (
+            "ADMX policies",
+            captures(&admx, r#"<policy name="([^"]+)""#),
+        ),
+        (
+            "ADMX registry values",
+            captures(&admx, r#"valueName="([^"]+)""#),
+        ),
+        (
+            "Linux example",
+            captures(&linux, r#"(?m)^\s*"([A-Za-z]+)":"#),
+        ),
+        (
+            "macOS profile",
+            captures(&profile, r#"<key>([A-Za-z]+)</key>"#)
+                .into_iter()
+                .filter(|k| !k.starts_with("Payload"))
+                .collect(),
+        ),
+        (
+            "admin guide table",
+            captures(&guide, r#"(?m)^\| `([A-Za-z]+)`\s*\|"#),
+        ),
+    ];
+    for (name, found) in others {
+        assert_eq!(found, code, "{name} and desktop/src/policy.rs differ");
+    }
+
+    // Intune refuses an ADMX until every file it names is imported, so it
+    // names none it does not need
+    for prefix in captures(&admx, r#"<using prefix="([^"]+)""#) {
+        assert!(
+            admx.contains(&format!("\"{prefix}:")),
+            "TeamCraft.admx declares `{prefix}` and never uses it"
+        );
+    }
+}
+
+#[test]
+fn the_group_policy_texts_name_the_hourly_update_check() {
+    let update = read(&root().join("desktop/src/update.rs"));
+    assert!(update.contains("CHECK_INTERVAL_SECS: u64 = 60 * 60;"));
+    let dir = root().join("deploy/desktop-policies/windows");
+    for (language, words) in [("en-US", "once an hour"), ("de-DE", "einmal pro Stunde")] {
+        let adml = read(&dir.join(language).join("TeamCraft.adml"));
+        let explain = captures(&adml, r#"<string id="CheckForUpdates_Explain">([^<]*)<"#);
+        assert!(
+            explain.iter().any(|t| t.contains(words)),
+            "{language}: {explain:?}"
+        );
+    }
 }

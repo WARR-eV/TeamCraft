@@ -40,9 +40,12 @@ SERVER+='|^desktop/ui/(app\.css|index\.html)$|^desktop/ui/js/(core|settings|shel
 # guards – ci.yml, without a database: config::tests and
 # tests/architecture_guards.rs, for the files outside the server area they
 # read: every page of the book (each configuration variable is documented),
-# the shipped configuration examples and the desktop Group Policy template
-# (its language files must match the ADMX). Runs only when `server` does not.
-GUARDS='^docs/src/|^deploy/(teamcraft\.env\.example|docker-compose\.yml)$|^deploy/desktop-policies/windows/|^packaging/linux/teamcraft\.env$'
+# the shipped configuration examples and the desktop policy templates (the
+# Group Policy language files must match the ADMX, every template the policies
+# of desktop/src/policy.rs, the texts the check interval of
+# desktop/src/update.rs). Runs only when `server` does not.
+GUARDS='^docs/src/|^deploy/(teamcraft\.env\.example|docker-compose\.yml)$|^deploy/desktop-policies/|^packaging/linux/teamcraft\.env$'
+GUARDS+='|^desktop/src/(policy|update)\.rs$'
 
 # cargo deny – ci.yml, one leg per lock file.
 DENY_SERVER='^(Cargo\.toml|Cargo\.lock|deny\.toml)$|^vendor/|^\.github/workflows/ci\.yml$'
@@ -263,6 +266,8 @@ self_test() {
     check deploy/teamcraft.env.example server=false guards=true
     check packaging/linux/teamcraft.env server=false guards=true
     check deploy/desktop-policies/windows/de-DE/TeamCraft.adml server=false guards=true 'codeql=[]'
+    check deploy/desktop-policies/linux/policies.json server=false guards=true 'codeql=[]'
+    check desktop/src/policy.rs server=false guards=true desktop_rust=true
     # nothing in these workflows
     check README.md all=false server=false guards=false desktop_rust=false desktop_ui=false \
         'codeql=[]' 'deny=[]' docs_site=false

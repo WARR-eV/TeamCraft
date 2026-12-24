@@ -13,7 +13,7 @@
       <string id="AllowOtherServers">Andere Server zulassen</string>
       <string id="AllowOtherServers_Explain">Aktiviert: Benutzer dürfen weitere Server hinzufügen, obwohl „TeamCraft-Server“ gesetzt ist (er ist dann nur die Voreinstellung). Deaktiviert oder nicht konfiguriert: Nur der konfigurierte Server kann verwendet werden.</string>
       <string id="CheckForUpdates">Nach Updates suchen</string>
-      <string id="CheckForUpdates_Explain">Aktiviert: Die App sucht einmal täglich nach einer neueren Version, und Benutzer können das nicht abschalten. Deaktiviert: Es wird nie nach Updates gesucht. Nicht konfiguriert: Jeder Benutzer entscheidet selbst (Einstellungen → Updates).</string>
+      <string id="CheckForUpdates_Explain">Aktiviert: Die App sucht einmal pro Stunde nach einer neueren Version, und Benutzer können das nicht abschalten. Deaktiviert: Es wird nie nach Updates gesucht. Nicht konfiguriert: Jeder Benutzer entscheidet selbst (Einstellungen → Updates).</string>
       <string id="CrashReportPrompt">Absturzberichte zum Teilen anbieten</string>
       <string id="CrashReportPrompt_Explain">Deaktiviert: Absturzberichte bleiben nur auf dem Computer und werden nie zum Teilen angeboten. Aktiviert: Die App fragt nach jedem Absturz. Nicht konfiguriert: Jeder Benutzer entscheidet selbst (Einstellungen → Absturzberichte). Berichte werden nie gesendet, ohne dass der Benutzer das Formular für die Meldung öffnet.</string>
       <string id="UsageStatistics">Anonyme Nutzungsstatistik</string>
