@@ -71,6 +71,11 @@ namespace TeamCraft.Cad.Preview
             form.Show();
             panel.Size = new Size(width, height);
             panel.RefreshNow();
+            if (name.StartsWith("selected", StringComparison.Ordinal))
+            {
+                panel.Choose(4, 5, 7);
+                panel.RefreshNow();
+            }
             Application.DoEvents();
             using var bitmap = new Bitmap(panel.Width, panel.Height);
             panel.DrawToBitmap(bitmap, new Rectangle(Point.Empty, panel.Size));
@@ -120,6 +125,9 @@ namespace TeamCraft.Cad.Preview
             var many = Enumerable.Range(0, 600)
                 .Select(i => Doc($"Part {i:000}.ipt", 1000 + i, "Plate", i % 7 == 0 ? "outdated" : "up_to_date", checkOut: true))
                 .ToList();
+            var replaced = open.ToList();
+            replaced[1] = Doc("Base plate.ipt", 102, "Base plate", "up_to_date", checkOut: true, oldInCad: true);
+            replaced[6] = Doc("Spacer.ipt", 107, "Spacer sleeve with a rather long name", "up_to_date", checkOut: true, oldInCad: true);
             var down = Model(unknown, "Gripper.iam", PanelLink.NotRunning);
             down.LinkText = "Not connected to TeamCraft: The operation has timed out while waiting for the named pipe of the desktop app.";
             return new List<(string, PanelModel)>
@@ -134,11 +142,13 @@ namespace TeamCraft.Cad.Preview
                 ("notrunning", down),
                 ("notsignedin", Model(Array.Empty<PanelDoc>(), null, PanelLink.NotSignedIn)),
                 ("offline", Model(open, "Gripper.iam", PanelLink.ServerUnreachable)),
+                ("reload", Model(replaced, "Base plate.ipt", within: "Gripper.iam")),
+                ("selected", Model(open, "Finger right.ipt")),
                 ("many", Model(many, "Part 001.ipt")),
             };
         }
 
-        private static PanelModel Model(IReadOnlyList<PanelDoc> docs, string? active, PanelLink link = PanelLink.Connected, string? notice = null)
+        private static PanelModel Model(IReadOnlyList<PanelDoc> docs, string? active, PanelLink link = PanelLink.Connected, string? notice = null, string? within = null)
         {
             var connected = link == PanelLink.Connected;
             return new PanelModel
@@ -149,16 +159,16 @@ namespace TeamCraft.Cad.Preview
                 Notice = notice,
                 ActivePath = active == null ? null : Folder + active,
                 Documents = docs,
+                Within = within == null ? null : Folder + within,
+                ReloadCount = docs.Count(d => d.OldInCad),
                 CanNewItem = connected,
                 CanCheckInAll = connected,
-                CheckOutPaths = connected
-                    ? docs.Where(d => d.Buttons.CheckOut && d.Attention == Attention.ChangedNotMine).Select(d => d.Path).ToList()
-                    : new List<string>(),
+                CanCheckOutMany = connected,
                 OutdatedCount = connected ? docs.Count(d => d.Behind) : 0,
             };
         }
 
-        private static PanelDoc Doc(string file, int number, string name, string state, bool lockMe = false, string? by = null, bool checkOut = false, string lifecycle = "in_work", string? why = null) =>
+        private static PanelDoc Doc(string file, int number, string name, string state, bool lockMe = false, string? by = null, bool checkOut = false, string lifecycle = "in_work", string? why = null, bool oldInCad = false) =>
             From(new Dictionary<string, object?>
             {
                 ["path"] = Folder + file,
@@ -169,16 +179,16 @@ namespace TeamCraft.Cad.Preview
                 ["file"] = state,
                 ["lock"] = lockMe ? new { me = true, by = (string?)"Alex Example" } : by != null ? new { me = false, by = (string?)by } : null,
                 ["edit"] = new { ok = lockMe || (why == null && !checkOut), why, check_out = checkOut },
-            });
+            }, oldInCad);
 
         private static PanelDoc Unmanaged(string file, string kind) =>
             From(new Dictionary<string, object?> { ["path"] = Folder + file, ["unmanaged"] = kind });
 
-        private static PanelDoc From(Dictionary<string, object?> json)
+        private static PanelDoc From(Dictionary<string, object?> json, bool oldInCad = false)
         {
             using var parsed = JsonDocument.Parse(JsonSerializer.Serialize(json));
             var s = DocState.From(parsed.RootElement)!;
-            return PanelDoc.From(s.Path, s, s.Buttons);
+            return PanelDoc.From(s.Path, s, s.Buttons, oldInCad: oldInCad);
         }
     }
 }

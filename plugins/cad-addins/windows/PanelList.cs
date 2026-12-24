@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace TeamCraft.Cad.Windows
@@ -15,7 +16,10 @@ namespace TeamCraft.Cad.Windows
     {
         private readonly ToolTip tip = new ToolTip();
         private IReadOnlyList<PanelDoc> docs = Array.Empty<PanelDoc>();
+        // the row with the keyboard, the start of a Shift range, and what is selected
+        private readonly HashSet<string> chosen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private int selected = -1;
+        private int anchor;
         private int offset;
         private int hovered = -1;
         private int grab = -1;
@@ -27,11 +31,16 @@ namespace TeamCraft.Cad.Windows
                 | ControlStyles.Selectable | ControlStyles.ResizeRedraw | ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, true);
             TabStop = true;
             AccessibleName = "Open documents";
+            AccessibleDescription = "Ctrl or Shift selects several files.";
             AccessibleRole = AccessibleRole.List;
         }
 
         /// <summary>Double click or Enter on a row.</summary>
         public event Action? Activated;
+
+        public event Action? SelectionChanged;
+
+        public IReadOnlyList<PanelDoc> Chosen => docs.Where(d => chosen.Contains(d.Path)).ToList();
 
         public PanelTheme Theme { get; set; } = PanelTheme.Light;
 
@@ -61,6 +70,15 @@ namespace TeamCraft.Cad.Windows
 
         public IReadOnlyList<PanelDoc> Rows => docs;
 
+        // for the preview: rows as if clicked with Ctrl
+        internal void Choose(params int[] rows)
+        {
+            foreach (var i in rows)
+            {
+                Select(i, toggle: true);
+            }
+        }
+
         public void Fill(IReadOnlyList<PanelDoc> rows)
         {
             var keep = Selected?.Path;
@@ -74,6 +92,7 @@ namespace TeamCraft.Cad.Windows
                     break;
                 }
             }
+            chosen.IntersectWith(rows.Select(d => d.Path));
             Scroll(offset);
         }
 
@@ -83,13 +102,33 @@ namespace TeamCraft.Cad.Windows
             Invalidate();
         }
 
-        private void Select(int index)
+        private void Select(int index, bool extend = false, bool toggle = false)
         {
             if (docs.Count == 0)
             {
                 return;
             }
             selected = Math.Max(0, Math.Min(docs.Count - 1, index));
+            if (toggle)
+            {
+                if (!chosen.Remove(docs[selected].Path))
+                {
+                    chosen.Add(docs[selected].Path);
+                }
+                anchor = selected;
+            }
+            else
+            {
+                chosen.Clear();
+                if (!extend || anchor >= docs.Count)
+                {
+                    anchor = selected;
+                }
+                for (var i = Math.Min(anchor, selected); i <= Math.Max(anchor, selected); i++)
+                {
+                    chosen.Add(docs[i].Path);
+                }
+            }
             var top = selected * Row;
             if (top < offset)
             {
@@ -105,6 +144,7 @@ namespace TeamCraft.Cad.Windows
             {
                 AccessibilityNotifyClients(AccessibleEvents.Focus, selected);
             }
+            SelectionChanged?.Invoke();
         }
 
         private int RowAt(Point p)
@@ -128,7 +168,7 @@ namespace TeamCraft.Cad.Windows
             g.Clear(Theme.Card);
             for (var i = offset / Row; i < docs.Count && (i * Row) - offset < Height; i++)
             {
-                PaintRow(g, docs[i], RowBounds(i), i == selected);
+                PaintRow(g, docs[i], RowBounds(i), chosen.Contains(docs[i].Path), i == selected);
             }
             if (Bar > 0)
             {
@@ -137,9 +177,9 @@ namespace TeamCraft.Cad.Windows
             }
         }
 
-        private void PaintRow(Graphics g, PanelDoc d, Rectangle r, bool chosen)
+        private void PaintRow(Graphics g, PanelDoc d, Rectangle r, bool marked, bool cursor)
         {
-            var back = chosen ? Theme.Selected : Theme.Card;
+            var back = marked ? Theme.Selected : Theme.Card;
             using (var brush = new SolidBrush(back))
             {
                 g.FillRectangle(brush, r);
@@ -170,7 +210,7 @@ namespace TeamCraft.Cad.Windows
             {
                 g.DrawLine(line, x, r.Bottom - 1, r.Right, r.Bottom - 1);
             }
-            if (chosen && Focused)
+            if (cursor && Focused)
             {
                 ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(r, -1, -1), Theme.Ink, back);
             }
@@ -194,9 +234,10 @@ namespace TeamCraft.Cad.Windows
                 return;
             }
             var i = RowAt(e.Location);
-            if (i >= 0)
+            // a right click on a selected row keeps the selection for its menu
+            if (i >= 0 && !(e.Button == MouseButtons.Right && chosen.Contains(docs[i].Path)))
             {
-                Select(i);
+                Select(i, (ModifierKeys & Keys.Shift) != 0, (ModifierKeys & Keys.Control) != 0);
             }
         }
 
@@ -240,7 +281,7 @@ namespace TeamCraft.Cad.Windows
 
         protected override bool IsInputKey(Keys keyData) => (keyData & Keys.KeyCode) switch
         {
-            Keys.Up or Keys.Down or Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End or Keys.Enter => true,
+            Keys.Up or Keys.Down or Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End or Keys.Enter or Keys.Space => true,
             _ => base.IsInputKey(keyData),
         };
 
@@ -260,7 +301,12 @@ namespace TeamCraft.Cad.Windows
             };
             if (to is int i)
             {
-                Select(i);
+                Select(i, e.Shift);
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.Space)
+            {
+                Select(selected, toggle: true);
                 e.Handled = true;
             }
             else if (e.KeyCode == Keys.Enter && Selected != null)
@@ -343,7 +389,8 @@ namespace TeamCraft.Cad.Windows
 
             public override AccessibleStates State =>
                 AccessibleStates.Selectable | AccessibleStates.Focusable
-                | (index == list.selected ? AccessibleStates.Selected | (list.Focused ? AccessibleStates.Focused : 0) : 0)
+                | (index < list.docs.Count && list.chosen.Contains(list.docs[index].Path) ? AccessibleStates.Selected : 0)
+                | (index == list.selected && list.Focused ? AccessibleStates.Focused : 0)
                 | (list.RowBounds(index).IntersectsWith(list.ClientRectangle) ? 0 : AccessibleStates.Offscreen);
 
             public override void Select(AccessibleSelection flags) => list.Select(index);

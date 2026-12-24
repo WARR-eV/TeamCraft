@@ -56,6 +56,9 @@ namespace TeamCraft.Cad.Windows
 
         /// <summary>Get all outdated files.</summary>
         GetOutdated,
+
+        /// <summary>Load the files TeamCraft replaced on disk again.</summary>
+        Reload,
     }
 
     /// <summary>One document as the panel shows it.</summary>
@@ -100,10 +103,16 @@ namespace TeamCraft.Cad.Windows
         /// <summary>The server has a newer file.</summary>
         public bool Behind { get; private set; }
 
+        /// <summary>TeamCraft got a newer version; the CAD program still shows the old one.</summary>
+        public bool OldInCad { get; private set; }
+
+        /// <summary>The state is what this computer knows: the server was not asked.</summary>
+        public bool Offline { get; private set; }
+
         /// <summary>Builds the view of a document from its state and what the CAD program knows.</summary>
         public static PanelDoc From(string path, DocState? s, Buttons buttons, bool changed = false, bool notSaved = false, bool oldInCad = false)
         {
-            var d = new PanelDoc { Path = path, Buttons = buttons };
+            var d = new PanelDoc { Path = path, Buttons = buttons, OldInCad = oldInCad };
             d.Attention = Advice.AttentionOf(s, changed, notSaved, oldInCad);
             d.Step = Advice.StepOf(s, changed);
             if (s == null)
@@ -111,6 +120,7 @@ namespace TeamCraft.Cad.Windows
                 return d;
             }
             d.Known = true;
+            d.Offline = s.Offline;
             d.Mine = s.Managed && s.LockMe;
             d.Behind = s.Managed && Advice.Behind(s);
             d.Headline = Advice.Headline(s);
@@ -118,7 +128,7 @@ namespace TeamCraft.Cad.Windows
             var modified = changed || s.File == "modified";
             d.Icon =
                 !s.Managed ? "state-new"
-                : s.File == "conflict" || d.Attention == Attention.NotSaved ? "state-conflict"
+                : d.Attention == Attention.Conflict || d.Attention == Attention.NotSaved || d.Attention == Attention.ChangedNotMine ? "state-conflict"
                 : d.Behind || s.File == "moved" || oldInCad ? "state-outdated"
                 : modified ? "state-modified"
                 : s.LockMe ? "state-mine"
@@ -211,6 +221,12 @@ namespace TeamCraft.Cad.Windows
         /// <summary>Path of the active document.</summary>
         public string? ActivePath { get; set; }
 
+        /// <summary>The assembly the active document is edited in place in.</summary>
+        public string? Within { get; set; }
+
+        /// <summary>How many files have to be loaded again.</summary>
+        public int ReloadCount { get; set; }
+
         /// <summary>The open documents.</summary>
         public IReadOnlyList<PanelDoc> Documents { get; set; } = Array.Empty<PanelDoc>();
 
@@ -220,8 +236,8 @@ namespace TeamCraft.Cad.Windows
         /// <summary>The app takes <c>check_in_all</c>.</summary>
         public bool CanCheckInAll { get; set; }
 
-        /// <summary>Files <em>Check out N</em> would check out; empty when not possible.</summary>
-        public IReadOnlyList<string> CheckOutPaths { get; set; } = Array.Empty<string>();
+        /// <summary>The app takes <c>check_out_many</c>.</summary>
+        public bool CanCheckOutMany { get; set; }
 
         /// <summary>Files <em>Get N outdated</em> would get; 0 when not possible.</summary>
         public int OutdatedCount { get; set; }
