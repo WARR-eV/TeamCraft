@@ -35,6 +35,7 @@ namespace TeamCraft.InventorAddIn
         private readonly List<Inv.RibbonTab> tabs = new List<Inv.RibbonTab>();
         private readonly Inv.DockableWindow? window;
         private readonly StatusPanel panel;
+        private readonly RibbonPanelSource panelSource;
         private double dpi = 96;
         // session.Changed comes often; the ribbon is brought up to date once, shortly after
         private readonly Forms.Timer refresh = new Forms.Timer { Interval = 100 };
@@ -99,7 +100,8 @@ namespace TeamCraft.InventorAddIn
                 WindowsHost.Guard("ribbon " + name, () => AddTab(app.UserInterfaceManager.Ribbons[name], clientId, groups));
             }
 
-            panel = new StatusPanel(session);
+            panelSource = new RibbonPanelSource(session);
+            panel = new StatusPanel(panelSource) { Dark = theme == "dark" };
             window = Window(clientId, firstTime);
             refresh.Tick += (_, _) =>
             {
@@ -176,6 +178,7 @@ namespace TeamCraft.InventorAddIn
                     return;
                 }
                 theme = now;
+                panel.Dark = theme == "dark";
                 // API help: ButtonDefinition.StandardIcon, ButtonDefinition.LargeIcon (get/set)
                 foreach (var b in buttons)
                 {
@@ -344,6 +347,7 @@ namespace TeamCraft.InventorAddIn
             });
             WindowsHost.Guard("remove window", () => window?.Delete());
             panel.Dispose();
+            panelSource.Dispose();
             foreach (var tab in tabs)
             {
                 WindowsHost.Guard("remove tab", () =>
