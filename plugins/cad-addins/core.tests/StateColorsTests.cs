@@ -52,7 +52,15 @@ namespace TeamCraft.Cad.Tests
             public Dictionary<StateColor, List<int>> Shown = new Dictionary<StateColor, List<int>>();
             public int Adds;
 
-            public int List() => Parts.Count;
+            public int Lists;
+
+            public int List()
+            {
+                Lists++;
+                return Parts.Count;
+            }
+
+            public int Count() => Parts.Count;
 
             public ModelPart? Read(int index) => Parts[index];
 
@@ -98,8 +106,24 @@ namespace TeamCraft.Cad.Tests
             Assert.Equal(150, c.Counts[StateColor.Mine]);
             Assert.Equal(149, c.Counts[StateColor.None]);
             Assert.Equal(150, painter.Shown[StateColor.Mine].Count);
-            Assert.Equal(3, painter.Adds);
+            Assert.Equal(15, painter.Adds);
             Assert.False(painter.Shown.ContainsKey(StateColor.None));
+        }
+
+        [Fact]
+        public void A_changed_assembly_is_read_again_only_with_another_number_of_parts()
+        {
+            var painter = Many(10);
+            var c = new ModelColoring(painter, _ => StateColor.Mine);
+            Finish(c);
+            c.Look();
+            Assert.False(c.Working);
+            Assert.Equal(1, painter.Lists);
+            painter.Parts.Add(new ModelPart("p:10", "a0.ipt", false));
+            c.Look();
+            Assert.True(c.Reading);
+            Finish(c);
+            Assert.Equal(11, painter.Shown[StateColor.Mine].Count);
         }
 
         [Fact]

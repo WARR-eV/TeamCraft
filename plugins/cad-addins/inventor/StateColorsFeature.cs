@@ -22,29 +22,52 @@ namespace TeamCraft.InventorAddIn
         private readonly CadSession session;
         private readonly InventorHost host;
         private readonly Inv.ApplicationEvents events;
-        // state changes and edits of the assembly are gathered for a while
-        private readonly Forms.Timer gather = new Forms.Timer { Interval = 800 };
-        // one piece of work per tick, so that Inventor stays usable
-        private readonly Forms.Timer work = new Forms.Timer { Interval = 15 };
+        private readonly Inv.UserInputEvents input;
+        // one short piece of work per tick, with a pause in between
+        private readonly Forms.Timer work = new Forms.Timer { Interval = (int)ColorSchedule.Pause.TotalMilliseconds };
+        private readonly Stopwatch time = Stopwatch.StartNew();
+        // commands Inventor started and has not ended
+        private readonly HashSet<string> commands = new HashSet<string>(StringComparer.Ordinal);
+        private ColorSchedule schedule = new ColorSchedule();
 
         private ModelColoring? coloring;
         private IModelPainter? painter;
         private Inv.AssemblyDocument? assembly;
         private ColorLegendDialog? legend;
-        private bool rescan;
 
         public StateColorsFeature(Inv.Application app, CadSession session, InventorHost host)
         {
             this.app = app;
             this.session = session;
             this.host = host;
-            gather.Tick += (_, _) => Gathered();
             work.Tick += (_, _) => Work();
             events = app.ApplicationEvents;
             events.OnActivateDocument += OnActivate;
             events.OnCloseDocument += OnClose;
             events.OnDocumentChange += OnChange;
             events.OnQuit += OnQuit;
+            input = app.CommandManager.UserInputEvents;
+            input.OnActivateCommand += CommandStarted;
+            input.OnTerminateCommand += CommandEnded;
+        }
+
+        private void CommandStarted(string name, Inv.NameValueMap context) => commands.Add(name);
+
+        private void CommandEnded(string name, Inv.NameValueMap context) => commands.Remove(name);
+
+        // a command whose end was never told does not count once Inventor names none
+        private bool CommandRunning()
+        {
+            if (commands.Count == 0)
+            {
+                return false;
+            }
+            if (string.IsNullOrEmpty(app.CommandManager.ActiveCommand))
+            {
+                commands.Clear();
+                return false;
+            }
+            return true;
         }
 
         public string Id => "state_colors";
@@ -83,6 +106,7 @@ namespace TeamCraft.InventorAddIn
                 return;
             }
             assembly = doc;
+            schedule = new ColorSchedule();
             painter = host.Painter(doc);
             coloring = new ModelColoring(painter, GroupOf);
 
@@ -120,17 +144,35 @@ namespace TeamCraft.InventorAddIn
 
         private void Work() => WindowsHost.Guard("state colors", () =>
         {
-            var more = false;
-            var clock = Stopwatch.StartNew();
-            var reading = coloring?.Reading ?? false;
-            while (coloring != null && (more = coloring.Step()) && clock.ElapsedMilliseconds < 100)
-            {
-            }
-            if (!more)
+            if (coloring == null)
             {
                 work.Stop();
+                return;
             }
-            if (!more || reading != (coloring?.Reading ?? false))
+            var reading = coloring.Reading;
+            var task = schedule.Next(time.Elapsed, CommandRunning(), coloring.Working);
+            switch (task)
+            {
+                case ColorTask.Idle:
+                    work.Stop();
+                    return;
+                case ColorTask.Wait:
+                    return;
+                case ColorTask.Look:
+                    coloring.Look();
+                    break;
+                case ColorTask.Recolor:
+                    coloring.Refresh();
+                    break;
+                default:
+                    var until = time.Elapsed + ColorSchedule.Slice;
+                    while (coloring.Step() && time.Elapsed < until)
+                    {
+                    }
+                    break;
+            }
+            // while colors go on piece by piece the numbers stay the same
+            if (task != ColorTask.Step || reading != coloring.Reading || !coloring.Working)
             {
                 ShowCounts();
             }
@@ -138,33 +180,9 @@ namespace TeamCraft.InventorAddIn
 
         private void StatesChanged()
         {
-            if (!gather.Enabled)
-            {
-                gather.Start();
-            }
-        }
-
-        private void Gathered() => WindowsHost.Guard("state colors update", () =>
-        {
-            // an assembly changed while it was read: look again once that is done
-            if (coloring != null && rescan && coloring.Reading)
-            {
-                return;
-            }
-            gather.Stop();
-            if (coloring == null)
-            {
-                return;
-            }
-            if (rescan)
-            {
-                rescan = false;
-                coloring.Rescan();
-            }
-            coloring.Refresh();
-            ShowCounts();
+            schedule.StatesChanged(time.Elapsed);
             work.Start();
-        });
+        }
 
         private void ShowCounts()
         {
@@ -194,9 +212,7 @@ namespace TeamCraft.InventorAddIn
             }
             coloring = null;
             assembly = null;
-            rescan = false;
             session.Changed -= StatesChanged;
-            gather.Stop();
             work.Stop();
             WindowsHost.Guard("state colors off", () => painter?.Dispose());
             painter = null;
@@ -251,8 +267,8 @@ namespace TeamCraft.InventorAddIn
                 // parts are added or removed in assemblies only
                 if (doc.DocumentType == Inv.DocumentTypeEnum.kAssemblyDocumentObject)
                 {
-                    rescan = true;
-                    StatesChanged();
+                    schedule.AssemblyChanged(time.Elapsed);
+                    work.Start();
                 }
             });
         }
@@ -275,8 +291,9 @@ namespace TeamCraft.InventorAddIn
                 events.OnCloseDocument -= OnClose;
                 events.OnDocumentChange -= OnChange;
                 events.OnQuit -= OnQuit;
+                input.OnActivateCommand -= CommandStarted;
+                input.OnTerminateCommand -= CommandEnded;
             });
-            gather.Dispose();
             work.Dispose();
         }
 

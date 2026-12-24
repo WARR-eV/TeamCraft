@@ -44,6 +44,13 @@ namespace TeamCraft.InventorAddIn
                 return count;
             }
 
+            public int Count()
+            {
+                var count = 0;
+                WindowsHost.Guard("leaf count", () => count = assembly.ComponentDefinition.Occurrences.AllLeafOccurrences.Count);
+                return count;
+            }
+
             public ModelPart? Read(int index)
             {
                 try

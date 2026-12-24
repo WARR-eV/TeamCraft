@@ -44,6 +44,9 @@ namespace TeamCraft.Cad
         /// <summary>Looks at the assembly again; returns how many part occurrences it has.</summary>
         int List();
 
+        /// <summary>How many part occurrences the assembly has now; the last <see cref="List"/> stays.</summary>
+        int Count();
+
         /// <summary>Occurrence <paramref name="index"/> of the last <see cref="List"/>; <c>null</c> for one without a file or suppressed.</summary>
         ModelPart? Read(int index);
 
@@ -63,10 +66,10 @@ namespace TeamCraft.Cad
     public sealed class ModelColoring
     {
         /// <summary>Occurrences read in one step.</summary>
-        public const int ReadChunk = 20;
+        public const int ReadChunk = 5;
 
         /// <summary>Occurrences colored in one step.</summary>
-        public const int PaintChunk = 50;
+        public const int PaintChunk = 10;
 
         private readonly IModelPainter painter;
         private readonly Func<ModelPart, StateColor> groupOf;
@@ -113,6 +116,18 @@ namespace TeamCraft.Cad
             next = 0;
             reading = new List<(int, ModelPart)>();
         }
+
+        /// <summary>After a change of the assembly: reads it again only when it has another number of occurrences.</summary>
+        public void Look()
+        {
+            if (painter.Count() != total)
+            {
+                Rescan();
+            }
+        }
+
+        /// <summary>Reading or coloring is left.</summary>
+        public bool Working => reading != null || work.Count > 0;
 
         /// <summary>States may have changed: queues what has to be painted again.</summary>
         public void Refresh()
