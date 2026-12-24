@@ -321,6 +321,41 @@ namespace TeamCraft.Cad.Tests
             Assert.Contains("are reloaded too", DialogRules.ReloadText(1, 2));
         }
 
+        [Fact]
+        public void A_replaced_read_only_file_is_not_let_through()
+        {
+            Open("a.ipt", Mine);
+            host.ReadOnly.Add(P("a.ipt"));
+            host.Stamps[P("a.ipt")] = "newer";
+            Assert.False(session.BeforeSave(P("a.ipt"), P("a.ipt"), changed: false));
+        }
+
+        [Fact]
+        public void A_file_replaced_while_it_passes_gets_no_new_stamp()
+        {
+            Open("a.ipt", Mine);
+            host.ReadOnly.Add(P("a.ipt"));
+            Assert.True(session.BeforeSave(P("a.ipt"), P("a.ipt"), changed: false));
+            host.Stamps[P("a.ipt")] = "newer";
+            session.Saved(P("a.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            host.ReadOnly.Remove(P("a.ipt"));
+            Assert.False(Save("a.ipt", "mine"));
+        }
+
+        [Fact]
+        public void A_cancelled_save_all_names_the_stale_file_that_stays_unsaved()
+        {
+            Open("a.ipt", Mine);
+            host.Dirty.Add(P("a.ipt"));
+            host.Stamps[P("a.ipt")] = "newer";
+            session.CommandStarted(CadSession.SaveAllCommand);
+            session.CommandEnded(CadSession.SaveAllCommand);
+            host.Advance(CadSession.SaveQuiet);
+            session.Activated(P("a.ipt"));
+            Assert.Equal("Not saved yet: a.ipt.", session.Notice);
+        }
+
         private void AssertReloadOffered(string name)
         {
             host.Advance(CadSession.SaveQuiet);

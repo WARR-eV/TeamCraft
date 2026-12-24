@@ -42,6 +42,8 @@ namespace TeamCraft.Cad
         private readonly HashSet<string> notSavedLate;
         // offered and not wanted: not asked again before the next Save All
         private HashSet<string>? declined;
+        // let through unjudged: what is reported as saved for them is not taken on trust
+        private HashSet<string>? passed;
         private readonly List<string> mineNow = new List<string>();
         private SaveBatch? batch;
         private IDisposable? saveTimer;
@@ -146,15 +148,21 @@ namespace TeamCraft.Cad
                 return true;
             }
             docs.TryGetValue(path, out var doc);
-            var nothingToWrite = !changed && !older && host.IsReadOnly(path);
+            if (resaved == null)
+            {
+                // before Stale: it must not ask to reload in the middle of a save
+                batch ??= new SaveBatch(paths) { Command = saveCommand };
+            }
+            var nothingToWrite = !changed && !older && host.IsReadOnly(path) && !Stale(path);
             if (resaved != null)
             {
                 // the add-in's own save, judged before: never a new round
                 return nothingToWrite || Judge(doc, path, older).Verdict != Verdict.Skip;
             }
+            batch ??= new SaveBatch(paths) { Command = saveCommand };
             if (nothingToWrite)
             {
-                batch ??= new SaveBatch(paths) { Command = saveCommand };
+                (passed ??= new HashSet<string>(paths)).Add(path);
                 batch.Top = string.IsNullOrEmpty(top) ? batch.Top : top;
                 batch.Rounds = 0;
                 WaitForSaveEnd();
@@ -162,7 +170,6 @@ namespace TeamCraft.Cad
             }
             saveWhenMine.Remove(path);
             notSavedLate.Remove(path);
-            batch ??= new SaveBatch(paths) { Command = saveCommand };
             if (!string.IsNullOrEmpty(top))
             {
                 batch.Top = top;
@@ -201,7 +208,23 @@ namespace TeamCraft.Cad
         /// The CAD program ended the save of a document without saving it
         /// (<see cref="Saved"/> and <see cref="SavedAs"/> report the ones it saved).
         /// </summary>
-        public void SaveAborted(string path) => SaveEnded(path, false);
+        public void SaveAborted(string path)
+        {
+            passed?.Remove(path);
+            SaveEnded(path, false);
+        }
+
+        // reported saved although it was let through and the file is not the
+        // loaded one any more: the document in memory stays the old one
+        private bool SavedUnread(string path)
+        {
+            if (passed == null || !passed.Remove(path) || !stamps.ContainsKey(path) || Unchanged(path))
+            {
+                return false;
+            }
+            Stale(path);
+            return true;
+        }
 
         private void SaveEnded(string path, bool saved)
         {
@@ -329,9 +352,8 @@ namespace TeamCraft.Cad
             var offered = new List<string>();
             var unticked = new Dictionary<string, string>(paths);
             var early = done.Left.Count > 0 || done.Older.Count > 0;
-            var older = done.Older.Count == 0 ? ""
-                : done.Older.Count == 1 ? "1 older file was left as it is."
-                : $"{done.Older.Count} older files were left as they are.";
+            // no number: Inventor stops asking at the first refusal
+            var older = done.Older.Count == 0 ? "" : "Older files that are not checked out were left as they are.";
             // ended for good: not one that never reported its end
             if (done.Running.Count == 0 && saveCommand == null)
             {
@@ -370,7 +392,8 @@ namespace TeamCraft.Cad
             if (!early)
             {
                 // the save went through: what was left out of it is the user's choice
-                Tell($"Not saved yet: {Names(offered)}.", offered[0]);
+                var open = offered.Concat(files.Select(f => f.Path)).ToList();
+                Tell($"Not saved yet: {Names(open)}.", open[0]);
                 Raise();
                 TellUnsafe(done);
                 return;
@@ -378,10 +401,13 @@ namespace TeamCraft.Cad
             var mine = files.Where(f => f.ByUser).ToList();
             var count = offered.Count + mine.Count;
             var first = offered.Count > 0 ? offered[0] : files[0].Path;
-            var title = offered.Count > 0
+            var notCheckedOut = offered.Count == 0 && files.Count == 1 && files[0].CanCheckOut;
+            var title = notCheckedOut ? $"{files[0].Name} was not saved: it is not checked out"
+                : offered.Count > 0
                 ? count == 1 ? $"{FileName(first)} is not saved yet" : $"{count} of your files are not saved yet"
                 : files.Count == 1 ? $"{files[0].Name} was not saved" : $"{files.Count} files were not saved";
             var summary = offered.Count > 0 ? $"{title}: {Names(offered.Concat(mine.Select(f => f.Path)))}"
+                : notCheckedOut ? $"{title}."
                 : files.Count == 1 ? $"{title}. {files[0].Reason}"
                 : $"{title}: {Names(files.Select(f => f.Path))}";
             Tell(summary + (count == 0 ? " Only updated when opened, not changed by you." : ""), first);
@@ -413,7 +439,7 @@ namespace TeamCraft.Cad
             else if (files.Any(f => f.CanCheckOut))
             {
                 text = one
-                    ? "You have not checked it out in TeamCraft. Check it out to keep your changes – it is saved right after. Until then they are only in the open window."
+                    ? "Check it out to keep your changes – it is saved right after. Until then they are only in the open window."
                     : "You have not checked them out in TeamCraft. Check out the ones you changed – they are saved right after. Until then your changes are only in the open window.";
             }
             else
@@ -425,6 +451,23 @@ namespace TeamCraft.Cad
             if (older.Length > 0)
             {
                 text += "\n\n" + older;
+            }
+            if (done.Unsafe.Count > 0)
+            {
+                var saved = Names(done.Unsafe.Keys);
+                text += Link == LinkState.Connected
+                    ? $"\n\nSaved, but not checked out by you: {saved}."
+                    : $"\n\nSaved without a check, TeamCraft is not running: {saved}.";
+            }
+            // this message says it: no "is not checked out" for the same file after it
+            foreach (var f in files)
+            {
+                if (docs.TryGetValue(f.Path, out var doc))
+                {
+                    doc.Warned = true;
+                    doc.Unwarned = false;
+                    toWarn.Remove(doc);
+                }
             }
             var answer = host.Warn(new Warning(WarningKind.NotSaved, files, title, text, false) { Unsaved = offered, Unticked = unticked });
             if (disposed)

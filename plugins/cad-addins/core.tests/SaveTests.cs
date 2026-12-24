@@ -334,9 +334,9 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Theory]
-        [InlineData(1, "1 older file was left as it is.")]
-        [InlineData(2, "2 older files were left as they are.")]
-        public void Older_files_get_one_line_and_only_the_users_files_are_offered(int count, string line)
+        [InlineData(1)]
+        [InlineData(2)]
+        public void Older_files_get_one_line_and_only_the_users_files_are_offered(int count)
         {
             ThreeMineOneFree();
             host.Dirty.Remove(P("free.ipt"));
@@ -355,7 +355,37 @@ namespace TeamCraft.Cad.Tests
             Assert.Empty(w.Files);
             Assert.Equal(3, w.Unsaved.Count);
             Assert.Equal("3 of your files are not saved yet", w.Title);
-            Assert.EndsWith(line, w.Text);
+            Assert.EndsWith("Older files that are not checked out were left as they are.", w.Text);
+        }
+
+        [Fact]
+        public void A_file_that_was_not_saved_is_not_warned_about_again()
+        {
+            Connect();
+            // changed while checked out, then the check-out ended
+            Open("free.ipt", Mine);
+            State("free.ipt", Free);
+            Assert.False(Save("free.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Equal("free.ipt was not saved: it is not checked out", Assert.Single(host.Warnings).Title);
+            session.DocumentChanged(P("free.ipt"));
+            host.Pump();
+            Assert.Single(host.Warnings);
+        }
+
+        [Fact]
+        public void The_dialog_also_names_what_was_saved_without_a_check_out()
+        {
+            ThreeMineOneFree();
+            session.SkipUnsafeSaves = false;
+            // one that is refused even with the protection off: replaced on disk
+            host.Stamps[P("old.ipt")] = "loaded";
+            Open("old.ipt", Mine);
+            host.Stamps[P("old.ipt")] = "newer";
+            Assert.True(Save("free.ipt"));
+            Assert.False(Save("old.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Contains("Saved, but not checked out by you: free.ipt.", Assert.Single(host.Warnings).Text);
         }
 
         [Fact]
