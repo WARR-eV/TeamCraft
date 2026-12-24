@@ -1,0 +1,19 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Draws the panel with invented documents into PNG files, without any CAD
+     program and without a session: the panel, its view model and the three
+     core files they need are compiled in.
+     dotnet run -p preview/TeamCraft.Cad.Preview.csproj, then the folder for the PNGs -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>TeamCraft.Cad.Preview</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\core\Advice.cs;..\core\DocState.cs;..\core\Protocol.cs" Link="core\%(Filename).cs" />
+    <Compile Include="..\windows\StatusPanel.cs;..\windows\PanelModel.cs;..\windows\PanelTheme.cs;..\windows\PanelControls.cs;..\windows\PanelList.cs" Link="panel\%(Filename).cs" />
+    <EmbeddedResource Include="..\inventor\icons\png\**\*.png" LogicalName="TeamCraft.Icons.%(RecursiveDir)%(Filename).png" />
+  </ItemGroup>
+</Project>

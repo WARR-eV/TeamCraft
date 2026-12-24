@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: MPL-2.0
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Windows.Forms;
+using TeamCraft.Cad;
+using TeamCraft.Cad.Windows;
+
+namespace TeamCraft.Cad.Windows
+{
+    /// <summary>Stands in for the add-in's error guard: a preview fails loudly.</summary>
+    internal static class WindowsHost
+    {
+        public static void Guard(string what, Action action) => action();
+    }
+}
+
+namespace TeamCraft.Cad.Preview
+{
+    /// <summary>Writes one PNG of the panel per state, theme and width. Every name and number is invented.</summary>
+    internal static class Program
+    {
+        [STAThread]
+        private static int Main(string[] args)
+        {
+            var folder = args.Length > 0 ? args[0] : "png";
+            Directory.CreateDirectory(folder);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            var states = Samples.All();
+            var wanted = args.Skip(1).ToList();
+            foreach (var (name, model) in states.Where(s => wanted.Count == 0 || wanted.Contains(s.Name)))
+            {
+                foreach (var dark in new[] { false, true })
+                {
+                    var theme = dark ? "dark" : "light";
+                    Shot(folder, $"{name}-{theme}-wide", model, dark, 380, 720, 1);
+                    Shot(folder, $"{name}-{theme}-narrow", model, dark, 230, 720, 1);
+                }
+            }
+            var main = states.First(s => s.Name == "main").Model;
+            Shot(folder, "main-light-150", main, false, 480, 960, 1.5f);
+            Shot(folder, "main-dark-200", main, true, 640, 1280, 2);
+            return 0;
+        }
+
+        private static void Shot(string folder, string name, PanelModel model, bool dark, int width, int height, float scale)
+        {
+            using var form = new Form
+            {
+                FormBorderStyle = FormBorderStyle.None,
+                StartPosition = FormStartPosition.Manual,
+                Location = new Point(-4000, -4000),
+                ShowInTaskbar = false,
+                ClientSize = new Size(width, height),
+            };
+            var panel = new StatusPanel(new Fixed(model)) { Dock = DockStyle.Fill, Dark = dark };
+            if (scale != 1)
+            {
+                panel.ScaleOverride = scale;
+            }
+            if (name.StartsWith("attention", StringComparison.Ordinal))
+            {
+                panel.OnlyAttention = true;
+            }
+            form.Controls.Add(panel);
+            form.Show();
+            form.ClientSize = new Size(width, height);
+            panel.RefreshNow();
+            Application.DoEvents();
+            using var bitmap = new Bitmap(panel.Width, panel.Height);
+            panel.DrawToBitmap(bitmap, new Rectangle(Point.Empty, panel.Size));
+            bitmap.Save(Path.Combine(folder, name + ".png"), ImageFormat.Png);
+            Console.WriteLine($"{name}.png {panel.Width}x{panel.Height}");
+        }
+
+        private sealed class Fixed : IPanelSource
+        {
+            private readonly PanelModel model;
+
+            public Fixed(PanelModel model) => this.model = model;
+
+            public event Action? Changed
+            {
+                add { }
+                remove { }
+            }
+
+            public PanelModel Snapshot() => model;
+
+            public void Run(PanelCommand command, IReadOnlyList<string> paths)
+            {
+            }
+        }
+    }
+
+    /// <summary>Invented documents and states.</summary>
+    internal static class Samples
+    {
+        private const string Folder = @"C:\TeamCraft\Demo\";
+
+        public static List<(string Name, PanelModel Model)> All()
+        {
+            var open = new List<PanelDoc>
+            {
+                Doc("Gripper.iam", 101, "Gripper assembly", "modified", lockMe: true),
+                Doc("Base plate.ipt", 102, "Base plate", "outdated"),
+                Doc("Finger left.ipt", 103, "Finger, left", "modified", checkOut: true, why: "Not checked out: your change cannot be checked in."),
+                Doc("Finger right.ipt", 104, "Finger, right", "up_to_date", checkOut: true),
+                Doc("Cover.ipt", 105, "Cover", "up_to_date", by: "Kim Example", why: "Kim Example has it checked out."),
+                Doc("Bearing.ipt", 106, "Deep groove bearing", "up_to_date", lifecycle: "released", why: "Released files cannot be changed."),
+                Doc("Spacer.ipt", 107, "Spacer sleeve with a rather long name", "outdated"),
+                Unmanaged("Sketch test.ipt", "new"),
+            };
+            var unknown = open.Select(d => PanelDoc.From(d.Path, null, Buttons.None)).ToList();
+            var many = Enumerable.Range(0, 600)
+                .Select(i => Doc($"Part {i:000}.ipt", 1000 + i, "Plate", i % 7 == 0 ? "outdated" : "up_to_date", checkOut: true))
+                .ToList();
+            var down = Model(unknown, "Gripper.iam", PanelLink.NotRunning);
+            down.LinkText = "Not connected to TeamCraft: The operation has timed out while waiting for the named pipe of the desktop app.";
+            return new List<(string, PanelModel)>
+            {
+                ("main", Model(open, "Finger left.ipt")),
+                ("attention", Model(open, "Gripper.iam", notice: "Asked TeamCraft to check out Finger left.ipt…")),
+                ("free", Model(open, "Finger right.ipt")),
+                ("other", Model(open, "Cover.ipt")),
+                ("new", Model(open, "Sketch test.ipt")),
+                ("outside", Model(new[] { Unmanaged("Downloaded part.ipt", "outside") }, "Downloaded part.ipt")),
+                ("nodoc", Model(Array.Empty<PanelDoc>(), null)),
+                ("notrunning", down),
+                ("notsignedin", Model(Array.Empty<PanelDoc>(), null, PanelLink.NotSignedIn)),
+                ("offline", Model(open, "Gripper.iam", PanelLink.ServerUnreachable)),
+                ("many", Model(many, "Part 001.ipt")),
+            };
+        }
+
+        private static PanelModel Model(IReadOnlyList<PanelDoc> docs, string? active, PanelLink link = PanelLink.Connected, string? notice = null)
+        {
+            var connected = link == PanelLink.Connected;
+            return new PanelModel
+            {
+                Link = link,
+                User = "Alex Example",
+                CanStart = link == PanelLink.NotRunning,
+                Notice = notice,
+                ActivePath = active == null ? null : Folder + active,
+                Documents = docs,
+                CanNewItem = connected,
+                CanCheckInAll = connected,
+                CheckOutPaths = connected
+                    ? docs.Where(d => d.Buttons.CheckOut && d.Attention == Attention.ChangedNotMine).Select(d => d.Path).ToList()
+                    : new List<string>(),
+                OutdatedCount = connected ? docs.Count(d => d.Behind) : 0,
+            };
+        }
+
+        private static PanelDoc Doc(string file, int number, string name, string state, bool lockMe = false, string? by = null, bool checkOut = false, string lifecycle = "in_work", string? why = null) =>
+            From(new Dictionary<string, object?>
+            {
+                ["path"] = Folder + file,
+                ["item"] = $"PRT-{number:000000}",
+                ["revision"] = "A",
+                ["name"] = name,
+                ["lifecycle"] = lifecycle,
+                ["file"] = state,
+                ["lock"] = lockMe ? new { me = true, by = "Alex Example" } : by != null ? new { me = false, by = (string?)by } : null,
+                ["edit"] = new { ok = lockMe || (why == null && !checkOut), why, check_out = checkOut },
+            });
+
+        private static PanelDoc Unmanaged(string file, string kind) =>
+            From(new Dictionary<string, object?> { ["path"] = Folder + file, ["unmanaged"] = kind });
+
+        private static PanelDoc From(Dictionary<string, object?> json)
+        {
+            using var parsed = JsonDocument.Parse(JsonSerializer.Serialize(json));
+            var s = DocState.From(parsed.RootElement)!;
+            return PanelDoc.From(s.Path, s, s.Buttons);
+        }
+    }
+}

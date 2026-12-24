@@ -11,6 +11,10 @@
     <AssemblyName>TeamCraft.Cad.Windows</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
+  <!-- the icons the panel shows, from the add-in's own set -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\inventor\icons\png\**\*.png" LogicalName="TeamCraft.Icons.%(RecursiveDir)%(Filename).png" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\core\TeamCraft.Cad.Core.csproj" />
   </ItemGroup>

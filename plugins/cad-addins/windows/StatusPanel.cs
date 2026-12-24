@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -7,105 +8,218 @@ using System.Windows.Forms;
 namespace TeamCraft.Cad.Windows
 {
     /// <summary>
-    /// The TeamCraft panel inside the CAD program: the link to the desktop
-    /// app, the active document (item, revision, name, summary, why a change
-    /// is not safe) with its buttons, the last answer of TeamCraft, and every
-    /// open document with a state glyph. Redraws at most every 150 ms.
+    /// The TeamCraft panel inside the CAD program, for a narrow dock window:
+    /// the link to the desktop app, a card for the active document with one
+    /// highlighted next step, and the open documents, worst first. Redraws at
+    /// most every 150 ms.
     /// </summary>
-    public sealed class StatusPanel : UserControl
+    public sealed partial class StatusPanel : UserControl
     {
-        private readonly CadSession session;
-        private readonly Label link = new Label { AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont ?? DefaultFont, FontStyle.Bold) };
-        private readonly Button start = new Button { Text = "Start TeamCraft", AutoSize = true };
-        private readonly Label title = new Label { AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont ?? DefaultFont, FontStyle.Bold) };
-        private readonly Label item = new Label { AutoSize = true };
-        private readonly Label summary = new Label { AutoSize = true };
-        private readonly Label why = new Label { AutoSize = true, ForeColor = Color.DarkRed };
-        private readonly Button checkOut = new Button { Text = "Check out", AutoSize = true };
-        private readonly Button checkIn = new Button { Text = "Save and check in", AutoSize = true };
-        private readonly Button getLatest = new Button { Text = "Get latest", AutoSize = true };
-        private readonly Button show = new Button { Text = "Show in TeamCraft", AutoSize = true };
-        private readonly Label notice = new Label { AutoSize = true, ForeColor = SystemColors.GrayText };
-        private readonly ListView list = new SmoothList
-        {
-            View = View.Details,
-            FullRowSelect = true,
-            HeaderStyle = ColumnHeaderStyle.Nonclickable,
-            Dock = DockStyle.Fill,
-            HideSelection = false,
-        };
+        private readonly IPanelSource source;
         private readonly Timer redraw = new Timer { Interval = 150 };
-        private readonly FlowLayoutPanel top = new SmoothFlow
-        {
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoSize = true,
-            Dock = DockStyle.Top,
-        };
-        private readonly Font bold;
+        private readonly ToolTip tips = new ToolTip { AutoPopDelay = 20000 };
+
+        // header
+        private readonly Label link = TextLabel("Connection");
+
+        // card
+        private readonly Panel card = new Panel { AccessibleName = "Active document", AccessibleRole = AccessibleRole.Grouping };
+        private readonly PictureBox icon = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom };
+        private readonly Label file = TextLabel("File name");
+        private readonly Label subtitle = TextLabel("Number and name");
+        private readonly Label headline = TextLabel("State");
+        private readonly Label reason = TextLabel("Why");
+        private readonly PanelButton primary = new PanelButton { Primary = true };
+        private readonly List<PanelButton> secondary = new List<PanelButton>();
+        private readonly Label notice = TextLabel("Answer of TeamCraft");
+
+        // list
+        private readonly PanelTab attention = new PanelTab();
+        private readonly PanelTab all = new PanelTab { Text = "All", Checked = true };
+        private readonly PanelList list = new PanelList();
+        private readonly Label empty = TextLabel("Open documents");
+        private readonly PanelButton getOutdated = new PanelButton();
+        private readonly PanelButton checkOutMany = new PanelButton();
+        private readonly PanelButton checkInAll = new PanelButton { Text = "Check in all" };
+
+        private PanelModel model = new PanelModel();
+        private PanelTheme theme = PanelTheme.Light;
+        private IPanelIcons icons = PanelEmbeddedIcons.Instance;
+        private float? scaleOverride;
+        private Font? normal;
+        private Font? bold;
         private bool pending;
-        private int wrapWidth = -1;
+        private bool drawing;
+        private bool showList;
+        private string fileName = "";
+        private bool showPrimary;
+        private bool showCardIcon;
+        private int shownSecondary;
+        private List<PanelButton> bulk = new List<PanelButton>();
 
-        /// <summary>A panel for <paramref name="session"/>; create it on the user-interface thread.</summary>
-        public StatusPanel(CadSession session)
+        /// <summary>A panel showing <paramref name="source"/>; create it on the user-interface thread.</summary>
+        public StatusPanel(IPanelSource source)
         {
-            this.session = session;
-            AutoScaleMode = AutoScaleMode.Font;
-            Font = SystemFonts.MessageBoxFont ?? Font;
-            Padding = new Padding(6);
-            MinimumSize = new Size(240, 200);
-            // resizing the docked window repaints once, not control by control
+            this.source = source;
+            AutoScaleMode = AutoScaleMode.None;
+            MinimumSize = new Size(180, 200);
+            AccessibleName = "TeamCraft";
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
-            bold = new Font(Font, FontStyle.Bold);
 
-            var actions = new SmoothFlow { AutoSize = true, WrapContents = true, Margin = new Padding(0, 6, 0, 0) };
-            actions.Controls.AddRange(new Control[] { checkOut, checkIn, getLatest, show });
-            var listTitle = new Label { Text = "Open documents", AutoSize = true, Margin = new Padding(0, 10, 0, 2), Font = bold };
-            top.Controls.AddRange(new Control[] { link, start, title, item, summary, why, actions, notice, listTitle });
+            primary.Click += (_, _) => SendTag(primary);
+            for (var i = 0; i < 4; i++)
+            {
+                var b = new PanelButton();
+                b.Click += (_, _) => SendTag(b);
+                secondary.Add(b);
+            }
+            getOutdated.Click += (_, _) => Send(PanelCommand.GetOutdated);
+            checkOutMany.Click += (_, _) => Send(PanelCommand.CheckOutMany, model.CheckOutPaths.ToArray());
+            checkInAll.Click += (_, _) => Send(PanelCommand.CheckInAll);
+            attention.CheckedChanged += (_, _) => Draw();
+            list.MouseDoubleClick += (_, _) => ShowSelected();
+            list.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.Handled = true;
+                    ShowSelected();
+                }
+            };
+            var menu = new ContextMenuStrip();
+            menu.Opening += (_, e) => e.Cancel = !FillMenu(menu);
+            list.ContextMenuStrip = menu;
 
-            list.Columns.Add("", 26);
-            list.Columns.Add("File", 160);
-            list.Columns.Add("Item", 110);
-            list.Columns.Add("State", 260);
-            Controls.Add(list);
-            Controls.Add(top);
+            card.Controls.AddRange(new Control[] { icon, file, subtitle, headline, reason, primary });
+            card.Controls.AddRange(secondary.ToArray());
+            card.Paint += (_, e) =>
+            {
+                using var pen = new Pen(theme.Line);
+                e.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
+            };
+            Controls.AddRange(new Control[] { link, card, notice, attention, all, empty, list, getOutdated, checkOutMany, checkInAll });
+            var tab = 0;
+            foreach (var c in new Control[] { card, attention, all, list, getOutdated, checkOutMany, checkInAll })
+            {
+                c.TabIndex = tab++;
+            }
 
-            start.Click += (_, _) => Run(session.StartDesktop);
-            checkOut.Click += (_, _) => OnActive(p => session.CheckOut(p));
-            checkIn.Click += (_, _) => OnActive(p => session.CheckIn(p));
-            getLatest.Click += (_, _) => OnActive(p => session.GetLatest(p));
-            show.Click += (_, _) => OnActive(p => session.Show(p));
-            Resize += (_, _) => Wrap();
             redraw.Tick += (_, _) =>
             {
                 redraw.Stop();
                 pending = false;
-                WindowsHost.Guard("panel", Draw);
+                Guard("panel", Draw);
             };
-            session.Changed += Later;
-            Draw();
+            source.Changed += Later;
+            Restyle();
         }
 
-        /// <summary>The glyph of a document in the list.</summary>
-        public static (string Glyph, Color Color, string Meaning) Glyph(DocMark mark) => mark switch
+        /// <summary>Dark colours (the CAD program's theme).</summary>
+        public bool Dark
         {
-            DocMark.Mine => ("●", Color.ForestGreen, "Checked out by you"),
-            DocMark.Free => ("○", Color.DarkGoldenrod, "Not checked out"),
-            DocMark.Other => ("■", Color.Firebrick, "Checked out by somebody else"),
-            DocMark.Frozen => ("◆", Color.DimGray, "Cannot be changed now"),
-            DocMark.Unmanaged => ("–", Color.Gray, "Not a TeamCraft file"),
-            _ => ("?", Color.Gray, "State unknown"),
-        };
-
-        private static void Run(Action action) => WindowsHost.Guard("panel button", action);
-
-        private void OnActive(Action<string> action)
-        {
-            var active = session.Active;
-            if (active != null)
+            get => theme.IsDark;
+            set
             {
-                Run(() => action(active.Path));
+                theme = value ? PanelTheme.Dark : PanelTheme.Light;
+                Restyle();
             }
+        }
+
+        /// <summary>Where the icons come from.</summary>
+        public IPanelIcons Icons
+        {
+            get => icons;
+            set
+            {
+                icons = value;
+                Restyle();
+            }
+        }
+
+        /// <summary>Overrides the screen's scaling (1 = 96 dpi); for previews.</summary>
+        public float? ScaleOverride
+        {
+            get => scaleOverride;
+            set
+            {
+                scaleOverride = value;
+                Restyle();
+            }
+        }
+
+        /// <summary>Shows only what needs attention.</summary>
+        public bool OnlyAttention
+        {
+            get => attention.Checked;
+            set => (value ? attention : all).Checked = true;
+        }
+
+        /// <summary>Draws what the source says now, without waiting.</summary>
+        public void RefreshNow() => Draw();
+
+        private float Factor => scaleOverride ?? (DeviceDpi / 96f);
+
+        private int S(int v) => (int)Math.Round(v * Factor);
+
+        private static Label TextLabel(string name) => new Label { AutoSize = false, UseMnemonic = false, AutoEllipsis = true, AccessibleName = name };
+
+        // nothing may throw into the CAD program
+        private static void Guard(string what, Action action) => WindowsHost.Guard(what, action);
+
+        private void Restyle()
+        {
+            var baseFont = SystemFonts.MessageBoxFont ?? DefaultFont;
+            // points follow the screen's dpi by themselves; an override scales them too
+            var points = baseFont.SizeInPoints * (scaleOverride ?? 1);
+            var oldNormal = normal;
+            var oldBold = bold;
+            normal = new Font(baseFont.FontFamily, points);
+            bold = new Font(baseFont.FontFamily, points, FontStyle.Bold);
+            Font = normal;
+            foreach (var c in new Control[] { link, subtitle, reason, notice, attention, all, list, empty, getOutdated, checkOutMany, checkInAll }.Concat(secondary))
+            {
+                c.Font = normal;
+            }
+            foreach (var c in new Control[] { file, headline, primary })
+            {
+                c.Font = bold;
+            }
+
+            BackColor = theme.Back;
+            ForeColor = theme.Ink;
+            card.BackColor = theme.Card;
+            foreach (var l in new[] { file, headline, reason })
+            {
+                l.BackColor = theme.Card;
+                l.ForeColor = theme.Ink;
+            }
+            subtitle.BackColor = theme.Card;
+            subtitle.ForeColor = theme.Dim;
+            icon.BackColor = theme.Card;
+            notice.ForeColor = theme.Dim;
+            empty.ForeColor = theme.Dim;
+            empty.BackColor = theme.Card;
+            empty.TextAlign = ContentAlignment.MiddleCenter;
+            link.TextAlign = ContentAlignment.MiddleLeft;
+            foreach (var b in new[] { primary, getOutdated, checkOutMany, checkInAll }.Concat(secondary))
+            {
+                b.Theme = theme;
+                b.Factor = Factor;
+                b.Invalidate();
+            }
+            foreach (var t in new[] { attention, all })
+            {
+                t.Theme = theme;
+                t.Factor = Factor;
+                t.BackColor = theme.Back;
+            }
+            list.Factor = Factor;
+            list.Icons = icons;
+            list.ApplyTheme(theme);
+            oldNormal?.Dispose();
+            oldBold?.Dispose();
+            Draw();
+            card.Invalidate();
         }
 
         private void Later()
@@ -117,74 +231,365 @@ namespace TeamCraft.Cad.Windows
             }
         }
 
-        // the labels wrap at the panel's width: laid out once per new width,
-        // not once per label and resize step
-        private void Wrap()
+        private void Send(PanelCommand command, params string[] paths) =>
+            Guard("panel button", () => source.Run(command, paths));
+
+        private void SendTag(Control button)
         {
-            var width = Math.Max(160, ClientSize.Width - Padding.Horizontal - 8);
-            if (width == wrapWidth)
+            if (button.Tag is ValueTuple<PanelCommand, string> t)
             {
-                return;
+                Send(t.Item1, t.Item2);
             }
-            wrapWidth = width;
-            top.SuspendLayout();
-            foreach (var l in new[] { link, title, item, summary, why, notice })
-            {
-                l.MaximumSize = new Size(width, 0);
-            }
-            top.ResumeLayout(true);
         }
+
+        private void ShowSelected()
+        {
+            var d = list.Selected;
+            if (d != null && d.Buttons.Show)
+            {
+                Send(PanelCommand.Show, d.Path);
+            }
+        }
+
+        // the actions of a document, its next step first
+        private List<(PanelCommand Command, string Text, string Icon, DocStep Step)> Actions(PanelDoc d)
+        {
+            var actions = new List<(PanelCommand Command, string Text, string Icon, DocStep Step)>();
+            void Add(bool can, PanelCommand c, string text, string image, DocStep step)
+            {
+                if (can)
+                {
+                    actions.Add((c, text, image, step));
+                }
+            }
+            Add(d.Buttons.CheckOut, PanelCommand.CheckOut, "Check out", "action-check-out", DocStep.CheckOut);
+            Add(d.Buttons.CheckIn, PanelCommand.CheckIn, "Save and check in", "action-check-in", DocStep.CheckIn);
+            Add(d.Buttons.GetLatest, PanelCommand.GetLatest, "Get latest", "action-get-latest", DocStep.GetLatest);
+            Add(d.Buttons.NewItem && model.CanNewItem, PanelCommand.NewItem, "New item from file", "action-new-item", DocStep.NewItem);
+            Add(d.Buttons.Show, PanelCommand.Show, "Show in TeamCraft", "action-show", DocStep.Show);
+            return actions.OrderBy(a => a.Step == d.Step ? 0 : 1).ToList();
+        }
+
+        private bool FillMenu(ContextMenuStrip menu)
+        {
+            menu.Items.Clear();
+            var d = list.Selected;
+            if (d == null)
+            {
+                return false;
+            }
+            foreach (var a in Actions(d))
+            {
+                var command = a.Command;
+                var path = d.Path;
+                menu.Items.Add(a.Text, icons.Get(a.Icon, S(16), false), (_, _) => Send(command, path));
+            }
+            return menu.Items.Count > 0;
+        }
+
+        // what the card says when there is no document state to show
+        private (string Icon, string Title, string Text) EmptyState(PanelDoc? active) => model.Link switch
+        {
+            PanelLink.NotRunning => ("state-not-running", "TeamCraft is not running",
+                model.CanStart ? "Start it to see who has which file." : "Start TeamCraft on this computer."),
+            PanelLink.NotSignedIn => ("state-not-running", "Not signed in", "Sign in in the TeamCraft window."),
+            PanelLink.Refused => ("state-not-running", "Add-in not accepted", "Point at the status line above for details."),
+            PanelLink.Connecting => ("state-not-running", "Connecting…", "Looking for TeamCraft."),
+            _ when active == null => ("action-panel", "No saved document", "Open or save a document to see its state."),
+            _ => ("state-new", "Waiting for TeamCraft", "The state of this file is not known yet."),
+        };
 
         private void Draw()
         {
-            if (IsDisposed)
+            if (IsDisposed || drawing || normal == null)
             {
                 return;
             }
+            drawing = true;
             SuspendLayout();
-            link.Text = session.LinkText;
-            start.Visible = session.CanStartDesktop;
-            var active = session.Active;
-            var s = active?.State;
-            title.Text = active?.Name ?? "No saved document is active";
-            item.Text = s == null || !s.Managed ? "" : string.Join(" · ", new[] { s.Label, s.Name, s.Project }.Where(x => !string.IsNullOrEmpty(x)));
-            item.Visible = item.Text.Length > 0;
-            summary.Text = active?.Summary ?? "";
-            why.Text = s != null && !s.EditOk ? s.EditWhy ?? "" : "";
-            why.Visible = why.Text.Length > 0;
-            var b = session.ButtonsFor(active?.Path);
-            checkOut.Enabled = b.CheckOut;
-            checkIn.Enabled = b.CheckIn;
-            getLatest.Enabled = b.GetLatest;
-            show.Enabled = b.Show;
-            notice.Text = session.Notice ?? "";
-            notice.Visible = notice.Text.Length > 0;
-            Wrap();
-            ResumeLayout(true);
+            card.SuspendLayout();
+            model = source.Snapshot();
+            var active = model.Documents.FirstOrDefault(d => string.Equals(d.Path, model.ActivePath, StringComparison.OrdinalIgnoreCase));
 
-            list.BeginUpdate();
-            list.Items.Clear();
-            foreach (var d in session.Documents)
+            // one short line; the long text is the tooltip
+            link.Text = model.Link switch
             {
-                var (glyph, color, meaning) = Glyph(d.Mark);
-                var row = new ListViewItem(new[] { glyph, d.Name, d.State?.Label ?? "", d.Summary })
-                {
-                    ForeColor = color,
-                    ToolTipText = meaning + " – " + d.Path,
-                    UseItemStyleForSubItems = false,
-                };
-                for (var i = 1; i < row.SubItems.Count; i++)
-                {
-                    row.SubItems[i].ForeColor = SystemColors.WindowText;
-                }
-                if (active != null && string.Equals(d.Path, active.Path, StringComparison.OrdinalIgnoreCase))
-                {
-                    row.Font = bold;
-                }
-                list.Items.Add(row);
+                PanelLink.Connected => "● Connected · " + model.User,
+                PanelLink.ServerUnreachable => "▲ Server not reachable",
+                PanelLink.NotSignedIn => "○ Not signed in",
+                PanelLink.Connecting => "… Connecting",
+                PanelLink.Refused => "✕ Add-in not accepted",
+                _ => "✕ Not connected to TeamCraft",
+            };
+            link.ForeColor = model.Link == PanelLink.Connected ? theme.Dim : theme.Warn;
+            var details = model.LinkText.Length > 0 ? model.LinkText : link.Text;
+            tips.SetToolTip(link, details);
+            link.AccessibleDescription = details;
+
+            // without states a list would be question marks only: say what to do instead
+            showList = model.Link == PanelLink.Connected || model.Link == PanelLink.ServerUnreachable;
+            var known = showList && active != null && active.Known;
+            string image;
+            if (known)
+            {
+                image = active!.Icon;
+                fileName = active.FileName;
+                subtitle.Text = active.Subtitle;
+                headline.Text = active.Headline;
+                reason.Text = active.Reason;
             }
-            list.ShowItemToolTips = true;
-            list.EndUpdate();
+            else
+            {
+                var e = EmptyState(active);
+                image = e.Icon;
+                fileName = active?.FileName ?? "";
+                subtitle.Text = "";
+                headline.Text = e.Title;
+                reason.Text = e.Text;
+            }
+            file.AccessibleName = fileName;
+            tips.SetToolTip(file, fileName);
+            foreach (var l in new[] { subtitle, reason })
+            {
+                tips.SetToolTip(l, l.Text);
+            }
+            icon.Image = icons.Get(image, S(32), theme.IsDark);
+            icon.AccessibleName = headline.Text;
+            showCardIcon = icon.Image != null;
+
+            var actions = known ? Actions(active!) : new List<(PanelCommand Command, string Text, string Icon, DocStep Step)>();
+            showPrimary = actions.Count > 0 && active!.Step != DocStep.None && actions[0].Step == active.Step;
+            if (showPrimary)
+            {
+                var a = actions[0];
+                primary.Text = a.Text;
+                primary.Tag = (a.Command, active!.Path);
+                // on the accent colour the icon of the other theme reads better
+                primary.Icon = icons.Get(a.Icon, S(16), !theme.IsDark);
+                primary.Invalidate();
+                actions.RemoveAt(0);
+            }
+            else if (model.CanStart && model.Link == PanelLink.NotRunning)
+            {
+                showPrimary = true;
+                primary.Text = "Start TeamCraft";
+                primary.Tag = (PanelCommand.StartDesktop, "");
+                primary.Icon = icons.Get("action-start", S(16), !theme.IsDark);
+                primary.Invalidate();
+            }
+            shownSecondary = Math.Min(actions.Count, secondary.Count);
+            for (var i = 0; i < shownSecondary; i++)
+            {
+                var a = actions[i];
+                secondary[i].Text = a.Text;
+                secondary[i].Tag = (a.Command, active!.Path);
+                secondary[i].Icon = icons.Get(a.Icon, S(16), theme.IsDark);
+                secondary[i].Invalidate();
+            }
+
+            notice.Text = model.Notice ?? "";
+            tips.SetToolTip(notice, notice.Text);
+
+            var rows = model.Documents
+                .OrderByDescending(d => d.Attention)
+                .ThenByDescending(d => d.Mine)
+                .ThenBy(d => d.FileName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var needing = rows.Count(d => d.Attention != Attention.None);
+            attention.Text = $"Needs attention ({needing})";
+            all.Text = $"All ({rows.Count})";
+            if (attention.Checked)
+            {
+                rows = rows.Where(d => d.Attention != Attention.None).ToList();
+            }
+            list.ActivePath = model.ActivePath;
+            list.Fill(rows);
+            empty.Text = rows.Count > 0 ? "" : attention.Checked ? "✓ Nothing needs attention." : "No open documents.";
+
+            // a button for several files only when the card's button does not cover it
+            bulk = new List<PanelButton>();
+            void Bulk(bool show, PanelButton b, string text, string image)
+            {
+                if (show)
+                {
+                    b.Text = text;
+                    b.Icon = icons.Get(image, S(16), theme.IsDark);
+                    b.Invalidate();
+                    bulk.Add(b);
+                }
+            }
+            var outdated = model.OutdatedCount;
+            Bulk(outdated > 1 || (outdated == 1 && !(active?.Behind ?? false)), getOutdated, $"Get {outdated} outdated", "action-get-all-outdated");
+            var uncovered = model.CheckOutPaths;
+            Bulk(uncovered.Count > 1 || (uncovered.Count == 1 && !string.Equals(uncovered[0], active?.Path, StringComparison.OrdinalIgnoreCase)),
+                checkOutMany, $"Check out {uncovered.Count}", "action-check-out");
+            var mine = model.Documents.Count(d => d.Mine);
+            Bulk(model.CanCheckInAll && (mine > 1 || (mine == 1 && !(active?.Mine ?? false))), checkInAll, "Check in all", "action-check-in");
+
+            if (!showList)
+            {
+                bulk.Clear();
+            }
+
+            card.ResumeLayout(false);
+            ResumeLayout(false);
+            drawing = false;
+            PerformLayout();
+            card.Invalidate();
+        }
+
+        // the height of a wrapped label, at most `lines` lines (then an ellipsis)
+        private int Wrapped(Label label, int width, int lines)
+        {
+            if (label.Text.Length == 0)
+            {
+                return 0;
+            }
+            var one = TextRenderer.MeasureText("Ag", label.Font).Height;
+            var all = TextRenderer.MeasureText(label.Text, label.Font, new Size(width, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+            return Math.Min(all, lines * one) + S(2);
+        }
+
+        // puts the buttons side by side, wrapping; returns the bottom
+        private int Flow(IReadOnlyList<PanelButton> buttons, int x, int y, int width)
+        {
+            var gap = S(6);
+            var h = S(28);
+            var i = 0;
+            while (i < buttons.Count)
+            {
+                var row = new List<PanelButton>();
+                var used = 0;
+                while (i < buttons.Count && (row.Count == 0 || used + gap + buttons[i].WantedWidth <= width))
+                {
+                    used += (row.Count == 0 ? 0 : gap) + buttons[i].WantedWidth;
+                    row.Add(buttons[i++]);
+                }
+                var spare = Math.Max(0, width - used) / row.Count;
+                var left = x;
+                foreach (var b in row)
+                {
+                    var w = Math.Min(width, b.WantedWidth + spare);
+                    b.SetBounds(left, y, w, h);
+                    left += w + gap;
+                }
+                y += h + gap;
+            }
+            return buttons.Count > 0 ? y - gap : y;
+        }
+
+        /// <inheritdoc/>
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            if (normal == null || drawing)
+            {
+                return;
+            }
+            var pad = S(8);
+            var width = Math.Max(S(120), ClientSize.Width - (2 * pad));
+            var line = TextRenderer.MeasureText("Ag", normal).Height + S(2);
+            var boldLine = TextRenderer.MeasureText("Ag", bold).Height + S(2);
+
+            var y = pad / 2;
+            link.SetBounds(pad, y, width, line + S(4));
+            y += line + S(6);
+            // the card
+            var inner = width - (2 * pad);
+            var cy = pad;
+            var iconSize = showCardIcon ? S(32) : 0;
+            var tx = pad + iconSize + (iconSize > 0 ? pad : 0);
+            var tw = width - tx - pad;
+            icon.SetBounds(pad, cy + S(2), iconSize, iconSize);
+            var ty = cy;
+            var named = fileName.Length > 0;
+            file.Visible = named;
+            subtitle.Visible = subtitle.Text.Length > 0;
+            if (named)
+            {
+                file.SetBounds(tx, ty, tw, boldLine);
+                file.Text = PanelPaint.Middle(fileName, file.Font, tw - S(6));
+                ty += boldLine;
+                if (subtitle.Text.Length > 0)
+                {
+                    subtitle.SetBounds(tx, ty, tw, line);
+                    ty += line;
+                }
+                cy = Math.Max(ty, cy + iconSize) + pad;
+                var hh = Wrapped(headline, inner, 2);
+                headline.SetBounds(pad, cy, inner, hh);
+                cy += hh;
+            }
+            else
+            {
+                // no file: the heading stands next to the icon
+                ty += S(6);
+                var hh = Wrapped(headline, tw, 3);
+                headline.SetBounds(tx, ty, tw, hh);
+                cy = Math.Max(ty + hh, cy + iconSize) + S(6);
+            }
+            var rh = Wrapped(reason, inner, 4);
+            reason.Visible = rh > 0;
+            reason.SetBounds(pad, cy, inner, rh);
+            cy += rh;
+            primary.Visible = showPrimary;
+            if (showPrimary)
+            {
+                cy += pad;
+                primary.SetBounds(pad, cy, inner, S(34));
+                cy += S(34);
+            }
+            for (var i = 0; i < secondary.Count; i++)
+            {
+                secondary[i].Visible = i < shownSecondary;
+            }
+            if (shownSecondary > 0)
+            {
+                cy = Flow(secondary.Take(shownSecondary).ToList(), pad, cy + S(6), inner);
+            }
+            card.SetBounds(pad, y, width, cy + pad);
+            y += cy + pad + S(4);
+
+            var nh = Wrapped(notice, width, 3);
+            notice.Visible = nh > 0;
+            notice.SetBounds(pad, y, width, nh);
+            y += nh + S(4);
+
+            var tabHeight = S(28);
+            var aw = Math.Min(attention.WantedWidth, width * 2 / 3);
+            attention.SetBounds(pad, y, aw, tabHeight);
+            all.SetBounds(pad + aw + S(4), y, Math.Min(all.WantedWidth, width - aw - S(4)), tabHeight);
+            y += tabHeight + S(2);
+
+            var bottom = ClientSize.Height - pad;
+            foreach (var b in new[] { getOutdated, checkOutMany, checkInAll })
+            {
+                b.Visible = bulk.Contains(b);
+            }
+            if (bulk.Count > 0)
+            {
+                // measured first, then placed at the bottom
+                var height = Flow(bulk, pad, 0, width);
+                bottom -= height;
+                Flow(bulk, pad, bottom, width);
+                bottom -= S(6);
+            }
+            var listHeight = Math.Max(S(40), bottom - y);
+            var none = empty.Text.Length > 0;
+            attention.Visible = showList;
+            all.Visible = showList;
+            empty.Visible = showList && none;
+            list.Visible = showList && !none;
+            empty.SetBounds(pad, y, width, Math.Min(listHeight, S(48)));
+            list.SetBounds(pad, y, width, listHeight);
+            list.FitColumn();
+        }
+
+        /// <inheritdoc/>
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            Restyle();
         }
 
         /// <inheritdoc/>
@@ -192,30 +597,16 @@ namespace TeamCraft.Cad.Windows
         {
             if (disposing)
             {
-                session.Changed -= Later;
+                source.Changed -= Later;
                 redraw.Dispose();
+                tips.Dispose();
+                list.ContextMenuStrip?.Dispose();
             }
             base.Dispose(disposing);
             if (disposing)
             {
-                // after the controls that use it
-                bold.Dispose();
-            }
-        }
-
-        private sealed class SmoothList : ListView
-        {
-            public SmoothList()
-            {
-                DoubleBuffered = true;
-            }
-        }
-
-        private sealed class SmoothFlow : FlowLayoutPanel
-        {
-            public SmoothFlow()
-            {
-                DoubleBuffered = true;
+                normal?.Dispose();
+                bold?.Dispose();
             }
         }
     }
