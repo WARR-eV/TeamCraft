@@ -203,16 +203,12 @@ namespace TeamCraft.InventorAddIn
 #pragma warning restore CA1031
         }
 
-        // until the reload dialog (windows/ReloadDialog.cs) takes this over
+        // the files to load again, and every other file whose changes closing would discard
         private bool ConfirmReload(IReadOnlyList<string> documents, IReadOnlyList<string> lost)
         {
-            var text = $"TeamCraft got newer versions of: {Names(documents.Select(p => Path.GetFileName(p)))}.\n\nLoad them again in Inventor now?";
-            if (lost.Count > 0)
-            {
-                text += $"\n\nUnsaved changes are lost in: {Names(lost.Select(p => Path.GetFileName(p)))}.";
-            }
-            return MessageBox.Show(Owner, text, "TeamCraft – Reload", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                lost.Count > 0 ? MessageBoxDefaultButton.Button2 : MessageBoxDefaultButton.Button1) == DialogResult.Yes;
+            var unsaved = new HashSet<string>(lost, StringComparer.OrdinalIgnoreCase);
+            var files = documents.Union(lost, StringComparer.OrdinalIgnoreCase).Select(p => new ReloadFile(p, unsaved.Contains(p))).ToList();
+            return ReloadDialog.Ask(Owner, files);
         }
 
         private static string Names(IEnumerable<string> names)

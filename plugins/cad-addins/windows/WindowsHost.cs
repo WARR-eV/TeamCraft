@@ -82,7 +82,7 @@ namespace TeamCraft.Cad.Windows
         }
 
         /// <inheritdoc/>
-        public virtual Answer Warn(Warning warning) => new Answer(WarnDialog.Ask(Owner, warning));
+        public virtual Answer Warn(Warning warning) => WarnDialog.Ask(Owner, warning);
 
         /// <inheritdoc/>
         public abstract IReadOnlyList<string> Unsaved(string path);
