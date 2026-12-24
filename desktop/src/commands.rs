@@ -783,8 +783,7 @@ pub async fn file_bytes(
         "request-attachment" => format!("/change-request-attachments/{id}/content"),
         _ => return Err(ApiError::local("Unknown file kind.")),
     };
-    let state = model_state.as_deref();
-    let path = mesh_path_in_view(path, &kind, view.as_deref(), state);
+    let path = mesh_path_in_view(path, &kind, view.as_deref(), model_state.as_deref());
     let bytes = signed_in_api(&state)?.bytes(&path).await?;
     Ok(tauri::ipc::Response::new(bytes))
 }
