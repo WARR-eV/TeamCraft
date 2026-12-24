@@ -522,7 +522,9 @@ pub async fn mesh(
     sha256: &str,
     format: &str,
     view: Option<&str>,
+    instanced: bool,
 ) -> AppResult<Option<PathBuf>> {
+    let _ = instanced;
     let Some(plan) = plan(st, actor, revision_id, sha256, format, view).await? else {
         return Ok(None);
     };

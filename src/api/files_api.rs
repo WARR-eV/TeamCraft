@@ -94,7 +94,7 @@ pub(super) async fn file_mesh(
     let file = files::get(&st.db, &me, id).await?;
     let sha = file.sha256.clone();
     let gzip = web::accepts_gzip(&headers);
-    web::mesh_response(&st, &me, &file, &sha, gzip, query.view.as_deref()).await
+    web::mesh_response(&st, &me, &file, &sha, gzip, &query).await
 }
 
 /// 3D preview mesh of a file version.
@@ -108,8 +108,7 @@ pub(super) async fn version_mesh(
     let (version, _) = files::get_version(&st.db, &me, id).await?;
     let file = files::get(&st.db, &me, version.file_id).await?;
     let gzip = web::accepts_gzip(&headers);
-    let view = query.view.as_deref();
-    web::mesh_response(&st, &me, &file, &version.sha256, gzip, view).await
+    web::mesh_response(&st, &me, &file, &version.sha256, gzip, &query).await
 }
 
 pub(super) async fn file_meta(

@@ -1337,9 +1337,16 @@ async fn rendered_thumbnail(
             .await?
             .map_err(store_failed);
     }
-    let Some(mesh_path) =
-        crate::services::assemblies::mesh(st, me, file.revision_id, &sha256, &file.format, None)
-            .await?
+    let Some(mesh_path) = crate::services::assemblies::mesh(
+        st,
+        me,
+        file.revision_id,
+        &sha256,
+        &file.format,
+        None,
+        false,
+    )
+    .await?
     else {
         return Ok(None);
     };
@@ -1691,8 +1698,9 @@ pub(crate) async fn mesh_response(
     file: &FileRecord,
     sha256: &str,
     gzip: bool,
-    view: Option<&str>,
+    query: &MeshQuery,
 ) -> AppResult<Response> {
+    let view = query.view.as_deref();
     let format = preview_of(file).ok_or_else(no_preview)?;
     // another design view of an Inventor assembly: always composed
     let direct = match view {
@@ -1711,6 +1719,7 @@ pub(crate) async fn mesh_response(
             sha256,
             format.as_str(),
             view,
+            query.instances,
         )
         .await?
         .ok_or(e)?,
@@ -1803,6 +1812,16 @@ fn gzip_body(file: std::fs::File) -> Body {
 #[derive(Debug, Default, Deserialize)]
 pub struct MeshQuery {
     pub view: Option<String>,
+    /// `?instances=1`: assemblies as `TCMESH02`, every part once with its
+    /// placements. Without it (older desktop apps, API clients): `TCMESH01`.
+    #[serde(default, deserialize_with = "flag")]
+    pub instances: bool,
+}
+
+/// `1` or `true` switches a query parameter on.
+fn flag<'de, D: serde::Deserializer<'de>>(value: D) -> Result<bool, D::Error> {
+    let value = String::deserialize(value)?;
+    Ok(value == "1" || value == "true")
 }
 
 /// Preview mesh of the current version of a file.
@@ -1816,7 +1835,7 @@ pub async fn mesh(
     let file = files::get(&st.db, &me, id).await?;
     let sha = file.sha256.clone();
     let gzip = accepts_gzip(&headers);
-    let mut response = mesh_response(&st, &me, &file, &sha, gzip, query.view.as_deref()).await?;
+    let mut response = mesh_response(&st, &me, &file, &sha, gzip, &query).await?;
     // "current version" changes with every check-in
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -1836,15 +1855,7 @@ pub async fn mesh_version(
     let (version, _) = files::get_version(&st.db, &me, id).await?;
     let file = files::get(&st.db, &me, version.file_id).await?;
     let gzip = accepts_gzip(&headers);
-    mesh_response(
-        &st,
-        &me,
-        &file,
-        &version.sha256,
-        gzip,
-        query.view.as_deref(),
-    )
-    .await
+    mesh_response(&st, &me, &file, &version.sha256, gzip, &query).await
 }
 
 #[derive(Deserialize)]
