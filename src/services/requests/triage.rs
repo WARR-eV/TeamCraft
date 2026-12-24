@@ -31,9 +31,7 @@ pub async fn start_triage(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<C
     let mut tx = pool.begin().await?;
     let request = lock(&mut tx, actor, id).await?;
     let projects = project_ids(&mut tx, id).await?;
-    if !may_triage(actor, &projects) {
-        return Err(forbidden(&request, "triage"));
-    }
+    ensure_may_triage(actor, &projects, &request, "triage")?;
     set_status(&mut tx, &request, RequestStatus::InTriage).await?;
     if request.assignee.is_none() {
         sqlx::query("UPDATE change_requests SET assignee = $2 WHERE id = $1")
@@ -95,20 +93,14 @@ pub async fn assign(
     let mut tx = pool.begin().await?;
     let request = lock(&mut tx, actor, id).await?;
     let projects = project_ids(&mut tx, id).await?;
-    if !may_triage(actor, &projects) {
-        return Err(forbidden(&request, "assign"));
-    }
+    ensure_may_triage(actor, &projects, &request, "assign")?;
     if !status_of(&request).is_open() {
         return Err(not_now(&request));
     }
+    // The check below looks at every item; `ensure_may_triage` has made sure
+    // the actor sees them all, so it tells nothing about who is a member of a
+    // hidden group.
     if let Some(user) = &assignee {
-        // The check below looks at every item; for items the actor cannot
-        // see it would tell who is a member of their group.
-        if !projects.iter().all(|p| actor.can_see_project(*p)) {
-            return Err(AppError::Forbidden(
-                "You can no longer see all affected items of this request.".into(),
-            ));
-        }
         let blind = sqlx::query_scalar::<_, bool>(sql!(
             "SELECT EXISTS(SELECT 1 FROM change_request_items cri
                            JOIN items i ON i.id = cri.item_id
@@ -180,9 +172,7 @@ pub async fn decide(
     let mut tx = pool.begin().await?;
     let request = lock(&mut tx, actor, id).await?;
     let projects = project_ids(&mut tx, id).await?;
-    if !may_triage(actor, &projects) {
-        return Err(forbidden(&request, "decide on"));
-    }
+    ensure_may_triage(actor, &projects, &request, "decide on")?;
     if request.requested_by == actor.id
         && crate::services::project_policy::requester_cannot_decide(&mut tx, &projects).await?
     {
@@ -261,9 +251,7 @@ pub async fn reopen(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<ChangeR
     let mut tx = pool.begin().await?;
     let request = lock(&mut tx, actor, id).await?;
     let projects = project_ids(&mut tx, id).await?;
-    if !may_triage(actor, &projects) {
-        return Err(forbidden(&request, "reopen"));
-    }
+    ensure_may_triage(actor, &projects, &request, "reopen")?;
     // a new request is taken up by the triage, which also assigns it
     if status_of(&request) != RequestStatus::Deferred {
         return Err(not_now(&request));

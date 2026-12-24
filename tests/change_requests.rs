@@ -599,6 +599,98 @@ async fn outsider_cannot_attach_foreign_items_after_deciding_an_empty_request() 
     app.teardown().await;
 }
 
+/// #659: who lost the view on one affected group neither triages nor decides,
+/// also as the assignee who still sees the request (as change orders do).
+#[tokio::test]
+async fn triage_needs_to_see_every_affected_item() {
+    let app = app_or_skip!();
+    let (_, erika) = app
+        .user_in("erika", Role::Editor, &["ROCKET", "ROVER"])
+        .await;
+    let (_, rolf) = app
+        .user_in("rolf", Role::Editor, &["ROCKET", "ROVER"])
+        .await;
+    let (_, admin) = app.user("adam", Role::Admin).await;
+    let mut items = Vec::new();
+    for project in ["ROCKET", "ROVER"] {
+        let item = app
+            .create_item(
+                &erika,
+                json!({ "item_type": "part", "name": "Mount", "project": project }),
+            )
+            .await;
+        items.push(json!({ "item": item }));
+    }
+    let created = raise(&app, &erika, json!({ "title": "Mounts", "items": items })).await;
+    let ecr = created["change_request"]["number"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let url = format!("/api/v1/change-requests/{ecr}");
+    let r = app
+        .api(
+            Method::POST,
+            &format!("{url}/assign"),
+            &erika,
+            Some(json!({ "username": "rolf" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+
+    let r = app
+        .api(
+            Method::PUT,
+            "/api/v1/projects/ROVER/visibility",
+            &admin,
+            Some(json!({ "visibility": "restricted" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    sqlx::query(
+        "DELETE FROM project_members
+         WHERE user_id = (SELECT id FROM users WHERE username = 'rolf')
+           AND project_id = (SELECT id FROM projects WHERE code = 'ROVER')",
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    let r = app.api(Method::GET, &url, &rolf, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["can"]["start_triage"], false, "{}", r.text());
+    assert_eq!(r.json()["can"]["decide"], false, "{}", r.text());
+    for (action, body) in [
+        ("triage", json!({})),
+        ("assign", json!({ "username": null })),
+        ("decide", json!({ "decision": "accept" })),
+    ] {
+        let r = app
+            .api(Method::POST, &format!("{url}/{action}"), &rolf, Some(body))
+            .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{action}: {}", r.text());
+    }
+    // a member of both groups decides; the change order is closed to rolf too
+    let r = app
+        .api(
+            Method::POST,
+            &format!("{url}/decide"),
+            &erika,
+            Some(json!({ "decision": "accept" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let r = app
+        .api(
+            Method::POST,
+            &format!("{url}/create-change"),
+            &rolf,
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.text());
+    app.teardown().await;
+}
+
 #[tokio::test]
 async fn too_many_items_are_rejected_before_any_is_resolved() {
     use teamcraft::services::requests::MAX_ITEMS;

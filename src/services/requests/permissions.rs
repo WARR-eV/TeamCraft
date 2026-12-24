@@ -16,10 +16,20 @@ pub async fn project_ids(
     .await?)
 }
 
+/// Whether `actor` sees the items of all these project groups.
+fn sees_all(actor: &Actor, projects: &[Option<Uuid>]) -> bool {
+    projects.iter().all(|p| actor.can_see_project(*p))
+}
+
 /// Whether `actor` triages and decides a request on items of these project
-/// groups: admins always, CAD editors who are members of one of them (any CAD
-/// editor while no item is affected yet), viewers never.
+/// groups. Nobody does who cannot see every affected item (the rule of
+/// change orders, #659). Otherwise: admins always, CAD editors who are members
+/// of one of the groups (any CAD editor while no item is affected yet),
+/// viewers never.
 pub fn may_triage(actor: &Actor, projects: &[Option<Uuid>]) -> bool {
+    if !sees_all(actor, projects) {
+        return false;
+    }
     if actor.is_admin() {
         return true;
     }
@@ -81,6 +91,24 @@ pub async fn abilities_of(
         can.decide = false;
     }
     Ok(can)
+}
+
+/// [`may_triage`] for a service: 403 that says why `what` is refused.
+pub(super) fn ensure_may_triage(
+    actor: &Actor,
+    projects: &[Option<Uuid>],
+    request: &ChangeRequest,
+    what: &str,
+) -> AppResult<()> {
+    if !sees_all(actor, projects) {
+        return Err(AppError::Forbidden(
+            "You can no longer see all affected items of this request.".into(),
+        ));
+    }
+    if !may_triage(actor, projects) {
+        return Err(forbidden(request, what));
+    }
+    Ok(())
 }
 
 pub(super) fn forbidden(request: &ChangeRequest, what: &str) -> AppError {

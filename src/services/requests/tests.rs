@@ -56,6 +56,16 @@ fn who_may_triage() {
     assert!(!may_triage(&outsider, &[Some(rocket)]));
     assert!(may_triage(&outsider, &[]), "no items yet: any CAD editor");
     assert!(may_triage(&admin, &[Some(rocket)]));
+
+    // one affected group hidden: no triage, not even as a member of another
+    // group or as an administrator
+    let groups = [Some(rover), Some(rocket)];
+    for mut who in [member, admin] {
+        who.hidden_projects = vec![rover];
+        assert!(!may_triage(&who, &groups));
+        let a = abilities(&who, &request("new", Uuid::new_v4()), &groups);
+        assert!(!a.start_triage && !a.decide && !a.assign && !a.edit);
+    }
 }
 
 #[test]

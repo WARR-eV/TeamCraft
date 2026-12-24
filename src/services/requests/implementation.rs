@@ -18,9 +18,7 @@ async fn ensure_implementable(
     request: &ChangeRequest,
 ) -> AppResult<()> {
     let projects = project_ids(conn, request.id).await?;
-    if !may_triage(actor, &projects) {
-        return Err(forbidden(request, "implement"));
-    }
+    ensure_may_triage(actor, &projects, request, "implement")?;
     if status_of(request) != RequestStatus::Accepted {
         return Err(AppError::Conflict(format!(
             "{} is {}; only accepted change requests get a change order.",
@@ -103,8 +101,8 @@ pub async fn create_change(
     let mut named_items = Vec::new();
     let mut skipped = Vec::new();
     for (item_id, number, project_id, in_work) in affected {
-        // An assignee (or triager) may see the request without seeing every
-        // item: a hidden item is skipped without being named.
+        // `ensure_implementable` has checked this; an item moved into a hidden
+        // group since then is skipped without being named.
         if !actor.can_see_project(project_id) {
             skipped.push(format!(
                 "{}: not visible to you – ask a member of its group",
