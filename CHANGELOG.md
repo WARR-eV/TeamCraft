@@ -81,6 +81,13 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop, changes and change requests:** a review comment, decision comment
+  or discussion comment that was typed but not sent was gone after a look at
+  another tab, *Refresh* or an attachment. It stays until it is sent or the tab
+  is closed.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

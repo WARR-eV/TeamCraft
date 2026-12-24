@@ -11,6 +11,7 @@ import { dd, dt, openRevision } from "./revision.js";
 import { relationText } from "./references.js";
 import { draftBlocker, reviewerProblem, withdrawAction } from "./release-rules.js";
 import { changeInputs } from "./report-inputs.js";
+import { dropDrafts, keepDraft } from "./drafts.js";
 
 // ======================================================================
 // Change tab
@@ -137,8 +138,9 @@ export function renderChange(tab, body, toolbar) {
   // meaning of the sign-off as on the web; the toolbar keeps the two buttons
   // as shortcuts in their fixed place.
   // A visible label and hint as in the web review form (a placeholder would vanish once you type).
-  var comment = canReview ? h("textarea.review-comment", { id: "review-comment", maxlength: "4000", "aria-describedby": "review-comment-hint" }) : null;
-  var meaning = canReview ? h("input.review-meaning", { id: "review-meaning", type: "text", maxlength: "200", placeholder: "e.g. approved as design owner" }) : null;
+  // Reviewers look at the revisions while they write: the text stays when they come back.
+  var comment = canReview ? keepDraft(tab, me.id, "review", h("textarea.review-comment", { id: "review-comment", maxlength: "4000", "aria-describedby": "review-comment-hint" })) : null;
+  var meaning = canReview ? keepDraft(tab, me.id, "meaning", h("input.review-meaning", { id: "review-meaning", type: "text", maxlength: "200", placeholder: "e.g. approved as design owner" })) : null;
   function decide(decision) {
     if (decision === "reject" && !comment.value.trim()) {
       toast("Write in the comment why you reject " + c.number, "error");
@@ -148,6 +150,7 @@ export function renderChange(tab, body, toolbar) {
     run(decision === "approve" ? "Approving" : "Rejecting", function () {
       return api("POST", "/changes/" + enc(c.number) + "/review", { decision: decision, comment: comment.value, meaning: meaning.value.trim() });
     }, changeInputs(c, [["decision", decision]])).then(function (r) {
+      dropDrafts(tab, me.id, ["review", "meaning"]);
       toast(c.number + " – " + (decision === "approve" ? "approved" : "rejected") + "; status " + label(r.change.status));
       reloadActive(); refreshWorklistCount();
     }, function () {});

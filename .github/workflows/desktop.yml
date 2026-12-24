@@ -151,6 +151,10 @@ jobs:
       # only, a large assembly is skipped with the reason (#342)
       - name: Test the STEP export rules
         run: node scripts/desktop-export-rules.test.mjs
+      # text typed into a change or request tab and not sent yet stays when
+      # the tab is drawn again
+      - name: Test the drafts of the tabs
+        run: node scripts/desktop-drafts.test.mjs
       # the steps of the first-start wizard *Getting started* (#422): which
       # are skipped, when it shows by itself, the texts
       - name: Test the first-start wizard rules

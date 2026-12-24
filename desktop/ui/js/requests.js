@@ -2,7 +2,7 @@
 // TeamCraft Desktop – Change requests (ECR).
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { REQUEST_REASONS, TAURI, api, append, badge, call, confirmDialog, dialog, enc, errorText, field, h, invoke, moreMenu, priorityBadge, run, setStatus, toast, tool, toolGroup } from "./core.js";
+import { REQUEST_REASONS, TAURI, api, append, badge, call, confirmDialog, dialog, enc, errorText, field, h, invoke, moreMenu, priorityBadge, run, setStatus, state, toast, tool, toolGroup } from "./core.js";
 import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { refreshWorklistCount, watchTool } from "./shell.js";
 import { openTab, reloadActive, renderTabs, table } from "./tabs.js";
@@ -10,6 +10,7 @@ import { dd, dt, openRevision } from "./revision.js";
 import { openChange } from "./change.js";
 import { baseName } from "./dialogs.js";
 import { requestInputs } from "./report-inputs.js";
+import { dropDrafts, keepDraft } from "./drafts.js";
 
 // ======================================================================
 // Change requests (ECR)
@@ -145,12 +146,12 @@ export function createChangeFromRequest(tab) {
 }
 
 export function renderRequest(tab, body, toolbar) {
-  var d = tab.data, r = d.change_request, can = d.can || {};
+  var d = tab.data, r = d.change_request, can = d.can || {}, me = state.me;
   function action(path, text, payload) {
     var extra = payload && payload.decision ? [["decision", payload.decision]] : [];
     return run(text, function () { return api("POST", "/change-requests/" + enc(r.number) + "/" + path, payload === undefined ? null : payload); },
       requestInputs(r, extra))
-      .then(function () { toast(text + " – done"); reloadActive(); refreshWorklistCount().catch(function () {}); }, function () {});
+      .then(function () { if (path === "decide") dropDrafts(tab, me.id, ["decision"]); toast(text + " – done"); reloadActive(); refreshWorklistCount().catch(function () {}); }, function () {});
   }
   var status = label(r.status);
   // one primary: start the triage, else turn an accepted request into its change order
@@ -201,7 +202,7 @@ export function renderRequest(tab, body, toolbar) {
   if (hints[r.status]) body.appendChild(h("p.notice.info", { text: hints[r.status] }));
 
   if (can.decide) {
-    var comment = h("textarea.review-comment", { id: "decision-comment", maxlength: "4000", "aria-describedby": "decision-comment-hint" });
+    var comment = keepDraft(tab, me.id, "decision", h("textarea.review-comment", { id: "decision-comment", maxlength: "4000", "aria-describedby": "decision-comment-hint" }));
     var decide = function (decision) {
       if (decision !== "accept" && !comment.value.trim()) {
         toast("Write in the comment why you " + decision + " " + r.number, "error");
@@ -244,7 +245,7 @@ export function renderRequest(tab, body, toolbar) {
       }))]));
   }
 
-  var text = h("textarea", { maxlength: "10000", placeholder: "Findings, measurements, questions, a proposal …" });
+  var text = keepDraft(tab, me.id, "comment", h("textarea", { maxlength: "10000", placeholder: "Findings, measurements, questions, a proposal …" }));
   body.appendChild(h("section.panel", null, [h("h2", { text: "Discussion" }),
     d.comments.length ? h("ol.thread", null, d.comments.map(function (c) {
       return h("li.thread-entry", null, [
@@ -256,7 +257,7 @@ export function renderRequest(tab, body, toolbar) {
     h("div.row", null, [h("button", { type: "button", on: { click: function () {
       if (!text.value.trim()) { text.focus(); return; }
       run("Adding the comment", function () { return api("POST", "/change-requests/" + enc(r.number) + "/comments", { body: text.value }); }, requestInputs(r))
-        .then(function () { reloadActive(); }, function () {});
+        .then(function () { dropDrafts(tab, me.id, ["comment"]); reloadActive(); }, function () {});
     } } }, "Add comment")])
   ]));
 
