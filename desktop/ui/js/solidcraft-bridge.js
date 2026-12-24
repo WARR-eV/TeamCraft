@@ -11,13 +11,14 @@ import { findTab } from "./tabs.js";
 import { checkinDialog, doCheckout } from "./workspace.js";
 
 /** Calls `then(tab)` once the revision tab has its data (at most ~15 s);
- * `program` asked for it (also for the CAD add-ins, cad-addin.js). */
-export function whenLoaded(key, then, program) {
+ * `program` asked for it (also for the CAD add-ins, cad-addin.js), `failed`
+ * hears that it did not open. */
+export function whenLoaded(key, then, program, failed) {
   var tries = 0;
   (function wait() {
     var tab = findTab(key);
     if (tab && tab.data && tab.data.rev) { then(tab); return; }
-    if (++tries > 60) { toast("The revision did not open in time – try again from " + (program || "SolidCraft") + ".", "info"); return; }
+    if (++tries > 60) { toast("The revision did not open in time – try again from " + (program || "SolidCraft") + ".", "info"); if (failed) failed(); return; }
     setTimeout(wait, 250);
   })();
 }

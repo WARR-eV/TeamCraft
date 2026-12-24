@@ -775,14 +775,14 @@ function openInText(f) {
  * a time (the upload lane, task-rules.js). A tab without data (it was just
  * reloaded) reads its revision first (#612). */
 export function checkinDialog(tab, park, guard) {
-  tabRevision(tab, loadRevision).then(function (rev) { startCheckin(tab, park, rev, guard); }, function (err) {
+  return tabRevision(tab, loadRevision).then(function (rev) { return startCheckin(tab, park, rev, guard); }, function (err) {
     toast(errorText(err), "error", "Checking in " + tab.number + "/" + tab.code);
   });
 }
 
 function startCheckin(tab, park, rev, guard) {
   // the upload lane: the dialog's Cancel stops the upload started last (desktop cancel_upload)
-  holdScope({ title: (park ? "Park " : "Check in ") + rev.item_number + "/" + rev.code, key: taskKey("checkin", rev.item_number, rev.code),
+  return holdScope({ title: (park ? "Park " : "Check in ") + rev.item_number + "/" + rev.code, key: taskKey("checkin", rev.item_number, rev.code),
     lane: "upload", scope: revScope(rev.item_number, rev.code) }).then(function (hold) {
     // the revision as the tab knows it now: released while this waited (a
     // Cancel check-out before it in the list), there is nothing to check in
@@ -793,7 +793,7 @@ function startCheckin(tab, park, rev, guard) {
       return;
     }
     // a throw before the dialog's own error handling still frees the revision
-    try { checkinFlow(tab, park, now, hold, guard); } catch (e) { hold.release("failed", errorText(e)); throw e; }
+    try { return checkinFlow(tab, park, now, hold, guard); } catch (e) { hold.release("failed", errorText(e)); throw e; }
   }, function (err) {
     if (!isAbort(err)) toast(errorText(err), "error", "Checking in " + rev.item_number + "/" + rev.code, revisionInputs(rev));
   });
@@ -802,7 +802,7 @@ function startCheckin(tab, park, rev, guard) {
 /** The check-in dialog of checkinDialog, with the revision held: every way
  *  out releases `hold` (once – release ignores a second call). */
 function checkinFlow(tab, park, rev, hold, guard) {
-  Promise.all([call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }), cadPrograms(),
+  return Promise.all([call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }), cadPrograms(),
     formatKinds().catch(function () { return {}; })]).then(function (r) {
     // #561: new files (New on this computer) that the files to check in use
     // become items first, so *Update the BOM from the CAD file* finds them

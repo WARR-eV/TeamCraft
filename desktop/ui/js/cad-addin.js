@@ -127,24 +127,26 @@ function place(rev, file, target) {
 }
 
 /** Runs a request whose turn came. One that waited and is done with by now
- *  goes without a word. */
+ *  goes without a word. The promise settles once its dialog is on the screen,
+ *  or it is over without one (cad-queue-rules.js): every path below returns
+ *  what it still waits for. */
 function start(ticket) {
   var r = ticket.request, program = cadProgramName(r.program);
   var run = function () {
     if (ticket.dropped || !state.me) return;
-    if (r.action === "check_out_many") askCheckOutMany(r, program, ticket);
-    else if (r.action === "check_in_all") askCheckInAll(program, ticket);
-    else if (r.action === "get_outdated") askGetOutdated(r, program, ticket);
-    else if (r.action === "new_item") askNewItem(r, program, ticket);
-    else if (r.item && r.revision) onRevisionRequest(r, program, r.item + "/" + r.revision, ticket);
+    if (r.action === "check_out_many") return askCheckOutMany(r, program, ticket);
+    if (r.action === "check_in_all") return askCheckInAll(program, ticket);
+    if (r.action === "get_outdated") return askGetOutdated(r, program, ticket);
+    if (r.action === "new_item") return askNewItem(r, program, ticket);
+    if (r.item && r.revision) return onRevisionRequest(r, program, r.item + "/" + r.revision, ticket);
   };
-  if (!ticket.waited) { run(); return; }
+  if (!ticket.waited) return Promise.resolve(run());
   // the check-outs as they are now, after what the user did in between
-  fetchWorklist().then(function () {
+  return fetchWorklist().then(function () {
     var mine = {};
     ((state.worklist && state.worklist.checkouts) || []).forEach(function (c) { mine[c.item_number + "/" + c.code] = true; });
     r = stillWanted(r, mine);
-    if (r) run();
+    if (r) return run();
   }, run);
 }
 
@@ -152,17 +154,23 @@ function start(ticket) {
 function onRevisionRequest(r, program, name, ticket) {
   var guard = { guardKeys: ticket };
   openRevision(r.item, r.revision);
-  whenLoaded("rev:" + r.item + ":" + r.revision, function (tab) {
+  return new Promise(function (resolve) {
+    whenLoaded("rev:" + r.item + ":" + r.revision, function (tab) {
+      resolve(show(tab));
+    }, program, resolve);
+  });
+  // returns nothing where the dialog is open at once
+  function show(tab) {
     if (r.action === "check_out") {
       confirmDialog("Check out from " + program, program + " asks TeamCraft to check out " + name + ". Check it out now?", "Check out", false, guard)
         .then(function (yes) { if (yes) doCheckout(tab); });
     } else if (r.action === "check_in") {
       toast(program + " saved " + (r.file ? r.file.split("/").pop() : name) + " – check it in here.");
-      checkinDialog(tab, false, guard);
+      return checkinDialog(tab, false, guard);
     } else if (r.action === "get_latest") {
       getStructureDialog(tab.data.rev, guard);
     }
-  }, program);
+  }
 }
 
 /** A question with the list of what it is about; `act` runs on `ok` only. */
@@ -189,15 +197,15 @@ function askCheckOutMany(r, program, ticket) {
 /** *Check in all*, on the check-outs as the server has them now; its own
  *  dialog asks before anything is checked in. */
 function askCheckInAll(program, ticket) {
-  fetchWorklist().then(function () {
-    if (state.worklist && state.worklist.checkouts.length) checkInAll({ guardKeys: ticket });
+  return fetchWorklist().then(function () {
+    if (state.worklist && state.worklist.checkouts.length) return checkInAll({ guardKeys: ticket });
     else if (!ticket.waited) toast("Nothing to check in – you have no check-outs.", "info");
   }, function (err) { toast(errorText(err), "error", "Check in all from " + program); });
 }
 
 /** *Get all N outdated files*, for the files open in the CAD program only. */
 function askGetOutdated(r, program, ticket) {
-  scanLocalChanges(true).then(function (found) {
+  return scanLocalChanges(true).then(function (found) {
     if (!found) return;
     var gets = watchedGets(outdatedGets(found.plan), r.items), n = outdatedCount(gets);
     if (!n) {
@@ -226,12 +234,12 @@ function askNewItem(r, program, ticket) {
     return scanNewFiles(true).then(function (nf) { return newFileTarget(nf, r.file); });
   };
   // a scan that was on its way may have started before the file was saved
-  look().then(function (found) { return found || look(); }).then(function (found) {
+  return look().then(function (found) { return found || look(); }).then(function (found) {
     if (found && found.suggestion) {
       var s = found.suggestion;
-      newItemDialog({ paths: s.files.map(function (f) { return f.path; }), name: s.name, type: s.type, guardKeys: ticket });
+      return newItemDialog({ paths: s.files.map(function (f) { return f.path; }), name: s.name, type: s.type, guardKeys: ticket });
     } else if (found && found.file) {
-      newItemDialog({ paths: [found.file.path], guardKeys: ticket });
+      return newItemDialog({ paths: [found.file.path], guardKeys: ticket });
     } else if (ticket.waited) {
       return; // in TeamCraft by now
     } else if (found) {

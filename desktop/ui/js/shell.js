@@ -900,7 +900,7 @@ export function checkInAll(guard) {
   var checkouts = (state.worklist && state.worklist.checkouts) || [];
   // the check-outs are held from the click to the last release (tasks.js):
   // a Get or discard of one of them waits, the others go on
-  withScope({ title: "Check in all", key: "checkin-all", lane: "upload",
+  return withScope({ title: "Check in all", key: "checkin-all", lane: "upload",
     scope: revsScope(checkouts.map(function (r) { return { item: r.item_number, code: r.code }; })),
     describe: function (line) { return line || ""; } }, function (hold) {
     // the check-outs as they are now: one released while this waited (Cancel
