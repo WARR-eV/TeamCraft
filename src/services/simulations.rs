@@ -1533,10 +1533,73 @@ pub(crate) fn table_number(raw: &str) -> Option<f64> {
         .filter(|v| v.is_finite())
 }
 
+/// The number at the start of a table cell: `1.250` of `1.250 MPa`.
+fn number_token(raw: &str) -> &str {
+    raw.split_whitespace().next().unwrap_or("")
+}
+
+/// The decimal separator a number shows by itself: the last of two different
+/// separators, the one that is not repeated, or one that cannot be a
+/// thousands separator (`0,35`, `1250.125`, `2.350e2`). `None` for `1.250`,
+/// `1,250` and `1250`.
+fn decimal_of(token: &str) -> Option<char> {
+    let number = token.trim_start_matches(['+', '-']);
+    let other = |sep: char| if sep == ',' { '.' } else { ',' };
+    let last = number.rfind([',', '.'])?;
+    let sep = if number.as_bytes()[last] == b',' {
+        ','
+    } else {
+        '.'
+    };
+    if number.contains(other(sep)) {
+        return Some(sep);
+    }
+    if number.matches(sep).count() > 1 {
+        return Some(other(sep));
+    }
+    let (whole, rest) = (&number[..last], &number[last + 1..]);
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let thousands = digits(whole)
+        && whole.len() <= 3
+        && !whole.starts_with('0')
+        && digits(rest)
+        && rest.len() == 3;
+    (!thousands).then_some(sep)
+}
+
+/// The decimal separator of a table, when its numbers agree on one.
+fn decimal_of_table<'a>(cells: impl Iterator<Item = &'a str>) -> Option<char> {
+    let mut found = None;
+    for sep in cells.filter_map(|c| decimal_of(number_token(c))) {
+        if found.is_some_and(|f| f != sep) {
+            return None;
+        }
+        found = Some(sep);
+    }
+    found
+}
+
+/// [`table_number`] in a table with the decimal separator `decimal`: there
+/// `1.250` next to `0,35` is 1250. Without one, `1.250` and `1,250` are 1.25.
+fn table_number_with(raw: &str, decimal: Option<char>) -> Option<f64> {
+    let token = number_token(raw);
+    let (decimal, thousands) = match decimal {
+        Some(',') => (',', '.'),
+        Some(_) => ('.', ','),
+        None => return table_number(raw),
+    };
+    if token.contains(thousands) && !token.contains(decimal) {
+        table_number(&token.replace(thousands, ""))
+    } else {
+        table_number(raw)
+    }
+}
+
 /// Reads result values from a CSV/TSV or spreadsheet table with the header
 /// `name,value,unit,limit_low,limit_high,load_case` (further columns:
 /// `solver`, `solver_version`, `note`; German names and `min`/`max` work
-/// too). Rows without a name are skipped; a value that is not a number is
+/// too). `1.250` is 1250 when the other numbers of a CSV table have decimal
+/// commas. Rows without a name are skipped; a value that is not a number is
 /// an error naming the row. In this process – for CSV exchange files and
 /// tests; uploads go through [`parse_results_upload`].
 pub fn parse_results_table(filename: &str, bytes: &[u8]) -> Result<Vec<ResultInput>, String> {
@@ -1584,6 +1647,23 @@ fn results_from_grid(filename: &str, grid: Vec<Vec<String>>) -> Result<Vec<Resul
             .map(|s| s.trim().to_string())
             .unwrap_or_default()
     };
+    let number_columns: Vec<usize> = ["value", "lower_limit", "upper_limit"]
+        .iter()
+        .filter_map(|f| columns.get(f).copied())
+        .collect();
+    // Number cells of a workbook arrive with a decimal point, whatever the
+    // text cells next to them look like.
+    let lower = filename.to_ascii_lowercase();
+    let decimal = if [".csv", ".tsv", ".txt"].iter().any(|e| lower.ends_with(e)) {
+        decimal_of_table(
+            grid.iter()
+                .skip(header_at + 1)
+                .flat_map(|row| number_columns.iter().filter_map(|i| row.get(*i)))
+                .map(String::as_str),
+        )
+    } else {
+        None
+    };
     let mut out = Vec::new();
     for (index, row) in grid.iter().enumerate().skip(header_at + 1) {
         let line = index + 1;
@@ -1596,7 +1676,7 @@ fn results_from_grid(filename: &str, grid: Vec<Vec<String>>) -> Result<Vec<Resul
             if raw.is_empty() {
                 return Ok(None);
             }
-            table_number(&raw)
+            table_number_with(&raw, decimal)
                 .map(Some)
                 .ok_or_else(|| format!("Row {line}: {label} '{raw}' of '{name}' is not a number."))
         };
@@ -1911,6 +1991,65 @@ mod tests {
         let err = parse_results_table("r.csv", b"a,b\n1,2\n").unwrap_err();
         assert!(err.contains("no header row"), "{err}");
         assert!(parse_results_table("r.csv", b"name,value\n").is_err());
+    }
+
+    /// A number cell of a workbook keeps its value next to text cells.
+    #[test]
+    fn number_cells_of_workbooks_have_no_thousands_separators() {
+        let row = |cells: [&str; 2]| cells.map(String::from).to_vec();
+        let grid = vec![
+            row(["name", "value"]),
+            row(["a", "1.125"]),
+            row(["b", "0,35"]),
+        ];
+        let values = |file: &str| -> Vec<f64> {
+            results_from_grid(file, grid.clone())
+                .unwrap()
+                .iter()
+                .map(|r| r.value)
+                .collect()
+        };
+        assert_eq!(values("r.xlsx"), [1.125, 0.35]);
+        assert_eq!(values("r.csv"), [1125.0, 0.35]);
+    }
+
+    /// `1.250` and `1,250` follow the decimal separator of the table.
+    #[test]
+    fn thousands_separators_of_result_tables() {
+        let read = |csv: &str| -> Vec<(f64, Option<f64>)> {
+            parse_results_table("r.csv", csv.as_bytes())
+                .unwrap()
+                .iter()
+                .map(|r| (r.value, r.upper_limit))
+                .collect()
+        };
+        let german = read(
+            "Kennwert;Wert;Obergrenze\nSpannung;1.250 MPa;1.000,5\nWeg;0,35;\nZyklen;1.234.567;\nLast;-2.500;\n",
+        );
+        assert_eq!(
+            german,
+            [
+                (1250.0, Some(1000.5)),
+                (0.35, None),
+                (1_234_567.0, None),
+                (-2500.0, None)
+            ]
+        );
+        let english =
+            read("name,value,max\nStress,\"1,250\",\"1,000.5\"\nFrequency,2.350e2,\nMass,0.125,\n");
+        assert_eq!(
+            english,
+            [(1250.0, Some(1000.5)), (235.0, None), (0.125, None)]
+        );
+        // no other number tells, or the numbers disagree: a decimal separator
+        assert_eq!(
+            read("name,value\nStress,1.250\nCount,1250\n"),
+            [(1.25, None), (1250.0, None)]
+        );
+        assert_eq!(
+            read("name;value\na;1.250\nb;0,5\nc;0.5\n"),
+            [(1.25, None), (0.5, None), (0.5, None)]
+        );
     }
 
     #[test]
