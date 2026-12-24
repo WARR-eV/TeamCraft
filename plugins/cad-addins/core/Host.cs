@@ -41,6 +41,13 @@ namespace TeamCraft.Cad
         /// </summary>
         IReadOnlyList<string> Unsaved(string path);
 
+        /// <summary>
+        /// The names of the documents that <paramref name="path"/> uses and
+        /// that were never saved: without a file they are not in
+        /// <see cref="Unsaved"/>.
+        /// </summary>
+        IReadOnlyList<string> NeverSaved(string path);
+
         /// <summary>Saves each of these open documents by itself, without its dependents; <c>false</c> when one was not saved.</summary>
         bool SaveDocuments(IReadOnlyList<string> documents);
 

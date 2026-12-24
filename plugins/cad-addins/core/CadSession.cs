@@ -1067,7 +1067,9 @@ namespace TeamCraft.Cad
         /// </summary>
         public bool CheckIn(string path)
         {
-            var refusal = ButtonsFor(path).CheckIn ? SaveMine(host.Unsaved(path), $"{FileName(path)} was not saved") : null;
+            var refusal = ButtonsFor(path).CheckIn
+                ? NeverSaved(new[] { path }) ?? SaveMine(host.Unsaved(path), $"{FileName(path)} was not saved")
+                : null;
             if (refusal != null)
             {
                 Tell(refusal, path);
@@ -1084,7 +1086,9 @@ namespace TeamCraft.Cad
             {
                 return false;
             }
-            var refusal = SaveMine(order.SelectMany(d => host.Unsaved(d.Path)).Distinct(paths).ToList(), "Not everything was saved");
+            // only what the user's check-outs use: a scratch part of its own is nobody's business
+            var refusal = NeverSaved(order.Where(d => d.State?.LockMe == true).Select(d => d.Path))
+                ?? SaveMine(order.SelectMany(d => host.Unsaved(d.Path)).Distinct(paths).ToList(), "Not everything was saved");
             if (refusal != null)
             {
                 Tell(refusal, about);
@@ -1127,6 +1131,18 @@ namespace TeamCraft.Cad
         private static string NotOffered(string what) => $"This TeamCraft cannot {what} yet – update it.";
 
         private string NotConnected => Link == LinkState.Refused && problem != null ? problem : "TeamCraft is not running – start it first.";
+
+        // a part without a file cannot go in with the check-in: name it first
+        private string? NeverSaved(IEnumerable<string> files)
+        {
+            var names = files.SelectMany(host.NeverSaved).Distinct().ToList();
+            if (names.Count == 0)
+            {
+                return null;
+            }
+            var list = string.Join(", ", names.Take(3)) + (names.Count > 3 ? $" and {names.Count - 3} more" : "");
+            return $"Save {list} first – never saved, so it cannot be checked in. Nothing was checked in.";
+        }
 
         // Saves what the user may change; another user's files stay as they are
         // on disk. A changed file of the user's that cannot be saved stops the

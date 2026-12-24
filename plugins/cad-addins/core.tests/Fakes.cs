@@ -67,6 +67,11 @@ namespace TeamCraft.Cad.Tests
         public IReadOnlyList<string> Unsaved(string path) =>
             (Uses.TryGetValue(path, out var used) ? used : Array.Empty<string>()).Append(path).Where(Dirty.Contains).ToList();
 
+        /// <summary>The never saved documents a file uses.</summary>
+        public Dictionary<string, string[]> Unfiled { get; } = new Dictionary<string, string[]>();
+
+        public IReadOnlyList<string> NeverSaved(string path) => Unfiled.TryGetValue(path, out var names) ? names : Array.Empty<string>();
+
         public bool SaveDocuments(IReadOnlyList<string> documents)
         {
             Saved.AddRange(documents);
