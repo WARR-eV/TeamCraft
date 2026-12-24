@@ -115,6 +115,8 @@ struct Descriptor {
     display: String,
     /// Occurrences, suppressed ones included.
     count: u32,
+    /// Referenced, but placed nowhere (`count` is 0 then).
+    not_placed: bool,
     /// Offset after the descriptor.
     end: usize,
 }
@@ -176,6 +178,7 @@ fn descriptor_at(data: &[u8], i: usize) -> Option<Descriptor> {
         name: name.to_string(),
         display,
         count: u32::from(count),
+        not_placed: flags & NOT_PLACED != 0,
         end,
     })
 }
@@ -186,8 +189,9 @@ fn descriptor_table(data: &[u8]) -> Vec<Descriptor> {
     let mut out = Vec::new();
     let mut i = 0;
     while i + 4 <= data.len() {
-        // a table starts with a placed file: a stricter sign than the layout
-        let Some(first) = descriptor_at(data, i).filter(|d| d.count > 0) else {
+        // a table starts with a file that is placed or says it is not: a
+        // stricter sign than the layout alone
+        let Some(first) = descriptor_at(data, i).filter(|d| d.count > 0 || d.not_placed) else {
             i += 1;
             continue;
         };

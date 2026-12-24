@@ -444,7 +444,8 @@ fn with_descriptor_names<R: Read + Seek>(
     // the text elsewhere in the file is history, embedded reports and
     // names read wrongly. A table that misses a descriptor is not trusted.
     if count_key(own_name).ends_with(".iam") && reader.rewind().is_ok() {
-        if let Some(table) = crate::invplace::table_names(&mut reader) {
+        if let Some(mut table) = crate::invplace::table_names(&mut reader) {
+            table.retain(|n| n.len() <= MAX_NAME);
             let listed: HashSet<String> = table.iter().map(|n| count_key(n)).collect();
             if names.iter().all(|n| listed.contains(&count_key(n))) {
                 return finish(table, own_name);
@@ -633,27 +634,13 @@ pub fn instance_counts(path: &Path, format: &str) -> Option<HashMap<String, u32>
             // with several model states: what the one active at the last
             // save suppresses (#650), an empty list (no counts) when that
             // cannot be told; else the flags of the occurrences
-            let mut found = match crate::invplace::state_counts(path) {
+            let found = match crate::invplace::state_counts(path) {
                 Ok(Some(found)) => found,
                 _ => {
                     let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
                     crate::invasm::file_occurrence_counts(file, MAX_SCAN).ok()??
                 }
             };
-            // placed nowhere counts 0, unless the other source disagrees
-            let unplaced: HashSet<String> = crate::invplace::unplaced_names(path)
-                .iter()
-                .map(|n| count_key(n))
-                .collect();
-            let disputed = found
-                .iter()
-                .any(|(name, n)| *n > 0 && unplaced.contains(&count_key(name)));
-            // an empty list from the states stays: nothing is known then
-            let states_unknown =
-                found.is_empty() && crate::invplace::state_counts(path).is_ok_and(|c| c.is_some());
-            if !disputed && !states_unknown {
-                found.extend(unplaced.into_iter().map(|name| (name, 0)));
-            }
             if found.is_empty() {
                 return None; // no descriptor table: the counts are not known
             }

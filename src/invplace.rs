@@ -679,37 +679,6 @@ pub(crate) fn table_names<R: Read + Seek>(reader: R) -> Option<Vec<String>> {
     )
 }
 
-/// The files of an assembly's table that it places nowhere: no occurrence
-/// record refers to them. Empty when the records cannot be told to be
-/// complete.
-pub(crate) fn unplaced_names(path: &Path) -> Vec<String> {
-    let assembly = std::fs::File::open(path)
-        .ok()
-        .and_then(|f| cfb::CompoundFile::open(io::BufReader::new(f)).ok())
-        .and_then(|mut ole| assembly_in(&mut ole).ok().flatten());
-    let Some(assembly) = assembly else {
-        return Vec::new();
-    };
-    if assembly.occurrences.is_empty() || assembly.occurrences.len() < assembly.placements.len() {
-        return Vec::new();
-    }
-    let placed: HashSet<u32> = assembly.occurrences.iter().map(|o| o.file).collect();
-    let name = |f: &FileRef| file_name(&f.path).to_lowercase();
-    // two files of one name count together
-    let used: HashSet<String> = assembly
-        .files
-        .iter()
-        .filter(|f| placed.contains(&f.id))
-        .map(name)
-        .collect();
-    assembly
-        .files
-        .iter()
-        .filter(|f| !used.contains(&name(f)))
-        .map(|f| file_name(&f.path).to_string())
-        .collect()
-}
-
 /// The `u32` values of an array.
 fn words(a: invpart::Array) -> Vec<u32> {
     a.bytes
@@ -1333,11 +1302,16 @@ mod tests {
     }
 
     #[test]
-    fn references_are_the_file_table_and_the_unplaced_count_nothing() {
+    fn references_are_the_file_table_not_old_names() {
         let mut d = doc(
             &[(1, r"C:\a\Used.ipt"), (2, r"C:\a\Spare.ipt")],
             &[(1, 1, "Used:1", true)],
         );
+        // the flags of the second file say it is placed nowhere
+        let spare = file_rec(2, r"C:\a\Spare.ipt");
+        let at = d.windows(spare.len()).position(|w| w == spare).unwrap();
+        let flags = at + spare.len() - 4;
+        d[flags..flags + 4].copy_from_slice(&0x10u32.to_le_bytes());
         // a name the file keeps from its history
         d.extend(text16(r"C:\a\Former.iam"));
         let bytes = assembly(vec![(0, placement(1, [0.0; 3], true))], d);
@@ -1351,7 +1325,7 @@ mod tests {
             .iter()
             .map(|r| (r.name.as_str(), r.instances))
             .collect();
-        assert_eq!(refs, [("Used.ipt", None), ("Spare.ipt", Some(0))]);
+        assert_eq!(refs, [("Used.ipt", Some(1)), ("Spare.ipt", Some(0))]);
     }
 
     #[test]
