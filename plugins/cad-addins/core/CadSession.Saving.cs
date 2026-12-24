@@ -12,6 +12,12 @@ namespace TeamCraft.Cad
     /// </summary>
     public sealed partial class CadSession
     {
+        /// <summary>The pause before the next try to save a file that is checked out and still read-only.</summary>
+        public static readonly TimeSpan SaveRetry = TimeSpan.FromSeconds(1);
+
+        /// <summary>How often the save after a check-out looks whether the file is writable.</summary>
+        public const int SaveTries = 10;
+
         /// <summary>A save operation is over when nothing was saved for this long.</summary>
         public static readonly TimeSpan SaveQuiet = TimeSpan.FromMilliseconds(500);
 
@@ -355,16 +361,45 @@ namespace TeamCraft.Cad
                     Tell($"{FileName(old)} is checked out, but not saved. {OldInCadText}", old);
                     Raise();
                 }
-                if (disposed || now.Count == 0)
+                SaveWhenWritable(now, SaveTries);
+            });
+        }
+
+        // the lock can arrive before the file is writable: a few more looks
+        private void SaveWhenWritable(List<string> files, int tries)
+        {
+            var open = files.Where(p => docs.ContainsKey(p) && !Stale(p)).ToList();
+            if (disposed || open.Count == 0)
+            {
+                return;
+            }
+            var ready = open.Where(p => !host.IsReadOnly(p)).ToList();
+            var locked = open.Except(ready).ToList();
+            var saved = ready.Count == 0 || host.SaveDocuments(ready);
+            if (locked.Count > 0 && tries > 1)
+            {
+                host.Schedule(SaveRetry, () => SaveWhenWritable(locked, tries - 1));
+            }
+            if (!saved)
+            {
+                Tell($"{Count(ready)} checked out, but not everything was saved – save again.", ready[0]);
+            }
+            else if (locked.Count > 0)
+            {
+                if (tries > 1)
                 {
                     return;
                 }
-                var saved = host.SaveDocuments(now);
-                var what = now.Count == 1 ? FileName(now[0]) : $"{now.Count} files";
-                Tell(saved ? $"{what} checked out and saved." : $"{what} checked out, but not everything was saved – save again.", now[0]);
-                Raise();
-            });
+                Tell($"{Count(locked)} checked out, but still read-only – not saved. Save again in a moment.", locked[0]);
+            }
+            else
+            {
+                Tell($"{Count(ready)} checked out and saved.", ready[0]);
+            }
+            Raise();
         }
+
+        private static string Count(IReadOnlyList<string> files) => files.Count == 1 ? FileName(files[0]) : $"{files.Count} files";
 
         private sealed class SaveBatch
         {

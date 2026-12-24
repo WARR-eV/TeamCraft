@@ -165,6 +165,33 @@ namespace TeamCraft.Cad.Tests
             Assert.Contains("get the latest", Assert.Single(Assert.Single(host.Warnings).Files).Reason);
         }
 
+        [Theory]
+        [InlineData(3)]
+        [InlineData(20)]
+        public void The_save_after_a_check_out_waits_for_the_file_to_be_writable(int writableAfter)
+        {
+            Open("a.ipt", Free);
+            host.ReadOnly.Add(P("a.ipt"));
+            host.Choices.Enqueue(Choice.CheckOut);
+            Assert.False(Save("a.ipt", "mine"));
+            host.Advance(CadSession.SaveQuiet);
+            State("a.ipt", Mine);
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(host.Saved);
+            for (var i = 0; i < CadSession.SaveTries + 2; i++)
+            {
+                if (i == writableAfter)
+                {
+                    host.ReadOnly.Clear();
+                }
+                host.Advance(CadSession.SaveRetry);
+            }
+            var inTime = writableAfter < CadSession.SaveTries;
+            Assert.Equal(inTime ? 1 : 0, host.Saved.Count);
+            session.Activated(P("a.ipt"));
+            Assert.Contains(inTime ? "checked out and saved" : "still read-only", session.Notice!);
+        }
+
         private void AssertReloadOffered(string name)
         {
             host.Advance(CadSession.SaveQuiet);
