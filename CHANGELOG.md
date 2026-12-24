@@ -207,7 +207,11 @@ see the notices in the README.
   *your change is based on v2, the server has v3 by* yourself. They no longer
   replace an entry that changed since they read it.
 
-<!-- 698 -->
+- **BOM import from CSV:** a semicolon file with commas in a name could be
+  taken for a comma file (*No header row found*). TeamCraft's own CSV export
+  lost the part numbers when it was imported again, so new items were planned
+  instead of the existing ones. Masses such as `5,2E-05`, as Excel writes them,
+  were left empty.
 
 <!-- 700 -->
 
