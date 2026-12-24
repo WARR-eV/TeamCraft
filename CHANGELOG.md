@@ -217,7 +217,10 @@ see the notices in the README.
   item*, *Settings*) were below the edge of the window. They stay in view while
   the dialog scrolls, and an error is scrolled into view.
 
-<!-- 702 -->
+- **Desktop, a file saved again while its check-in runs:** the newer content
+  counted as checked in, became read-only, and the next Get replaced it. It
+  now stays on this computer as a local change, based on the version that was
+  just checked in.
 
 <!-- 704 -->
 
