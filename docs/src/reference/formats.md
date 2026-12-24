@@ -193,8 +193,10 @@ at commit `023f506` (CC-BY-4.0); details in
 `UFRxDoc` (`src/invstates.rs`): suppressed occurrences and the model state
 each occurrence gives its component, applied level by level; a part in a state
 with a member document (`/MemberDocs/<key>/`) is drawn from that document,
-another is drawn as last saved and counted. The BOM counts the state of the
-last save. A table that does not add up is not used. Not covered: features
+another is drawn as last saved and counted, as are the parts of a
+sub-assembly that does not offer the state asked of it. The BOM counts the
+state of the last save. A table that does not add up is not used, and the
+counts of such a file are then not known. Not covered: features
 suppressed in a part without a member document, part numbers and iProperties
 per model state, weld beads, drawings and presentations.
 

@@ -217,6 +217,14 @@ parts).
 * An older save of one file suppresses occurrences its main document does not
   place. A state that would show one of them is not offered.
 * The design views of the main document apply in every model state.
+* `[Primary]` is the first state of the table. Its name is empty or
+  `[Primary]` in the files seen; any reserved name in brackets is taken too
+  (assumption: an Inventor in another language may write its own word).
+* A state the file does not offer is never replaced silently: the preview
+  shows what was saved and counts the parts as possibly shown in another
+  model state.
+* The table is searched with a fixed budget of bytes read for the whole file.
+  A state that names an occurrence twice makes the table unreadable.
 * A part's shape in a state other than `[Primary]` is in its member document.
   Which state a part itself was saved in cannot be told from its table (no
   entries), so a part saved in another state and placed as `[Primary]` is

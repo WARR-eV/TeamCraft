@@ -290,22 +290,27 @@ async fn kind_in_view(
     format: &str,
     view: Option<&str>,
     state: Option<&str>,
-) -> AppResult<Kind> {
+) -> AppResult<(Kind, bool)> {
     let path = st.vault.object_path(sha256)?;
     let format = format.to_string();
     let view = view.map(str::to_string);
     let state = state.map(str::to_string);
-    tokio::task::spawn_blocking(move || match format.as_str() {
-        "solidworks-part" => Kind::Part(Vec::new()),
-        "solidworks-assembly" => solidworks_assembly(&path).unwrap_or(Kind::Other),
-        "inventor-part" => Kind::Part(Vec::new()),
-        "inventor-assembly" => crate::invplace::kind_in(&path, view.as_deref(), state.as_deref())
-            .unwrap_or(Kind::Other),
-        "catia-part" => Kind::Part(Vec::new()),
-        "catia-product" => crate::catprod::kind_of(&path).unwrap_or(Kind::Other),
-        "creo-part" => Kind::Part(Vec::new()),
-        "creo-assembly" => crate::mesh::creo::asm::kind_of(&path).unwrap_or(Kind::Other),
-        _ => nxasm::kind_of(&path).unwrap_or(Kind::Other),
+    tokio::task::spawn_blocking(move || {
+        if format == "inventor-assembly" {
+            return crate::invplace::kind_in(&path, view.as_deref(), state.as_deref())
+                .unwrap_or((Kind::Other, true));
+        }
+        let kind = match format.as_str() {
+            "solidworks-part" => Kind::Part(Vec::new()),
+            "solidworks-assembly" => solidworks_assembly(&path).unwrap_or(Kind::Other),
+            "inventor-part" => Kind::Part(Vec::new()),
+            "catia-part" => Kind::Part(Vec::new()),
+            "catia-product" => crate::catprod::kind_of(&path).unwrap_or(Kind::Other),
+            "creo-part" => Kind::Part(Vec::new()),
+            "creo-assembly" => crate::mesh::creo::asm::kind_of(&path).unwrap_or(Kind::Other),
+            _ => nxasm::kind_of(&path).unwrap_or(Kind::Other),
+        };
+        (kind, true)
     })
     .await
     .map_err(|e| AppError::Other(anyhow::anyhow!("reading the assembly failed: {e}")))
@@ -461,7 +466,7 @@ async fn part_key(
     state: &str,
     inventor: bool,
 ) -> AppResult<(String, bool)> {
-    if state.is_empty() || state == invstates::PRIMARY_STATE {
+    if invstates::is_primary(state) {
         let doubtful = inventor && saved_like_a_member(st, sha256).await?;
         return Ok((sha256.to_string(), !doubtful));
     }
@@ -511,7 +516,7 @@ pub async fn plan(
     };
     let view = checked_view(st, sha256, format, view).await?;
     let state = checked_state(st, sha256, format, state).await?;
-    let top = kind_in_view(st, sha256, format, view.as_deref(), state.as_deref()).await?;
+    let (top, exact) = kind_in_view(st, sha256, format, view.as_deref(), state.as_deref()).await?;
     let Kind::Assembly(top) = top else {
         return Ok(None);
     };
@@ -542,7 +547,8 @@ pub async fn plan(
     }
     // (components, placement of the assembly, its revision, path of hashes;
     // for Inventor the poses and the design view rules the levels above
-    // give components further down)
+    // give components further down, and whether an assembly above may show
+    // another model state than asked for)
     let mut stack = vec![(
         top,
         identity,
@@ -550,8 +556,9 @@ pub async fn plan(
         vec![sha256.to_string()],
         Vec::new(),
         ViewRules::default(),
+        !exact,
     )];
-    while let Some((components, parent, revision, path, overrides, rules)) = stack.pop() {
+    while let Some((components, parent, revision, path, overrides, rules, unsure)) = stack.pop() {
         let above = rules.by_component();
         let found = if family == Family::Catia {
             resolve_catia(st, actor, revision, &components).await?
@@ -560,7 +567,7 @@ pub async fn plan(
             resolve(&st.db, actor, revision, &keys).await?
         };
         // by content, design view and model state
-        let mut kinds: HashMap<(String, String, String), Kind> = HashMap::new();
+        let mut kinds: HashMap<(String, String, String), (Kind, bool)> = HashMap::new();
         let mut keys_of: HashMap<(String, String), (String, bool)> = HashMap::new();
         for c in components.iter().rev() {
             // hidden by the design view of a level above or of this assembly
@@ -594,9 +601,9 @@ pub async fn plan(
                 kinds.insert(shown.clone(), k);
             }
             // a part may hold components besides its own bodies
-            let (own, children) = match kinds.get(&shown) {
-                Some(Kind::Part(children)) => (true, children),
-                Some(Kind::Assembly(children)) => (false, children),
+            let (own, children, exact) = match kinds.get(&shown) {
+                Some((Kind::Part(children), exact)) => (true, children, *exact),
+                Some((Kind::Assembly(children), exact)) => (false, children, *exact),
                 _ => {
                     plan.missing.push(c.name.clone());
                     continue;
@@ -613,7 +620,7 @@ pub async fn plan(
                         keys_of.insert(wanted.clone(), key);
                     }
                     if let Some((key, readable)) = keys_of.get(&wanted) {
-                        if !readable {
+                        if unsure || !readable {
                             plan.other_state += 1;
                         }
                         hasher.update(key.as_bytes());
@@ -633,6 +640,7 @@ pub async fn plan(
                         deeper,
                         below,
                         rules,
+                        unsure || !exact,
                     ));
                 } else {
                     plan.missing.push(c.name.clone());
@@ -680,6 +688,8 @@ pub async fn mesh(
         .iter()
         .filter(|(part, _)| as_saved.contains(part))
         .count();
+    // a part can have been counted already
+    plan.other_state = plan.other_state.min(plan.parts.len());
     // a preview without some parts is kept under its own name: once they can
     // be converted (a higher size limit, a full disk emptied), the next view
     // composes the whole one

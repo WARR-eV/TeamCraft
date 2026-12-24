@@ -398,20 +398,22 @@ impl DesignViews {
 /// ([`ViewRules::is_hidden`]): the design view of an assembly above can show
 /// them.
 pub fn kind_in_view(path: &Path, view: Option<&str>) -> io::Result<Kind> {
-    kind_in(path, view, None)
+    kind_in(path, view, None).map(|(kind, _)| kind)
 }
 
 /// [`kind_in_view`] in the model state `state` (`None`: the one active at
-/// the last save; empty or unknown: `[Primary]`). Files without several
-/// model states have only the state they were saved in.
-pub fn kind_in(path: &Path, view: Option<&str>, state: Option<&str>) -> io::Result<Kind> {
+/// the last save; empty: `[Primary]`), and whether that state is what is
+/// shown: `false` when the file does not offer it, or has states that cannot
+/// be read – the components are then those of the last save.
+pub fn kind_in(path: &Path, view: Option<&str>, state: Option<&str>) -> io::Result<(Kind, bool)> {
     let file = io::BufReader::new(std::fs::File::open(path)?);
     let Ok(mut ole) = cfb::CompoundFile::open(file) else {
-        return Ok(Kind::Other);
+        return Ok((Kind::Other, true));
     };
     Ok(match components_in(&mut ole, view, state)? {
-        Some(c) if !c.is_empty() => Kind::Assembly(c),
-        _ => Kind::Other,
+        Some((c, exact)) if !c.is_empty() => (Kind::Assembly(c), exact),
+        Some((_, exact)) => (Kind::Other, exact),
+        None => (Kind::Other, true),
     })
 }
 
@@ -424,7 +426,7 @@ pub fn components(data: &[u8]) -> Option<Vec<Component>> {
 /// [`components`] as the design view `view` shows them.
 pub fn components_in_view(data: &[u8], view: Option<&str>) -> Option<Vec<Component>> {
     let mut ole = cfb::CompoundFile::open(io::Cursor::new(data)).ok()?;
-    let mut components = components_in(&mut ole, view, None).ok().flatten()?;
+    let (mut components, _) = components_in(&mut ole, view, None).ok().flatten()?;
     components.retain(|c| c.occurrence.as_ref().is_some_and(|o| !o.rules.is_hidden()));
     Some(components)
 }
@@ -520,7 +522,7 @@ fn components_in<F: Read + Seek>(
     ole: &mut cfb::CompoundFile<F>,
     view: Option<&str>,
     state: Option<&str>,
-) -> io::Result<Option<Vec<Component>>> {
+) -> io::Result<Option<(Vec<Component>, bool)>> {
     let Some(assembly) = assembly_in(ole)? else {
         return Ok(None);
     };
@@ -538,7 +540,17 @@ fn components_in<F: Read + Seek>(
         states,
         ..
     } = assembly;
-    let state = states.as_ref().and_then(|s| s.shown(state));
+    let (state, exact) = match &states {
+        Some(s) => {
+            let asked = s.shown(state);
+            (asked.or_else(|| s.shown(None)), asked.is_some())
+        }
+        // no table: one state, or several that cannot be read
+        None => (
+            None,
+            state.is_none_or(invstates::is_primary) && invstates::member_keys(ole).is_empty(),
+        ),
+    };
     let names: HashMap<u32, &str> = files.iter().map(|f| (f.id, file_name(&f.path))).collect();
     let mut out = Vec::new();
     for o in occurrences {
@@ -573,7 +585,7 @@ fn components_in<F: Read + Seek>(
         });
         out.push(c);
     }
-    Ok(Some(out))
+    Ok(Some((out, exact)))
 }
 
 /// The model states of an assembly that the preview can show; `None` for
@@ -588,8 +600,9 @@ pub fn model_states(path: &Path) -> io::Result<Option<ModelStates>> {
 
 /// How often an assembly with several model states places each file of its
 /// table in the state active at the last save, suppressed occurrences left
-/// out (a file with only those counts 0); `None` for other files and when
-/// not every placement has a record.
+/// out (a file with only those counts 0); `None` for other files. An empty
+/// list: the file has several states, but what the saved one suppresses
+/// cannot be told – its counts are not known.
 pub fn state_counts(path: &Path) -> io::Result<Option<Vec<(String, u32)>>> {
     let file = io::BufReader::new(std::fs::File::open(path)?);
     let Ok(mut ole) = cfb::CompoundFile::open(file) else {
@@ -599,10 +612,11 @@ pub fn state_counts(path: &Path) -> io::Result<Option<Vec<(String, u32)>>> {
         return Ok(None);
     };
     let Some(state) = assembly.states.as_ref().and_then(|s| s.shown(None)) else {
-        return Ok(None);
+        let several = !invstates::member_keys(&ole).is_empty();
+        return Ok(several.then(Vec::new));
     };
     if assembly.occurrences.len() < assembly.placements.len() {
-        return Ok(None);
+        return Ok(Some(Vec::new()));
     }
     Ok(Some(
         assembly
@@ -1460,7 +1474,7 @@ mod tests {
     /// What the active view of the file says about the occurrence `id`.
     fn rules_of(bytes: &[u8], id: u32) -> ViewRules {
         let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
-        let listed = components_in(&mut ole, None).unwrap().unwrap();
+        let listed = components_in(&mut ole, None, None).unwrap().unwrap().0;
         let mut found = listed.into_iter().filter_map(|c| c.occurrence);
         found.find(|o| o.id == id).unwrap().rules
     }

@@ -567,7 +567,8 @@ fn count_key(name: &str) -> String {
 ///   file descriptor table without the suppressed ones
 ///   (`invasm::file_occurrence_counts`; only suppressed ones count 0); with
 ///   several model states without those the state active at the last save
-///   suppresses (`invplace::state_counts`).
+///   suppresses (`invplace::state_counts`), and none when its states cannot
+///   be read.
 /// * SolidCraft assemblies: the placements of the components linked to each
 ///   design (`scdesign::linked_designs`).
 ///
@@ -617,7 +618,8 @@ pub fn instance_counts(path: &Path, format: &str) -> Option<HashMap<String, u32>
         }
         "inventor-assembly" => {
             // with several model states: what the one active at the last
-            // save suppresses (#650); else the flags of the occurrences
+            // save suppresses (#650), an empty list (no counts) when that
+            // cannot be told; else the flags of the occurrences
             let found = match crate::invplace::state_counts(path) {
                 Ok(Some(found)) => found,
                 _ => {

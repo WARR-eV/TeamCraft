@@ -21,6 +21,9 @@
 //! `[Primary]`). The stream repeats the entries of the state that was active
 //! when the file was saved under the name `___LODFactoryRep`.
 //!
+//! `[Primary]` is the first state of the table; its name is empty, or the
+//! reserved name in brackets, in the language of the Inventor that saved it.
+//!
 //! Read strictly: a table that does not add up, or no state that matches the
 //! repeated entries, means no model states, never guessed ones. States with
 //! the same entries show the same, but which of them was active cannot be
@@ -52,6 +55,11 @@ const MAX_DOC: u64 = 32 * 1024 * 1024;
 /// Model states and entries per state read at most.
 const MAX_STATES: usize = 1_000;
 const MAX_ENTRIES: usize = 100_000;
+/// Bytes read at most while looking for the table, all places it could start
+/// taken together.
+const MAX_SEARCH: usize = 64 * 1024 * 1024;
+/// What looking at one of those places costs at least.
+const START_COST: usize = 1024;
 /// Longest state name read (UTF-16 code units).
 const MAX_STATE_NAME: usize = 512;
 
@@ -71,6 +79,8 @@ struct Entry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelState {
     pub name: String,
+    /// The file's `[Primary]`, under whatever name.
+    primary: bool,
     entries: HashMap<u32, Entry>,
 }
 
@@ -114,13 +124,17 @@ impl ModelStates {
         self.states.iter().any(|s| s.name == name)
     }
 
-    /// The state to show: without a name the active one, with the empty name
-    /// `[Primary]` (the first of the table), with a name the file does not
-    /// have the active one.
+    /// The state asked for: without a name the one active at the last save,
+    /// with the empty name or `[Primary]` the primary one. `None` when the
+    /// file does not offer it; another state never stands in for it.
     pub fn shown(&self, name: Option<&str>) -> Option<&ModelState> {
-        let name = name.map(|n| if n.is_empty() { PRIMARY_STATE } else { n });
-        name.and_then(|name| self.states.iter().find(|s| s.name == name))
-            .or_else(|| self.states.get(self.active))
+        let Some(name) = name else {
+            return self.states.get(self.active);
+        };
+        self.states
+            .iter()
+            .find(|s| s.name == name)
+            .or_else(|| self.states.iter().find(|s| is_primary(name) && s.primary))
     }
 
     /// Only the states that can be shown completely from the main document:
@@ -147,6 +161,30 @@ impl ModelStates {
     }
 }
 
+/// Whether `name` stands for the primary model state.
+pub fn is_primary(name: &str) -> bool {
+    name.is_empty() || name == PRIMARY_STATE
+}
+
+/// What is left of a search: every byte read is taken off.
+struct Budget(usize);
+
+impl Budget {
+    /// `None` once the work is used up; nothing is left then.
+    fn take(&mut self, n: usize) -> Option<()> {
+        match self.0.checked_sub(n) {
+            Some(left) => {
+                self.0 = left;
+                Some(())
+            }
+            None => {
+                self.0 = 0;
+                None
+            }
+        }
+    }
+}
+
 /// UTF-16 text with a `u32` length, without control characters; the text
 /// and where it ends.
 fn text(d: &[u8], at: usize, max: usize) -> Option<(String, usize)> {
@@ -165,7 +203,7 @@ fn text(d: &[u8], at: usize, max: usize) -> Option<(String, usize)> {
 }
 
 /// The entries of one state at `at` (their number first) and where they end.
-fn entries(d: &[u8], at: usize) -> Option<(Vec<Entry>, usize)> {
+fn entries(d: &[u8], at: usize, budget: &mut Budget) -> Option<(Vec<Entry>, usize)> {
     let count = usize::try_from(u32_at(d, at)?).ok()?;
     if count > MAX_ENTRIES {
         return None;
@@ -173,6 +211,7 @@ fn entries(d: &[u8], at: usize) -> Option<(Vec<Entry>, usize)> {
     let mut at = at + 4;
     let mut out = Vec::new();
     for _ in 0..count {
+        let start = at;
         let (id, end) = text(d, at, 10)?;
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -194,6 +233,7 @@ fn entries(d: &[u8], at: usize) -> Option<(Vec<Entry>, usize)> {
             return None;
         }
         at += 2;
+        budget.take(at - start)?;
         out.push(Entry {
             id: id.parse().ok()?,
             flags,
@@ -203,9 +243,15 @@ fn entries(d: &[u8], at: usize) -> Option<(Vec<Entry>, usize)> {
     Some((out, at))
 }
 
-/// The `count` states from `at`, if every one has the known shape.
-fn table(d: &[u8], mut at: usize, count: usize) -> Option<Vec<(String, Vec<Entry>)>> {
-    let mut out: Vec<(String, Vec<Entry>)> = Vec::new();
+/// The `count` states from `at`, if every one has the known shape and no
+/// occurrence is named twice in one: (name, is `[Primary]`, entries).
+fn table(
+    d: &[u8],
+    mut at: usize,
+    count: usize,
+    budget: &mut Budget,
+) -> Option<Vec<(String, bool, Vec<Entry>)>> {
+    let mut out: Vec<(String, bool, Vec<Entry>)> = Vec::new();
     for _ in 0..count {
         if d.get(at) != Some(&2) {
             return None;
@@ -214,14 +260,21 @@ fn table(d: &[u8], mut at: usize, count: usize) -> Option<Vec<(String, Vec<Entry
         if d.get(end..end + 5)? != [0, 0, 0, 0, 4] || d.get(end + 21..end + 25)? != [0; 4] {
             return None;
         }
-        let (list, after) = entries(d, end + 25)?;
-        if name.is_empty() && out.is_empty() {
-            name = PRIMARY_STATE.to_string();
-        }
-        if name.is_empty() || out.iter().any(|(n, _)| *n == name) {
+        budget.take(end + 25 - at)?;
+        let (list, after) = entries(d, end + 25, budget)?;
+        let mut ids = HashSet::new();
+        if !list.iter().all(|e| ids.insert(e.id)) {
             return None;
         }
-        out.push((name, list));
+        let reserved = name.is_empty() || (name.starts_with('[') && name.ends_with(']'));
+        let primary = out.is_empty() && reserved;
+        if primary && name.is_empty() {
+            name = PRIMARY_STATE.to_string();
+        }
+        if name.is_empty() || out.iter().any(|(n, _, _)| *n == name) {
+            return None;
+        }
+        out.push((name, primary, list));
         at = after + 4;
     }
     Some(out)
@@ -236,29 +289,39 @@ fn active_entries(d: &[u8]) -> Option<Vec<Entry>> {
     name.extend(ACTIVE_COPY.encode_utf16().flat_map(u16::to_le_bytes));
     let at = d.windows(name.len()).position(|w| w == name.as_slice())?;
     // two u32, then the number of entries
-    entries(d, at + name.len() + 8).map(|(list, _)| list)
+    entries(d, at + name.len() + 8, &mut Budget(MAX_SEARCH)).map(|(list, _)| list)
 }
 
 /// The model states in the content of `UFRxDoc`; `None` for a file with one
 /// state, or when the table or the active state cannot be told.
 pub fn read(d: &[u8]) -> Option<ModelStates> {
+    read_within(d, &mut Budget(MAX_SEARCH))
+}
+
+fn read_within(d: &[u8], budget: &mut Budget) -> Option<ModelStates> {
     // the number of states, then the first state
-    let found = (4..d.len()).find_map(|at| {
+    let mut found = None;
+    for at in 4..d.len() {
         if d.get(at) != Some(&2) {
-            return None;
+            continue;
         }
         let count = usize::try_from(u32_at(d, at - 4)?).ok()?;
         if !(2..=MAX_STATES).contains(&count) {
-            return None;
+            continue;
         }
-        table(d, at, count)
-    })?;
+        budget.take(START_COST)?;
+        found = table(d, at, count, budget);
+        if found.is_some() {
+            break;
+        }
+    }
+    let found = found?;
     let mut active = active_entries(d)?;
     active.sort_unstable();
     let matching: Vec<usize> = found
         .iter()
         .enumerate()
-        .filter(|(_, (_, list))| {
+        .filter(|(_, (_, _, list))| {
             let mut list = list.clone();
             list.sort_unstable();
             list == active
@@ -269,8 +332,9 @@ pub fn read(d: &[u8]) -> Option<ModelStates> {
     let certain = matching.len() == 1;
     let states = found
         .into_iter()
-        .map(|(name, list)| ModelState {
+        .map(|(name, primary, list)| ModelState {
             name,
+            primary,
             entries: list.into_iter().map(|e| (e.id, e)).collect(),
         })
         .collect();
@@ -316,7 +380,7 @@ pub(crate) fn member_key(d: &[u8], keys: &[String], state: &str) -> Option<Strin
 /// shape; `None` for `[Primary]` (the main document) and for a state without
 /// a member document.
 pub fn member_storage(path: &Path, state: &str) -> io::Result<Option<String>> {
-    if state.is_empty() || state == PRIMARY_STATE {
+    if is_primary(state) {
         return Ok(None);
     }
     let file = io::BufReader::new(std::fs::File::open(path)?);
@@ -420,9 +484,11 @@ pub(crate) mod tests {
         assert!(shown.suppresses(5) && !shown.suppresses(3) && !shown.suppresses(4));
         assert_eq!(shown.component_state(4), "Short");
         assert_eq!(shown.component_state(5), "");
-        // the empty name is [Primary], an unknown one the active state
-        assert!(read.shown(Some("")).unwrap().suppresses(3));
-        assert!(read.shown(Some("nope")).unwrap().suppresses(5));
+        // the empty name is [Primary]; nothing stands in for an unknown one
+        for name in ["", PRIMARY_STATE] {
+            assert!(read.shown(Some(name)).unwrap().suppresses(3));
+        }
+        assert!(read.shown(Some("nope")).is_none());
     }
 
     #[test]
@@ -431,6 +497,53 @@ pub(crate) mod tests {
         let read = read(&states_doc(&[("A", none), ("B", none)], 1)).unwrap();
         assert_eq!(read.active(), None);
         assert!(read.shown(None).is_some());
+    }
+
+    #[test]
+    fn primary_is_the_first_state_under_any_reserved_name() {
+        let a: &[Said] = &[(3, true, "")];
+        let b: &[Said] = &[];
+        let localised = read(&states_doc(&[("[Prim\u{e4}r]", a), ("B", b)], 1)).unwrap();
+        assert!(localised.shown(Some("")).unwrap().suppresses(3));
+        // a first state with a name of its own is not taken for it
+        let other = read(&states_doc(&[("A", a), ("B", b)], 1)).unwrap();
+        assert!(other.shown(Some("")).is_none());
+        // left out because an occurrence is missing: nothing stands in
+        let doc = states_doc(&[("", b), ("B", a)], 1);
+        let kept = read(&doc).unwrap().complete(|id| id != 3).unwrap();
+        assert!(kept.shown(Some("")).is_none());
+    }
+
+    #[test]
+    fn an_occurrence_named_twice_gives_no_states() {
+        let twice: &[Said] = &[(3, true, ""), (3, false, "Long")];
+        assert!(read(&states_doc(&[("", twice), ("B", &[])], 1)).is_none());
+    }
+
+    #[test]
+    fn the_search_for_the_table_is_bounded_as_a_whole() {
+        let a: &[Said] = &[(3, true, "")];
+        let good = states_doc(&[("", a), ("B", &[])], 0);
+        let mut budget = Budget(MAX_SEARCH);
+        assert!(read_within(&good, &mut budget).is_some());
+        assert!(MAX_SEARCH - budget.0 < 4 * START_COST);
+        // many places that look like a start and fail late: their steps
+        // count together, and the search gives up
+        let mut bad = Vec::new();
+        for _ in 0..200 {
+            bad.extend(3u32.to_le_bytes());
+            bad.push(2);
+            bad.extend(text16("x"));
+            bad.extend([0, 0, 0, 0, 4]);
+            bad.extend([0x44; 16]);
+            bad.extend(0u32.to_le_bytes());
+            bad.extend(list(a));
+        }
+        bad.extend(&good);
+        let mut budget = Budget(50 * START_COST);
+        assert!(read_within(&bad, &mut budget).is_none());
+        assert_eq!(budget.0, 0);
+        assert!(read_within(&bad, &mut Budget(MAX_SEARCH)).is_some());
     }
 
     #[test]

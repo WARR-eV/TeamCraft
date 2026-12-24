@@ -93,13 +93,15 @@ suppressed record whose name fits no file
 or several, more suppressed than placed) the descriptor counts stay as they
 are, suppressed ones included – never guessed.
 
-**Several model states (2026-12-24, #650).** The counts of an assembly with
-several model states can fit none of them: in a real file with four states no
-record had the flag `07`, although 4 to 14 of 72 occurrences are suppressed,
-and parts placed only in a member document have no descriptor. The model state
-table of `UFRxDoc` holds the right lists, but its bytes are not known yet
-([Model states and design views](inventor-model-states.md), *What is
-missing*). Until then the counts stay as they are.
+**Several model states (2026-12-24, #650).** The flags of the records do not
+always follow them: in a real file with four states no record had the flag
+`07`, although 4 to 14 of 72 occurrences are suppressed. For such a file the
+counts come from the model state table of `UFRxDoc`: the occurrences the state
+active at the last save suppresses are left out
+([Model states and design views](inventor-model-states.md), *The bytes of the
+table*). When the file has model states (it holds member documents) and the
+table cannot be read, the counts are **not known**; the flags are not used
+instead.
 
 **Entries that start with 0.** By a public description of the format (source on
 the same page) the first byte of a property is 1 on 87 % of the entries of the
