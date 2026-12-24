@@ -88,15 +88,17 @@ revision of the item – over the model as a translucent red ghost: red shows
 where the other model sticks out, so added and removed material is visible at
 a glance; sections and measuring work on both.
 
-**Design views of Inventor assemblies:** an assembly saved by Inventor 2027
-with more than one design view (*View representation*) has a *Design view*
-list in the toolbar on the view, in the browser and in the desktop app. It
-starts with the view that was active when the file was saved, marked
-*(active)*; another view shows the assembly without the components that view
-hides. Sub-assemblies always show their own active view, and the BOM does not
-change – design views only change what is visible. Assemblies saved by older
+**Design views of Inventor assemblies:** an Inventor assembly with design
+views (*View representations*) has a *Design view* list in the toolbar on the
+view, in the browser and in the desktop app. It starts with the view that was
+active when the file was saved, marked *(active)*; another view shows the
+assembly without the components that view hides, also inside sub-assemblies.
+*[Primary]* is Inventor's own view that hides nothing. A sub-assembly shows the
+design view the chosen one sets for it, otherwise everything. The BOM does not
+change – design views only change what is visible. Many assemblies of older
 Inventor releases show only the view active at the last save, without the
-list.
+list. **Model states** are not read yet: the preview can show components that
+are suppressed in the model state you work with.
 
 *Add note* pins a note to a point of the model for a design review: click
 the point, write the note. Notes belong to the shown version of the file,
@@ -152,6 +154,37 @@ refused with a message instead of being shown wrong. Details:
 Simulation results show the outer surface of the mesh with a colour scale (viridis), the range of the field above the
 canvas and, when the file has
 several fields, a selector – see [Simulations](simulation.md#results-in-3d).
+
+### Parts as STL files
+
+*Export STL* in the viewer saves the triangles you see. For printing, the
+server makes an STL file of a part in a precision you choose (#608): with
+*Export STL…* on the [page of a person](desktop.md#the-page-of-a-person) in
+the desktop app, or with `GET /api/v1/files/{id}/stl`
+([REST API](../reference/api.md#a-part-as-an-stl-file)).
+
+* **STEP parts** are tessellated anew with the **deviation** of the export:
+  the largest distance between the triangles and the real surface, 0.001 to
+  10 mm, 0.01 mm unless you say otherwise. There is no second setting for the
+  angle between neighbouring triangles, as slicers offer it: the kernel only
+  knows the distance. Small radii get smoother with a smaller deviation.
+* **All other parts** – meshes and native CAD files (Inventor, SOLIDWORKS, NX,
+  CATIA V5, Creo, Fusion, …) – are exported with the triangles of their 3D
+  preview. The deviation does not change them; add a STEP export next to the
+  native file for a finer STL.
+* The file is a binary STL **in millimetres**. The length unit set for the
+  file (see [Mass properties](mass-properties.md)) counts first, then the unit
+  a STEP file names, then the usual one of the format (metres for glTF,
+  millimetres for all others).
+* A hollow inside a solid stays a hollow.
+* **Not exported:** assemblies, point clouds, simulation results, and STEP
+  parts with faces the kernel cannot tessellate – the export would have holes.
+
+The conversion runs like that of a preview: in the isolated process with its
+time and memory limits, once per file content and deviation. Whoever may see
+the 3D preview may export the part; the export is a download in the
+[read log](../admin/permissions.md#interface-switches-and-the-read-log-need-to-know-steps-3-and-4)
+of a restricted group.
 
 ## Previews of native CAD files
 

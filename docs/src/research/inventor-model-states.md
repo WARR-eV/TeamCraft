@@ -1,6 +1,6 @@
 # Model states and design views of Inventor files
 
-*2026-12-16*
+*2026-12-16, completed 2026-12-24 (#649, #650, #651)*
 
 ## Question
 
@@ -43,12 +43,21 @@ files without Inventor, and show them, for example with a switch?
   as test data only. Their GPL code was not read, and none of the files is in
   this repository.
 * Every file of the corpus has **only the model state `[Primary]`** (33 of
-  33 assemblies in the index). **No file with two or more model states was
-  available** – neither public nor in `tests/fixtures/cad` (the two NIST
-  parts are Inventor 2021, before model states).
+  33 assemblies in the index). **No public file with two or more model states
+  was found**, and `tests/fixtures/cad` has none (the two NIST parts are
+  Inventor 2021, before model states).
+* Real assemblies of Inventor 2027 with up to four model states, compared
+  with what Inventor 2027.1 and 2027.2 report through their documented COM
+  API: #649, #650 and #651, summed up in #654 (2026-12). The files belong to
+  a project and cannot be shared; only numbers and layouts were written down.
+  Findings that rest on them name the issue.
+* A public description of the format: `docs/inventor/FORMAT.md` of
+  [solidcraft-autodesk-import](https://github.com/patrickiel/solidcraft-autodesk-import),
+  commit `023f506`, CC-BY-4.0. Facts only, no code. Its counts over 8572
+  assemblies of the releases 2012 to 2027 are that project's own.
 * The files were read with a small read-only script (compound file,
   inflated segment streams, text search). No Autodesk software or SDK was
-  used and nothing was decompiled.
+  used to read them and nothing was decompiled.
 
 ## Findings
 
@@ -74,31 +83,87 @@ once, a part twice:
   names, each followed by the text `DesignView` (`Right`, `Top` …), then
   `[Primary]`.
 
-What the leading `u32 1` counts, and how a second model state follows the
-first, cannot be told from files with one model state: that needs files
-with several (see *What is missing*).
+What the leading `u32 1` counts cannot be told from files with one model
+state.
+
+### Several model states (#650)
+
+The table holds **every** model state, one after the other:
+
+1. its name, with the key of its member document;
+2. pairs *occurrence id → model state of the component it places*;
+3. the ids of the occurrences **suppressed** in this state.
+
+Ids are decimal text. Compared with Inventor for an assembly with four model
+states (72 occurrences at the top level; 14, 14, 4 and 12 suppressed; 1, 1, 3
+and 2 pairs): both lists agree for all four.
+
+* `___LODFactoryRep` is an extra entry and no model state: it repeats the
+  pairs and the list of the state activated last.
+* `/MemberDocs/<key>/` (a key of 27 characters) holds a **complete document**
+  with its own `RSeStorage` and its own streams. Inventor writes one for a
+  state other than `[Primary]` once that state was used, so a state without
+  a member document is normal; the table lists it all the same.
+* The records of the main document are not the whole list of occurrences: 8
+  of the suppressed ids are not among its 70 records. They belong to
+  components added later; the member documents have 59 and 72 placements.
+* The flag `07` of the occurrence records is set for **none** of the
+  suppressed occurrences of this file. So nothing is taken off its counts,
+  and they fit no model state.
+* **Not written down in the issues:** the bytes between these parts. See
+  *What is missing*.
 
 ### Which model state an occurrence places
 
-Not found yet. With one model state per file there is nothing to tell
-apart. The file descriptors and occurrence records of `UFRxDoc`
-([Instance counts](inventor-instance-counts.md)) are the place to look in a
-file that places a component with a model state other than `[Primary]`.
+The pairs of the table (#650). They were followed one level down: the assembly
+places a sub-assembly in its state X, and the table of the sub-assembly says
+that in X its occurrence 1 places a part in a state of the part. Inventor
+reports the same.
 
 ### Design views
 
-Design views are better known:
+`DesignViewSegment` holds every design view of an assembly
+([Inventor 2026 and later](inventor-zstd-streams.md), *Assemblies*): the list
+of views (`328FC2EA`) with the name of the active one, and per view
+(`9DC2A241`) its name and refs to what it says. Two classes matter for the
+visibility:
 
-* Assemblies of Inventor 2027 keep every design view in
-  `DesignViewSegment`: the list of views with the name of the active one, and
-  per view its name, its camera and the list of occurrence ids it hides
-  ([Inventor 2026 and later](inventor-zstd-streams.md), *Assemblies*). The
-  3D preview reads the active view today.
-* In parts the list of design views holds `[Primary]` too (the name of the
-  primary view) next to `Isometric`, `Front`, `Top` …
-* Older files (titled occurrence records) store the visibility of the
-  active view as flag `0x40`; whether they keep the other views in the same
-  form is not verified.
+* **`71C22321`, one component hidden or shown:** 6 bytes, the path of the
+  component, one byte. The path is the list of occurrence ids from the top of
+  the assembly: `[41]` is the occurrence 41, `[120, 129]` the occurrence 129
+  inside the sub-assembly 120 (#651, compared with Inventor). Ids of deleted
+  occurrences stay in the file. The byte is **0 = hidden, 1 = shown**; 1 is
+  found almost only in deeper paths (public description; the issues did not
+  look at it).
+* **`D4DDE1F5`, the design view a component shows:** 6 bytes, the path, the
+  name of a design view of the component's own file (#651, compared with
+  Inventor); then refs to further sections of both classes, whose paths start
+  at the top of the assembly too, and one byte of unknown meaning (public
+  description).
+* A component **without** such a link shows its primary view, nothing hidden
+  – not the view that was active when its own file was saved (#651, compared
+  with Inventor).
+
+Up to release 2023 the path is a section of its own (`216B3A55`) and the entry
+holds a ref to it; from 2024 it is part of the entry (public description).
+Other classes a view refers to are the camera (`08823621`) and `EBA31E2E`,
+`8902B593`, `D9980532`, `9B043321`, `47C98A81`; they hide no component (#651).
+
+`[Primary]` is a real, locked design view that hides nothing (#649). The list
+of stored views does not name it, but it can be the active one: in three
+assemblies the name stored as active was `[Primary]`. That name is in the
+language of the program and may be none of the file's views (public
+description: about 188 of 7978 assemblies with views); then nothing is
+hidden.
+
+The two views the main document lists are the same in all model states (#651).
+Every member document keeps a copy; a copy can lag behind (5 instead of 7
+paths in one), and one member document has a view the main document does not
+list (#650).
+
+**The title of an occurrence record says nothing about the release.** #649 met
+assemblies with 68 records without and 2 with a title, and with 65 and 2. By
+the public description 71 % of the records have none, in all releases.
 
 ### The BOM today
 
@@ -107,56 +172,109 @@ The occurrence counts TeamCraft reads leave out the occurrences suppressed
 `07` of the occurrence records follows the active model state. When a user
 saves an assembly with another model state active, the BOM TeamCraft reads
 changes with it, without any notice. That is a gap in its own right: the
-BOM shown should say which model state it is for.
+BOM shown should say which model state it is for. With several model states
+even that is not certain: in the file of #650 the flag was not set for any
+occurrence.
 
 ## Is it possible?
 
 | What                                                             | Possible?                                                       | Basis                                                                  |
 |------------------------------------------------------------------|-----------------------------------------------------------------|------------------------------------------------------------------------|
-| Names of the model states of a file                              | very likely                                                     | the table in `UFRxDoc`; seen only with one model state                 |
-| Suppressed components per model state → BOM per model state      | very likely                                                     | the suppressed ids follow the model state's name; verified for one     |
-| Which model state each occurrence places (BOM row = file + state)| open                                                            | not found; needs files that place other model states                   |
+| Names of the model states of a file                              | yes, bytes missing                                              | the table in `UFRxDoc`; content compared with Inventor (#650)          |
+| Suppressed components per model state → BOM per model state      | yes, bytes missing                                              | the list of each state; equal to Inventor in four states (#650)        |
+| Which model state each occurrence places (BOM row = file + state)| yes, bytes missing                                              | the pairs of the table; equal to Inventor, one level down too (#650)   |
 | Part number / iProperties per model state                        | open                                                            | stored somewhere else than the shared iProperty streams; not looked at |
 | Suppressed features of a part per model state (3D preview)       | hard                                                            | the display tessellation is stored for the active state only (likely) |
-| Design views of an assembly: switch in the 3D viewer             | **done** for Inventor 2027 files                                 | names and hidden lists in `DesignViewSegment`; switch in the viewer (2026-12-19) |
+| Design views of an assembly: switch in the 3D viewer             | **done** for files with a record without a title                | paths and links in `DesignViewSegment`; switch in the viewer (2026-12-19, sub-assemblies 2026-12-24) |
 | Design views of older files (Inventor 2019–2025)                 | publicly described                                                            | see [Public readers](inventor-public-readers.md)                                                           |
 
-## What is missing: test files
+## What is missing: the bytes of the table
 
-The format of a second model state cannot be told from the files there are.
-The next step is a controlled experiment like the one for suppressed
-occurrences ([Instance counts](inventor-instance-counts.md)): files saved by
-Inventor once with and once without a single change, and what Inventor's
-API reports for them.
+The content of the table is known, its layout only for a file with one model
+state and there only in part. A reader written from that would be a guess, so
+TeamCraft has none. Somebody with an assembly that has **two or more model
+states** (best: one with a pair and with suppressed occurrences, one without
+both, one never used) can finish it. Look at the stream `UFRxDoc` from the two
+copies of the class identifier to the end of the entry `___LODFactoryRep`, and
+write down:
 
-1. A part `MS_Plate.ipt` with model states `[Primary]`, `Lang` (one
-   dimension changed) and `Ohne Bohrung` (one feature suppressed), with a
-   different part number in `Lang`.
-2. An assembly `MS_Asm.iam` placing three parts, one of them twice, with
-   model states `[Primary]`, `Ohne A` (one occurrence suppressed) and
-   `Referenz` (one occurrence with BOM structure *Reference*).
-3. The same assembly saved once with `Ohne A` active.
-4. An assembly placing `MS_Plate.ipt` twice: once `[Primary]`, once `Lang`.
-5. An assembly with two design views that hide different components.
+1. what the `u32 1` and the byte `0` before the first name are in this file:
+   the number of states, or something else;
+2. per state: where the name and the 27 characters of the key stand, what a
+   state without a member document has in place of the key, and every field
+   up to the pairs (the `u32 2` *and further fields*);
+3. the pairs: where their number stands, what stands between the id and the
+   name of the state and between two pairs, and what is left without a pair;
+4. what stands between the last pair and the number of suppressed
+   occurrences, and what is left without one;
+5. what stands between the last id and the next state, and how the end of the
+   table is told;
+6. where `___LODFactoryRep` stands, and how the state activated last is told
+   when two states have the same lists.
 
-The files must be free to use as test data (best: under an open licence, so
-they can go into `tests/fixtures/cad`). A small script on the computer with
-Inventor can write down what the API reports for them (model state names,
-suppressed occurrences, member per occurrence, part numbers).
+The reader must then accept a table only when all of it adds up: the numbers,
+every id decimal text and a known occurrence, every state read up to the end
+of the table. Otherwise everything stays as it is now.
+
+A long table moves the list of references that follows it. The preview looks
+for that list in the first 64 KiB of `UFRxDoc` (`TABLE_WITHIN` in
+`src/invplace.rs`); this was never too little so far.
+
+**A second source, to check the first one:** the public description names a
+flag for suppressed occurrences in the segment `AmDcSegment` – class
+`90874D61`: 6 bytes, a ref, then `u32` flags at offset 10, bit `0x100` =
+suppressed. The occurrence id is in class `90874D60` (or `06DCEFA9`), counted
+from the end of the section: the ref to the `90874D61` section at −26, the id
+at −16. It is the state of that document only: the main document has its
+own, every member document too.
+
+Test files that may be published are still wanted, for `tests/fixtures/cad`:
+an assembly with two model states (one occurrence suppressed, one component
+placed in another state) and two design views, saved once with each state
+active.
 
 ## Decision
 
-* Not implemented yet: reading a second model state would be guessing.
-  TeamCraft never guesses a BOM.
-* Once the test files are there: read the model state table of `UFRxDoc`
-  (names, suppressed occurrences), give the BOM from CAD per model state
-  with a switch (default: `[Primary]`), and name the model state the BOM is
-  for. Rows by file **and** model state once the member per occurrence is
-  found.
-* Independent of that: the design views of an Inventor 2027 assembly can be
-  chosen in the 3D viewer since 2026-12-19 (`invplace::design_views`,
-  `?view=` on the mesh routes, `GET …/design-views`). Sub-assemblies keep
-  their active view; older files follow once the reader covers them.
+**Model states: not read yet.** Without the bytes above it would be guessing,
+and TeamCraft never guesses a BOM. `GET …/design-views` already has the fields
+`model_states` (empty) and `active_model_state` (null), so that programs can
+use them once the reader is there. Then: the BOM from CAD per model state with
+a switch (default: the state saved as active), named in the BOM; 0 instead of
+no quantity for a part that is placed but suppressed; rows by file **and**
+model state.
+
+**Design views: done** (`src/invplace.rs`, `services/assemblies.rs`;
+2026-12-19, completed 2026-12-24):
+
+* An assembly takes the visibility from its design views as soon as **one**
+  occurrence record has no title (before: only when none had one). An
+  assembly whose records all have a title keeps the flag `0x40`: that was
+  checked with files of Inventor 2019 to 2022.
+* The paths are kept: a path of one id hides that occurrence, a longer one a
+  component inside the sub-assembly. Paths that start at an occurrence the
+  assembly no longer has are left out. An entry that says *shown* never
+  hides; one that is cut before this byte is not read.
+* A sub-assembly shows the design view it is linked to, with everything
+  that view says, and so on downwards; without a link its primary view.
+* When several say something about the same component, the outermost
+  assembly counts: its entries before the linked view of the sub-assembly,
+  that one before *nothing hidden*. **This order is a conclusion** from the
+  show flag and #651; it was not compared with Inventor. A sub-assembly that
+  is hidden is not shown in part either.
+* `[Primary]` is offered first, and a view is given as active only when it
+  is one of the views offered.
+* Limits against damaged files: 1000 views and 32 ids per path (more are
+  ignored), 16 MiB of entries and links (with more, no design view is offered
+  and nothing is hidden).
+
+**Left for design views:**
+
+* Assemblies whose records all have a title: they offer no design view, and as
+  a sub-assembly they show the view they were saved in, whatever the assembly
+  above links them to. The public description covers these files too; none was
+  at hand to compare.
+* The copies in the member documents, with the views only they have.
+* The last byte of a link, and a shown component inside a hidden sub-assembly.
 
 ## Sources
 
@@ -166,6 +284,15 @@ suppressed occurrences, member per occurrence, part numbers).
   (part numbers and BOMs per model state; read through a search result)
 * Autodesk Community, [Model State – Inventor 2022](https://forums.autodesk.com/t5/inventor-forum/model-state-inventor-2022/m-p/10232449)
   (BOM structure per model state)
+* Issues #649, #650, #651 and #654 of TeamCraft: own files compared with
+  Inventor 2027.1 and 2027.2 through the documented COM API (`ModelStates`,
+  `DesignViewRepresentations`, `Occurrence.Suppressed`, `Occurrence.Visible`)
+* [solidcraft-autodesk-import](https://github.com/patrickiel/solidcraft-autodesk-import/tree/023f5061ae2a07cbb3956929248d50dc081cfc27),
+  `docs/inventor/FORMAT.md` at commit `023f506` (CC-BY-4.0): show flag, place
+  of the path per release, further sections of a link, names of the active
+  view, `AmDcSegment`; facts only, no code
+* Autodesk Inventor API Help, [Model States](https://help.autodesk.com/cloudhelp/2025/ENU/Inventor-API/files/ModelStates_Overview.htm)
+  (member documents are written when a state is used; named in #650)
 * [Oblikovati/Corliss](https://github.com/Oblikovati/Corliss): test corpus
   `tests/fixtures` with `models.json` (GPL-2.0-only; used as test data only)
 * "Inventor" and "Vault" are trademarks of Autodesk; they are named only to
