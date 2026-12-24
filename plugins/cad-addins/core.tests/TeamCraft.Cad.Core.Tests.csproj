@@ -16,6 +16,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\core\TeamCraft.Cad.Core.csproj" />
+    <!-- the dialogs' rules need no Windows Forms, so they are tested here -->
+    <Compile Include="..\windows\DialogRules.cs" Link="DialogRules.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\protocol\vectors.json" Link="vectors.json" CopyToOutputDirectory="PreserveNewest" />

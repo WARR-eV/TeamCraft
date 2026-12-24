@@ -76,6 +76,8 @@ are **left out**: their changes stay in the open window. About half a second
 after the save, **one** message lists the files that were left out. *Check out*
 there asks TeamCraft; once you have confirmed, the files are saved right
 away. A file that cannot be checked out now can be kept with *Save Copy As*.
+Parts from the project's libraries and the Content Center are not saved along:
+they are not yours to save.
 
 You can turn this protection off with *Options* → *Leave out files that are
 not checked out when saving*. Then every file is saved, and a message says
@@ -105,7 +107,8 @@ The last three and *New item* need a desktop app that offers them; with an
 older one they are grey.
 
 **Loading again.** When TeamCraft got newer versions of open files, a dialog
-lists them. *Reload* loads them from disk. Files with unsaved changes are
+lists them. *Reload* loads them from disk: it closes the windows that use these
+files and opens them again. Files with unsaved changes are
 marked, and the button then reads *Discard changes and reload*. *Not now*
 keeps what Inventor shows – such a file cannot be saved until you have loaded
 it again.
