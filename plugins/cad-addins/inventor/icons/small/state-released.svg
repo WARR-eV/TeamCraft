@@ -1,0 +1,5 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <rect x="2" y="1" width="2" height="14" rx="0" fill="#166a3f"/>
+  <path d="M4 2H15L12 5.5L15 9H4Z" fill="#166a3f"/>
+</svg>
