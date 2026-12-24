@@ -139,7 +139,10 @@ see the notices in the README.
   change was lost: each wrote back all fields as they were when it came in.
   The fields a request does not name are now read after the row is locked.
 
-<!-- 673 -->
+- **Desktop app: the notification settings can be saved.** Saving them ended
+  in "Unsupported method PUT", and *Import CAD folder…* could not set the
+  default CAD program of the group: the app's command for API calls did not
+  know `PUT`.
 
 <!-- 674 -->
 
