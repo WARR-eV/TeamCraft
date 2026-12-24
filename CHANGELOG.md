@@ -195,7 +195,11 @@ see the notices in the README.
   and *Check in all* name files that are gone from the working folder and the
   new file next to them that may be the renamed one.
 
-<!-- 694 -->
+- **Desktop toolbar, items without a CAD file:** *Check out and open* was
+  greyed out and the only way to check out was the drop-down next to it, whose
+  arrow could not be seen on the blue button. *Check out* is the button itself
+  now, and the arrow has the color of the button's text.
+- **Desktop tab strip:** a scrolled tab no longer shows through left of *Home*.
 
 <!-- 696 -->
 
