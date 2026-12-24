@@ -1296,7 +1296,9 @@ meanwhile is downloaded completely again. The status bar and the
   clash** and not downloaded. Give one of them another folder on the
   revision page.
 * A file in the way that did not come from TeamCraft is reported the same
-  way.
+  way. In the Workspace tab it is *Modified*. The check-in dialog names it:
+  its version is unknown, so the check-in replaces the server version without
+  the check for conflicts.
 
 **Why not the browser?** A browser download saves single files into the
 Downloads folder: no folder structure, so the CAD program cannot find the

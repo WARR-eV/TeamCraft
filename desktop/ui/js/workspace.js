@@ -12,7 +12,7 @@ import { reviewerProblem } from "./release-rules.js";
 import { requestChangeDialog } from "./requests.js";
 import { refreshStructure } from "./navigator.js";
 import { fileFamily, openWithCad } from "./cad-open.js";
-import { checkoutSummary, downloadParts, downloadSummary, incompleteGet, notOpenedText } from "./get-rules.js";
+import { checkoutSummary, downloadParts, downloadSummary, incompleteGet, notOpenedText, unknownCopies, unknownCopiesText } from "./get-rules.js";
 import { dropWaiting, holdScope, queueTask, removeIfWaiting, taskStateOf, whenTasksIdle, withScope } from "./tasks.js";
 import { ALL_SCOPE, isAbort, revScope, revsScope, taskKey } from "./task-rules.js";
 import { formatKinds } from "./folder-import.js";
@@ -211,6 +211,7 @@ export function revWorkspace(tab, el) {
           var stateBadge = badge(f.state, SYNC_LABEL[f.state] || label(f.state));
           if (f.state === "clash") stateBadge.title = "Another file is at this place: " + f.clash_with + " – it is never overwritten.";
           if (f.state === "moved") stateBadge.title = "Moved or renamed on the server since you got it – your copy is at " + f.moved_from + ". “Get files” moves it here; your changes stay.";
+          if (unknownCopies([f]).length) stateBadge.title = "Differs from the server; not copied here by TeamCraft, so its version is unknown.";
           if (f.state === "moved_locally") stateBadge.title = "You moved it here from " + f.moved_locally_from + " – the check-in moves it on the server too.";
           if (lockedByOther && isOnDisk(f)) stateBadge = h("span", null, [stateBadge, " ", badge("lock", "Locked by " + rev.checked_out_by_name)]);
           if (f.open_in) {
@@ -834,6 +835,7 @@ function checkinFlow(tab, park, rev, hold) {
       }
       return b;
     });
+    var strangers = unknownCopiesText(unknownCopies(candidates));
     var itemsMade = null; // the result of *New item* for such files (createForCheckin)
     var comment = h("input", { type: "text", maxlength: "2000", placeholder: "What changed, e.g. wall thickness 2 → 2.5 mm" });
     var progressLine = h("p.small.muted.hidden", { role: "status" });
@@ -871,6 +873,7 @@ function checkinFlow(tab, park, rev, hold) {
         ]);
       })) : h("p.empty", { text: "No modified or new files – checking in only ends your check-out; the revision stays in work." }),
       step && step.text ? h("p.small.muted", { text: step.text }) : null,
+      strangers ? h("p.notice.warn", { text: strangers }) : null,
       candidates.some(function (f) { return f.open_in; }) ? h("p.notice", { text: "Still open: " +
         candidates.filter(function (f) { return f.open_in; }).map(openInText).join("; ") +
         ". Unsaved changes there are not checked in – save first, or check in anyway." }) : null,
