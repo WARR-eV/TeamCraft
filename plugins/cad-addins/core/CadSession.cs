@@ -1163,6 +1163,10 @@ namespace TeamCraft.Cad
                 {
                     why = "TeamCraft has not told its state yet.";
                 }
+                else if (d.State.LockMe && Advice.Behind(d.State))
+                {
+                    why = BehindText;
+                }
                 else if (!d.State.WarnOnChange)
                 {
                     mine.Add(p);
