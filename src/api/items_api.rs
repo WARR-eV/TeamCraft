@@ -396,7 +396,7 @@ pub(super) async fn add_version_annotation(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
     Path(id): Path<Uuid>,
-    Json(body): Json<NoteBody>,
+    ApiJson(body): ApiJson<NoteBody>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     let note = crate::services::annotations::add(
         &st.db,
@@ -436,7 +436,7 @@ pub(super) struct BulkBody {
 pub(super) async fn items_bulk(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
-    Json(body): Json<BulkBody>,
+    ApiJson(body): ApiJson<BulkBody>,
 ) -> AppResult<Json<Value>> {
     let action = crate::services::bulk::Action::parse(&body.action)
         .ok_or_else(|| AppError::BadRequest("The action must be 'revise' or 'obsolete'.".into()))?;
