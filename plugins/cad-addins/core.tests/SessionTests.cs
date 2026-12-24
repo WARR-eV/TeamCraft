@@ -399,6 +399,34 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
+        public void A_file_closed_and_opened_at_once_keeps_its_state()
+        {
+            // the desktop app never hears of it, so it does not send the state again
+            Connect();
+            session.Opened(P("mine.ipt"));
+            State("checked out by me, up to date", P("mine.ipt"));
+            host.Advance(CadSession.FlushDelay);
+            desk.Take();
+            session.Closed(P("mine.ipt"));
+            session.Opened(P("mine.ipt"));
+            Assert.True(session.Find(P("mine.ipt"))!.State!.LockMe);
+            host.Advance(CadSession.FlushDelay);
+            Assert.DoesNotContain(desk.Take(), l => (string)l["t"]! == "watch");
+            // a state that came in between counts
+            session.Closed(P("mine.ipt"));
+            State("not checked out", P("mine.ipt"));
+            session.Opened(P("mine.ipt"));
+            Assert.False(session.Find(P("mine.ipt"))!.State!.LockMe);
+            // unwatched for good: the desktop app sends a new one
+            session.Closed(P("mine.ipt"));
+            host.Advance(CadSession.FlushDelay);
+            session.Opened(P("mine.ipt"));
+            Assert.Null(session.Find(P("mine.ipt"))!.State);
+            host.Advance(CadSession.FlushDelay);
+            Assert.Contains(desk.Take(), l => (string)l["t"]! == "watch");
+        }
+
+        [Fact]
         public void A_connection_that_is_refused_says_why_and_offers_no_start()
         {
             host.DesktopInfo = LaunchJson;

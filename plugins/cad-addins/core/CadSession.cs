@@ -105,6 +105,9 @@ namespace TeamCraft.Cad
         private readonly List<Doc> order = new List<Doc>();
         private readonly List<string> addQueue = new List<string>();
         private readonly List<string> removeQueue = new List<string>();
+        // the states of closed files the desktop app still watches: it sends a
+        // state only when it changes, not again for a file opened once more
+        private readonly Dictionary<string, DocState?> parked = new Dictionary<string, DocState?>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<long, Pending> intents = new Dictionary<long, Pending>();
         private Attempt? attempt;
         private int failures;
@@ -389,6 +392,7 @@ namespace TeamCraft.Cad
             // the desktop app starts the watch list from scratch on hello
             addQueue.Clear();
             removeQueue.Clear();
+            parked.Clear();
             flush?.Dispose();
             flush = null;
             foreach (var line in Protocol.Watch(order.Select(d => d.Path), Array.Empty<string>()))
@@ -426,6 +430,7 @@ namespace TeamCraft.Cad
             reloadWanted = false;
             addQueue.Clear();
             removeQueue.Clear();
+            parked.Clear();
             flush?.Dispose();
             flush = null;
             ScheduleRetry();
@@ -452,6 +457,10 @@ namespace TeamCraft.Cad
         {
             if (!docs.TryGetValue(s.Path, out var doc))
             {
+                if (parked.ContainsKey(s.Path))
+                {
+                    parked[s.Path] = s;
+                }
                 return;
             }
             var before = doc.State;
@@ -654,6 +663,11 @@ namespace TeamCraft.Cad
                     d.Changed = false;
                     d.NotSaved = false;
                 }
+            }
+            if (noticePath != null && old.Contains(noticePath, paths))
+            {
+                // "was not saved, load it again": done
+                Tell(null);
             }
             Raise();
             return true;
@@ -916,6 +930,11 @@ namespace TeamCraft.Cad
             {
                 Stamp(d.Path);
             }
+            if (parked.TryGetValue(path, out var last))
+            {
+                d.State = last;
+                parked.Remove(path);
+            }
             QueueWatch(path, true);
             return true;
         }
@@ -929,6 +948,10 @@ namespace TeamCraft.Cad
             docs.Remove(path);
             order.Remove(d);
             QueueWatch(d.Path, false);
+            if (removeQueue.Contains(d.Path))
+            {
+                parked[d.Path] = d.State;
+            }
             if (active != null && paths.Equals(active, path))
             {
                 active = null;
@@ -969,6 +992,7 @@ namespace TeamCraft.Cad
             var lines = Protocol.Watch(addQueue.ToArray(), removeQueue.ToArray());
             addQueue.Clear();
             removeQueue.Clear();
+            parked.Clear();
             foreach (var line in lines)
             {
                 transport.Send(line);
