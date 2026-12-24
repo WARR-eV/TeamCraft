@@ -290,6 +290,20 @@ namespace TeamCraft.Cad.Tests
             Assert.Contains("not saved", session.Notice!);
         }
 
+        [Fact]
+        public void A_file_closed_right_after_saving_gets_no_stamp_back()
+        {
+            Open("a.ipt", Mine);
+            Assert.True(Save("a.ipt", "written"));
+            session.Closed(P("a.ipt"));
+            session.Sync(System.Array.Empty<string>());
+            host.Advance(CadSession.SaveQuiet);
+            host.Stamps[P("a.ipt")] = "newer";
+            session.Opened(P("a.ipt"));
+            State("a.ipt", Mine);
+            Assert.True(Save("a.ipt", "next"));
+        }
+
         private void AssertReloadOffered(string name)
         {
             host.Advance(CadSession.SaveQuiet);

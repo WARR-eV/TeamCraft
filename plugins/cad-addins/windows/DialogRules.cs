@@ -118,6 +118,9 @@ namespace TeamCraft.Cad.Windows
 
         private static bool Has(string text, string part) => text.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
 
+        /// <summary>The button that saves the ticked files.</summary>
+        public static string SaveLabel(int selected) => selected == 0 ? "Save" : selected == 1 ? "Save 1 file" : $"Save {selected} files";
+
         /// <summary>The line that folds and unfolds the files only the CAD program changed.</summary>
         public static string ByCadHeader(int count, int selected, bool open) =>
             (open ? "▾ " : "▸ ") + (count == 1 ? "1 file changed by Inventor, not by you" : $"{count} files changed by Inventor, not by you")
@@ -127,8 +130,13 @@ namespace TeamCraft.Cad.Windows
         /// The answer for a button. A check-out names the ticked files in the
         /// warning's order; with none ticked it is <see cref="Choice.Continue"/>.
         /// </summary>
-        public static Answer Reply(Choice choice, IReadOnlyList<WarnedFile> files, ICollection<string> selected, bool mute)
+        public static Answer Reply(Choice choice, IReadOnlyList<WarnedFile> files, ICollection<string> selected, bool mute, IReadOnlyList<string>? unsaved = null)
         {
+            if (choice == Choice.SaveOthers && unsaved != null)
+            {
+                var ticked = unsaved.Where(selected.Contains).ToList();
+                return ticked.Count == 0 ? new Answer(Choice.Continue, null, mute) : new Answer(Choice.SaveOthers, ticked, mute);
+            }
             if (choice != Choice.CheckOut)
             {
                 return new Answer(choice, null, mute);
