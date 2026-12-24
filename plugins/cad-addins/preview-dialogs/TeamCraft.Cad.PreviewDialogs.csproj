@@ -1,0 +1,21 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- Draws the add-in's dialogs with invented data into PNG files, without a
+     screen and without a CAD program:  dotnet run -c Release (argument: the folder)
+     It compiles the dialog sources and the few core types they use itself. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>TeamCraft.Cad.Preview</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\core\Host.cs" Link="core\Host.cs" />
+    <Compile Include="..\windows\DialogBase.cs" Link="windows\DialogBase.cs" />
+    <Compile Include="..\windows\DialogRules.cs" Link="windows\DialogRules.cs" />
+    <Compile Include="..\windows\WarnDialog.cs" Link="windows\WarnDialog.cs" />
+    <Compile Include="..\windows\ReloadDialog.cs" Link="windows\ReloadDialog.cs" />
+    <Compile Include="..\windows\OptionsDialog.cs" Link="windows\OptionsDialog.cs" />
+  </ItemGroup>
+</Project>

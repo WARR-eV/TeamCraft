@@ -1,95 +1,360 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace TeamCraft.Cad.Windows
 {
     /// <summary>
-    /// The warning before an unsafe change or save: what is wrong, and the
-    /// choices the session offers (check out, start TeamCraft, go on, cancel).
-    /// The safe choice is the default.
+    /// The warning about one or several files: what happened, what to do, the
+    /// files with their reasons and which of them to check out. Closing it
+    /// means <see cref="Choice.Continue"/>.
     /// </summary>
-    public sealed class WarnDialog : Form
+    public sealed class WarnDialog : DialogBase
     {
-        private Choice choice;
+        private readonly Warning warning;
+        private readonly HashSet<string> selected;
+        private readonly Button? checkOut;
+        private readonly CheckBox mute;
+        private Choice choice = Choice.Continue;
 
-        private WarnDialog(Warning w)
+        internal WarnDialog(Warning w, DialogStyle style, IWin32Window? owner)
+            : base(style, "TeamCraft")
         {
-            Text = "TeamCraft – " + w.Title;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            StartPosition = FormStartPosition.CenterParent;
-            MinimizeBox = false;
-            MaximizeBox = false;
-            ShowInTaskbar = false;
-            AutoSize = true;
-            AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            AutoScaleMode = AutoScaleMode.Font;
-            Font = SystemFonts.MessageBoxFont ?? Font;
-            Padding = new Padding(12);
+            warning = w;
+            selected = new HashSet<string>(DialogRules.Preselected(w.Files), StringComparer.Ordinal);
+            var room = Room(owner);
+            var pad = Px(16);
+            var width = Math.Min(Px(w.Files.Count > 1 ? 600 : 480), room.Width - (2 * pad) - Px(16));
 
-            var layout = new TableLayoutPanel { ColumnCount = 2, RowCount = 2, AutoSize = true, Dock = DockStyle.Fill };
+            var bold = new Font(Font.FontFamily, Font.SizeInPoints * 1.3f, FontStyle.Bold);
             var icon = new PictureBox
             {
                 Image = SystemIcons.Warning.ToBitmap(),
-                SizeMode = PictureBoxSizeMode.AutoSize,
-                Margin = new Padding(0, 0, 12, 0),
+                SizeMode = PictureBoxSizeMode.Zoom,
+                Size = new Size(Px(32), Px(32)),
+                Location = new Point(pad, pad),
+                AccessibleName = "Warning",
+                TabStop = false,
             };
-            var text = new Label { Text = w.Text, AutoSize = true, MaximumSize = new Size(440, 0), Margin = new Padding(0, 4, 0, 12) };
-            layout.Controls.Add(icon, 0, 0);
-            layout.Controls.Add(text, 1, 0);
+            var textLeft = icon.Right + Px(12);
+            var textWidth = width - (textLeft - pad);
+            var title = Line(w.Title, textWidth, bold);
+            title.Location = new Point(textLeft, pad);
+            var text = Line(w.Text, textWidth);
+            text.Location = new Point(textLeft, title.Bottom + Px(6));
+            Controls.AddRange(new Control[] { icon, title, text });
+            var top = Math.Max(text.Bottom, icon.Bottom) + Px(12);
 
-            var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-            Button Add(string label, Choice c)
+            var cancel = Push("Continue");
+            cancel.Click += (_, _) => Finish(Choice.Continue);
+            var buttons = new List<Button>();
+            if (w.OfferCheckOut)
             {
-                var b = new Button { Text = label, AutoSize = true, MinimumSize = new Size(90, 0) };
-                b.Click += (_, _) =>
-                {
-                    choice = c;
-                    DialogResult = DialogResult.OK;
-                    Close();
-                };
-                buttons.Controls.Add(b);
-                return b;
-            }
-            Button safe;
-            if (w.Kind == WarningKind.Save)
-            {
-                safe = Add("Cancel", Choice.Cancel);
-                Add("Save anyway", Choice.Continue);
-                choice = Choice.Cancel;
-            }
-            else
-            {
-                safe = Add("Continue", Choice.Continue);
-                choice = Choice.Continue;
+                checkOut = Push(DialogRules.CheckOutLabel(selected.Count), true);
+                checkOut.Click += (_, _) => Finish(Choice.CheckOut);
+                buttons.Add(checkOut);
             }
             if (w.OfferStart)
             {
-                Add("Start TeamCraft", Choice.StartDesktop);
+                var start = Push("Start TeamCraft", !w.OfferCheckOut);
+                start.Click += (_, _) => Finish(Choice.StartDesktop);
+                buttons.Add(start);
             }
-            if (w.OfferCheckOut)
+            buttons.Add(cancel);
+            var row = ButtonRow(width, buttons.ToArray());
+
+            mute = new CheckBox { Font = Font, Text = DialogRules.MuteLabel, AccessibleName = DialogRules.MuteLabel, UseMnemonic = false, AutoSize = true, ForeColor = Muted };
+            mute.MaximumSize = new Size(width, 0);
+            mute.Size = mute.GetPreferredSize(new Size(width, 0));
+
+            var (main, byCad) = DialogRules.Split(w.Files);
+            var footer = mute.Height + Px(10) + row.Height + pad;
+            var caption = SystemInformation.CaptionHeight + Px(8);
+            var list = new FileList(this, main, byCad, width, Math.Max(Px(64), room.Height - caption - top - footer - Px(12)));
+            list.Location = new Point(pad, top);
+            list.TabIndex = 0;
+            Controls.Add(list);
+
+            mute.Location = new Point(pad, list.Bottom + Px(10));
+            mute.TabIndex = 1;
+            row.Location = new Point(pad, mute.Bottom + Px(6));
+            row.TabIndex = 2;
+            Controls.Add(mute);
+            Controls.Add(row);
+            ClientSize = new Size(width + (2 * pad), row.Bottom + pad);
+            list.HeightChanged += delta =>
             {
-                var checkOut = Add("Check out…", Choice.CheckOut);
-                if (w.Kind == WarningKind.Change)
+                mute.Top += delta;
+                row.Top += delta;
+                ClientSize = new Size(ClientSize.Width, ClientSize.Height + delta);
+                if (Visible)
                 {
-                    safe = checkOut;
+                    var area = Screen.FromControl(this).WorkingArea;
+                    Top = Math.Max(area.Top, Math.Min(Top, area.Bottom - Height));
                 }
-            }
-            layout.Controls.Add(buttons, 0, 1);
-            layout.SetColumnSpan(buttons, 2);
-            Controls.Add(layout);
-            AcceptButton = safe;
-            CancelButton = buttons.Controls[0] as Button;
-            ActiveControl = safe;
+            };
+
+            StartPosition = owner == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
+            AcceptButton = cancel;
+            CancelButton = cancel;
+            // the focus is on the button that changes nothing
+            ActiveControl = cancel;
         }
 
-        /// <summary>Shows the warning modally; closing it is the first (safe) choice.</summary>
-        public static Choice Ask(IWin32Window? owner, Warning w)
+        /// <summary>Shows the warning modally.</summary>
+        public static Answer Ask(IWin32Window? owner, Warning w)
         {
-            using var dialog = new WarnDialog(w);
+            using var dialog = new WarnDialog(w, DialogStyle.Current, owner);
             dialog.ShowDialog(owner);
-            return dialog.choice;
+            return dialog.Answer;
+        }
+
+        internal Answer Answer => DialogRules.Reply(choice, warning.Files, selected, mute.Checked);
+
+        private void Finish(Choice c)
+        {
+            choice = c;
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+
+        private void SelectionChanged()
+        {
+            if (checkOut != null)
+            {
+                checkOut.Text = DialogRules.CheckOutLabel(selected.Count);
+                checkOut.AccessibleName = checkOut.Text;
+                checkOut.Enabled = selected.Count > 0;
+            }
+        }
+
+        // the files: a box per file that can be checked out, its name and why
+        // it is named; those only the CAD program changed folded below
+        private sealed class FileList : Panel
+        {
+            private readonly WarnDialog dialog;
+            private readonly IReadOnlyList<WarnedFile> byCad;
+            private readonly List<Row> rows = new List<Row>();
+            private readonly ToolTip tips = new ToolTip();
+            private readonly CheckBox? all;
+            private readonly LinkLabel? fold;
+            private readonly int limit;
+            private readonly int fullWidth;
+            private bool open;
+            private bool busy;
+
+            public FileList(WarnDialog dialog, IReadOnlyList<WarnedFile> main, IReadOnlyList<WarnedFile> byCad, int width, int limit)
+            {
+                this.dialog = dialog;
+                this.byCad = byCad;
+                this.limit = Math.Min(limit, dialog.Px(360));
+                fullWidth = width;
+                // set now: the rows are measured before the list is on the dialog
+                Font = dialog.Font;
+                Width = width;
+                AutoScroll = true;
+                AccessibleName = "Files";
+                AccessibleRole = AccessibleRole.List;
+                dialog.DarkScroll(this);
+
+                var single = main.Count + byCad.Count == 1;
+                if (main.Concat(byCad).Count(f => f.CanCheckOut) > 3)
+                {
+                    all = new CheckBox { Font = Font, Text = "Select all", AccessibleName = "Select all", AutoSize = true, ThreeState = false, ForeColor = dialog.Muted };
+                    all.CheckedChanged += (_, _) => ToggleAll();
+                    Controls.Add(all);
+                }
+                foreach (var f in main)
+                {
+                    Add(f, single, false);
+                }
+                if (byCad.Count > 0)
+                {
+                    fold = new LinkLabel { Font = Font, AutoSize = true, LinkBehavior = LinkBehavior.HoverUnderline, LinkColor = dialog.ForeColor, ActiveLinkColor = dialog.ForeColor, UseMnemonic = false };
+                    fold.LinkClicked += (_, _) => Fold();
+                    Controls.Add(fold);
+                    foreach (var f in byCad)
+                    {
+                        Add(f, false, true);
+                    }
+                }
+                var tab = 0;
+                foreach (Control c in Controls)
+                {
+                    c.TabIndex = tab++;
+                }
+                TabStop = rows.Any(r => r.Box != null) || fold != null;
+                Sync();
+                Arrange();
+            }
+
+            public event Action<int>? HeightChanged;
+
+            private void Add(WarnedFile f, bool single, bool folded)
+            {
+                var row = new Row { File = f, Folded = folded };
+                if (f.CanCheckOut && !single)
+                {
+                    var box = new CheckBox
+                    {
+                        Text = f.Name,
+                        UseMnemonic = false,
+                        AutoEllipsis = true,
+                        Checked = dialog.selected.Contains(f.Path),
+                        AccessibleName = f.Name + ", " + f.Reason,
+                        CheckAlign = ContentAlignment.TopLeft,
+                        TextAlign = ContentAlignment.TopLeft,
+                    };
+                    box.CheckedChanged += (_, _) =>
+                    {
+                        if (box.Checked)
+                        {
+                            dialog.selected.Add(f.Path);
+                        }
+                        else
+                        {
+                            dialog.selected.Remove(f.Path);
+                        }
+                        if (!busy)
+                        {
+                            Sync();
+                        }
+                    };
+                    row.Box = box;
+                    row.Name = box;
+                }
+                else
+                {
+                    row.Name = new Label { Text = f.Name, UseMnemonic = false, AutoEllipsis = true, AccessibleName = f.Name };
+                }
+                row.Why = new Label { Text = f.Reason, UseMnemonic = false, ForeColor = dialog.Muted, AccessibleName = f.Name + ": " + f.Reason };
+                tips.SetToolTip(row.Name, f.Path);
+                Controls.Add(row.Name);
+                Controls.Add(row.Why);
+                rows.Add(row);
+            }
+
+            private void ToggleAll()
+            {
+                if (busy)
+                {
+                    return;
+                }
+                busy = true;
+                foreach (var r in rows)
+                {
+                    // only what is to be seen is ticked or unticked at once
+                    if (r.Box != null && (!r.Folded || open))
+                    {
+                        r.Box.Checked = all!.Checked;
+                    }
+                }
+                busy = false;
+                Sync();
+            }
+
+            private void Sync()
+            {
+                busy = true;
+                var boxes = rows.Where(r => r.Box != null && (!r.Folded || open)).ToList();
+                if (all != null)
+                {
+                    var n = boxes.Count(r => r.Box!.Checked);
+                    all.CheckState = n == 0 ? CheckState.Unchecked : n == boxes.Count ? CheckState.Checked : CheckState.Indeterminate;
+                }
+                busy = false;
+                if (fold != null)
+                {
+                    fold.Text = DialogRules.ByCadHeader(byCad.Count, byCad.Count(f => dialog.selected.Contains(f.Path)), open);
+                    fold.AccessibleName = fold.Text.Substring(2) + (open ? ", expanded" : ", collapsed");
+                }
+                dialog.SelectionChanged();
+            }
+
+            private void Fold()
+            {
+                open = !open;
+                Sync();
+                var before = Height;
+                Arrange();
+                HeightChanged?.Invoke(Height - before);
+            }
+
+            private void Arrange()
+            {
+                SuspendLayout();
+                AutoScrollPosition = Point.Empty;
+                // first without, and when it does not fit with room for the scroll bar
+                var height = Place(fullWidth);
+                if (height > limit)
+                {
+                    height = Place(fullWidth - SystemInformation.VerticalScrollBarWidth);
+                }
+                Height = Math.Min(height, limit);
+                ResumeLayout(false);
+            }
+
+            private int Place(int width)
+            {
+                var gap = dialog.Px(8);
+                var boxWidth = dialog.Px(24);
+                var widest = rows.Max(r => TextRenderer.MeasureText(r.File.Name, Font, Size.Empty, TextFormatFlags.NoPrefix).Width);
+                var nameWidth = Math.Min(widest + boxWidth, width * 48 / 100);
+                var lineHeight = Math.Max(dialog.Px(22), Font.Height + dialog.Px(4));
+                var y = 0;
+                if (all != null)
+                {
+                    all.Location = new Point(0, y);
+                    y += all.PreferredSize.Height + dialog.Px(4);
+                }
+                var foldPlaced = false;
+                foreach (var r in rows)
+                {
+                    if (r.Folded && !foldPlaced)
+                    {
+                        fold!.Location = new Point(0, y + gap);
+                        y = fold.Top + fold.PreferredSize.Height + gap;
+                        foldPlaced = true;
+                    }
+                    var visible = !r.Folded || open;
+                    r.Name.Visible = r.Why.Visible = visible;
+                    if (!visible)
+                    {
+                        continue;
+                    }
+                    var whyLeft = nameWidth + gap;
+                    var whyWidth = width - whyLeft;
+                    var why = TextRenderer.MeasureText(r.File.Reason, Font, new Size(whyWidth, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+                    var height = Math.Max(lineHeight, why + dialog.Px(4));
+                    var indent = r.Box == null && rows.Count > 1 ? dialog.Px(18) : 0;
+                    var nameTop = r.Box == null ? y + dialog.Px(1) : y;
+                    r.Name.SetBounds(indent, nameTop, nameWidth - indent, lineHeight);
+                    r.Why.SetBounds(whyLeft, y + dialog.Px(1), whyWidth, height);
+                    y += height + dialog.Px(2);
+                }
+                return y;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    tips.Dispose();
+                }
+                base.Dispose(disposing);
+            }
+
+            private sealed class Row
+            {
+                public WarnedFile File = null!;
+                public Control Name = null!;
+                public Label Why = null!;
+                public CheckBox? Box;
+                public bool Folded;
+            }
         }
     }
 }
