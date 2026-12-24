@@ -348,7 +348,10 @@ async fn read_head_and_tail(path: &std::path::Path, max: u64, tail: bool) -> (Ve
 ///   `references::store_file_references` stores the names and sets
 ///   `references_scanned`), so an interrupted run goes on where it stopped.
 ///   A scan that finds nothing keeps the stored names and forgets their
-///   counts.
+///   counts (a 0 beside another count stays).
+/// * **Once:** a version is marked as read also when the scan found nothing
+///   or storing failed, so a file that always fails is not read again. The
+///   server runs one call at a time (`main.rs`).
 pub async fn scan_unscanned_references(pool: &PgPool, vault: &Vault) -> AppResult<u64> {
     #[derive(sqlx::FromRow)]
     struct Row {
@@ -373,24 +376,46 @@ pub async fn scan_unscanned_references(pool: &PgPool, vault: &Vault) -> AppResul
             ),
             _ => (Vec::new(), None),
         };
-        let mut tx = pool.begin().await?;
-        sqlx::query("SELECT 1 FROM file_versions WHERE id = $1 FOR UPDATE")
-            .bind(row.version_id)
-            .execute(&mut *tx)
-            .await?;
-        // a failed scan finds nothing: the names stay, their old counts do not
-        let replace = if names.is_empty() {
-            "UPDATE file_references SET instances = NULL WHERE file_version_id = $1"
-        } else {
-            "DELETE FROM file_references WHERE file_version_id = $1"
-        };
-        sqlx::query(replace)
-            .bind(row.version_id)
-            .execute(&mut *tx)
-            .await?;
-        references::store_file_references(&mut tx, row.version_id, &names).await?;
-        references::store_export_name(&mut tx, row.version_id, export_name.as_deref()).await?;
-        tx.commit().await?;
+        let stored = async {
+            let mut tx = pool.begin().await?;
+            sqlx::query("SELECT 1 FROM file_versions WHERE id = $1 FOR UPDATE")
+                .bind(row.version_id)
+                .execute(&mut *tx)
+                .await?;
+            // a failed scan finds nothing: the names stay, their old counts do not
+            let replace = if names.is_empty() {
+                // a 0 beside unknown counts offers no removal and keeps a
+                // suppressed part from being added
+                "UPDATE file_references SET instances = NULL
+                 WHERE file_version_id = $1 AND (instances > 0 OR NOT EXISTS (
+                     SELECT 1 FROM file_references o
+                     WHERE o.file_version_id = $1 AND o.instances > 0))"
+            } else {
+                "DELETE FROM file_references WHERE file_version_id = $1"
+            };
+            sqlx::query(replace)
+                .bind(row.version_id)
+                .execute(&mut *tx)
+                .await?;
+            references::store_file_references(&mut tx, row.version_id, &names).await?;
+            references::store_export_name(&mut tx, row.version_id, export_name.as_deref()).await?;
+            tx.commit().await?;
+            Ok::<(), AppError>(())
+        }
+        .await;
+        // a version that cannot be stored would be read again every hour:
+        // it counts as read, its counts as unknown
+        if let Err(e) = stored {
+            tracing::warn!(version = %row.version_id, error = %e, "storing the references failed");
+            sqlx::query("UPDATE file_references SET instances = NULL WHERE file_version_id = $1")
+                .bind(row.version_id)
+                .execute(pool)
+                .await?;
+            sqlx::query("UPDATE file_versions SET references_scanned = TRUE WHERE id = $1")
+                .bind(row.version_id)
+                .execute(pool)
+                .await?;
+        }
         count += 1;
     }
     // STEP files stored before export names were read (migration 0036):

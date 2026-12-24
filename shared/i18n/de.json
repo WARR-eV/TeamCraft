@@ -216,6 +216,7 @@
   "flash.checkin_bom.bom": "Stückliste: {changes}",
   "flash.checkin_bom.unchanged": "Stückliste unverändert",
   "flash.checkin_bom.refused": "abgelehnt (zirkulär): {names}",
+  "flash.checkin_bom.being_read": "Mengen nicht verglichen: CAD-Dateien werden noch gelesen",
   "flash.checkin_bom.differs": "mehrere Zeilen weichen von der CAD-Datei ab: {names} (unverändert)",
   "flash.checkin_bom.not_in_teamcraft": "nicht in TeamCraft: {names}",
   "flash.checkin_bom.kept": "nicht mehr in der CAD-Datei: {names} (behalten)",

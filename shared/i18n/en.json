@@ -216,6 +216,7 @@
   "flash.checkin_bom.bom": "BOM: {changes}",
   "flash.checkin_bom.unchanged": "BOM unchanged",
   "flash.checkin_bom.refused": "refused (circular): {names}",
+  "flash.checkin_bom.being_read": "quantities not compared: CAD files are still being read",
   "flash.checkin_bom.differs": "several lines differ from the CAD file: {names} (left as they are)",
   "flash.checkin_bom.not_in_teamcraft": "not in TeamCraft: {names}",
   "flash.checkin_bom.kept": "no longer in the CAD file: {names} (kept)",

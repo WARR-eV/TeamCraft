@@ -715,11 +715,19 @@ async fn serve_with(
                 Ok(n) => tracing::info!(files = n, "classified the formats of stored files"),
                 Err(e) => tracing::warn!(error = %e, "classifying stored files failed"),
             }
-            match services::files::scan_unscanned_references(&db, &vault).await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(versions = n, "scanned stored CAD files for references"),
-                Err(e) => {
-                    tracing::warn!(error = %e, "scanning stored CAD files for references failed")
+            // Again every hour (the first tick runs at once): a copy made of a
+            // version that still waits, or a restored old one, waits too.
+            let mut interval = tokio::time::interval(Duration::from_secs(3600));
+            loop {
+                interval.tick().await;
+                match services::files::scan_unscanned_references(&db, &vault).await {
+                    Ok(0) => {}
+                    Ok(n) => {
+                        tracing::info!(versions = n, "scanned stored CAD files for references")
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = %e, "scanning stored CAD files for references failed")
+                    }
                 }
             }
         });

@@ -175,13 +175,14 @@ answer adds `bom`:
 curl -s -X POST -H "$H" -F file=@pump.stp -F bom_from_references=true \
      $API/items/ASM-000001/revisions/A/checkin
 # {"revision": {…}, "files": […],
-#  "bom": {"added": ["PRT-000007"], "updated": ["PRT-000004"], "differs": [],
+#  "bom": {"added": ["PRT-000007"], "updated": ["PRT-000004"], "differs": [], "being_read": false,
 #          "kept_not_in_cad": ["PRT-000012"], "not_in_teamcraft": ["Lager.ipt"],
 #          "refused": [{"child": "ASM-000002", "reason": "Adding … would create a circular BOM structure."}]}}
 ```
 
 A part with several lines is never changed at check-in; where it differs it
-is listed in `differs`. `added`, `updated`, `differs`, `kept_not_in_cad`
+is listed in `differs`; `being_read` says that no quantity was compared
+because a CAD file still waits to be read. `added`, `updated`, `differs`, `kept_not_in_cad`
 (lines whose child the CAD files no longer reference – kept) and
 `refused[].child` are item numbers,
 `not_in_teamcraft` referenced file names. `bom` is `null` without the field

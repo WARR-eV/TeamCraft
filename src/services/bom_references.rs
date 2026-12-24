@@ -728,6 +728,8 @@ async fn compare_on(
         not_in_teamcraft: collected.unmatched,
         hidden: hidden_items.len() as i64,
         excluded: collected.excluded,
+        // set by the caller, which knows the files
+        being_read: false,
         structure,
         excluded_items: collected.excluded_items,
     })
@@ -1002,6 +1004,8 @@ pub struct CheckinBom {
     /// Parts with several lines that differ from the counted CAD instances:
     /// a check-in leaves them alone.
     pub differs: Vec<String>,
+    /// A CAD file waits to be read again: no quantity was compared.
+    pub being_read: bool,
     /// Lines whose child the CAD files no longer reference – kept.
     pub kept_not_in_cad: Vec<String>,
     /// Referenced files TeamCraft does not have – never created.
@@ -1016,6 +1020,7 @@ impl CheckinBom {
         self.added.is_empty()
             && self.updated.is_empty()
             && self.differs.is_empty()
+            && !self.being_read
             && self.kept_not_in_cad.is_empty()
             && self.not_in_teamcraft.is_empty()
             && self.refused.is_empty()
@@ -1024,13 +1029,14 @@ impl CheckinBom {
     /// One line for the check-in result: `BOM: 4 lines added, 1 quantity
     /// changed · not in TeamCraft: Lager.ipt · no longer in the CAD file:
     /// PRT-000012 (kept)`; `None` when no line was added, changed or refused
-    /// and no part with several lines differs (even with lines kept or files
-    /// missing).
+    /// no part with several lines differs and no file is still being read
+    /// (even with lines kept or files missing).
     pub fn summary(&self) -> Option<String> {
         if self.added.is_empty()
             && self.updated.is_empty()
             && self.refused.is_empty()
             && self.differs.is_empty()
+            && !self.being_read
         {
             return None;
         }
@@ -1064,6 +1070,9 @@ impl CheckinBom {
                 "several lines differ from the CAD file: {} (left as they are)",
                 self.differs.join(", ")
             ));
+        }
+        if self.being_read {
+            parts.push("quantities not compared: CAD files are still being read".to_string());
         }
         if !self.not_in_teamcraft.is_empty() {
             parts.push(format!(
@@ -1169,6 +1178,7 @@ pub(crate) async fn apply_on_checkin(
         added: applied.added,
         updated: applied.updated,
         differs,
+        being_read: plan.being_read,
         kept_not_in_cad,
         not_in_teamcraft: plan.not_in_teamcraft.into_iter().map(|u| u.name).collect(),
         refused: applied.refused,
@@ -1683,6 +1693,7 @@ mod tests {
             ],
             updated: vec!["PRT-5".into()],
             differs: Vec::new(),
+            being_read: false,
             kept_not_in_cad: vec!["PRT-000012".into()],
             not_in_teamcraft: vec!["Lager.ipt".into()],
             refused: Vec::new(),
@@ -1706,6 +1717,14 @@ mod tests {
         assert_eq!(
             differs.summary().unwrap(),
             "BOM unchanged · several lines differ from the CAD file: PRT-6 (left as they are)"
+        );
+        let waiting = CheckinBom {
+            being_read: true,
+            ..CheckinBom::default()
+        };
+        assert_eq!(
+            waiting.summary().unwrap(),
+            "BOM unchanged · quantities not compared: CAD files are still being read"
         );
         let refused = CheckinBom {
             refused: vec![Refused {
