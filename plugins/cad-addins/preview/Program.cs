@@ -32,7 +32,9 @@ namespace TeamCraft.Cad.Preview
             // an error while painting ends the preview instead of opening a window
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
+            // as inside Inventor, where nobody sets it: controls draw with GDI+
+            // unless they say otherwise
+            Application.SetCompatibleTextRenderingDefault(true);
             var states = Samples.All();
             var wanted = args.Skip(1).ToList();
             foreach (var (name, model) in states.Where(s => wanted.Count == 0 || wanted.Contains(s.Name)))
@@ -44,10 +46,100 @@ namespace TeamCraft.Cad.Preview
                     Shot(folder, $"{name}-{theme}-narrow", model, dark, 230, 720, 1);
                 }
             }
+            if (wanted.Contains("wrap"))
+            {
+                Wrapping(folder, Samples.LongTexts());
+            }
             var main = states.First(s => s.Name == "main").Model;
             Shot(folder, "main-light-150", main, false, 480, 960, 1.5f);
             Shot(folder, "main-dark-200", main, true, 640, 1280, 2);
             return 0;
+        }
+
+        // long texts must not be cut at any width of the dock window
+        private static void Wrapping(string folder, PanelModel model)
+        {
+            foreach (var width in new[] { 200, 230, 260, 380 })
+            {
+                Shot(folder, $"wrap-{width}-100", model, true, width, 720, 1);
+                Shot(folder, $"wrap-{width}-150", model, true, width, 960, 1.5f);
+            }
+            Sweep(model, 1);
+            Sweep(model, 1.5f);
+        }
+
+        // every width of the dock window: a wrapped text is cut when the same
+        // label, made taller, paints anything else
+        private static void Sweep(PanelModel model, float scale)
+        {
+            using var form = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), ShowInTaskbar = false };
+            var panel = new StatusPanel(new Fixed(model)) { Dark = true };
+            if (scale != 1)
+            {
+                panel.ScaleOverride = scale;
+            }
+            form.Controls.Add(panel);
+            form.Show();
+            var cut = new List<string>();
+            for (var width = 180; width <= 440; width++)
+            {
+                panel.Size = new Size(width, 1200);
+                panel.RefreshNow();
+                Application.DoEvents();
+                foreach (var label in Labels(panel).Where(l => l.AccessibleName is "State" or "Why" or "Answer of TeamCraft"
+                    || l.Text.StartsWith("DEMO-AB Part", StringComparison.Ordinal)))
+                {
+                    if (label.Text.Length > 0 && Cut(label))
+                    {
+                        cut.Add($"{width}");
+                    }
+                }
+            }
+            Console.WriteLine($"wrap sweep {scale * 100:0} %: {cut.Count} cut texts at widths {string.Join(",", cut.Distinct().Take(40))}");
+        }
+
+        private static IEnumerable<Label> Labels(Control root) =>
+            root.Controls.Cast<Control>().SelectMany(c => c is Label l ? new[] { l } : Labels(c));
+
+        // a copy of the label: the panel would lay its own one out again at once
+        private static bool Cut(Label label)
+        {
+            var size = label.Size;
+            using var shown = Paint(label, size.Height);
+            using var tall = Paint(label, size.Height + 200);
+            var back = label.BackColor.ToArgb();
+            for (var y = 0; y < tall.Height; y++)
+            {
+                for (var x = 0; x < size.Width; x++)
+                {
+                    var expected = y < size.Height ? shown.GetPixel(x, y).ToArgb() : back;
+                    if (tall.GetPixel(x, y).ToArgb() != expected)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static Bitmap Paint(Label label, int height)
+        {
+            using var copy = new Label
+            {
+                AutoSize = false,
+                UseMnemonic = false,
+                AutoEllipsis = label.AutoEllipsis,
+                UseCompatibleTextRendering = label.UseCompatibleTextRendering,
+                Font = label.Font,
+                Text = label.Text,
+                BackColor = Color.FromArgb(label.BackColor.ToArgb()),
+                ForeColor = label.ForeColor,
+                Size = new Size(label.Width, height),
+            };
+            copy.CreateControl();
+            var bitmap = new Bitmap(copy.Width, copy.Height);
+            copy.DrawToBitmap(bitmap, new Rectangle(Point.Empty, copy.Size));
+            return bitmap;
         }
 
         private static void Shot(string folder, string name, PanelModel model, bool dark, int width, int height, float scale)
@@ -118,6 +210,11 @@ namespace TeamCraft.Cad.Preview
     internal static class Samples
     {
         private const string Folder = @"C:\TeamCraft\Demo\";
+
+        public static PanelModel LongTexts() => Model(
+            new[] { Doc("DEMO-AB Assembly.iam", 101, "Demo assembly", "up_to_date", lifecycle: "released", why: "PRT-000101/A is released and cannot be changed – make a new revision in TeamCraft to change it.") },
+            "DEMO-AB Assembly.iam",
+            notice: "DEMO-AB Part 124635.ipt was not saved. PRT-000472/A is not checked out. Check it out before you change it – otherwise your changes cannot be checked in.");
 
         public static List<(string Name, PanelModel Model)> All()
         {

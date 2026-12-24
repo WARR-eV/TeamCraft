@@ -200,7 +200,9 @@ namespace TeamCraft.Cad.Windows
 
         private int S(int v) => (int)Math.Round(v * Factor);
 
-        private static Label TextLabel(string name) => new Label { AutoSize = false, UseMnemonic = false, AutoEllipsis = true, AccessibleName = name };
+        // GDI like the rest of the panel: inside the CAD program a label would
+        // else draw with GDI+, wider, and lose its last line
+        private static Label TextLabel(string name) => new Label { AutoSize = false, UseMnemonic = false, AutoEllipsis = true, UseCompatibleTextRendering = false, AccessibleName = name };
 
         // nothing may throw into the CAD program
         private static void Guard(string what, Action action) => WindowsHost.Guard(what, action);
@@ -601,7 +603,8 @@ namespace TeamCraft.Cad.Windows
                 return 0;
             }
             var one = TextRenderer.MeasureText("Ag", label.Font).Height;
-            var all = TextRenderer.MeasureText(label.Text, label.Font, new Size(width, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+            // the label's own measure: the same margins and flags it draws with
+            var all = label.GetPreferredSize(new Size(width, 0)).Height;
             return Math.Min(all, lines * one) + S(2);
         }
 
@@ -652,7 +655,7 @@ namespace TeamCraft.Cad.Windows
             var boldLine = TextRenderer.MeasureText("Ag", bold).Height + S(2);
 
             var y = pad / 2;
-            var lh = Math.Max(line, Wrapped(link, width, 4)) + S(2);
+            var lh = Math.Max(line, Wrapped(link, width, 8)) + S(2);
             link.SetBounds(pad, y, width, lh);
             y += lh + S(4);
             // the card
@@ -683,7 +686,7 @@ namespace TeamCraft.Cad.Windows
                     ty += line;
                 }
                 cy = Math.Max(ty, cy + iconSize) + pad;
-                var hh = Wrapped(headline, inner, 6);
+                var hh = Wrapped(headline, inner, 12);
                 headline.SetBounds(pad, cy, inner, hh);
                 cy += hh;
             }
@@ -691,11 +694,11 @@ namespace TeamCraft.Cad.Windows
             {
                 // no file: the heading stands next to the icon
                 ty += S(6);
-                var hh = Wrapped(headline, tw, 6);
+                var hh = Wrapped(headline, tw, 12);
                 headline.SetBounds(tx, ty, tw, hh);
                 cy = Math.Max(ty + hh, cy + iconSize) + S(6);
             }
-            var rh = Wrapped(reason, inner, 12);
+            var rh = Wrapped(reason, inner, 24);
             reason.Visible = rh > 0;
             reason.SetBounds(pad, cy, inner, rh);
             cy += rh;
@@ -727,7 +730,7 @@ namespace TeamCraft.Cad.Windows
             card.SetBounds(pad, y, width, cy + pad);
             y += cy + pad + S(4);
 
-            var nh = Wrapped(notice, width, 8);
+            var nh = Wrapped(notice, width, 24);
             notice.Visible = nh > 0;
             notice.SetBounds(pad, y, width, nh);
             y += nh + S(4);
