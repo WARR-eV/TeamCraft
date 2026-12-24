@@ -62,7 +62,7 @@ namespace TeamCraft.Cad.Windows
                 var user = me.User ?? throw new InvalidOperationException("Windows did not tell who you are.");
                 // run as administrator, Windows takes the administrators for
                 // this program's user: CurrentUserOnly then refuses the pipe
-                elevated = !user.Equals(me.Owner);
+                elevated = me.Owner is { } owner && !user.Equals(owner);
                 // CurrentUserOnly: .NET also refuses a server of another user
                 p = new NamedPipeClientStream(".", PipeName(user), PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 try
