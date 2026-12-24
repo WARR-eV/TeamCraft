@@ -213,7 +213,9 @@ see the notices in the README.
   instead of the existing ones. Masses such as `5,2E-05`, as Excel writes them,
   were left empty.
 
-<!-- 700 -->
+- **Desktop, dialogs on a small screen:** the buttons of a long dialog (*New
+  item*, *Settings*) were below the edge of the window. They stay in view while
+  the dialog scrolls, and an error is scrolled into view.
 
 <!-- 702 -->
 

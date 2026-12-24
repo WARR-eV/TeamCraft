@@ -572,6 +572,7 @@ export function dialog(title, body, actions, opts) {
       errorEl.append(" ", h("button.link.small", { type: "button", on: { click: function () { reportHook.open(failure); } } }, "Report…"));
     }
     errorEl.classList.remove("hidden");
+    errorEl.scrollIntoView({ block: "nearest" }); // a long dialog may be scrolled up
   }
   var handle = { close: close, fail: fail, clear: clearError, form: form };
   document.addEventListener("keydown", onKey);
