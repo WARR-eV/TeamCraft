@@ -133,7 +133,10 @@ and every component has the state the assembly gives it. The BOM counts the
 same. A list beside the design views switches to another model state (the chosen
 design view stays); it is there only when the file has more than one. The API
 takes `?model_state=` ([API](../reference/api.md)), and **Open in…** of the
-desktop app offers the states too. A part whose shape in its model state cannot
+desktop app offers the states too. Components can be in another place from state
+to state. Those of the state active at the last save are exact; of another
+state they are where they were when it was last used, and Inventor may move
+some when it is activated – a line below the viewer says so. A part whose shape in its model state cannot
 be read is drawn as last saved. The `[Primary]` shape of a part with several
 states is taken from its main document, which is sure only when the file says
 that `[Primary]` was active at its last save. A sub-assembly may also not offer the state

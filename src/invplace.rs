@@ -70,6 +70,12 @@
 //!   Sources and what is not verified:
 //!   `docs/src/research/inventor-model-states.md`.
 //!
+//! A file with several model states holds a document per state that was used
+//! (`invstates::members`), each with an `AmRxSegment`, and in `UFRxDoc` with a
+//! file table and occurrence records of its own. Only the one of the state
+//! active at the last save is up to date: it says which components there are.
+//! Where they are can differ from state to state (`Assembly::placed_in`).
+//!
 //! Sub-assemblies are files of their own; `services::assemblies` resolves
 //! them and composes the placements, applying the overrides and the design
 //! views on the way down ([`Overrides::pose`], [`Overrides::passed_down`],
@@ -139,7 +145,7 @@ const SUPPRESSION_AFTER_NAME: usize = 31;
 const MAX_BLOCK: usize = 4096;
 /// Length of the tail after the matrix.
 const TAIL: usize = 124;
-/// Largest `UFRxDoc` read (the biggest seen: 300 KiB).
+/// Largest `UFRxDoc` read (the biggest seen: 620 KiB).
 const MAX_DOC: u64 = 16 * 1024 * 1024;
 /// Largest placement segment inflated.
 const MAX_SEGMENT: u64 = 256 * 1024 * 1024;
@@ -504,9 +510,18 @@ pub fn design_views_of(data: &[u8]) -> Option<DesignViews> {
 /// The parts of an assembly the preview needs: placements, overrides, the
 /// file table and the occurrence records.
 struct Assembly {
-    placements: HashMap<u32, Placement>,
-    overrides: Vec<Override>,
+    /// Those of the document saved last, with every occurrence there is.
+    current: Placed,
+    /// Those of the main document, when that is not the one saved last.
+    main: Option<Placed>,
+    /// Those of the member documents of the other model states, by state.
+    members: HashMap<String, Placed>,
+    /// The storage of the document saved last, when it is a member document.
+    saved: Option<String>,
     files: Vec<FileRef>,
+    /// Files only the main document still names; the one saved last places
+    /// them nowhere.
+    former: Vec<String>,
     occurrences: Vec<Record>,
     /// An occurrence section could not be read: some occurrence is missing.
     skipped: bool,
@@ -516,7 +531,44 @@ struct Assembly {
     cut: bool,
 }
 
+/// Where one document of the file places its occurrences.
+#[derive(Default)]
+struct Placed {
+    placements: HashMap<u32, Placement>,
+    overrides: Vec<Override>,
+}
+
 impl Assembly {
+    /// The document whose placements the model state `state` shows, with the
+    /// one saved last for what it lacks. Placements can differ from state to
+    /// state, and only the document saved last is up to date: a member
+    /// document that lacks a component its state shows was written before
+    /// that component was added and is not used.
+    fn placed_in(&self, state: Option<&invstates::ModelState>) -> &Placed {
+        let main = self.main.as_ref().unwrap_or(&self.current);
+        let (Some(state), Some(states)) = (state, &self.states) else {
+            return &self.current;
+        };
+        if states.shown(None).is_some_and(|s| s.name == state.name) {
+            return &self.current;
+        }
+        self.members
+            .get(&state.name)
+            .filter(|own| {
+                self.occurrences
+                    .iter()
+                    .all(|o| state.suppresses(o.id) || own.placements.contains_key(&o.id))
+            })
+            .unwrap_or(main)
+    }
+
+    /// Every document that is kept.
+    fn documents(&self) -> impl Iterator<Item = &Placed> {
+        std::iter::once(&self.current)
+            .chain(&self.main)
+            .chain(self.members.values())
+    }
+
     /// Whether the design views say what is hidden, not flag 0x40: some
     /// record has no title, like in every file of Inventor 2027 (which can
     /// keep a few with one). The older files the flag was checked with have
@@ -530,27 +582,123 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
     let Some(segment) = invpart::segment(ole, PLACEMENTS, MAX_SEGMENT)? else {
         return Ok(None);
     };
-    let (placements, overrides, skipped) = placements(&segment)?;
+    let (placed, overrides, skipped) = placements(&segment)?;
+    let mut left = MAX_SEGMENT.saturating_sub(segment.len());
+    drop(segment);
     let cut = overrides.is_none();
-    let overrides = overrides.unwrap_or_default();
+    let main = Placed {
+        placements: placed,
+        overrides: overrides.unwrap_or_default(),
+    };
     let Ok(doc) = invpart::read_stream(ole, Path::new("/UFRxDoc"), MAX_DOC) else {
         return Ok(None);
     };
-    let Some((files, end)) = file_table(&doc) else {
+    let states = invstates::read(&doc);
+    let members = invstates::members(ole, &doc, states.as_ref());
+    let mut saved = None;
+    let mut others = HashMap::new();
+    let mut kept = main.overrides.len();
+    for member in &members {
+        let Some((own, own_skipped)) = member_placed(ole, &member.storage, &mut left) else {
+            continue;
+        };
+        if member.saved {
+            saved = Some((member, own, own_skipped));
+        } else if !own_skipped {
+            // together no more than one document may have
+            kept = kept.saturating_add(own.overrides.len());
+            if kept <= MAX_OVERRIDES {
+                others.insert(member.state.clone(), own);
+            }
+        }
+    }
+    let Some((main_files, end)) = file_table(&doc) else {
         return Ok(None);
     };
-    let states = invstates::read(&doc).and_then(|s| s.complete(|id| placements.contains_key(&id)));
-    let known: HashSet<u32> = placements.keys().copied().collect();
-    let occurrences = occurrences(&doc, end, &files, &known);
-    Ok(Some(Assembly {
-        placements,
-        overrides,
-        files,
-        occurrences,
+    // the document saved last says what the assembly consists of
+    let read = saved.and_then(|(member, own, own_skipped)| {
+        let section = doc.get(member.section.clone())?;
+        let (files, end) = file_table(section)?;
+        let known: HashSet<u32> = own.placements.keys().copied().collect();
+        let occurrences = occurrences(section, end, &files, &known);
+        (!own_skipped && occurrences.len() == known.len())
+            .then(|| (member.storage.clone(), own, files, occurrences))
+    });
+    let assembly = match read {
+        Some((document, current, files, occurrences)) => {
+            let now: HashSet<String> = files.iter().map(|f| own_key(&f.path)).collect();
+            let former = main_files
+                .iter()
+                .filter(|f| !now.contains(&own_key(&f.path)))
+                .map(|f| file_name(&f.path).to_string())
+                .collect();
+            Assembly {
+                current,
+                main: (!skipped && !cut).then_some(main),
+                members: others,
+                saved: Some(document),
+                files,
+                former,
+                occurrences,
+                skipped: false,
+                states,
+                cut: false,
+            }
+        }
+        None => {
+            let known: HashSet<u32> = main.placements.keys().copied().collect();
+            Assembly {
+                occurrences: occurrences(&doc, end, &main_files, &known),
+                current: main,
+                main: None,
+                members: others,
+                saved: None,
+                files: main_files,
+                former: Vec::new(),
+                skipped,
+                states,
+                cut,
+            }
+        }
+    };
+    let placed: HashSet<u32> = assembly.current.placements.keys().copied().collect();
+    let states = assembly
+        .states
+        .clone()
+        .and_then(|s| s.complete(|id| placed.contains(&id)));
+    Ok(Some(Assembly { states, ..assembly }))
+}
+
+/// How a file is looked up by the name at the end of its path.
+fn own_key(path: &str) -> String {
+    crate::cadrefs::count_key(file_name(path))
+}
+
+/// The placements of the member document in the storage `document`, and
+/// whether one of them could not be read; `None` without a readable segment,
+/// with too many overrides, or when `left` (the bytes that may still be
+/// inflated for the whole file) does not suffice.
+fn member_placed<F: Read + Seek>(
+    ole: &mut cfb::CompoundFile<F>,
+    document: &str,
+    left: &mut u64,
+) -> Option<(Placed, bool)> {
+    let Ok(found) = invpart::segment_in(ole, document, PLACEMENTS, *left) else {
+        // how much was inflated is not known
+        *left = 0;
+        return None;
+    };
+    let segment = found?;
+    *left = left.saturating_sub(segment.len());
+    let (placements, overrides, skipped) = placements(&segment).ok()?;
+    let overrides = overrides?;
+    Some((
+        Placed {
+            placements,
+            overrides,
+        },
         skipped,
-        states,
-        cut,
-    }))
+    ))
 }
 
 /// The design views of an assembly (see [`design_views`]).
@@ -568,9 +716,18 @@ fn views_of<F: Read + Seek>(
     if !assembly.untitled() {
         return None;
     }
-    let segment = invpart::segment(ole, DESIGN_VIEWS, MAX_SEGMENT)
-        .ok()
-        .flatten()?;
+    // those of the document saved last: other copies can lag behind
+    let saved = assembly.saved.as_deref().and_then(|document| {
+        invpart::segment_in(ole, document, DESIGN_VIEWS, MAX_SEGMENT)
+            .ok()
+            .flatten()
+    });
+    let segment = match saved {
+        Some(segment) => segment,
+        None => invpart::segment(ole, DESIGN_VIEWS, MAX_SEGMENT)
+            .ok()
+            .flatten()?,
+    };
     let mut views = read_views(&segment)?;
     views.keep_current(&assembly.occurrences);
     Some(views)
@@ -606,17 +763,22 @@ fn uses_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Option<
         return Ok(None);
     };
     let doc = invpart::read_stream(ole, Path::new("/UFRxDoc"), MAX_DOC)?;
+    let section = invstates::members(ole, &doc, invstates::read(&doc).as_ref())
+        .into_iter()
+        .find(|m| assembly.saved.as_ref() == Some(&m.storage))
+        .and_then(|m| doc.get(m.section))
+        .unwrap_or(&doc);
     // every state, also those that cannot be drawn from the main document
     let states = invstates::read(&doc);
     if states.is_none() && several {
         return Ok(None);
     }
     let mut complete = !assembly.skipped
-        && assembly.occurrences.len() >= assembly.placements.len()
+        && assembly.occurrences.len() >= assembly.current.placements.len()
         && assembly.occurrences.iter().all(|o| o.file != 0)
         && states.as_ref().is_none_or(|s| {
             s.clone()
-                .complete(|id| assembly.placements.contains_key(&id))
+                .complete(|id| assembly.current.placements.contains_key(&id))
                 .is_some_and(|c| c.states.len() == s.states.len())
         });
     let mut of_file: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -638,9 +800,12 @@ fn uses_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Option<
         entry.placed |= !own.is_empty();
         entry.states = entry.states.max(used);
     }
+    for name in &assembly.former {
+        files.entry(crate::cadrefs::count_key(name)).or_default();
+    }
     // the file table also says how often each file is placed: one it places
     // and no occurrence was found for is not known to be unused
-    complete &= crate::invasm::descriptor_counts(&doc)
+    complete &= crate::invasm::descriptor_counts(section)
         .iter()
         .filter(|(_, count)| *count > 0)
         .all(|(name, _)| {
@@ -692,8 +857,13 @@ impl Stored {
         let views = views_of(ole, &assembly);
         // what is kept: the placements of the occurrences alone
         let used: HashSet<u32> = assembly.occurrences.iter().map(|o| o.id).collect();
-        assembly.placements.retain(|id, _| used.contains(id));
-        assembly.placements.shrink_to_fit();
+        let documents = std::iter::once(&mut assembly.current)
+            .chain(&mut assembly.main)
+            .chain(assembly.members.values_mut());
+        for document in documents {
+            document.placements.retain(|id, _| used.contains(id));
+            document.placements.shrink_to_fit();
+        }
         Ok(Some(Stored {
             views,
             has_members: !invstates::member_keys(ole).is_empty(),
@@ -727,9 +897,12 @@ impl Stored {
         let files = self.assembly.files.iter().map(|f| 1 + f.path.len() / 256);
         let states = self.assembly.states.as_ref().map_or(0, ModelStates::weight);
         self.assembly.occurrences.len()
-            + self.assembly.placements.len()
             + files.sum::<usize>()
-            + self.assembly.overrides.len()
+            + self
+                .assembly
+                .documents()
+                .map(|d| d.placements.len() + d.overrides.len())
+                .sum::<usize>()
             + states
             + views
     }
@@ -740,7 +913,8 @@ impl Stored {
             .views
             .as_ref()
             .map_or(0, |views| views.rules(view).weight());
-        self.assembly.occurrences.len() + self.assembly.overrides.len() + rules
+        let overrides = self.assembly.documents().map(|d| d.overrides.len()).max();
+        self.assembly.occurrences.len() + 2 * overrides.unwrap_or(0) + rules
     }
 
     /// What the file is in the design view `view` and the model state
@@ -782,7 +956,9 @@ impl Stored {
             .iter()
             .map(|f| (f.id, file_name(&f.path)))
             .collect();
-        let moved = Overrides::new(&assembly.overrides);
+        let own = assembly.placed_in(state);
+        let own_moved = Overrides::new(&own.overrides);
+        let current_moved = Overrides::new(&assembly.current.overrides);
         let mut out = Vec::new();
         let (mut suppressed, mut unread) = (false, false);
         for o in &assembly.occurrences {
@@ -790,7 +966,11 @@ impl Stored {
                 suppressed = true;
                 continue;
             }
-            let (Some(name), Some(p)) = (names.get(&o.file), assembly.placements.get(&o.id)) else {
+            let (place, moved) = match own.placements.get(&o.id) {
+                Some(p) => (Some(p), &own_moved),
+                None => (assembly.current.placements.get(&o.id), &current_moved),
+            };
+            let (Some(name), Some(p)) = (names.get(&o.file), place) else {
                 unread = true;
                 continue;
             };
@@ -864,7 +1044,7 @@ pub fn state_counts(path: &Path) -> io::Result<Option<Vec<(String, u32)>>> {
     let Some(state) = assembly.states.as_ref().and_then(|s| s.shown(None)) else {
         return Ok(unknown);
     };
-    if assembly.skipped || assembly.occurrences.len() < assembly.placements.len() {
+    if assembly.skipped || assembly.occurrences.len() < assembly.current.placements.len() {
         return Ok(Some(Vec::new()));
     }
     // a record without a file places one that cannot be told: then no file
@@ -883,16 +1063,30 @@ pub fn state_counts(path: &Path) -> io::Result<Option<Vec<(String, u32)>>> {
                 let n = u32::try_from(n).unwrap_or(u32::MAX);
                 (n > 0 || !unnamed).then(|| (file_name(&f.path).to_string(), n))
             })
+            .chain(assembly.former.iter().map(|name| (name.clone(), 0)))
             .collect(),
     ))
 }
 
 /// The file names of an assembly's file table (`UFRxDoc`), the files it
-/// references now; `None` without a readable table.
+/// references now; `None` without a readable table. In a file with several
+/// model states the table of the one saved last, then what only the main
+/// document still names.
 pub(crate) fn table_names<R: Read + Seek>(reader: R) -> Option<Vec<String>> {
     let mut ole = cfb::CompoundFile::open(reader).ok()?;
     let doc = invpart::read_stream(&mut ole, Path::new("/UFRxDoc"), MAX_DOC).ok()?;
-    let (files, _) = file_table(&doc)?;
+    let (main, _) = file_table(&doc)?;
+    let mut files = invstates::members(&ole, &doc, invstates::read(&doc).as_ref())
+        .into_iter()
+        .find(|m| m.saved)
+        .and_then(|m| file_table(doc.get(m.section)?))
+        .map(|(files, _)| files)
+        .unwrap_or_default();
+    let now: HashSet<String> = files.iter().map(|f| own_key(&f.path)).collect();
+    files.extend(
+        main.into_iter()
+            .filter(|f| !now.contains(&own_key(&f.path))),
+    );
     Some(
         files
             .iter()
@@ -1581,6 +1775,135 @@ mod tests {
         assert_eq!((of("spare.ipt").placed, of("spare.ipt").states), (false, 0));
     }
 
+    /// An assembly saved in the model state "B" (or in "A"): the main
+    /// document places 1 and 2, B's own 1, 3 and 4, A's own 1 (and 4). 2 was
+    /// deleted while B was active.
+    fn saved_in_b(active: usize, a_is_complete: bool, records: bool) -> Vec<u8> {
+        use crate::invstates::tests::{section_doc, states_doc};
+        let (used, gone) = ((1, r"C:\a\Used.ipt"), (2, r"C:\a\Gone.ipt"));
+        let new = (7, r"C:\a\New.ipt");
+        let primary = [(3, true, "")];
+        let (a, b) = ([(3, true, ""), (1, false, "Long")], [(1, false, "Short")]);
+        let mut d = doc(&[used, gone], &[(1, 1, "", true), (2, 2, "", true)]);
+        d.extend(states_doc(
+            &[("", &primary[..]), ("A", &a[..]), ("B", &b[..])],
+            active,
+        ));
+        d.extend(section_doc("A", 0, "xA", &a));
+        d.extend(doc(&[used, new], &[(1, 1, "", true), (7, 4, "", true)]));
+        d.extend(section_doc("B", 1, "xB", &b));
+        let mut of_b = vec![(1, 1, "", true), (7, 3, "", true)];
+        if records {
+            of_b.push((7, 4, "", true));
+        }
+        d.extend(doc(&[used, new], &of_b));
+        let placed = |all: &[(u32, f64)]| {
+            all.iter()
+                .enumerate()
+                .map(|(k, &(id, x))| (0, placement(id, [x, 0.0, 0.0], k == 0)))
+                .collect::<Vec<_>>()
+        };
+        let main = assembly(placed(&[(1, 1.0), (2, 2.0)]), d);
+        let of_a: &[(u32, f64)] = if a_is_complete {
+            &[(1, 5.0), (4, 6.0)]
+        } else {
+            &[(1, 5.0)]
+        };
+        let member = |to: Vec<u8>, key: &str, all: &[(u32, f64)]| {
+            let of = assembly(placed(all), Vec::new());
+            crate::mesh::with_member_named(to, key, &of)
+        };
+        let main = member(main, "xA", of_a);
+        member(main, "xB", &[(1, 7.0), (3, 8.0), (4, 9.0)])
+    }
+
+    /// Occurrence, file, x (mm) and state of what the model state shows.
+    fn placed_in(bytes: &[u8], state: Option<&str>) -> Vec<(u32, String, f64, String)> {
+        let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
+        let found = components_in(&mut ole, None, state).unwrap().unwrap();
+        assert!(found.exact);
+        let one = |c: Component| {
+            let o = c.occurrence.unwrap();
+            (o.id, c.name, c.translation[0], o.state)
+        };
+        found.components.into_iter().map(one).collect()
+    }
+
+    #[test]
+    fn the_document_saved_last_says_what_an_assembly_consists_of() {
+        let row =
+            |id: u32, file: &str, x: f64, state: &str| (id, file.to_string(), x, state.to_string());
+        let bytes = saved_in_b(2, true, true);
+        let saved = [
+            row(1, "Used.ipt", 70.0, "Short"),
+            row(3, "New.ipt", 80.0, ""),
+            row(4, "New.ipt", 90.0, ""),
+        ];
+        assert_eq!(placed_in(&bytes, None), saved);
+        assert_eq!(placed_in(&bytes, Some("B")), saved);
+        // the main document places 1, what it lacks comes from the last save
+        assert_eq!(
+            placed_in(&bytes, Some("")),
+            [row(1, "Used.ipt", 10.0, ""), row(4, "New.ipt", 90.0, "")]
+        );
+        // a state with a document of its own
+        assert_eq!(
+            placed_in(&bytes, Some("A")),
+            [
+                row(1, "Used.ipt", 50.0, "Long"),
+                row(4, "New.ipt", 60.0, "")
+            ]
+        );
+        // which is not used when it lacks a component the state shows
+        assert_eq!(
+            placed_in(&saved_in_b(2, false, true), Some("A")),
+            [
+                row(1, "Used.ipt", 10.0, "Long"),
+                row(4, "New.ipt", 90.0, "")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_member_document_that_does_not_add_up_is_not_the_one_saved_last() {
+        // B places 4 and has no record of it: the main document counts, and
+        // it does not place 3, which the active state shows
+        let bytes = saved_in_b(2, true, false);
+        let mut ole = cfb::CompoundFile::open(io::Cursor::new(&bytes)).unwrap();
+        let read = assembly_in(&mut ole).unwrap().unwrap();
+        assert!(read.saved.is_none() && read.states.is_none());
+        let found = components_in(&mut ole, None, None).unwrap().unwrap();
+        assert!(!found.exact);
+    }
+
+    #[test]
+    fn files_and_counts_are_those_of_the_document_saved_last() {
+        let path =
+            std::env::temp_dir().join(format!("tc-saved-{}.iam", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&path, saved_in_b(2, true, true)).unwrap();
+        let found = crate::cadrefs::scan(&path, "Top.iam", "inventor-assembly");
+        let uses = file_uses(&path);
+        std::fs::remove_file(&path).ok();
+        let found = found.unwrap();
+        let refs: Vec<(&str, Option<u32>)> = found
+            .iter()
+            .map(|r| (r.name.as_str(), r.instances))
+            .collect();
+        // Gone.ipt is still named by the main document, and placed nowhere
+        assert_eq!(
+            refs,
+            [
+                ("Used.ipt", Some(1)),
+                ("New.ipt", Some(2)),
+                ("Gone.ipt", Some(0))
+            ]
+        );
+        let uses = uses.unwrap().unwrap();
+        assert_eq!(uses.saved.as_deref(), Some("B"));
+        assert_eq!(uses.files["new.ipt"].states, 3);
+        assert!(!uses.files["gone.ipt"].placed);
+    }
+
     #[test]
     fn references_are_the_file_table_not_old_names() {
         let mut d = doc(
@@ -1663,7 +1986,7 @@ mod tests {
         );
         let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
         let stored = Stored::read(&mut ole).unwrap().unwrap();
-        assert_eq!(stored.assembly.placements.len(), 1);
+        assert_eq!(stored.assembly.current.placements.len(), 1);
         // one occurrence, its placement, one file
         assert_eq!(stored.weight(), 3);
     }

@@ -26,8 +26,8 @@
 //!
 //! Read strictly: a table that does not add up, or no state that matches the
 //! repeated entries, means no model states, never guessed ones. States with
-//! the same entries show the same, but which of them was active cannot be
-//! told then.
+//! the same entries can differ in their placements; which of them was active
+//! is told by the id the file was saved with, if it can be read.
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -348,8 +348,7 @@ fn read_within(d: &[u8], budget: &mut Budget) -> Option<ModelStates> {
         .map(|(at, _)| at)
         .collect();
     let first = *matching.first()?;
-    let certain = matching.len() == 1;
-    let states = found
+    let states: Vec<ModelState> = found
         .into_iter()
         .map(|(name, primary, list)| ModelState {
             name,
@@ -357,11 +356,31 @@ fn read_within(d: &[u8], budget: &mut Budget) -> Option<ModelStates> {
             entries: list.into_iter().map(|e| (e.id, e)).collect(),
         })
         .collect();
+    // of several with the same entries the one whose id the file names
+    let told = match matching.as_slice() {
+        [one] => Some(*one),
+        several => saved_among(d, &states).filter(|at| several.contains(at)),
+    };
     Some(ModelStates {
         states,
-        active: first,
-        certain,
+        active: told.unwrap_or(first),
+        certain: told.is_some(),
     })
+}
+
+/// Which of `states` was active at the last save, by the id the file names.
+fn saved_among(d: &[u8], states: &[ModelState]) -> Option<usize> {
+    let id = saved_state(d)?;
+    if id == 1 {
+        return states.iter().position(|s| s.primary);
+    }
+    let sections = sections(d, states);
+    let mut found = sections.iter().filter(|s| u32::from(s.number) + 2 == id);
+    let section = found.next()?;
+    if found.next().is_some() {
+        return None;
+    }
+    states.iter().position(|s| s.name == section.state)
 }
 
 /// The keys of the member documents of the file.
@@ -410,6 +429,123 @@ fn member_documents(d: &[u8], keys: &[String]) -> HashMap<String, String> {
         }
     }
     out
+}
+
+/// The member document of a model state other than `[Primary]`.
+pub(crate) struct Member {
+    pub state: String,
+    /// Its storage (`/MemberDocs/<key>`).
+    pub storage: String,
+    /// Where `UFRxDoc` holds its file table and occurrence records.
+    pub section: std::ops::Range<usize>,
+    /// The document written at the last save. Inventor brings the others up
+    /// to date only when their model state is activated: theirs, and the main
+    /// document, can lack components and keep deleted ones.
+    pub saved: bool,
+}
+
+/// The member documents that belong to `states`. Behind the main document
+/// `UFRxDoc` holds one section per state other than `[Primary]`:
+///
+/// ```text
+/// name | u16 n | u16 1 | key of the member document | u32 0
+/// | u32 entries | entries (like in the table) | … | file table | records
+/// ```
+///
+/// The state numbered `n` has the id `n + 2` ([`saved_state`]).
+pub(crate) fn members<F: Read + Seek>(
+    ole: &cfb::CompoundFile<F>,
+    d: &[u8],
+    states: Option<&ModelStates>,
+) -> Vec<Member> {
+    let Some(states) = states else {
+        return Vec::new();
+    };
+    let keys: HashSet<String> = member_keys(ole).into_iter().collect();
+    let sections = sections(d, &states.states);
+    let mut active = active_entries(d).unwrap_or_default();
+    active.sort_unstable();
+    let ends = sections.iter().skip(1).map(|s| s.start);
+    let ends = ends.chain(std::iter::once(d.len()));
+    let mut out = Vec::new();
+    for (s, end) in sections.iter().zip(ends) {
+        if !keys.contains(&s.key) {
+            continue;
+        }
+        out.push(Member {
+            state: s.state.clone(),
+            storage: format!("{MEMBERS}/{}", s.key),
+            section: s.start..end,
+            saved: states.active() == Some(s.state.as_str()) && s.entries == active,
+        });
+    }
+    out
+}
+
+/// A section of `UFRxDoc` (see [`members`]).
+struct Section {
+    state: String,
+    number: u16,
+    key: String,
+    entries: Vec<Entry>,
+    /// Behind the key.
+    start: usize,
+}
+
+/// The sections of `states` in stream order, the first of each state.
+fn sections(d: &[u8], states: &[ModelState]) -> Vec<Section> {
+    let mut wanted: HashSet<&str> = states
+        .iter()
+        .filter(|s| !s.primary)
+        .map(|s| s.name.as_str())
+        .collect();
+    let mut budget = Budget(MAX_SEARCH);
+    let mut out = Vec::new();
+    for at in 0..d.len() {
+        if wanted.is_empty() {
+            break;
+        }
+        // cheap first: a length, and behind the name the u16 1
+        let Some(units) = u32_at(d, at).and_then(|n| usize::try_from(n).ok()) else {
+            break;
+        };
+        let end = at + 4 + 2 * units.min(MAX_STATE_NAME);
+        if !(1..=MAX_STATE_NAME).contains(&units) || u16_at(d, end + 2) != Some(1) {
+            continue;
+        }
+        if budget.take(START_COST).is_none() {
+            break;
+        }
+        let Some((name, _)) = text(d, at, MAX_STATE_NAME) else {
+            continue;
+        };
+        if !wanted.contains(name.as_str()) {
+            continue;
+        }
+        if let Some(section) = section(d, name, end, &mut budget) {
+            wanted.remove(section.state.as_str());
+            out.push(section);
+        }
+    }
+    out
+}
+
+/// The section of the state `state` whose name ends at `end`.
+fn section(d: &[u8], state: String, end: usize, budget: &mut Budget) -> Option<Section> {
+    let number = u16_at(d, end)?;
+    let (key, start) = text(d, end + 4, 64)?;
+    if key.is_empty() || u32_at(d, start)? != 0 {
+        return None;
+    }
+    let (mut entries, _) = entries(d, start + 4, budget)?;
+    entries.sort_unstable();
+    Some(Section {
+        state,
+        number,
+        key,
+        entries,
+        start,
+    })
 }
 
 /// The id of the model state a file with several states was saved in (1:
@@ -521,6 +657,45 @@ pub(crate) mod tests {
             d.extend([0, 0, 1, 0]);
         }
         d
+    }
+
+    /// The start of the section of a state other than `[Primary]`; its file
+    /// table and records follow.
+    pub(crate) fn section_doc(name: &str, number: u16, key: &str, said: &[Said]) -> Vec<u8> {
+        let mut d = text16(name);
+        d.extend(number.to_le_bytes());
+        d.extend(1u16.to_le_bytes());
+        d.extend(text16(key));
+        d.extend(0u32.to_le_bytes());
+        d.extend(list(said));
+        d
+    }
+
+    /// The record of the state (by id) a file was saved in.
+    pub(crate) fn saved_doc(id: u32) -> Vec<u8> {
+        let mut d = vec![3, 0, 0x90, 0, 0, 0];
+        d.extend(id.to_le_bytes());
+        d.extend([0; 8]);
+        d.extend(b"PK\x03\x04");
+        d
+    }
+
+    #[test]
+    fn of_states_with_the_same_entries_the_id_tells_the_active_one() {
+        let none: &[Said] = &[];
+        let mut d = states_doc(&[("", none), ("A", none), ("B", none)], 2);
+        assert_eq!(read(&d).unwrap().active(), None);
+        d.extend(section_doc("A", 0, "xA", none));
+        d.extend(section_doc("B", 1, "xB", none));
+        let active = |id: u32| {
+            let mut d = d.clone();
+            d.extend(saved_doc(id));
+            read(&d).unwrap().active().map(str::to_string)
+        };
+        assert_eq!(active(1).as_deref(), Some(PRIMARY_STATE));
+        assert_eq!(active(2).as_deref(), Some("A"));
+        assert_eq!(active(3).as_deref(), Some("B"));
+        assert_eq!(active(4), None);
     }
 
     #[test]

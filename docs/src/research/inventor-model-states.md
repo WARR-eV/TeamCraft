@@ -211,12 +211,31 @@ the last save. Compared with what Inventor reports for one assembly in four stat
 component) and for every other assembly of the project (number of visible
 parts).
 
-* Occurrences and their placements come from the **main** document alone.
-  Placements of member documents are not merged: a member can keep components
-  that were deleted since.
-* An older save of one file suppresses occurrences its main document does not
-  place. A state that would show one of them is not offered.
-* The design views of the main document apply in every model state.
+* **Which document counts** (2026-12-24, an assembly with five model states,
+  three member documents, saved in a state other than `[Primary]`; compared
+  with Inventor occurrence by occurrence). Only the document of the state
+  active at the last save is up to date. The main document still held six
+  deleted components and lacked eleven new ones; the 75 occurrences of the
+  saved member document are those Inventor lists in every state.
+* Behind the main document `UFRxDoc` holds one section per state other than
+  `[Primary]`: name, `u16` number, `u16 1`, the key of the member document,
+  `u32 0`, the entries of the state, then a file table and occurrence records
+  like those of the main document. The number plus 2 is the id of the state
+  (next section). Entries of a state not used since can lag behind the table.
+* **Placements differ from state to state** (a constraint with another offset
+  moved six components by 10 mm). The preview takes those of the state's own
+  document, unless that lacks a component the state shows: then it is older
+  than the component, and the main document counts. What is missing there comes
+  from the document saved last. Compared with Inventor: exact in the saved
+  state; in the four others one or two of about 60 components were 1.5 to
+  9 mm off, because Inventor solves the constraints again when a state is
+  activated.
+* A state that would show an occurrence the document saved last does not place
+  is not offered.
+* The file references are those of the document saved last; files only the main
+  document names are listed with the quantity 0.
+* The design views of the document saved last apply in every model state (the
+  main document lacked one of four).
 * `[Primary]` is the first state of the table. Its name is empty or
   `[Primary]` in the files seen; any reserved name in brackets is taken too
   (assumption: an Inventor in another language may write its own word).

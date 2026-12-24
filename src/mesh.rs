@@ -33,6 +33,8 @@ mod gltf;
 mod helpers;
 mod instanced;
 mod inventor;
+#[cfg(test)]
+pub(crate) use inventor::tests::with_member_named;
 mod jt;
 mod jt10;
 mod model;

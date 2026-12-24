@@ -392,7 +392,7 @@ fn flat(points: &[P], t: [u32; 3]) -> P {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::invpart::tests::{array, file};
 
@@ -606,6 +606,11 @@ mod tests {
 
     /// `data` with a member document holding the streams of `of`.
     pub(super) fn with_member(data: Vec<u8>, of: &[u8]) -> Vec<u8> {
+        with_member_named(data, "x1", of)
+    }
+
+    /// [`with_member`] under the key `key`.
+    pub(crate) fn with_member_named(data: Vec<u8>, key: &str, of: &[u8]) -> Vec<u8> {
         use std::io::{Read, Write};
         let mut source = cfb::CompoundFile::open(Cursor::new(of.to_vec())).unwrap();
         let streams: Vec<std::path::PathBuf> = source
@@ -615,7 +620,8 @@ mod tests {
             .map(|e| e.path().to_path_buf())
             .collect();
         let mut out = cfb::CompoundFile::open(Cursor::new(data)).unwrap();
-        out.create_storage_all("/MemberDocs/x1/RSeStorage").unwrap();
+        out.create_storage_all(format!("/MemberDocs/{key}/RSeStorage"))
+            .unwrap();
         for path in streams {
             let mut bytes = Vec::new();
             source
@@ -623,7 +629,7 @@ mod tests {
                 .unwrap()
                 .read_to_end(&mut bytes)
                 .unwrap();
-            let to = format!("/MemberDocs/x1{}", path.to_str().unwrap());
+            let to = format!("/MemberDocs/{key}{}", path.to_str().unwrap());
             out.create_storage_all(std::path::Path::new(&to).parent().unwrap())
                 .unwrap();
             out.create_stream(to).unwrap().write_all(&bytes).unwrap();

@@ -254,6 +254,11 @@ see the notices in the README.
 
 ### Fixed
 
+- **Inventor assemblies last saved in another model state than *[Primary]***
+  offered no model states, and could show deleted components and miss new ones,
+  in the 3D preview, the design views and the file references. All of it now
+  comes from the document of the state saved last. Another model state shows
+  its components where that state has them.
 - **References of Inventor assemblies** are the files the assembly's file
   table lists. Old names, report text and names read wrongly from elsewhere
   in the file no longer appear; quantities of files listed after an iPart
