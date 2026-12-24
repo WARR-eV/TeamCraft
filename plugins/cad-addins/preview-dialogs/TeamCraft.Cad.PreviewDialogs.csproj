@@ -20,5 +20,7 @@
     <Compile Include="..\windows\PickFilesDialog.cs" Link="windows\PickFilesDialog.cs" />
     <Compile Include="..\windows\OptionsDialog.cs" Link="windows\OptionsDialog.cs" />
     <Compile Include="..\windows\ColorLegendDialog.cs" Link="windows\ColorLegendDialog.cs" />
+    <Compile Include="..\core\PropertyUpdate.cs" Link="core\PropertyUpdate.cs" />
+    <Compile Include="..\windows\PropertyUpdateDialog.cs" Link="windows\PropertyUpdateDialog.cs" />
   </ItemGroup>
 </Project>

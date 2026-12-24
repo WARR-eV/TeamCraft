@@ -66,6 +66,7 @@ namespace TeamCraft.Cad.Preview
                 Draw(folder, $"pick-153-{t}", new PickFilesDialog(Enumerable.Range(1, 153).Select(i => Root + $"frame-segment-{i:000}.ipt").ToArray(), s, null));
                 Draw(folder, $"options-{t}", new OptionsDialog(new CadSession(), s));
                 Draw(folder, $"state-colors-{t}", Legend(s));
+                Draw(folder, $"properties-{t}", Properties(s));
             }
             // very long names, long reasons and many rows
             const string Long = "demo-gearbox-output-shaft-bearing-carrier-left-hand-variant-with-spacer-";
@@ -103,6 +104,7 @@ namespace TeamCraft.Cad.Preview
                 Draw(folder, $"reload-unsaved-50-{z}", new ReloadDialog(manyReload, s, null));
                 Draw(folder, $"options-{z}", new OptionsDialog(new CadSession { SkipUnsafeSaves = false }, s));
                 Draw(folder, $"state-colors-{z}", Legend(s));
+                Draw(folder, $"properties-{z}", Properties(s));
             }
         }
 
@@ -120,6 +122,28 @@ namespace TeamCraft.Cad.Preview
             legend.Set(2, 1, false);
             legend.Set(3, 128, true);
             return legend;
+        }
+
+        private static PropertyUpdateDialog Properties(DialogStyle style)
+        {
+            var plans = new[]
+            {
+                new PropertyPlan(Root + "bracket.ipt", null, new[]
+                {
+                    new PropertyRow(PropertyField.PartNumber, "bracket", "DEMO-000012", true),
+                    new PropertyRow(PropertyField.Revision, "", "B", true),
+                    new PropertyRow(PropertyField.Description, "Halter alt", "Motor mount, left", false),
+                    new PropertyRow(PropertyField.Title, "", "Motor mount, left", true),
+                }),
+                new PropertyPlan(Root + "chassis.iam", "Checked out by Alex Example.", new[]
+                {
+                    new PropertyRow(PropertyField.Revision, "A", "C", true),
+                }),
+                new PropertyPlan(Root + "washer-family.ipt", "iPart: edit its table.", Array.Empty<PropertyRow>()),
+            };
+            var dialog = new PropertyUpdateDialog(true, _ => plans.Select(p => (Func<PropertyPlan?>)(() => p)).ToList(), (_, _) => null, style, null);
+            dialog.FinishNow();
+            return dialog;
         }
 
         private static WarnedFile File(string name, string reason, bool canCheckOut, bool byUser) => new WarnedFile(Root + name, reason, canCheckOut, byUser);

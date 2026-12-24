@@ -19,6 +19,7 @@ namespace TeamCraft.InventorAddIn
             var makers = new Func<IRibbonFeature>[]
             {
                 () => new StateColorsFeature(app, session, host),
+                () => new PropertyUpdateFeature(host, session),
             };
             var features = new List<IRibbonFeature>();
             foreach (var make in makers)
