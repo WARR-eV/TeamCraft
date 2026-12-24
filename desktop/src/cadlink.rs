@@ -329,7 +329,13 @@ pub fn parse(line: &str) -> Result<Incoming, Refused> {
             if !ACTIONS.contains(&action) {
                 return Err(refused(format!("unknown action {action:?}")));
             }
-            let path = path_of(&v["path"])?;
+            // *Check in all* is about every check-out: with no file of the
+            // working folder open, the add-in has none to name
+            let path = if action == "check_in_all" && v["path"] == "" {
+                String::new()
+            } else {
+                path_of(&v["path"])?
+            };
             let paths = if action == "check_out_many" {
                 intent_paths(&v["paths"], &path)?
             } else {
@@ -903,6 +909,7 @@ pub fn check_intent(
                 Ok(r)
             }
         },
+        "check_in_all" if path.is_empty() => Ok(request(None, Vec::new())),
         "check_in_all" | "get_outdated" => {
             let of = match locate(root, state, path) {
                 Located::Outside => return Err(outside()),
@@ -2812,6 +2819,28 @@ mod tests {
             assert!(err.contains(why), "{bad}: {err}");
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn check_in_all_needs_no_open_file() {
+        let line = |action: &str| {
+            json!({"t": "intent", "id": 1, "action": action, "path": ""}).to_string()
+        };
+        assert!(matches!(
+            parse(&line("check_in_all")),
+            Ok(Incoming::Intent { path, .. }) if path.is_empty()
+        ));
+        for action in ["get_outdated", "check_in", "new_item"] {
+            assert!(parse(&line(action)).is_err(), "{action}");
+        }
+        let r = check_intent(
+            Path::new("/no/such/folder"),
+            &layout::State::default(),
+            &intent("check_in_all", ""),
+            "inventor",
+        )
+        .unwrap();
+        assert_eq!((r.action.as_str(), r.file.as_str()), ("check_in_all", ""));
     }
 
     #[test]

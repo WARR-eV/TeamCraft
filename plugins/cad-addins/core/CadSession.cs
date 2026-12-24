@@ -194,7 +194,7 @@ namespace TeamCraft.Cad
         private void Tell(string? text, string? path = null)
         {
             notice = text;
-            noticePath = path;
+            noticePath = string.IsNullOrEmpty(path) ? null : path;
             noticeFrom = active;
         }
 
@@ -1138,8 +1138,13 @@ namespace TeamCraft.Cad
         /// <summary><em>Check in all my files</em>: saves every open file the user has checked out, then TeamCraft opens its dialog for all check-outs.</summary>
         public bool CheckInAll()
         {
-            if (!Offered("check_in_all", "check in everything at once", out var about))
+            // about every check-out, also of files that are not open: the active
+            // or first file from TeamCraft only places the request
+            var about = Active?.State?.Managed == true ? active! : order.FirstOrDefault(d => d.State != null && d.State.Managed)?.Path ?? "";
+            if (!Offers("check_in_all"))
             {
+                Tell(Link != LinkState.Connected ? NotConnected : NotOffered("check in everything at once"));
+                Raise();
                 return false;
             }
             // only what the user's check-outs use: a scratch part of its own is

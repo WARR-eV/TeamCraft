@@ -83,7 +83,7 @@ namespace TeamCraft.InventorAddIn
                 () => actions.CheckOutSeveral(new Owner(new IntPtr(app.MainFrameHWND))), () => Offered(RibbonActions.CheckOutMany, () => actions.AnyToCheckOut ? null : "No open file can be checked out."));
             var checkInAll = Add(defs, clientId, "Check in all my files", "TeamCraft.CheckInAll", query, "action-check-in",
                 "Everything you have checked out, also files that are not open in Inventor. Check-outs without changes are released. TeamCraft shows the list before anything is checked in.",
-                () => actions.CheckInAll(), () => Offered(RibbonActions.CheckInAllOpen, () => actions.AnyMine ? null : "You have no open file checked out."));
+                () => actions.CheckInAll(), () => Offered(RibbonActions.CheckInAllOpen, () => null));
             var getOutdated = Add(defs, clientId, "Get outdated", "TeamCraft.GetOutdated", query, "action-get-all-outdated",
                 "Get the newer versions of the files open in Inventor. TeamCraft lists them first; changed files are left alone.",
                 () => actions.GetOutdated(), () => Offered(RibbonActions.GetOutdatedOpen, () => actions.AnyOutdated ? null : "No open file is outdated."));

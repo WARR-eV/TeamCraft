@@ -79,7 +79,7 @@ which today is `["check_out_many","check_in_all","get_outdated","new_item","plac
 | `get_latest` | a file from TeamCraft | the Get dialog of its revision |
 | `show` | a file from TeamCraft | its revision |
 | `check_out_many` | the file it is about first; `paths`: 1 to 64 paths, `path` among them, all files from TeamCraft | one question that lists the revisions (each once), *Check out N*. No tab per part. The ones that fail are named with the reason, the others are checked out |
-| `check_in_all` | a file in the working folder | the dialog *Check in all* |
+| `check_in_all` | a file in the working folder; empty when none is open | the dialog *Check in all* |
 | `get_outdated` | a file in the working folder | a question that lists the outdated copies among the files **this add-in watches**, then *Get* for those only. Changed files and conflicts are never touched |
 | `new_item` | a saved file in the working folder that is not from TeamCraft | the dialog of *New on this computer* for it |
 
