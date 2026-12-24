@@ -69,6 +69,7 @@ use crate::{
     auth::Actor,
     error::{AppError, AppResult},
     invplace::{Override, ViewRules},
+    invstates::{self, ModelStates},
     mesh::{Instance, Instanced, LeftOut, Mesh, MAX_DRAWN_TRIANGLES, MAX_TRIANGLES},
     nxasm::{self, Kind},
     preview::{PreviewFormat, MAX_PARALLEL},
@@ -152,7 +153,9 @@ impl Family {
 /// The parts of an assembly with their placements in the assembly.
 #[derive(Debug)]
 pub struct Plan {
-    /// (content hash of the part file, placement in the top assembly).
+    /// (mesh key, placement in the top assembly): the content hash of the
+    /// part file, followed by `@<storage>` for the shape of another model
+    /// state (`invstates::member_storage`).
     pub parts: Vec<(String, nxasm::Component)>,
     /// Component names that were not found (or could not be read).
     pub missing: Vec<String>,
@@ -286,17 +289,18 @@ async fn kind_in_view(
     sha256: &str,
     format: &str,
     view: Option<&str>,
+    state: Option<&str>,
 ) -> AppResult<Kind> {
     let path = st.vault.object_path(sha256)?;
     let format = format.to_string();
     let view = view.map(str::to_string);
+    let state = state.map(str::to_string);
     tokio::task::spawn_blocking(move || match format.as_str() {
         "solidworks-part" => Kind::Part(Vec::new()),
         "solidworks-assembly" => solidworks_assembly(&path).unwrap_or(Kind::Other),
         "inventor-part" => Kind::Part(Vec::new()),
-        "inventor-assembly" => {
-            crate::invplace::kind_in_view(&path, view.as_deref()).unwrap_or(Kind::Other)
-        }
+        "inventor-assembly" => crate::invplace::kind_in(&path, view.as_deref(), state.as_deref())
+            .unwrap_or(Kind::Other),
         "catia-part" => Kind::Part(Vec::new()),
         "catia-product" => crate::catprod::kind_of(&path).unwrap_or(Kind::Other),
         "creo-part" => Kind::Part(Vec::new()),
@@ -379,6 +383,69 @@ async fn checked_view(
     Ok((view != views.default_view()).then(|| view.to_string()))
 }
 
+/// The model states of the Inventor assembly `sha256` (see `invstates`);
+/// `None` for other files and files with one state.
+pub async fn model_states(
+    st: &AppState,
+    sha256: &str,
+    format: &str,
+) -> AppResult<Option<ModelStates>> {
+    if format != "inventor-assembly" {
+        return Ok(None);
+    }
+    let path = st.vault.object_path(sha256)?;
+    tokio::task::spawn_blocking(move || invstates::read_file(&path).ok().flatten())
+        .await
+        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the model states failed: {e}")))
+}
+
+/// The model state asked for, checked like [`checked_view`]: `None` for no
+/// state and for the one active at the last save.
+async fn checked_state(
+    st: &AppState,
+    sha256: &str,
+    format: &str,
+    state: Option<&str>,
+) -> AppResult<Option<String>> {
+    let Some(state) = state else {
+        return Ok(None);
+    };
+    if state.is_empty() || state.len() > MAX_VIEW_NAME {
+        return Err(AppError::BadRequest("Invalid model state name.".into()));
+    }
+    let Some(states) = model_states(st, sha256, format).await? else {
+        return Err(AppError::BadRequest(
+            "This file stores no model states TeamCraft can read.".into(),
+        ));
+    };
+    if !states.has(state) {
+        return Err(AppError::BadRequest(format!(
+            "The assembly has no model state named \u{201c}{state}\u{201d}."
+        )));
+    }
+    Ok((states.active() != Some(state)).then(|| state.to_string()))
+}
+
+/// The mesh key of the part `sha256` in the model state `state`, and whether
+/// that shape can be read: a part without a document of the state is drawn
+/// as last saved.
+async fn part_key(st: &AppState, sha256: &str, state: &str) -> AppResult<(String, bool)> {
+    if state.is_empty() || state == invstates::PRIMARY_STATE {
+        return Ok((sha256.to_string(), true));
+    }
+    let path = st.vault.object_path(sha256)?;
+    let state = state.to_string();
+    let storage = tokio::task::spawn_blocking(move || {
+        invstates::member_storage(&path, &state).ok().flatten()
+    })
+    .await
+    .map_err(|e| AppError::Other(anyhow::anyhow!("reading the part failed: {e}")))?;
+    Ok(match storage {
+        Some(storage) => (format!("{sha256}@{storage}"), true),
+        None => (sha256.to_string(), false),
+    })
+}
+
 /// Part of the key of every composition: how the parts found are put
 /// together. A new number when that changes (the previews of the parts stay).
 /// 2: parts that do not fit are chosen by size and counted in the mesh.
@@ -388,8 +455,8 @@ const COMPOSE_RULES: &[u8] = b"\0compose-rules:2";
 /// and design views become a preview. A new number when they change, so that
 /// no preview composed by the old rules is shown (the previews of the parts
 /// stay). 2: the design views apply to the components inside sub-assemblies
-/// (#649, #651).
-const INVENTOR_RULES: &[u8] = b"\0inventor-rules:2";
+/// (#649, #651). 3: model states (#650, #654).
+const INVENTOR_RULES: &[u8] = b"\0inventor-rules:3";
 
 /// The parts of the assembly `sha256` (a file of `revision_id` in the
 /// format `format`), or `None` when it is no assembly. `view`: the design
@@ -404,12 +471,15 @@ pub async fn plan(
     sha256: &str,
     format: &str,
     view: Option<&str>,
+    state: Option<&str>,
 ) -> AppResult<Option<Plan>> {
     let Some(family) = Family::of(format) else {
         return Ok(None);
     };
     let view = checked_view(st, sha256, format, view).await?;
-    let Kind::Assembly(top) = kind_in_view(st, sha256, format, view.as_deref()).await? else {
+    let state = checked_state(st, sha256, format, state).await?;
+    let top = kind_in_view(st, sha256, format, view.as_deref(), state.as_deref()).await?;
+    let Kind::Assembly(top) = top else {
         return Ok(None);
     };
     let identity = nxasm::identity();
@@ -433,6 +503,10 @@ pub async fn plan(
         hasher.update(b"\0view:");
         hasher.update(view.as_bytes());
     }
+    if let Some(state) = &state {
+        hasher.update(b"\0state:");
+        hasher.update(state.as_bytes());
+    }
     // (components, placement of the assembly, its revision, path of hashes;
     // for Inventor the poses and the design view rules the levels above
     // give components further down)
@@ -452,8 +526,9 @@ pub async fn plan(
             let keys: Vec<String> = components.iter().map(|c| family.key(c)).collect();
             resolve(&st.db, actor, revision, &keys).await?
         };
-        // by content and design view
-        let mut kinds: HashMap<(String, String), Kind> = HashMap::new();
+        // by content, design view and model state
+        let mut kinds: HashMap<(String, String, String), Kind> = HashMap::new();
+        let mut keys_of: HashMap<(String, String), (String, bool)> = HashMap::new();
         for c in components.iter().rev() {
             // hidden by the design view of a level above or of this assembly
             let rules = ViewRules::passed_down(&above, c);
@@ -473,9 +548,16 @@ pub async fn plan(
                 plan.missing.push(c.name.clone());
                 continue;
             }
-            let shown = (file.sha256.clone(), rules.view().to_string());
+            // the model state the assembly above gives this component
+            let component_state = c.occurrence.as_ref().map_or("", |o| o.state.as_str());
+            let shown = (
+                file.sha256.clone(),
+                rules.view().to_string(),
+                component_state.to_string(),
+            );
             if !kinds.contains_key(&shown) {
-                let k = kind_in_view(st, &shown.0, &file.format, Some(&shown.1)).await?;
+                let k = kind_in_view(st, &shown.0, &file.format, Some(&shown.1), Some(&shown.2))
+                    .await?;
                 kinds.insert(shown.clone(), k);
             }
             // a part may hold components besides its own bodies
@@ -491,7 +573,18 @@ pub async fn plan(
                 if plan.parts.len() >= MAX_PLACED {
                     plan.missing.push(c.name.clone());
                 } else {
-                    plan.parts.push((file.sha256.clone(), placement.clone()));
+                    let wanted = (file.sha256.clone(), component_state.to_string());
+                    if !keys_of.contains_key(&wanted) {
+                        let key = part_key(st, &wanted.0, &wanted.1).await?;
+                        keys_of.insert(wanted.clone(), key);
+                    }
+                    if let Some((key, readable)) = keys_of.get(&wanted) {
+                        if !readable {
+                            plan.other_state += 1;
+                        }
+                        hasher.update(key.as_bytes());
+                        plan.parts.push((key.clone(), placement.clone()));
+                    }
                 }
             }
             if !children.is_empty() {
@@ -528,9 +621,10 @@ pub async fn mesh(
     sha256: &str,
     format: &str,
     view: Option<&str>,
+    state: Option<&str>,
     instanced: bool,
 ) -> AppResult<Option<PathBuf>> {
-    let Some(plan) = plan(st, actor, revision_id, sha256, format, view).await? else {
+    let Some(plan) = plan(st, actor, revision_id, sha256, format, view, state).await? else {
         return Ok(None);
     };
     // the two forms are kept side by side

@@ -1344,6 +1344,7 @@ async fn rendered_thumbnail(
         &sha256,
         &file.format,
         None,
+        None,
         true,
     )
     .await?
@@ -1701,12 +1702,13 @@ pub(crate) async fn mesh_response(
     query: &MeshQuery,
 ) -> AppResult<Response> {
     let view = query.view.as_deref();
+    let state = query.model_state.as_deref();
     let format = preview_of(file).ok_or_else(no_preview)?;
-    // another design view of an Inventor assembly: always composed
-    let direct = match view {
-        None => st.previews.mesh(&st.vault, sha256, format).await,
-        Some(_) => Err(AppError::BadRequest(
-            "Design views are read from Inventor assemblies only.".into(),
+    // another design view or model state of an Inventor assembly: composed
+    let direct = match (view, state) {
+        (None, None) => st.previews.mesh(&st.vault, sha256, format).await,
+        _ => Err(AppError::BadRequest(
+            "Design views and model states are read from Inventor assemblies only.".into(),
         )),
     };
     let path = match direct {
@@ -1719,6 +1721,7 @@ pub(crate) async fn mesh_response(
             sha256,
             format.as_str(),
             view,
+            state,
             query.instances,
         )
         .await?
@@ -1807,11 +1810,12 @@ fn gzip_body(file: std::fs::File) -> Body {
     Body::from_stream(ReaderStream::new(reader))
 }
 
-/// `?view=` of the preview mesh routes: the Inventor design view to show
-/// instead of the active one.
+/// `?view=` and `?model_state=` of the preview mesh routes: the Inventor
+/// design view and model state to show instead of the active ones.
 #[derive(Debug, Default, Deserialize)]
 pub struct MeshQuery {
     pub view: Option<String>,
+    pub model_state: Option<String>,
     /// `?instances=1`: assemblies as `TCMESH02`, every part once with its
     /// placements. Without it (older desktop apps, API clients): `TCMESH01`.
     #[serde(default, deserialize_with = "flag")]

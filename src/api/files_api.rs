@@ -226,9 +226,13 @@ pub(super) async fn delete_file(
 /// when the file names none of its views) and every view, the primary one
 /// first, with the number of top-level components it hides. A file without
 /// design views TeamCraft reads (another format, an older Inventor assembly)
-/// has none. The model states are not read yet: no name is known, never a
-/// guess (`docs/src/research/inventor-model-states.md`).
-pub(crate) fn design_views_json(views: Option<crate::invplace::DesignViews>) -> Value {
+/// has none. The model states are those of a file with several (empty
+/// otherwise), the active one `null` when it cannot be told
+/// (`docs/src/research/inventor-model-states.md`).
+pub(crate) fn design_views_json(
+    views: Option<crate::invplace::DesignViews>,
+    states: Option<crate::invstates::ModelStates>,
+) -> Value {
     let views = views.unwrap_or_default();
     json!({
         "active": views.active,
@@ -236,8 +240,10 @@ pub(crate) fn design_views_json(views: Option<crate::invplace::DesignViews>) -> 
             "name": view.name,
             "hidden": view.hidden_components(),
         })).collect::<Vec<_>>(),
-        "model_states": [],
-        "active_model_state": null,
+        "model_states": states.iter().flat_map(|s| &s.states).map(|state| json!({
+            "name": state.name,
+        })).collect::<Vec<_>>(),
+        "active_model_state": states.as_ref().and_then(|s| s.active()),
     })
 }
 
@@ -250,7 +256,8 @@ pub(super) async fn file_design_views(
 ) -> AppResult<Json<Value>> {
     let file = files::get(&st.db, &me, id).await?;
     let views = crate::services::assemblies::design_views(&st, &file.sha256, &file.format).await?;
-    Ok(Json(design_views_json(views)))
+    let states = crate::services::assemblies::model_states(&st, &file.sha256, &file.format).await?;
+    Ok(Json(design_views_json(views, states)))
 }
 
 /// `GET /file-versions/{id}/design-views`: the design views of one version.
@@ -263,5 +270,7 @@ pub(super) async fn version_design_views(
     let file = files::get(&st.db, &me, version.file_id).await?;
     let views =
         crate::services::assemblies::design_views(&st, &version.sha256, &file.format).await?;
-    Ok(Json(design_views_json(views)))
+    let states =
+        crate::services::assemblies::model_states(&st, &version.sha256, &file.format).await?;
+    Ok(Json(design_views_json(views, states)))
 }
