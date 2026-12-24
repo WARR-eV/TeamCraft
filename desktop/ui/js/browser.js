@@ -187,8 +187,14 @@ function loadFolder(p, path, ul, opts) {
 function drawLevel(p, path, ul, level, opts, emptyText) {
   var loaded = level.entries || [];
   var total = level.total || loaded.length;
+  var loading = false;
   function more() {
+    // a second click while the page is on its way would load it twice – and
+    // the page that brings nothing new ends the list
+    if (loading) return;
+    loading = true;
     fetchLevel(p, path, loaded.length, opts).then(function (next) {
+      loading = false;
       var before = loaded.length;
       loaded = mergeEntries(loaded, next.entries);
       // nothing new came: the list shrank meanwhile, there is no more
@@ -196,7 +202,7 @@ function drawLevel(p, path, ul, level, opts, emptyText) {
       // a live update would cut it back to the first page (navigator.js refreshHome)
       ul.setAttribute("data-paged", "");
       paint();
-    }, function (err) { toast(errorText(err), "error"); });
+    }, function (err) { loading = false; toast(errorText(err), "error"); });
   }
   function paint() {
     clear(ul);

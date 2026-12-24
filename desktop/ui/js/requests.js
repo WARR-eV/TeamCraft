@@ -11,6 +11,7 @@ import { openChange } from "./change.js";
 import { baseName } from "./dialogs.js";
 import { requestInputs } from "./report-inputs.js";
 import { forgetLost } from "./picture-rules.js";
+import { notOlder } from "./late-rules.js";
 
 // ======================================================================
 // Change requests (ECR)
@@ -99,7 +100,9 @@ export function openRequest(number) {
 
 export function loadRequest(tab) {
   if (tab.data) return Promise.resolve(tab.data);
+  var mayShow = notOlder(tab);
   return api("GET", "/change-requests/" + enc(tab.number)).then(function (r) {
+    if (!mayShow()) return tab.data;
     tab.data = r;
     tab.loadedAt = Date.now();
     tab.title = r.change_request.number + " " + r.change_request.title;

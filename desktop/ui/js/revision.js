@@ -24,6 +24,7 @@ import { t } from "/static/shared/js/i18n.js";
 import { archiveNotice, fetchArchive, trashTool } from "./archive.js";
 import { archivedBlock } from "./archive-rules.js";
 import { forgetLost } from "./picture-rules.js";
+import { notOlder } from "./late-rules.js";
 
 function storedLoopTip() {
   try { return localStorage.getItem(LOOP_TIP_KEY); } catch (e) { return null; }
@@ -89,9 +90,12 @@ export function revisionTitle(data) {
 export function loadRevision(tab) {
   if (tab.data) return Promise.resolve(tab.data);
   var number = tab.number, code = tab.code;
+  var mayShow = notOlder(tab);
   return fetchRevision(number, code, function (data) {
     // the tab was pointed at another revision meanwhile (retargetTab)
     if (tab.number !== number || tab.code !== code) return;
+    // it was loaded again meanwhile: this answer may be from before a check-out
+    if (!mayShow()) return;
     tab.data = data;
     tab.title = revisionTitle(data);
     renderTabs();

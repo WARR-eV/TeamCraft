@@ -599,8 +599,9 @@ export function openNotification(n) {
   if (state.view === "notifications") setTimeout(function () { selectView("notifications"); }, 300);
 }
 
-export function renderNotifications() {
+export function renderNotifications(isNewest) {
   return api("GET", "/notifications?limit=100").then(function (r) {
+    if (!isNewest()) return; // another view meanwhile
     var nav = $("navigator");
     clear(nav);
     nav.appendChild(navHead("Notifications", [
