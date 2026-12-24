@@ -26,6 +26,7 @@ namespace TeamCraft.Cad.Windows
         private readonly Button open;
         private readonly DataGridView problems;
         private readonly DataGridView parts;
+        private readonly TextBox detail;
         private CheckResult? result;
 
         internal CheckDialog(string assembly, DialogStyle style, IWin32Window? owner)
@@ -73,6 +74,22 @@ namespace TeamCraft.Cad.Windows
                 Controls.Add(grid);
             }
             parts.Visible = false;
+            // the selected problem in full, also a name too long for its column
+            detail = new TextBox
+            {
+                Font = Font,
+                AccessibleName = "Selected problem",
+                Multiline = true,
+                ReadOnly = true,
+                BorderStyle = BorderStyle.None,
+                BackColor = BackColor,
+                ForeColor = ForeColor,
+                TabIndex = 1,
+            };
+            var lines = (Font.Height * 3) + Px(4);
+            problems.Height = height - lines - Px(8);
+            detail.SetBounds(pad, problems.Bottom + Px(8), width, lines);
+            Controls.Add(detail);
             row.Location = new Point(pad, top + height + Px(12));
             Controls.Add(row);
             ClientSize = new Size(width + (2 * pad), row.Bottom + pad);
@@ -176,7 +193,7 @@ namespace TeamCraft.Cad.Windows
         {
             (list ? partsTab : problemsTab).Checked = true;
             parts.Visible = list;
-            problems.Visible = !list;
+            problems.Visible = detail.Visible = !list;
             Current();
         }
 
@@ -244,7 +261,13 @@ namespace TeamCraft.Cad.Windows
             return column switch { 0 => p.Severity.ToString(), 1 => p.File, 2 => p.Text, _ => p.Action };
         }
 
-        private void Current() => open.Enabled = result != null && Selected != null;
+        private void Current()
+        {
+            open.Enabled = result != null && Selected != null;
+            var row = problems.CurrentCell?.RowIndex ?? -1;
+            var p = result != null && row >= 0 && row < result.Problems.Count ? result.Problems[row] : null;
+            detail.Text = p == null ? "" : $"{p.File}: {p.Text}\r\n{p.Action}";
+        }
 
         private void Pick()
         {
@@ -323,9 +346,12 @@ namespace TeamCraft.Cad.Windows
             last.MinimumWidth = Px(150);
             last.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
             DarkScroll(grid);
-            foreach (Control bar in grid.Controls)
+            if (!list)
             {
-                DarkScroll(bar);
+                // the text that matters stands at the end: wrap, never cut
+                grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+                grid.DefaultCellStyle.Padding = new Padding(0, Px(2), 0, Px(2));
+                grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCells;
             }
             grid.CellValueNeeded += (_, e) => e.Value = Value(list, e.RowIndex, e.ColumnIndex);
             grid.CellFormatting += (_, e) =>

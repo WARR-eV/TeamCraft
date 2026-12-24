@@ -97,6 +97,22 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
+        public void AFileInTwoModelStatesSaysWhichIsWhich()
+        {
+            var r = new Reader();
+            var primary = Asm("sub.iam");
+            var light = new AsmComponent(primary.Key + "<Light>", primary.Path, "sub.iam") { Assembly = true };
+            var other = new AsmComponent("C:\\w\\pin.ipt<Long>", "C:\\w\\pin.ipt", "pin.ipt");
+            r.Put(r.Top, primary);
+            r.Put(r.Top, light);
+            r.Put(r.Top, other);
+            var parts = AssemblyCheck.Parts(Walk(r), _ => default);
+            // a file in one state only stays as it is
+            Assert.Equal("1:pin.ipt:1/1 1:sub.iam <Primary>:1/1 1:sub.iam <Light>:1/1", Lines(parts));
+            Assert.Contains("\tsub.iam <Light>\t", new CheckResult(Array.Empty<CheckProblem>(), parts).Table());
+        }
+
+        [Fact]
         public void SuppressedReferenceAndPhantom()
         {
             var r = new Reader();

@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using System.Windows.Forms.VisualStyles;
 using Microsoft.Win32;
 
 namespace TeamCraft.Cad.Windows
@@ -181,7 +182,7 @@ namespace TeamCraft.Cad.Windows
         // controls would draw with GDI+, wider than TextRenderer (GDI)
         // measures, and lose the end of their text. Every control of a dialog,
         // also one added later, draws with GDI.
-        private static void DrawLikeMeasured(Control control)
+        private void DrawLikeMeasured(Control control)
         {
             switch (control)
             {
@@ -190,6 +191,7 @@ namespace TeamCraft.Cad.Windows
                     break;
                 case ButtonBase button:
                     button.UseCompatibleTextRendering = false;
+                    ReadableWhenDisabled(button);
                     break;
                 case CheckedListBox list:
                     list.UseCompatibleTextRendering = false;
@@ -208,6 +210,55 @@ namespace TeamCraft.Cad.Windows
                 {
                     DrawLikeMeasured(e.Control);
                 }
+            };
+        }
+
+        // Windows draws the text of a disabled control almost black, also on a
+        // dark background: paint it again in a grey one can read
+        private void ReadableWhenDisabled(ButtonBase control)
+        {
+            // only the plain ones: a control that draws itself does it right
+            var type = control.GetType();
+            if (!Dark || contrast || (type != typeof(Button) && type != typeof(RadioButton) && type != typeof(CheckBox)))
+            {
+                return;
+            }
+            control.Paint += (_, e) =>
+            {
+                try
+                {
+                        if (control.Enabled || control.Text.Length == 0)
+                        {
+                            return;
+                        }
+                        var area = control.ClientRectangle;
+                        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine
+                            | (ShowKeyboardCues ? TextFormatFlags.Default : TextFormatFlags.HidePrefix);
+                        var back = control.BackColor;
+                        if (control is Button)
+                        {
+                            area.Inflate(-Px(3), -Px(3));
+                            flags |= TextFormatFlags.HorizontalCenter;
+                        }
+                        else
+                        {
+                            // right of the circle or box
+                            var glyph = RadioButtonRenderer.GetGlyphSize(e.Graphics, RadioButtonState.UncheckedDisabled).Width + Px(3);
+                            area = new Rectangle(glyph, 0, area.Width - glyph, area.Height);
+                            back = control.Parent?.BackColor ?? back;
+                        }
+                        using (var brush = new SolidBrush(back))
+                        {
+                            e.Graphics.FillRectangle(brush, area);
+                        }
+                        TextRenderer.DrawText(e.Graphics, control.Text, control.Font, area, Color.FromArgb(160, 160, 160), back, flags);
+                }
+#pragma warning disable CA1031 // nothing may escape into the CAD program's message loop
+                catch (Exception error)
+                {
+                    Log.Error("disabled text", error);
+                }
+#pragma warning restore CA1031
             };
         }
 
@@ -233,9 +284,37 @@ namespace TeamCraft.Cad.Windows
         /// <summary>Gives a scrolling control dark scroll bars.</summary>
         protected void DarkScroll(Control control)
         {
-            if (Dark)
+            if (!Dark)
             {
-                control.HandleCreated += (_, _) => _ = SetWindowTheme(control.Handle, "DarkMode_Explorer", null);
+                return;
+            }
+            Darken(control);
+            // a grid's scroll bars are controls of their own
+            if (control is DataGridView)
+            {
+                foreach (Control child in control.Controls)
+                {
+                    if (child is ScrollBar)
+                    {
+                        Darken(child);
+                    }
+                }
+                control.ControlAdded += (_, e) =>
+                {
+                    if (e.Control is ScrollBar bar)
+                    {
+                        Darken(bar);
+                    }
+                };
+            }
+        }
+
+        private static void Darken(Control control)
+        {
+            control.HandleCreated += (_, _) => _ = SetWindowTheme(control.Handle, "DarkMode_Explorer", null);
+            if (control.IsHandleCreated)
+            {
+                _ = SetWindowTheme(control.Handle, "DarkMode_Explorer", null);
             }
         }
 

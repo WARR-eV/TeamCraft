@@ -262,6 +262,8 @@ namespace TeamCraft.Cad.Windows
             grid.Rows.Clear();
             grid.Columns[0].Visible = false;
             grid.Enabled = true;
+            // nothing is left to write
+            apply.Visible = false;
             foreach (var (path, why) in failed)
             {
                 var row = grid.Rows[grid.Rows.Add()];

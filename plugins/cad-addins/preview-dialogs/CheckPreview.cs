@@ -17,7 +17,7 @@ namespace TeamCraft.Cad.Preview
                     new CheckProblem(CheckSeverity.Error, "bearing-seat.ipt", "", "Referenced file not found", "Get it in TeamCraft or resolve the link in Inventor."),
                     new CheckProblem(CheckSeverity.Error, "hub.ipt", root + "hub.ipt", "Checked out by Alex Example, but changed here", "Talk to them; keep your changes with Save Copy As."),
                     new CheckProblem(CheckSeverity.Warning, "axle.ipt", root + "axle.ipt", "Out of date", "Get latest in TeamCraft."),
-                    new CheckProblem(CheckSeverity.Warning, "spacer.ipt", root + "spacer.ipt", "Part Number 4711 is also used by shim.ipt", "Give each file its own Part Number."),
+                    new CheckProblem(CheckSeverity.Warning, "spacer.ipt", root + "spacer.ipt", "Part Number example_part_with_a_long_number is also used by example_part_with_a_long_number_left.ipt, shim.ipt", "Give each file its own Part Number."),
                     new CheckProblem(CheckSeverity.Note, "bracket.ipt", root + "bracket.ipt", "Revision C is newer", "Decide whether the assembly should use it."),
                 },
                 new[]

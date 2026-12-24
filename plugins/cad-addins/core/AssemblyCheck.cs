@@ -410,6 +410,13 @@ namespace TeamCraft.Cad
             return found.OrderBy(p => p.Severity).ThenBy(p => p.File, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Text, StringComparer.Ordinal).ToList();
         }
 
+        // the key is Inventor's full document name: "…\frame.iam<Light>"
+        private static string ModelState(AsmComponent c)
+        {
+            var open = c.Key.Length > c.Path.Length ? c.Key.IndexOf('<', c.Path.Length) : -1;
+            return open >= 0 && c.Key.EndsWith(">", StringComparison.Ordinal) ? c.Key.Substring(open + 1, c.Key.Length - open - 2) : "Primary";
+        }
+
         /// <summary>The structure with quantities: suppressed, phantom and reference components as a bill of materials treats them.</summary>
         public static IReadOnlyList<PartRow> Parts(AssemblyWalk walk, Func<string, FileStatus> status) =>
             Parts(walk, status, MostRows, out _);
@@ -425,11 +432,19 @@ namespace TeamCraft.Cad
                 Level(walk.Root, 1, 1);
             }
             incomplete = cut;
+            // one file listed in several model states: each line names its own
+            var several = new HashSet<string>(
+                rows.Where(r => r.Component.Path.Length > 0)
+                    .GroupBy(r => r.Component.Path, r => r.Component.Key, StringComparer.OrdinalIgnoreCase)
+                    .Where(g => g.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+                    .Select(g => g.Key),
+                StringComparer.OrdinalIgnoreCase);
             return rows.Select(r =>
             {
                 var c = r.Component;
                 var s = c.Path.Length > 0 && !c.Missing && !c.Library ? status(c.Path) : default;
-                return new PartRow(r.Level, c.Name, c.Missing ? "" : c.Path, c.PartNumber?.Trim() ?? "", s.State?.Label ?? "", StateText(c, s), r.Quantity, totals[c.Key]);
+                var name = several.Contains(c.Path) ? $"{c.Name} <{ModelState(c)}>" : c.Name;
+                return new PartRow(r.Level, name, c.Missing ? "" : c.Path, c.PartNumber?.Trim() ?? "", s.State?.Label ?? "", StateText(c, s), r.Quantity, totals[c.Key]);
             }).ToList();
 
             void Level(AsmComponent assembly, int level, int times)

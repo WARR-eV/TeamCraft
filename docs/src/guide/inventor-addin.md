@@ -166,7 +166,8 @@ another assembly meanwhile says the same and brings Inventor to the front.
 *Problems* lists, worst first, each file that needs attention and what to do.
 *Parts list* shows the structure with the quantity per assembly and in total;
 suppressed and reference components do not count, phantom assemblies pass
-their parts up. *Copy parts list* puts it on the clipboard as a table.
+their parts up. A file used in more than one model state has one line per
+state, named after it. *Copy parts list* puts it on the clipboard as a table.
 Double-click a line to open the file. The check changes nothing; without
 TeamCraft running, states show as unknown.
 
@@ -187,7 +188,7 @@ TeamCraft. Tick what to write; a description, title or project that already
 has a text is not ticked for you. Only files you have checked out and that are
 up to date can be changed. Library parts, iParts, iAssemblies and files with
 several model states are left alone. Nothing is saved: save the files to keep
-the values.
+the values. *Undo* takes one step per file.
 
 **Place in Inventor.** While an assembly is active in Inventor, parts and
 assemblies in TeamCraft show *Place in Inventor*. TeamCraft gets the files
