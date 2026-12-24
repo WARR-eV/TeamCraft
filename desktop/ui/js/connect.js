@@ -61,11 +61,14 @@ function tryAgain(e) {
   retry.running = true;
   clearTimeout(retry.timer);
   invoke("api", { method: "GET", path: "/me", body: null }).then(function () { return null; }, function (err) { return err; }).then(function (err) {
+    if (!waiting()) return null;
+    if (err && failedStart(err, true) === "unreachable") { showConnect("unreachable", errorText(err)); return null; }
+    // still running until the main window is open: a click or the focus
+    // meanwhile must not open it a second time
+    return enterShell();
+  }).then(function () {
     retry.running = false;
     button.textContent = "Try again";
-    if (!waiting()) return;
-    if (err && failedStart(err, true) === "unreachable") showConnect("unreachable", errorText(err));
-    else enterShell();
   });
 }
 
@@ -144,6 +147,7 @@ export function initConnect() {
   });
   $("change-server").addEventListener("click", function () { showConnect("server"); });
   $("unreachable-change").addEventListener("click", function () { showConnect("server"); });
+  $("unreachable-signin").addEventListener("click", function () { showConnect("signin"); });
   $("unreachable-retry").addEventListener("click", tryAgain);
   window.addEventListener("focus", tryAgain);
   window.addEventListener("online", tryAgain);

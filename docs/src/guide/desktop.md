@@ -512,7 +512,8 @@ check-outs and reviews, and a **local working folder**:
 
 When the app starts and the server does not answer – no network yet, a server
 that restarts – you stay signed in: the app says so, asks again every few
-seconds (*Try again* does it at once) and opens by itself.
+seconds (*Try again* does it at once) and opens by itself. *Sign in again* is
+there for a server that answers everybody but you.
 
 Sign-in runs through the browser (single sign-on or password, confirmed on a
 TeamCraft page) or with a personal access token. The app keeps the token in
