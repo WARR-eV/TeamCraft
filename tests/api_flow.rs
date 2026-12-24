@@ -5965,3 +5965,157 @@ async fn sketchup_models_get_a_3d_preview_and_a_rendered_thumbnail() {
     );
     app.teardown().await;
 }
+
+/// `assembly` with a table of model states behind its `UFRxDoc` (see
+/// `src/invstates.rs`): per state its name and the ids of the occurrences it
+/// suppresses; `active` is the one the file was saved in.
+fn with_model_states(assembly: Vec<u8>, states: &[(&str, &[u32])], active: usize) -> Vec<u8> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let text16 = |s: &str| {
+        let units: Vec<u16> = s.encode_utf16().collect();
+        let mut out = (units.len() as u32).to_le_bytes().to_vec();
+        out.extend(units.iter().flat_map(|u| u.to_le_bytes()));
+        out
+    };
+    let list = |ids: &[u32]| {
+        let mut out = (ids.len() as u32).to_le_bytes().to_vec();
+        for id in ids {
+            out.extend(text16(&id.to_string()));
+            // suppressed, no component state
+            out.extend([1, 0, 0, 0, 0, 0, 0]);
+        }
+        out
+    };
+    let mut table = text16("___LODFactoryRep");
+    table.extend([0; 8]);
+    table.extend(list(states[active].1));
+    table.extend((states.len() as u32).to_le_bytes());
+    for (name, ids) in states {
+        table.push(2);
+        table.extend(text16(name));
+        table.extend([0, 0, 0, 0, 4]);
+        table.extend([0x44; 16]);
+        table.extend([0; 4]);
+        table.extend(list(ids));
+        table.extend([0; 4]);
+    }
+    let mut cfb = cfb::CompoundFile::open(std::io::Cursor::new(assembly)).unwrap();
+    let mut doc = Vec::new();
+    cfb.open_stream("/UFRxDoc")
+        .unwrap()
+        .read_to_end(&mut doc)
+        .unwrap();
+    doc.extend(table);
+    {
+        let mut stream = cfb.open_stream("/UFRxDoc").unwrap();
+        stream.seek(SeekFrom::Start(0)).unwrap();
+        stream.write_all(&doc).unwrap();
+    }
+    cfb.flush().unwrap();
+    cfb.into_inner().into_inner()
+}
+
+/// The model states of an Inventor assembly (#650, #654): the preview shows
+/// the one active at the last save unless another is asked for, and the
+/// instance counts are those of the saved one.
+#[tokio::test]
+async fn inventor_model_states_choose_what_is_shown() {
+    let Some(app) = common::setup_with(&[("TEAMCRAFT_MAX_UPLOAD_MB", "8")]).await else {
+        return;
+    };
+    let (_, eng) = app.user_in("eng", Role::Editor, &["GEARBOX"]).await;
+    app.api(
+        Method::POST,
+        "/api/v1/items",
+        &eng,
+        Some(json!({ "item_type": "assembly", "name": "Station", "project": "GEARBOX" })),
+    )
+    .await;
+    let ftc = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/cad/nist/ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt"),
+    )
+    .unwrap();
+    let station = with_model_states(
+        inventor_assembly(
+            &["ftc.ipt"],
+            &[
+                (0, "shown", [0.0; 3]),
+                (0, "shown", [0.0, 50.0, 0.0]),
+                (0, "shown", [0.0, 100.0, 0.0]),
+            ],
+            &[],
+        ),
+        &[("[Primary]", &[]), ("Less", &[2, 3])],
+        1,
+    );
+    let mut ids = Vec::new();
+    for (name, data) in [("Station.iam", &station), ("ftc.ipt", &ftc)] {
+        let files = app
+            .api_multipart(
+                "/api/v1/items/ASM-000001/revisions/A/files",
+                &eng,
+                &[(name, data.as_slice())],
+                &[],
+            )
+            .await;
+        assert_eq!(
+            files.status,
+            StatusCode::CREATED,
+            "{name}: {}",
+            files.text()
+        );
+        ids.push(files.json()[0]["id"].as_str().unwrap().to_string());
+    }
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{}/design-views", ids[0]),
+            &eng,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        r.json()["model_states"],
+        json!([{ "name": "[Primary]" }, { "name": "Less" }])
+    );
+    assert_eq!(r.json()["active_model_state"], json!("Less"));
+    for (query, parts) in [
+        ("", 1),
+        ("?model_state=Less", 1),
+        ("?model_state=%5BPrimary%5D", 3),
+    ] {
+        let r = app
+            .api(
+                Method::GET,
+                &format!("/api/v1/files/{}/mesh{query}", ids[0]),
+                &eng,
+                None,
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{query}: {}", r.text());
+        let mesh = teamcraft::mesh::Mesh::decode(&r.body).unwrap();
+        assert_eq!(mesh.parts, parts, "{query}");
+    }
+    // a state the file does not have, and states of a part
+    for (id, state) in [(&ids[0], "Nope"), (&ids[1], "Less")] {
+        let r = app
+            .api(
+                Method::GET,
+                &format!("/api/v1/files/{id}/mesh?model_state={state}"),
+                &eng,
+                None,
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{state}: {}", r.text());
+    }
+    // the one saved in counts
+    let path = std::env::temp_dir().join(format!("teamcraft-test-{}.iam", Uuid::new_v4()));
+    std::fs::write(&path, &station).unwrap();
+    let counts = teamcraft::cadrefs::instance_counts(&path, "inventor-assembly");
+    std::fs::remove_file(&path).unwrap();
+    let counts = counts.unwrap();
+    assert_eq!(counts.values().copied().collect::<Vec<_>>(), vec![1]);
+    app.teardown().await;
+}
