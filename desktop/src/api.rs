@@ -131,16 +131,24 @@ pub fn client() -> reqwest::Client {
         .expect("HTTP client")
 }
 
+/// Whether a segment of a path is `..` for a URL parser, which also reads
+/// `%2e` as a dot. `v1..2` is an ordinary name.
+fn is_parent_segment(segment: &str) -> bool {
+    segment.to_ascii_lowercase().replace("%2e", ".") == ".."
+}
+
 /// Only plain API paths such as `/items?q=x` (or `""` for the API index) –
-/// no other hosts.
+/// no other hosts, and no `..` segment that leaves the API. Two dots inside a
+/// name or in the query (a folder `v1..2`, the filter `value=10..20`) are fine.
 pub fn check_path(path: &str) -> Result<(), ApiError> {
     if path.is_empty() {
         return Ok(());
     }
+    let route = path.split(['?', '#']).next().unwrap_or_default();
     let ok = path.starts_with('/')
         && !path.starts_with("//")
         && !path.contains("://")
-        && !path.contains("..")
+        && !route.split('/').any(is_parent_segment)
         && !path.contains('\\')
         && !path.chars().any(|c| c.is_control() || c == ' ');
     if ok {
@@ -596,6 +604,19 @@ mod tests {
         assert!(check_path("items").is_err());
         assert!(check_path("//evil.example/x").is_err());
         assert!(check_path("/x/../../admin").is_err());
+        for up in ["/x/..", "/..", "/x/%2e%2E/admin", "/x/.%2e?q=1", "/x/..#a"] {
+            assert!(check_path(up).is_err(), "{up}");
+        }
+        // two dots in a name, a search or a range filter
+        for fine in [
+            "/projects/ROVER/files?folder=v1..2",
+            "/items?q=a..b",
+            "/items?attr=length&value=10..20",
+            "/items/A..B/revisions",
+            "/items?q=../x",
+        ] {
+            assert!(check_path(fine).is_ok(), "{fine}");
+        }
         assert!(check_path("/https://evil.example").is_err());
         assert!(check_path("/a b").is_err());
     }
