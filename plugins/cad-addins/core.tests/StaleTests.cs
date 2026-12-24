@@ -237,6 +237,27 @@ namespace TeamCraft.Cad.Tests
             Assert.Contains("load it again", session.Notice!);
         }
 
+        [Fact]
+        public void What_a_reload_opens_again_is_not_old()
+        {
+            Open("chassis.iam", Mine);
+            Open("a.ipt", Mine);
+            host.Stamps[P("a.ipt")] = "newer";
+            // the assembly changed on disk too and is read again with the part
+            host.Stamps[P("chassis.iam")] = "newer";
+            host.WhileReloading = () =>
+            {
+                session.Loaded(P("chassis.iam"));
+                session.Loaded(P("a.ipt"));
+            };
+            Assert.False(Save("a.ipt", "old content"));
+            host.Advance(CadSession.SaveQuiet);
+            host.Advance(CadSession.ReloadDelay);
+            Assert.True(Save("chassis.iam", "mine"));
+            Assert.True(Save("a.ipt", "mine"));
+            Assert.Empty(session.OldInCad);
+        }
+
         private void AssertReloadOffered(string name)
         {
             host.Advance(CadSession.SaveQuiet);

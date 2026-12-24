@@ -20,6 +20,9 @@ namespace TeamCraft.InventorAddIn
 
         protected override IWin32Window? Owner => new Win32Window(new IntPtr(app.MainFrameHWND));
 
+        /// <summary>Told of each file a reload read from disk again.</summary>
+        public Action<string>? Loaded { get; set; }
+
         /// <summary>
         /// The changed documents of <paramref name="path"/> and all it uses, used
         /// files first. Looks only at documents Inventor has in memory and never
@@ -184,6 +187,7 @@ namespace TeamCraft.InventorAddIn
                 var active = app.ActiveDocument?.FullDocumentName;
                 var windows = close.Select(Remember).OrderBy(w => w.Name == active ? 1 : 0).ToList();
                 var done = true;
+                HashSet<string>? stayed = null;
                 var closed = new List<Window>();
                 try
                 {
@@ -197,7 +201,8 @@ namespace TeamCraft.InventorAddIn
                     stale.Clear();
                     open.Clear();
                     app.Documents.CloseAll(true);
-                    var still = OpenFiles().Keys.Where(targets.Contains).ToList();
+                    stayed = new HashSet<string>(OpenFiles().Keys, StringComparer.OrdinalIgnoreCase);
+                    var still = stayed.Where(targets.Contains).ToList();
                     if (still.Count > 0)
                     {
                         Log.Write("still in memory after closing: " + string.Join(", ", still));
@@ -212,6 +217,17 @@ namespace TeamCraft.InventorAddIn
                 }
 #pragma warning restore CA1031
                 var failed = windows.Where(w => closed.Contains(w) && !Reopen(w)).Select(w => Path.GetFileName(w.File)).ToList();
+                // all that left memory and is back was read from disk: the assemblies too
+                if (stayed != null)
+                {
+                    WindowsHost.Guard("loaded again", () =>
+                    {
+                        foreach (var file in OpenFiles().Keys.Where(f => !stayed.Contains(f)))
+                        {
+                            Loaded?.Invoke(file);
+                        }
+                    });
+                }
                 if (failed.Count > 0 || !done)
                 {
                     var what = failed.Count > 0 ? "open again: " + Names(failed) : "close and open the windows using these files";
