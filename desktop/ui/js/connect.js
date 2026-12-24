@@ -141,6 +141,7 @@ export function initConnect() {
     // working folder (src/profiles.rs)
     call("set_server", { url: url }).then(function () {
       state.serverVersion = undefined; // another server: ask its version again (report.js)
+      state.serverBuild = null;
       return call("session");
     }).then(function (s) {
       state.session = s;

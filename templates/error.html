@@ -26,10 +26,10 @@
       <a class="button primary" href="/">Dashboard</a>
     </div>
     {#- only server errors are bugs; a missing or hidden object is not (#524) -#}
-    {% if report_details and version %}
+    {% if report_details and report_version %}
     <details class="error-details">
       <summary>Details for a bug report</summary>
-      <pre id="error-details">TeamCraft {{ version }}
+      <pre id="error-details">TeamCraft {{ report_version }}
 Error {{ status }} {{ reason }}
 {{ message }}
 Page: {{ path }}
