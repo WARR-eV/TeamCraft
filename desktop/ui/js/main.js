@@ -184,6 +184,12 @@ export function boot() {
     var p = e.payload || {};
     toast((p.program || "The program") + " could not open " + (p.file || "the file") + (p.reason ? ": " + p.reason : "."), "error", "Opening in a running CAD program", [["program", p.program], ["file", p.file]]);
   });
+  // the add-in could not use the chosen model state or design view (#656,
+  // src/cadlink.rs): it says so after the assembly is loaded
+  TAURI.event.listen("cad-open-ended", function (e) {
+    var p = e.payload || {};
+    if (p.text) toast(p.text, p.failed ? "error" : "info", "Opening in a running CAD program");
+  });
   // translated UI (#379): the saved choice, else the system's language
   // – loaded before the first view draws, so the texts of the catalogs (the
   // empty states of #423) never show their IDs; a failure leaves English

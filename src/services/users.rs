@@ -713,6 +713,18 @@ pub async fn suggest(
     actor: &Actor,
     query: &str,
 ) -> AppResult<Vec<PersonSuggestion>> {
+    matching(pool, query, actor.is_admin(), SUGGEST_MAX).await
+}
+
+/// The people [`suggest`] describes, at most `limit`; deactivated ones only
+/// `with_inactive`. Also the people in the desktop app's search
+/// (`services::people`).
+pub(crate) async fn matching(
+    pool: &PgPool,
+    query: &str,
+    with_inactive: bool,
+    limit: i64,
+) -> AppResult<Vec<PersonSuggestion>> {
     let query: String = query.trim().chars().take(64).collect();
     if query.is_empty() {
         return Ok(Vec::new());
@@ -734,9 +746,9 @@ pub async fn suggest(
          LIMIT $4",
     )
     .bind(&escaped)
-    .bind(actor.is_admin())
+    .bind(with_inactive)
     .bind(query.to_lowercase())
-    .bind(SUGGEST_MAX)
+    .bind(limit)
     .fetch_all(pool)
     .await?)
 }

@@ -846,6 +846,57 @@ mod tests {
             html.contains(&format!("src=\"/files/{OTHER}/thumbnail?v=cd34\"")),
             "the vault explorer shows the main thumbnail (#420)"
         );
+        assert!(
+            !html.contains("archived=include") && !html.contains("badge-archived"),
+            "archived items are neither shown nor offered by default (#652)"
+        );
+
+        // the archived items switched on (#652): carried by every link of the
+        // page, the row marked, no check-out but the way out of the archive
+        let mut archived = revision("in_work", false);
+        archived["item_archived_at"] = json!(TS);
+        let archived_page = |can_restore: bool| {
+            with_common(json!({
+                "folders": [{ "id": ROCKET, "code": "ROCKET", "name": "Sounding rocket", "items": 3, "locked": 0 }],
+                "folder": ROCKET, "limit": 500, "q": "",
+                "entries": [{ "item_id": ME, "number": "PRT-000001", "item_type": "part", "project_id": ROCKET,
+                              "project_code": "ROCKET", "revision_id": archived["id"], "code": "B",
+                              "name": "Bracket", "state": "in_work", "archived_at": TS, "updated_at": TS,
+                              "file_count": 0 }],
+                "selected": { "rev": archived, "files": [], "file_groups": [],
+                              "can": { "checkout": false, "checkin": false, "cancel_checkout": false,
+                                       "restore": can_restore } },
+                "archived_on": true, "archived_may": can_restore,
+                "archived_switch": "/vault?folder=here", "archived_query": "&archived=include",
+                "here": "/vault?folder=here&archived=include", "back": "%2Fvault",
+                "max_upload_mb": 512,
+            }))
+        };
+        let html = render(&env, "explorer.html", archived_page(true));
+        for expected in [
+            "class=\"selected archived\"",
+            "badge badge-archived",
+            "href=\"/vault?folder=mine&amp;archived=include\"",
+            "href=\"/vault?archived=include\"",
+            "<input type=\"hidden\" name=\"archived\" value=\"include\">",
+            ">Hide archived items</a>",
+            "PRT-000001 is in the archive",
+            "/restore\">",
+            ">Restore from the archive</button>",
+        ] {
+            assert!(
+                html.contains(expected),
+                "vault with archived items: {expected}"
+            );
+        }
+        assert!(!html.contains("/checkout?back="), "nothing to check out");
+        let html = render(&env, "explorer.html", archived_page(false));
+        assert!(
+            html.contains("is in the archive")
+                && !html.contains("Restore from the archive")
+                && !html.contains("Hide archived items"),
+            "who may not restore reads the notice only"
+        );
         let html = render(
             &env,
             "explorer.html",

@@ -106,12 +106,17 @@ src/services/      business logic – the only code that writes to the database
                     insights.rs: read-only BOM health check and duplicate files;
                     thumbnails.rs: the main thumbnail of a revision – one rule (revision page, lists) and one
                     batched query per list page (#420);
+                    people.rs: people found by the desktop's search and the overview of one person – latest check-ins,
+                    current check-outs, with the reader's visibility (#608);
+                    stl_export.rs: a single part as binary STL in millimetres – bounds of the deviation, length unit,
+                    refusals (#608);
                     file_check.rs: duplicates of new files – read-only check per group and the upload guard (#359);
                     moves.rs: files to other folders without a check-out – preview, all or nothing, item folder follows;
                     attributes.rs: custom attribute definitions (admins), values per revision in revisions.attributes;
                     mass_properties.rs: material library, mass settings of revisions/files, mass/CG/inertia roll-up;
                     usage.rs: usage statistics – desktop reports, admin overview, sharing with the developers (#383);
                     archive.rs: the CAD archive – Send to trash, trash requests (decide, withdraw), restore, the desktop lookup;
+                    browse_rights = who may show archived items in the file browser, per group (#652);
                     archived items are left out of lists by domain::ArchivedFilter and read-only via revisions::ensure_not_archived;
                     offboarding (#173): offboarding.rs = holdings report per user + idle SSO users, checkouts.rs =
                     check in all / release_held, deactivation.rs = *Offboard and deactivate* (hand-over, token
@@ -147,14 +152,16 @@ src/mesh.rs        pure-Rust 3D readers (STL, OBJ, PLY, OFF, 3MF, AMF, glTF, 3DS
                    Rhino .3dm: stored meshes, SubD subdivided, blocks placed: mesh/rhino.rs,
                    SketchUp .skp: faces triangulated (mesh/earcut.rs), components placed: mesh/sketchup.rs, 3–2020 files via vendor/openskp,
                    stand-alone JT 10 files with their scene graph: mesh/jt10.rs, JT 9.5 assemblies through the same
-                   scene graph; STEP: mesh/step.rs, mesh/p21.rs, mesh/tessellated.rs) → TCMESH01;
+                   scene graph; STEP: mesh/step.rs (`read_part` = one part with a chosen deviation, for STL), mesh/p21.rs,
+                   mesh/tessellated.rs) → TCMESH01;
                    mesh.rs = read() dispatch only; mesh/model.rs = Mesh, fields, TCMESH01 encode/decode;
                    mesh/helpers.rs = bounded byte access and limits; one file per simple format with its own tests
-                   (stl, obj, ply, off, three_mf = 3MF+AMF, gltf, three_ds, points = PTS/XYZ/LAS)
+                   (stl = also writes binary STL, obj, ply, off, three_mf = 3MF+AMF, gltf, three_ds, points = PTS/XYZ/LAS)
 vendor/            vendored third-party crates as path dependencies, unchanged, with their licences (vendor/README.md): openskp (MIT)
 src/simmesh.rs     simulation results with fields: simmesh/vtk_legacy.rs, vtk_xml.rs, frd.rs over simmesh/grid.rs (cells → outer surface) and numbers.rs
 src/preview.rs     preview cache (vault/previews/), isolated conversion in a child process with time limit
-                   (also the shape signatures and the mass integrals, cached per content hash)
+                   (also the shape signatures and the mass integrals, cached per content hash; STL exports of single parts
+                   per content hash, deviation and unit, newest four kept)
 src/sandbox.rs     sandbox of the parser children on Linux: `confine` (Landlock: only input and outputs; seccomp: no programs, sockets,
                    other processes), called in main.rs / preview::confine_job before the file is read; the server's `protect_secrets`
 src/massprops.rs   pure mass properties of closed meshes (Eberly), edge check, inverted-mesh fix, parallel axis
@@ -180,7 +187,9 @@ src/swpart.rs      SOLIDWORKS 2015+ section container: Deflate sections (bounded
                    referenced files and placements (assembly previews, also via services/assemblies.rs)
 src/invpart.rs     Inventor files: OLE storage RSeStorage, zlib or Zstandard segments (meta stream: section lengths + class UUID table),
                    sections, typed arrays; src/invplace.rs: assembly components (UFRxDoc: files, visibility) + placements
-                   (AmRxSegment) + design views (DesignViewSegment, `?view=` of the mesh routes), composed by services/assemblies.rs; src/invasm.rs: occurrence counts per referenced
+                   (AmRxSegment) + design views (DesignViewSegment, `?view=` of the mesh routes; `ViewRules` = paths of hidden and shown
+                   components and the view each sub-assembly shows, the outermost assembly counts), composed by
+                   services/assemblies.rs (a change of these rules needs a new number in INVENTOR_RULES there); src/invasm.rs: occurrence counts per referenced
                    file (BOM quantities, suppressed occurrences left out)
 src/catprod.rs     CATIA V5 products: container table (document UUIDs), CATProdCont object stream → instances, part numbers,
                    placements; components found by document UUID or part number in services/assemblies.rs
@@ -244,6 +253,9 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    home-rules.js = the pinned *Home* tab (recently opened, worklist counts; tabs.js renderWelcome, #513),
                    list-thumbs.js = row pictures of the *Files* view and the search (lazy, IntersectionObserver, #420),
                    quick-search.js + quick-search-rules.js = live suggestions under the title bar's search field (#583),
+                   person.js + person-rules.js = the page of a person (tab kind `person`, opened from the search, #608),
+                   stl-export.js + desktop/src/stlexport.rs = *Export STL…* on it: a task that writes one STL file per part
+                   into a folder chosen in the native dialog (scripts/desktop-person-rules.test.mjs),
                    live-tabs.js = open revision tabs follow the server (stamps of POST /revisions/stamps, timer in shell.js),
                    live-rules.js + desktop/src/live.rs = live updates (#603): the app holds the server's event stream, asks the
                    feed and sends `live`; lock marks, tabs, worklist, bell and the CAD add-ins follow (fallback: the feed every 10 s),
@@ -258,20 +270,24 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    checkin-all.js + checkin-all-rules.js = the one dialog of *Check in all* (a line per check-out: picture, name,
                    *Describe change* with a grey suggestion; the ones without changes below; grows up to 16:9, then wraps);
                    archive.js + archive-rules.js + desktop/src/archived.rs = the CAD archive: trash button, worklist sections
-                   *Trash requests to decide*, *My trash requests*, *Archived, still on this computer* (Delete locally);
+                   *Trash requests to decide*, *My trash requests*, *Archived, still on this computer* (Delete locally),
+                   the question about old local copies (startArchivedPrompt, archivedPromptStep, #652);
                    drop.js + drop-rules.js = files dropped from the file manager → *New* / *Add files…* (#418, dragDropEnabled);
                    key-rules.js = the menu's shortcuts while the page has the focus (Windows: F5 must not reload the page;
                    scripts/desktop-key-rules.test.mjs compares them with the accelerators in desktop/src/main.rs),
                    desktop/src/localserver.rs = *Try TeamCraft on this computer* (starts the bundled teamcraft-server local);
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);
                    desktop/src/cadlink.rs + cad-addin.js = the link to the CAD add-ins (per-user named pipe / Unix socket,
-                   protocol teamcraft.cad, states and untrusted intents; plugins/cad-addins/protocol/vectors.json);
+                   protocol teamcraft.cad, states and untrusted intents; plugins/cad-addins/protocol/vectors.json; the app's own
+                   request `open` = an Inventor assembly in a model state and design view, `open_chosen`, #656);
+                   cad-open.js + cad-open-rules.js = *Open in CAD* and *Open in…* (what one click opens, the picks per item;
+                   scripts/desktop-cad-open-rules.test.mjs);
                    tauri.local-server.conf.json = the *with local server* installers (externalBin teamcraft-server + postgresql/)
 plugins/solidcraft TeamCraft plugin for SolidCraft: WebAssembly component (craft:plugin@0.2.0, wit/plugin.wit = SolidCraft's
                    interface, MIT), own Cargo project; src/logic.rs = status, check, link, unlink over SolidCraft's commands
                    (fake host in tests); build.sh → target/package/teamcraft; workflow solidcraft-plugin.yml
 plugins/cad-addins add-ins for CAD programs (C#, .NET 8; Autodesk Inventor 2025+ first): core/ = protocol, states and every
-                   decision behind ICadHost/ICadTransport (netstandard2.0, xunit tests in core.tests/ with a fake host),
+                   decision behind ICadHost/ICadTransport (OpenRules.cs = which `open` the add-in takes; netstandard2.0, xunit tests in core.tests/ with a fake host),
                    windows/ = named-pipe transport + WinForms panel and warning, inventor/ = the thin add-in shell (references
                    the INSTALLED Autodesk.Inventor.Interop.dll, never copied; install.ps1); workflow cad-addins.yml (no Inventor
                    in CI: manual test script in plugins/cad-addins/README.md)
