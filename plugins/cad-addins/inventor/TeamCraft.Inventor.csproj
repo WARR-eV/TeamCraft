@@ -42,6 +42,10 @@
     <ProjectReference Include="..\core\TeamCraft.Cad.Core.csproj" />
     <ProjectReference Include="..\windows\TeamCraft.Cad.Windows.csproj" />
     <None Include="TeamCraft.Inventor.addin" CopyToOutputDirectory="PreserveNewest" />
+    <!-- the ribbon icons inside the DLL: the installer copies no image files -->
+    <EmbeddedResource Include="icons\png\**\action-*.png" LogicalName="icons/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- its own program (Icon.tests/IconCheck.csproj), not part of the add-in -->
+    <Compile Remove="Icon.tests\**" />
   </ItemGroup>
 
   <Target Name="TeamCraftNeedsInventor" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(InventorInteropPath)')">
