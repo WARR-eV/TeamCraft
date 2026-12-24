@@ -179,16 +179,16 @@ const outdated = () => ({ action: "get_outdated", connection: 1, items: [{ file:
   r.started[0].resolve(); // ended with a toast only: "up to date"
   await settled();
   const afterEnd = r.queue.add(outdated());
-  const log = console.error;
-  console.error = () => {};
+  let unhandled = null;
+  process.once("unhandledRejection", (e) => { unhandled = e.message; });
   r.started[1].reject(new Error("no server"));
   await settled();
-  console.error = log;
   const afterError = r.queue.add(outdated());
   test("the same request is refused while it runs, taken after it ended without a dialog or failed", () => {
     assert.equal(whileRunning, false);
     assert.equal(afterEnd, true);
     assert.equal(afterError, true);
+    assert.equal(unhandled, "no server"); // still reaches the crash report
     assert.equal(r.started.length, 3);
   });
 }

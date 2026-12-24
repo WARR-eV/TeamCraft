@@ -106,7 +106,8 @@ export function requestQueue(env) {
       if (t.expired(now)) continue;
       started.push(t);
       var over = env.start(t);
-      if (over) over.then(t.end, function (e) { t.end(); console.error(e); });
+      // an error stays unhandled: crash.js puts it into the crash report
+      if (over) over.then(t.end, function (e) { t.end(); throw e; });
       return; // one at a time: the next once this one's dialog is closed
     }
   }
