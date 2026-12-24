@@ -667,7 +667,7 @@ pub async fn fetch(
 
 /// Copies the current files of one revision into the working folder.
 /// `only`: just the files at these places (relative paths in the working
-/// folder, case and `\` ignored) – *Get latest for N outdated files* of
+/// folder, case and `\` ignored) – *Get all N outdated files* of
 /// *Local changes*; the other files of the revision stay as they are. Every
 /// file goes through [`fetch`], so a local change is never overwritten.
 #[allow(clippy::too_many_arguments)]
@@ -2689,7 +2689,7 @@ mod tests {
         }
     }
 
-    /// *Get latest for N outdated files*: `only` keeps just the files at
+    /// *Get all N outdated files*: `only` keeps just the files at
     /// the places named (case and `\` ignored); `None` keeps all of them.
     #[test]
     fn only_files_keeps_the_named_places() {

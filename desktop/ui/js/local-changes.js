@@ -19,8 +19,8 @@
 //   at `moved_from`) – the Get moves the copy to its new place first;
 //   a file of my check-out moved to another folder by hand (*moved_locally*:
 //   now at `path`, it left `moved_locally_from`) is left alone by a Get;
-// * Get latest for N outdated files – a button shown only while outdated
-//   files exist: the same `workspace_download`, per revision with `only` =
+// * Get all N outdated files – a button at the top of the worklist, shown
+//   only while outdated files exist, and once at the start of the app: the same `workspace_download`, per revision with `only` =
 //   the places of its outdated rows (outdatedGets), so nothing else of the
 //   revision is touched and a local change is never overwritten;
 // * Check in – modified and new files of my own check-outs, and the ones
@@ -483,7 +483,7 @@ function pathKey(p) {
 }
 
 /**
- * *Get latest for N outdated files*: one `workspace_download` per revision,
+ * *Get all N outdated files*: one `workspace_download` per revision,
  * each with `only` – the places of its **outdated** rows and nothing else.
  * A conflict, a modified or new file, a file changed without a check-out, a
  * missing or moved file is never named (the per-row *Get latest* covers
@@ -513,7 +513,19 @@ export function outdatedCount(gets) {
  *  get (the button is then not drawn at all). */
 export function outdatedButtonText(n) {
   if (!n) return null;
-  return "Get latest for " + n + " outdated " + (n === 1 ? "file" : "files");
+  return n === 1 ? "Get 1 outdated file" : "Get all " + n + " outdated files";
+}
+
+/**
+ * Whether the start of the app gets the outdated files by itself: once per
+ * start (`done`), only when the app started signed in – the run of the first
+ * sign-in shows the user around instead –, with the working folder settled
+ * (`session.workspace_confirmed`; an older backend sends none: no) and not
+ * switched off in the settings (`session.get_at_start`).
+ */
+export function getsAtStart(session, ctx) {
+  return !!(session && ctx && ctx.signedInAtStart === true && !ctx.done &&
+    session.workspace_confirmed === true && session.get_at_start !== false);
 }
 
 /** `drop(rev, row)` for the outdated rows at the places `gets`

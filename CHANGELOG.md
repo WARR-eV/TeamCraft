@@ -15,6 +15,15 @@ see the notices in the README.
 
 ### Added
 
+- **Desktop app: outdated files are updated at the start.** When TeamCraft
+  starts and the working folder holds outdated copies, it gets their latest
+  versions by itself – only unchanged copies; modified files, conflicts and
+  files changed without a check-out are never touched. Not in the run of the
+  first sign-in, and only when the working folder is settled (chosen, set by
+  the organization, or *Getting started* finished). *Settings → Workspace*
+  switches it off. The button for the same, now **Get all N outdated files**,
+  stands prominently at the top of the worklist instead of inside *Local
+  changes*.
 - **Design views of Inventor assemblies in the 3D viewer:** an Inventor
   assembly with design views (*View representations*) gets a *Design view*
   list in the toolbar of the 3D viewer – in the browser and in the desktop

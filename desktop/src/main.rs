@@ -343,6 +343,7 @@ fn main() {
             commands::set_update_check,
             commands::set_checkout_parts,
             commands::set_watch_folder,
+            commands::set_get_at_start,
             commands::working_folder_stamp,
             commands::open_release_page,
             commands::open_donate_page,

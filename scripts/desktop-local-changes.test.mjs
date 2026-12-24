@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/local-changes.js");
 const {
-  LOCAL_PICKS, LOCAL_STATES, applyPick, outdatedButtonText, outdatedCount, outdatedGets, outdatedOutcome, outdatedRows, outdatedToastText, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, groupTickState, liveDrops, localAsOfText, localComparedText, localCoverageText, localMatches, localUnsure, pickCounts, pickKeys, shownLocalPlan, toggleGroup, withoutRows, localRevKey, localRowActions, localRowButtons, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
+  LOCAL_PICKS, LOCAL_STATES, applyPick, outdatedButtonText, outdatedCount, outdatedGets, outdatedOutcome, outdatedRows, outdatedToastText, checkedInRows, discardPrompt, discardedRows, filterLocalPlan, getsAtStart, groupTickState, liveDrops, localAsOfText, localComparedText, localCoverageText, localMatches, localUnsure, pickCounts, pickKeys, shownLocalPlan, toggleGroup, withoutRows, localRevKey, localRowActions, localRowButtons, localRowKey, localStateMark, localSummaryText, localVersionText, planLocalChanges, revisionCheckin, selectionActions
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
 let passed = 0;
@@ -454,9 +454,22 @@ test("a file of my check-out moved by hand is checked in – the check-in moves 
   assert.deepEqual(loose.items[0].revisions[0].rows[0].actions, ["folder"]);
 });
 
-// ------------------------------------------------ Get latest for all outdated files
+// ------------------------------------------------ Get all outdated files
 
-test("Get latest for N outdated files names only the outdated rows, per revision", () => {
+test("the start gets outdated files once, with a settled folder, not in the run of the first sign-in", () => {
+  const session = { workspace_confirmed: true, get_at_start: true };
+  const ctx = { signedInAtStart: true, done: false };
+  assert.equal(getsAtStart(session, ctx), true);
+  assert.equal(getsAtStart(session, { signedInAtStart: false, done: false }), false, "signed in just now");
+  assert.equal(getsAtStart(session, { signedInAtStart: null, done: false }), false);
+  assert.equal(getsAtStart(session, { signedInAtStart: true, done: true }), false, "once per start");
+  assert.equal(getsAtStart({ workspace_confirmed: false, get_at_start: true }, ctx), false);
+  assert.equal(getsAtStart({ get_at_start: true }, ctx), false, "nothing known about the folder");
+  assert.equal(getsAtStart({ workspace_confirmed: true, get_at_start: false }, ctx), false, "switched off");
+  assert.equal(getsAtStart(null, ctx), false);
+});
+
+test("Get all N outdated files names only the outdated rows, per revision", () => {
   const plan = planLocalChanges({ revisions: [
     rev({ files: [
       file({ name: "a.prt", path: "ROVER/PRT-1/a.prt", state: "outdated", server_version: 3, base_version: 2 }),
@@ -482,8 +495,8 @@ test("Get latest for N outdated files names only the outdated rows, per revision
     { project: "ROVER", item: "PRT-2", code: "A", only: ["ROVER/PRT-2/x.prt", "ROVER/PRT-2/y.prt"] }
   ]);
   assert.equal(outdatedCount(gets), 3);
-  assert.equal(outdatedButtonText(3), "Get latest for 3 outdated files");
-  assert.equal(outdatedButtonText(1), "Get latest for 1 outdated file");
+  assert.equal(outdatedButtonText(3), "Get all 3 outdated files");
+  assert.equal(outdatedButtonText(1), "Get 1 outdated file");
   // held at the click: exactly the outdated rows named, \ and case ignored
   const held = withoutRows(plan, outdatedRows(gets));
   assert.equal(held.counts.outdated, 1, "only the row of the inaccessible revision stays");

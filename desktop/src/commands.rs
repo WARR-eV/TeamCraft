@@ -218,6 +218,11 @@ pub struct Session {
     pub checkout_parts: bool,
     /// The working folder is watched in the background (src/folderwatch.rs).
     pub watch_folder: bool,
+    /// Outdated copies are replaced when the app starts.
+    pub get_at_start: bool,
+    /// The user (or a policy) settled where the files go: without that the
+    /// start replaces nothing by itself.
+    pub workspace_confirmed: bool,
     /// After a crash, ask at the next start whether to share the report.
     pub crash_prompt: bool,
     /// Show the *Support us on Ko-fi* tag once at this start (#403): the
@@ -254,6 +259,11 @@ pub async fn session(app: AppHandle) -> CmdResult<Session> {
             update_check: policy::current().update_check(s.update_check),
             checkout_parts: s.checkout_parts != Some(false),
             watch_folder: s.watch_folder != Some(false),
+            get_at_start: s.get_at_start != Some(false),
+            workspace_confirmed: workspace_confirmed(
+                &s,
+                policy::current().workspace_root.is_some(),
+            ),
             report_url: policy::current().report_target(s.report_url.clone()),
             crash_prompt: policy::current().crash_prompt(s.crash_prompt),
             donate_tag: policy::current().donate_tag(s.donate_tag),
@@ -271,6 +281,12 @@ pub async fn session(app: AppHandle) -> CmdResult<Session> {
         })
     })
     .await
+}
+
+/// Whether the working folder is settled: chosen in the settings or the
+/// wizard, set by a policy, or confirmed by finishing *Getting started*.
+fn workspace_confirmed(s: &Settings, by_policy: bool) -> bool {
+    by_policy || s.workspace_dir.is_some() || profiles::onboarding(s).as_deref() == Some("done")
 }
 
 /// Whether the configured server is the app's local test server.
@@ -985,7 +1001,7 @@ pub async fn workspace_checkout_many(
 
 /// Copies the current files of a revision into the working folder without
 /// taking the lock (read-only on disk). `only`: just the files at these
-/// places (relative paths in the working folder) – *Get latest for N
+/// places (relative paths in the working folder) – *Get all N
 /// outdated files* of *Local changes*; local changes are never overwritten.
 #[tauri::command]
 pub async fn workspace_download(
@@ -1800,6 +1816,13 @@ pub fn set_watch_folder(state: State<'_, AppState>, enabled: bool) -> CmdResult<
     Ok(())
 }
 
+/// *Settings → Workspace*: get the latest versions when the app starts.
+#[tauri::command]
+pub fn set_get_at_start(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
+    update_settings(&state, |s| s.get_at_start = Some(enabled))?;
+    Ok(())
+}
+
 /// The stamp of the working folder (src/folderwatch.rs): metadata of the
 /// tracked files only, no content, no server – cheap enough to be taken
 /// every few seconds; the interface scans again when it changes.
@@ -2122,6 +2145,7 @@ mod tests {
         "set_checkout_parts",
         "set_crash_prompt",
         "set_donate_tag",
+        "set_get_at_start",
         "set_onboarding",
         "set_report_url",
         "set_skin",
@@ -2134,6 +2158,23 @@ mod tests {
         "update_restart",
         "workspace_cancel",
     ];
+
+    #[test]
+    fn the_working_folder_is_confirmed_by_a_choice_a_policy_or_the_wizard() {
+        let mut s = Settings::default();
+        assert!(
+            !workspace_confirmed(&s, false),
+            "the default folder, never confirmed"
+        );
+        assert!(workspace_confirmed(&s, true));
+        s.onboarding = Some("dismissed".into());
+        assert!(!workspace_confirmed(&s, false));
+        s.onboarding = Some("done".into());
+        assert!(workspace_confirmed(&s, false));
+        s.onboarding = None;
+        s.workspace_dir = Some(PathBuf::from("/home/u/CAD"));
+        assert!(workspace_confirmed(&s, false));
+    }
 
     /// Every command without `async` in src/ is one of [`MAIN_THREAD_COMMANDS`],
     /// and none uses `#[tauri::command(async)]`: that runs its work on a
