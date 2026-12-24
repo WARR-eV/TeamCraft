@@ -77,7 +77,13 @@ export function revViewer(tab, el) {
     title: "Design view (Inventor): which components are shown. Sub-assemblies show the view the chosen one sets for them.",
     on: { change: function () { tab.viewerView = viewSel.value || null; renderActive(); } }
   }) : null;
-  if (tab.viewerViewOf !== current.id + "/" + (tab.viewerVersion || "")) tab.viewerView = null;
+  // and its model states
+  var stateSel = viewSel ? h("select.small", {
+    hidden: true, "aria-label": "Model state of the assembly",
+    title: "Model state (Inventor): which components are suppressed and which shape parts have.",
+    on: { change: function () { tab.viewerState = stateSel.value || null; renderActive(); } }
+  }) : null;
+  if (tab.viewerViewOf !== current.id + "/" + (tab.viewerVersion || "")) tab.viewerView = tab.viewerState = null;
   tab.viewerViewOf = current.id + "/" + (tab.viewerVersion || "");
   el.appendChild(h("div.viewer-layout", null, [
     h("div.viewer-files", null, [h("h3", { text: "Models" })].concat(files.map(function (f) {
@@ -86,15 +92,29 @@ export function revViewer(tab, el) {
         on: { click: function () { tab.viewerFile = f.id; tab.viewerVersion = null; renderActive(); } }
       }, f.filename + "  v" + f.version);
     }))),
-    h("div", null, [h("div.viewer-stage", null, [canvas, overlay]), h("div.viewer-bar", null, [status, h("div.row", null, [upBtn, resetBtn, viewSel, stlBtn])]),
+    // the lists of an assembly above the view: below it they are outside a small window
+    h("div", null, [h("div.row.viewer-selects", null, [stateSel, viewSel]), h("div.viewer-stage", null, [canvas, overlay]),
+      h("div.viewer-bar", null, [status, h("div.row", null, [upBtn, resetBtn, stlBtn])]),
       h("p.hint", { text: "Drag to rotate, right-drag or Shift + drag to pan (other buttons: the mouse setting below the view), wheel to zoom, arrow keys to turn, double-click to reset." })])
   ]));
   // the server converts the file into a mesh (pure Rust) – the app only draws it
   var versionId = tab.viewerVersion;
   if (viewSel) {
     api("GET", versionId ? "/file-versions/" + enc(versionId) + "/design-views" : "/files/" + enc(current.id) + "/design-views").then(function (r) {
+      if (!viewSel.isConnected) return;
+      var states = (r && r.model_states) || [];
+      if (states.length > 1) {
+        var active = r.active_model_state;
+        var shownState = tab.viewerState || active || "";
+        if (!active) stateSel.appendChild(h("option", { value: "", selected: !shownState, text: "Model state as saved" }));
+        states.forEach(function (s) {
+          stateSel.appendChild(h("option", { value: s.name === active ? "" : s.name, selected: s.name === shownState,
+            text: s.name + (s.name === active ? " (active)" : "") }));
+        });
+        stateSel.hidden = false;
+      }
       var views = (r && r.views) || [];
-      if (views.length < 2 || !viewSel.isConnected) return;
+      if (views.length < 2) return;
       var chosen = tab.viewerView || r.active;
       views.forEach(function (v) {
         viewSel.appendChild(h("option", { value: v.name === r.active ? "" : v.name, selected: v.name === chosen,
@@ -129,8 +149,8 @@ export function revViewer(tab, el) {
         if (link && box) box.append(" ", link);
       },
       load: function () {
-        var view = tab.viewerView || null;
-        return invoke("file_bytes", versionId ? { kind: "version-mesh", id: versionId, view: view } : { kind: "mesh", id: current.id, view: view })
+        var view = tab.viewerView || null, modelState = tab.viewerState || null;
+        return invoke("file_bytes", { kind: versionId ? "version-mesh" : "mesh", id: versionId || current.id, view: view, modelState: modelState })
           .catch(function (e) {
             // only while this viewer is still on screen: a late failure of a viewer already
             // replaced or disposed is not about the preview the user sees

@@ -28,7 +28,10 @@ see the notices in the README.
   component has the state the assembly gives it – and the BOM from the CAD
   file counts the same (0 for a part that is placed but suppressed).
   `?model_state=` on the mesh routes shows another one; the design-views
-  answer lists them, so *Open in…* of the desktop app offers them.
+  answer lists them, so *Open in…* of the desktop app offers them, and the
+  3D viewer (browser and desktop app) has a list to switch between them. A part
+  is drawn in the shape of its model state; where that cannot be read, it is
+  drawn as last saved and the viewer says so.
   For the counts of files already stored, run
   `teamcraft rescan-references --format inventor-assembly` once.
 - **Inventor add-in: Show states in the model** colors the parts of an

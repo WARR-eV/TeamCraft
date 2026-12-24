@@ -28,7 +28,7 @@
 
 <section class="card viewer-card">
   <div class="viewer-stage">
-    <canvas id="viewer-canvas" class="viewer-canvas" tabindex="0" data-src="/file-versions/{{ shown.id }}/mesh?instances=1{% if view_param %}&view={{ view_param|urlencode }}{% endif %}"
+    <canvas id="viewer-canvas" class="viewer-canvas" tabindex="0" data-src="/file-versions/{{ shown.id }}/mesh?instances=1{% if view_param %}&view={{ view_param|urlencode }}{% endif %}{% if state_param %}&model_state={{ state_param|urlencode }}{% endif %}"
             {% if not is_points %}data-notes="/file-versions/{{ shown.id }}/annotations"{% endif %}
             data-name="{{ file.filename }}" aria-label="3D view of {{ file.filename }} version {{ shown.version }}"></canvas>
     {#- loading and errors on the canvas itself, never only below it (#290) -#}
@@ -37,10 +37,14 @@
     <div class="viewer-tools actions" role="toolbar" aria-label="View">
       <button id="viewer-up" class="small viewer-up" type="button" title="Switch between Z-up (most CAD programs, 3D printing) and Y-up models (glTF, games)">Z up</button>
       <button id="viewer-reset" class="small" type="button" title="Back to the initial view (double-click)">Reset view</button>
-      {% if design_views %}<form class="inline viewer-views" method="get" action="{% if is_current %}/files/{{ file.id }}/preview{% else %}/file-versions/{{ shown.id }}/preview{% endif %}">
-        <select id="viewer-design-view" name="view" class="small" data-autosubmit aria-label="Design view of the assembly" title="Design view (Inventor): which components are shown. Sub-assemblies show the view the chosen one sets for them.">
+      {% if design_views or model_states %}<form class="inline viewer-views" method="get" action="{% if is_current %}/files/{{ file.id }}/preview{% else %}/file-versions/{{ shown.id }}/preview{% endif %}">
+        {% if model_states %}<select id="viewer-model-state" name="model_state" class="small" data-autosubmit aria-label="Model state of the assembly" title="Model state (Inventor): which components are suppressed and which shape parts have.">
+          {% if not active_state %}<option value="">Model state as saved</option>{% endif %}
+          {% for name in model_states %}<option value="{{ name }}" {% if name == chosen_state %}selected{% endif %}>{{ name }}{% if name == active_state %} (active){% endif %}</option>{% endfor %}
+        </select>{% endif %}
+        {% if design_views %}<select id="viewer-design-view" name="view" class="small" data-autosubmit aria-label="Design view of the assembly" title="Design view (Inventor): which components are shown. Sub-assemblies show the view the chosen one sets for them.">
           {% for v in design_views %}<option value="{{ v.name }}" {% if v.name == chosen_view %}selected{% endif %}>{{ v.name }}{% if v.name == active_view %} (active){% endif %}</option>{% endfor %}
-        </select>
+        </select>{% endif %}
         <noscript><button class="small" type="submit">Show</button></noscript>
       </form>{% endif %}
       {% if compare %}<select id="viewer-compare" class="small" aria-label="Compare with another revision or version (shown in red)">

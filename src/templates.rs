@@ -1839,7 +1839,20 @@ mod tests {
         for (k, v) in more.as_object().unwrap() {
             views[k] = v.clone();
         }
+        let mut states = views.clone();
+        states["model_states"] = json!(["[Primary]", "Without <cover>"]);
+        states["active_state"] = json!("[Primary]");
+        states["chosen_state"] = json!("Without <cover>");
+        states["state_param"] = json!("Without <cover>");
+        let with_states = render(&env, "files/preview.html", states);
+        assert!(with_states.contains("id=\"viewer-model-state\""));
+        assert!(with_states.contains("Without &lt;cover&gt;</option>"));
+        assert!(
+            with_states.contains("&model_state=Without%20%3Ccover%3E\""),
+            "{with_states}"
+        );
         let html = render(&env, "files/preview.html", views);
+        assert!(!html.contains("viewer-model-state"), "no model states");
         assert!(html.contains("id=\"viewer-design-view\""), "{html}");
         assert!(html.contains("Default (active)"));
         assert!(

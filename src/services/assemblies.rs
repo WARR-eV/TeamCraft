@@ -455,8 +455,9 @@ const COMPOSE_RULES: &[u8] = b"\0compose-rules:2";
 /// and design views become a preview. A new number when they change, so that
 /// no preview composed by the old rules is shown (the previews of the parts
 /// stay). 2: the design views apply to the components inside sub-assemblies
-/// (#649, #651). 3: model states (#650, #654).
-const INVENTOR_RULES: &[u8] = b"\0inventor-rules:3";
+/// (#649, #651). 3: model states (#650, #654). 4: parts in the shape of
+/// their model state.
+const INVENTOR_RULES: &[u8] = b"\0inventor-rules:4";
 
 /// The parts of the assembly `sha256` (a file of `revision_id` in the
 /// format `format`), or `None` when it is no assembly. `view`: the design

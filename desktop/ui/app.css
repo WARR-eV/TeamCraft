@@ -1019,6 +1019,8 @@ table.grid td.actions button { height: var(--ctl-h-sm); padding: 0 8px; font-siz
 }
 /* the canvas with its state on top: "Loading …" or the error (viewer.js overlayEl) */
 .viewer-stage { position: relative; }
+/* model state and design view of an assembly, above the view */
+.viewer-selects select { width: auto; max-width: 100%; margin-bottom: 8px; }
 .viewer-overlay {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   padding: 24px; text-align: center; pointer-events: none;

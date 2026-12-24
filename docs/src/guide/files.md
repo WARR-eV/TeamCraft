@@ -102,8 +102,11 @@ list.
 The preview of an Inventor assembly with several **model states** shows the one
 that was active when the file was saved: suppressed components are left out,
 and every component has the state the assembly gives it. The BOM counts the
-same. Other model states are asked for through the API (`?model_state=`,
-[API](../reference/api.md)); **Open in…** of the desktop app offers them too.
+same. A list beside the design views switches to another model state (the chosen
+design view stays); it is there only when the file has more than one. The API
+takes `?model_state=` ([API](../reference/api.md)), and **Open in…** of the
+desktop app offers the states too. A part whose shape in its model state cannot
+be read is drawn as last saved, and the line below the viewer says so.
 
 *Add note* pins a note to a point of the model for a design review: click
 the point, write the note. Notes belong to the shown version of the file,

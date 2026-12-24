@@ -1507,7 +1507,7 @@ pub async fn preview(
 ) -> AppResult<Response> {
     let file = files::get(&st.db, &ctx.me, id).await?;
     let current = file.version;
-    preview_page(&st, &ctx, file, current, query.view).await
+    preview_page(&st, &ctx, file, current, query).await
 }
 
 /// The where-used warning of a file before it is removed: the readable CAD
@@ -1598,7 +1598,7 @@ pub async fn preview_version(
 ) -> AppResult<Response> {
     let (version, _) = files::get_version(&st.db, &ctx.me, id).await?;
     let file = files::get(&st.db, &ctx.me, version.file_id).await?;
-    preview_page(&st, &ctx, file, version.version, query.view).await
+    preview_page(&st, &ctx, file, version.version, query).await
 }
 
 fn no_preview() -> AppError {
@@ -1615,8 +1615,9 @@ async fn preview_page(
     ctx: &WebCtx,
     file: FileRecord,
     version: i32,
-    view: Option<String>,
+    query: MeshQuery,
 ) -> AppResult<Response> {
+    let view = query.view;
     let format = preview_of(&file).ok_or_else(no_preview)?;
     let (versions, rev) = tokio::try_join!(
         files::versions(&st.db, &ctx.me, file.id),
@@ -1649,6 +1650,23 @@ async fn preview_page(
         (Some(v), Some(c)) if c != v.default_view() => Some(c.clone()),
         _ => None,
     };
+    // its model states, likewise; which one was active cannot always be told
+    let states = crate::services::assemblies::model_states(st, &shown.sha256, &file.format)
+        .await?
+        .filter(|s| s.states.len() > 1);
+    let chosen_state = states.as_ref().and_then(|s| {
+        query
+            .model_state
+            .as_deref()
+            .filter(|name| s.has(name))
+            .or(s.active())
+            .map(str::to_string)
+    });
+    let state_param = chosen_state.clone().filter(|c| {
+        states
+            .as_ref()
+            .is_some_and(|s| s.active() != Some(c.as_str()))
+    });
     // start the conversion while the browser loads the page (with the
     // shape signature, unless it is a point cloud)
     if format.is_point_cloud() {
@@ -1678,6 +1696,10 @@ async fn preview_page(
             "active_view": views.as_ref().and_then(|v| v.active.clone()),
             "chosen_view": chosen,
             "view_param": view_param,
+            "model_states": states.as_ref().map(|s| s.states.iter().map(|m| &m.name).collect::<Vec<_>>()),
+            "active_state": states.as_ref().and_then(|s| s.active()),
+            "chosen_state": chosen_state,
+            "state_param": state_param,
         }),
     )
 }

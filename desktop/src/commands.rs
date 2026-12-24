@@ -762,6 +762,7 @@ pub async fn file_bytes(
     kind: String,
     id: String,
     view: Option<String>,
+    model_state: Option<String>,
 ) -> CmdResult<tauri::ipc::Response> {
     let id: String = id
         .chars()
@@ -782,27 +783,35 @@ pub async fn file_bytes(
         "request-attachment" => format!("/change-request-attachments/{id}/content"),
         _ => return Err(ApiError::local("Unknown file kind.")),
     };
-    let path = mesh_path_in_view(path, &kind, view.as_deref());
+    let state = model_state.as_deref();
+    let path = mesh_path_in_view(path, &kind, view.as_deref(), state);
     let bytes = signed_in_api(&state)?.bytes(&path).await?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-/// The mesh path of `file_bytes` with the design view `view` as `?view=`
-/// (meshes only; an empty name is the active view). Dots are encoded too: a
-/// name like `A..B` must not look like `..` to `api::check_path`.
-fn mesh_path_in_view(path: String, kind: &str, view: Option<&str>) -> String {
+/// The mesh path of `file_bytes` with the design view `view` and the model
+/// state `model_state` as query parameters (meshes only; an empty name is the
+/// one saved as active). Dots are encoded too: a name like `A..B` must not
+/// look like `..` to `api::check_path`.
+fn mesh_path_in_view(
+    path: String,
+    kind: &str,
+    view: Option<&str>,
+    model_state: Option<&str>,
+) -> String {
     if !matches!(kind, "mesh" | "version-mesh") {
         return path;
     }
     // assemblies with every part once (an older server ignores this and sends
     // the written-out mesh)
-    match view {
-        Some(v) if !v.is_empty() => {
-            let name = crate::workspace::enc(v).replace('.', "%2E");
-            format!("{path}?instances=1&view={name}")
+    let mut path = format!("{path}?instances=1");
+    for (key, value) in [("view", view), ("model_state", model_state)] {
+        if let Some(value) = value.filter(|v| !v.is_empty()) {
+            let value = crate::workspace::enc(value).replace('.', "%2E");
+            path.push_str(&format!("&{key}={value}"));
         }
-        _ => format!("{path}?instances=1"),
     }
+    path
 }
 
 /// Asks for a target file with the native save dialog (from Rust, so the web
@@ -2106,26 +2115,31 @@ mod tests {
 
     #[test]
     fn a_design_view_goes_into_the_mesh_path_only() {
-        let mesh = mesh_path_in_view("/files/1/mesh".into(), "mesh", Some("Front & Top..1"));
+        let mesh = mesh_path_in_view("/files/1/mesh".into(), "mesh", Some("Front & Top..1"), None);
         assert_eq!(mesh, "/files/1/mesh?instances=1&view=Front+%26+Top%2E%2E1");
         assert!(crate::api::check_path(&mesh).is_ok(), "{mesh}");
         assert_eq!(
             mesh_path_in_view(
                 "/file-versions/1/mesh".into(),
                 "version-mesh",
-                Some("Ansicht")
+                Some("Ansicht"),
+                None
             ),
             "/file-versions/1/mesh?instances=1&view=Ansicht"
         );
         assert_eq!(
-            mesh_path_in_view("/files/1/mesh".into(), "mesh", Some("")),
+            mesh_path_in_view("/files/1/mesh".into(), "mesh", Some(""), None),
             "/files/1/mesh?instances=1",
             "an empty name: the active view"
         );
         assert_eq!(
-            mesh_path_in_view("/files/1/content".into(), "file", Some("Front")),
+            mesh_path_in_view("/files/1/content".into(), "file", Some("Front"), None),
             "/files/1/content",
             "never on other kinds"
+        );
+        assert_eq!(
+            mesh_path_in_view("/files/1/mesh".into(), "mesh", None, Some("No cover")),
+            "/files/1/mesh?instances=1&model_state=No+cover"
         );
     }
 
