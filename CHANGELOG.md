@@ -236,7 +236,11 @@ see the notices in the README.
 
 <!-- 710 -->
 
-<!-- 712 -->
+- **Archived items ask for no checks:** when a part was released or became
+  obsolete, an assembly in the CAD archive that uses it was listed under the
+  dependents to check, although nobody can change it. These checks are now
+  left out of the worklist, the notifications and the impact analysis of a
+  change order. After a *Restore* the check is in the worklist.
 
 <!-- 715 -->
 
