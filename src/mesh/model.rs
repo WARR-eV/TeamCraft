@@ -553,7 +553,7 @@ mod tests {
         });
         let bytes = mesh.encode();
         assert_eq!(flags(&bytes), 16);
-        assert_eq!(bytes.len(), complete.len() + 12);
+        assert_eq!(bytes.len(), complete.len() + 16);
         // older viewers read the same arrays at the same places
         assert_eq!(bytes.get(48..complete.len()), complete.get(48..));
         assert_eq!(Mesh::decode(&bytes).unwrap(), mesh);

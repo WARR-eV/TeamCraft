@@ -36,7 +36,7 @@
 //!
 //! The viewer gets every part once with its placements
 //! ([`Instanced`], `?instances=1`), older clients one mesh with every
-//! occurrence written out. When the parts do not fit ([`Limits`]), the
+//! occurrence written out. When the parts do not fit (`Limits`), the
 //! smallest are placed first, so that one huge scan does not push out many
 //! small parts. The mesh says how many parts are left out ([`LeftOut`]).
 //!
@@ -51,7 +51,7 @@
 //!   project-group filter as file references); nothing is written to the
 //!   database.
 //! * **Bounds:** at most [`MAX_DEPTH`] levels, [`MAX_PLACED`] placed parts
-//!   and the triangle [`Limits`]; an assembly that contains itself
+//!   and the triangle `Limits`; an assembly that contains itself
 //!   is not entered again.
 
 use std::{

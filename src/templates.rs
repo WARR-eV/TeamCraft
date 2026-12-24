@@ -1063,7 +1063,7 @@ mod tests {
             &env,
             "error.html",
             json!({ "status": 404, "reason": "Not Found", "message": "gone", "flash": null, "local_login": true,
-                    "version": "0.2.12", "path": "/items/x", "report_details": false }),
+                    "report_version": "0.2.12", "path": "/items/x", "report_details": false }),
         );
         assert!(!html.contains("Details for a bug report") && html.contains("class=\"login\""));
         // signed in: the app shell, no big logo (#524)
@@ -1085,7 +1085,7 @@ mod tests {
             "error.html",
             json!({ "status": 500, "reason": "Internal Server Error", "message": "Something went wrong <b>",
                     "flash": null, "local_login": true, "path": "/items/PRT-000042",
-                    "time": "2026-11-22 08:00:00 UTC", "version": "0.2.12",
+                    "time": "2026-11-22 08:00:00 UTC", "report_version": "0.2.12",
                     "request_id": "0b7c6f0e-4d3a-4c1e-9a55-2f1d8e6b7a90", "report_details": true }),
         );
         // (MiniJinja escapes `/` in text as `&#x2f;`; the copied text is decoded)
