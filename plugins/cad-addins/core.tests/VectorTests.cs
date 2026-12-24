@@ -23,6 +23,10 @@ namespace TeamCraft.Cad.Tests
                 ["saved as"] = l => Protocol.Event("saved_as", (string)l["path"]!, (string)l["old_path"]!),
                 ["check out"] = l => Protocol.Intent(7, "check_out", (string)l["path"]!),
                 ["ping"] = _ => Protocol.Ping(),
+                ["open taken"] = _ => Protocol.OpenAck(3, true, "", 132456),
+                ["open refused"] = l => Protocol.OpenAck(4, false, (string)l["text"]!, 0),
+                ["opened as chosen"] = _ => Protocol.OpenDone(3, "as_asked", ""),
+                ["opened without the choice"] = l => Protocol.OpenDone(5, "plain", (string)l["text"]!),
             };
             var cases = Vectors.All["add_in_sends"]!.AsArray().Select(c => c!.AsObject()).ToList();
             Assert.Equal(make.Keys.OrderBy(k => k), cases.Select(c => (string)c["name"]!).OrderBy(k => k));
@@ -50,6 +54,8 @@ namespace TeamCraft.Cad.Tests
                 ["an unknown event"] = () => Assert.Throws<ArgumentException>(() => Protocol.Event("exploded", "C:\\x.ipt")),
                 ["an empty path"] = () => Assert.Empty(Protocol.Watch(new[] { "" }, Array.Empty<string>())),
                 ["not JSON"] = () => Assert.NotNull(JsonNode.Parse(Protocol.Ping())),
+                ["an answer to an open without id"] = () => Assert.NotNull(JsonNode.Parse(Protocol.OpenAck(1, true, "", 0))!["id"]),
+                ["an unknown result of an open"] = () => Assert.Throws<ArgumentException>(() => Protocol.OpenDone(3, "exploded", "")),
             };
             Assert.Equal(covered.Keys.OrderBy(k => k), names.OrderBy(k => k));
             foreach (var check in covered.Values)
@@ -108,6 +114,27 @@ namespace TeamCraft.Cad.Tests
             Assert.True(fatal.Fatal);
             Assert.Contains("update TeamCraft", fatal.Text);
             Assert.IsType<Pong>(Protocol.Parse(sends[5]));
+            var open = Assert.IsType<OpenRequest>(Protocol.Parse(sends[6]));
+            Assert.Equal(3, open.Id);
+            Assert.EndsWith("\\ROVER\\chassis.iam", open.Path);
+            Assert.EndsWith("\\TeamCraft", open.Folder);
+            Assert.EndsWith("\\ROVER\\Rover.ipj", open.Project);
+            Assert.Equal("Lightweight", open.ModelState);
+            Assert.Equal("Without covers", open.DesignView);
+            Assert.Null(OpenRules.Refusal(open, open.Project));
+            var view = Assert.IsType<OpenRequest>(Protocol.Parse(sends[7]));
+            Assert.Null(view.Project);
+            Assert.Null(view.ModelState);
+            Assert.Equal("Without covers", view.DesignView);
+            Assert.Null(OpenRules.Refusal(view, null));
+        }
+
+        [Fact]
+        public void The_names_of_an_open_are_the_pinned_ones()
+        {
+            var names = Vectors.All["open_names"]!;
+            Assert.All(names["taken"]!.AsArray(), n => Assert.True(OpenRules.UsableName((string)n!), n!.ToJsonString()));
+            Assert.All(names["refused"]!.AsArray(), n => Assert.False(OpenRules.UsableName((string)n!), n!.ToJsonString()));
         }
 
         [Fact]
