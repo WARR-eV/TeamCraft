@@ -399,6 +399,22 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
+        public void A_connection_that_is_refused_says_why_and_offers_no_start()
+        {
+            host.DesktopInfo = LaunchJson;
+            session.Start();
+            desk.Refuse("This program runs as administrator.");
+            host.Pump();
+            Assert.Equal("Not connected to TeamCraft: This program runs as administrator.", session.LinkText);
+            // it is running already
+            Assert.False(session.CanStartDesktop);
+            host.Advance(TimeSpan.FromSeconds(1));
+            desk.Refuse();
+            host.Pump();
+            Assert.True(session.CanStartDesktop);
+        }
+
+        [Fact]
         public void Without_cad_link_json_there_is_nothing_to_start()
         {
             host.ReadOnly.Add(P("locked.ipt"));

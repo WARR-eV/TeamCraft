@@ -208,10 +208,10 @@ namespace TeamCraft.Cad
             + "the add-in shows no states and cannot check files out or in.";
 
         /// <summary>
-        /// The desktop app is not connected, the add-in knows where it is,
-        /// and it serves add-ins (the policy <c>CadAddins</c> did not turn them off).
+        /// The desktop app is not running (nothing answered, not even a
+        /// refusal), the add-in knows where it is, and it serves add-ins (the policy <c>CadAddins</c> did not turn them off).
         /// </summary>
-        public bool CanStartDesktop => Link != LinkState.Connected && Desktop().CanStart;
+        public bool CanStartDesktop => Link != LinkState.Connected && problem == null && Desktop().CanStart;
 
         private string? DesktopExe => Desktop().Exe;
 
