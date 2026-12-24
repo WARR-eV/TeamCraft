@@ -246,7 +246,10 @@ see the notices in the README.
   tab could not be loaded, the error offered only *Report…*. It now also has
   *Try again*.
 
-<!-- 718 -->
+- **Desktop app: files TeamCraft did not copy here** (copied in by hand, or in
+  the way when a file moved on the server) were offered for the check-in like
+  own changes, without a word that they replace a version nobody compared
+  them with. The check-in dialog now names them.
 
 <!-- 720 -->
 
