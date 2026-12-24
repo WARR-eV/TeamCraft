@@ -81,7 +81,8 @@ export function renderFiles(p, ul, opts) {
       return opts.olderServer();
     }
     clear(ul);
-    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the files of " + p.code, [["group", p.code], ["folder", root || "(top)"]]));
+    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the files of " + p.code, [["group", p.code], ["folder", root || "(top)"]],
+      { retry: function () { renderFiles(p, ul, opts); } }));
   });
 }
 
@@ -146,7 +147,8 @@ function loadFolder(p, path, ul, opts) {
     drawLevel(p, path, ul, level, opts, "This folder is empty.");
   }, function (err) {
     clear(ul);
-    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the folder " + path + " of " + p.code, [["group", p.code], ["folder", path]]));
+    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the folder " + path + " of " + p.code, [["group", p.code], ["folder", path]],
+      { retry: function () { loadFolder(p, path, ul, opts); } }));
   });
 }
 

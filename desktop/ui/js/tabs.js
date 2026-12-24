@@ -431,7 +431,7 @@ export function renderActive() {
     // a render error may have left half a toolbar whose buttons act on
     // data the tab no longer shows
     clear(toolbar);
-    body.appendChild(errorNotice("p.notice.error", errorText(err), "Opening " + tab.title, tabInputs(tab)));
+    body.appendChild(errorNotice("p.notice.error", errorText(err), "Opening " + tab.title, tabInputs(tab), { retry: reloadActive }));
   });
 }
 

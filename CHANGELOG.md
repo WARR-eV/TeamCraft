@@ -49,6 +49,9 @@ see the notices in the README.
   not archived; without one, the file counts as not in TeamCraft. A part that
   is still in the BOM of an assembly, and the parts of an archived assembly,
   are found as before.
+- **Desktop app: *Try again* after a failed load:** when a view, a list or a
+  tab could not be loaded, the error offered only *Report…*. It now also has
+  *Try again*.
 - **Desktop app: *Add files… → Check in now* (#612)** opens the check-in
   dialog on the first click. It stopped with "Cannot read properties of null
   (reading 'rev')".
