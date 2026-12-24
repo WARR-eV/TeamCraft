@@ -118,7 +118,7 @@ namespace TeamCraft.InventorAddIn
                 WindowsHost.Guard("ribbon " + name, () => AddTab(app.UserInterfaceManager.Ribbons[name], clientId, groups));
             }
 
-            panel = new StatusPanel(session) { Dark = theme == "dark" };
+            panel = new StatusPanel(session) { Dark = theme == "dark", Picker = new InventorModelPicker(app) };
             window = Window(clientId, firstTime);
             refresh.Tick += (_, _) =>
             {
