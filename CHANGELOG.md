@@ -81,6 +81,17 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **A NUL character in a text is refused with 400** and names the field. It
+  ended in "Internal server error" and reported an incident, in searches as
+  well.
+- **The search finds umlauts in both Unicode forms.** Names, descriptions and
+  the other texts are stored composed (NFC) now, like file and folder names,
+  and search texts are composed too: "Zähne" typed on a Mac or pasted from a
+  file name there finds the item from Windows and the other way round. Texts
+  stored decomposed before keep their form until they are saved again.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its
