@@ -137,6 +137,17 @@
     return MOUSE_SCHEMES.some(function (s) { return s.id === id; }) ? id : MOUSE_SCHEMES[0].id;
   }
 
+  // Numbers and dates as the page's language writes them (shared/js/locale.js,
+  // loaded before this script; the unit tests run the viewer without it).
+  function locale() {
+    return window.TeamCraftLocale || {
+      decimal: String,
+      language: function () {},
+      locale: function () {},
+      listSeparator: function () { return ", "; }
+    };
+  }
+
   /**
    * Shows a model on `canvas`.
    *
@@ -274,8 +285,8 @@
     function formatValue(v) {
       if (v === 0) return "0";
       var a = Math.abs(v);
-      if (a >= 1e5 || a < 1e-3) return v.toExponential(3);
-      return Number(v.toPrecision(4)).toLocaleString();
+      if (a >= 1e5 || a < 1e-3) return locale().decimal(v.toExponential(3));
+      return Number(v.toPrecision(4)).toLocaleString(locale().language());
     }
 
     // Legend above the canvas: field (selector when there are several), min, bar, max.
@@ -512,7 +523,7 @@
       return best < Infinity ? found : null;
     }
 
-    function fixed(v) { return v.toFixed(measure.decimals); }
+    function fixed(v) { return locale().decimal(v.toFixed(measure.decimals)); }
 
     // [nx, ny, nz, d] of the section plane, or null when it is off.
     function clipPlane() {
@@ -663,7 +674,8 @@
           else {
             var dx = q[1][0] - q[0][0], dy = q[1][1] - q[0][1], dz = q[1][2] - q[0][2];
             result.textContent = "Distance " + fixed(Math.hypot(dx, dy, dz)) +
-              " (ΔX " + fixed(Math.abs(dx)) + ", ΔY " + fixed(Math.abs(dy)) + ", ΔZ " + fixed(Math.abs(dz)) + ", model units)";
+              " (ΔX " + fixed(Math.abs(dx)) + locale().listSeparator() + "ΔY " + fixed(Math.abs(dy)) +
+              locale().listSeparator() + "ΔZ " + fixed(Math.abs(dz)) + ", model units)";
           }
         }
       };
@@ -740,7 +752,7 @@
         text.textContent = n.body;
         var meta = document.createElement("span");
         meta.className = "dim";
-        meta.textContent = " – " + n.author_name + ", " + new Date(n.created_at).toLocaleDateString();
+        meta.textContent = " – " + n.author_name + ", " + new Date(n.created_at).toLocaleDateString(locale().locale());
         li.appendChild(text);
         li.appendChild(meta);
         if (n.removable) {
@@ -779,15 +791,16 @@
       view.radius = Math.max(Math.hypot(size[0], size[1], size[2]) / 2, 1e-6);
       view.dist = view.radius * 2.8;
       home = { yaw: view.yaw, pitch: view.pitch, dist: view.dist, center: view.center.slice() };
-      function fmt(v) { return (Math.round(v * 100) / 100).toLocaleString(); }
+      function fmt(v) { return (Math.round(v * 100) / 100).toLocaleString(locale().language()); }
+      function count(n) { return n.toLocaleString(locale().language()); }
       var what = mesh.indices
-        ? (mesh.indices.length / 3).toLocaleString() + " triangles · " + mesh.parts.toLocaleString() + (mesh.parts === 1 ? " body" : " bodies")
-        : (mesh.positions.length / 3).toLocaleString() + " points";
+        ? count(mesh.indices.length / 3) + " triangles · " + count(mesh.parts) + (mesh.parts === 1 ? " body" : " bodies")
+        : count(mesh.positions.length / 3) + " points";
       var partial = mesh.faces
-        ? " · partial preview: " + mesh.faces.shown.toLocaleString() + " of " + mesh.faces.total.toLocaleString() + " faces"
+        ? " · partial preview: " + count(mesh.faces.shown) + " of " + count(mesh.faces.total) + " faces"
         : "";
       var thin = mesh.thinned
-        ? " · thinned for the preview from " + mesh.thinned.toLocaleString() + " points"
+        ? " · thinned for the preview from " + count(mesh.thinned) + " points"
         : "";
       setStatus(what + " · " + fmt(size[0]) + " × " + fmt(size[1]) + " × " + fmt(size[2]) + " (X × Y × Z, model units)" + partial + thin);
     }
@@ -1019,7 +1032,7 @@
         }
         if (outOfMemory || gl.isContextLost()) {
           drawable = null;
-          var count = mesh.indices ? (mesh.indices.length / 3).toLocaleString() + " triangles" : (mesh.positions.length / 3).toLocaleString() + " points";
+          var count = mesh.indices ? (mesh.indices.length / 3).toLocaleString(locale().language()) + " triangles" : (mesh.positions.length / 3).toLocaleString(locale().language()) + " points";
           throw new Error("The model (" + count + ") does not fit into the graphics memory of this computer.");
         }
         if (mesh.fields.length) {

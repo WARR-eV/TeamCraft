@@ -2,6 +2,8 @@
 // TeamCraft Desktop – Structure view of the navigator: the pure part (no DOM, no
 // server calls), so it can be checked on its own. navigator.js draws it.
 
+import { fmtNum } from "/static/shared/js/format.js";
+
 /** Lines of one level shown before "show all". */
 export var LEVEL_LIMIT = 50;
 
@@ -51,7 +53,7 @@ export function usageBadge(node) {
 /** Quantity text of a line: ×8, ×0.5; none for a top-level item. */
 export function quantityText(node) {
   if (node.quantity == null) return "";
-  return "×" + String(Math.round(node.quantity * 1e6) / 1e6);
+  return "×" + fmtNum(node.quantity, 6);
 }
 
 /** The other appearances of the same item in a list of rendered rows. */

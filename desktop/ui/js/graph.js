@@ -18,7 +18,7 @@
 
 import { api, enc, errorText, h, invoke, toast } from "./core.js";
 import { graphAloneText, graphSkippedText, neighbours } from "./graph-rules.js";
-import { label } from "/static/shared/js/format.js";
+import { fmtNum, label } from "/static/shared/js/format.js";
 import { typeIcon } from "./navigator.js";
 import { fetchRevision } from "./revision.js";
 import { findTab, openTab, renderActive, retargetTab } from "./tabs.js";
@@ -215,7 +215,8 @@ function nodeCard(n, isCenter, onOpen) {
 function quantityChip(n) {
   if (n.rel !== "bom" || n.qty == null) return null;
   var q = Math.round(n.qty * 1e4) / 1e4; // units like m or kg keep their decimals
-  return h("span.g-qty", { title: q + (q === 1 ? " instance" : " instances") + " in this assembly", "aria-label": "Quantity " + q }, "×" + q);
+  var text = fmtNum(n.qty, 4);
+  return h("span.g-qty", { title: text + (q === 1 ? " instance" : " instances") + " in this assembly", "aria-label": "Quantity " + text }, "×" + text);
 }
 
 /** Draws the whole scene into the pane and wires zoom/pan. */

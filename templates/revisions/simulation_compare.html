@@ -36,8 +36,8 @@
         <td><span class="badge bom-change-{{ d.change }}">{{ d.change|label }}</span></td>
         <td>{{ d.name }}</td>
         <td class="small">{{ d.load_case }}</td>
-        <td class="num">{% if d.before %}{{ d.before.value }}{% if d.before.unit != d.unit %} {{ d.before.unit }}{% endif %}{% else %}—{% endif %}</td>
-        <td class="num">{% if d.after %}{{ d.after.value }}{% else %}—{% endif %}</td>
+        <td class="num">{% if d.before %}{{ d.before.value|dec }}{% if d.before.unit != d.unit %} {{ d.before.unit }}{% endif %}{% else %}—{% endif %}</td>
+        <td class="num">{% if d.after %}{{ d.after.value|dec }}{% else %}—{% endif %}</td>
         <td class="small">{{ d.unit }}</td>
         <td class="num">{% if d.delta is not none and d.change == "changed" %}{{ d.delta|num(6) }}{% else %}—{% endif %}</td>
         <td class="num">{% if d.delta_percent is not none and d.change == "changed" %}{{ d.delta_percent|num(1) }} %{% else %}—{% endif %}</td>

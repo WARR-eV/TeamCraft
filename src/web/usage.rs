@@ -22,7 +22,7 @@ pub async fn page(State(st): State<AppState>, ctx: WebCtx) -> AppResult<Response
             "desktop": o.desktop,
             "next": pretty(&o.next),
             "last": o.last.as_ref().map(pretty),
-            "last_sent_at": o.last_sent_at.map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string()),
+            "last_sent_at": o.last_sent_at.map(|t| t.to_rfc3339()),
             "actions": usage::ACTIONS,
         }),
     )

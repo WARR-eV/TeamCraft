@@ -247,7 +247,7 @@
       <dt>Mass per unit</dt><dd>{% if rev.mass_kg is not none %}{{ rev.mass_kg|num(4) }} kg{% else %}—{% endif %}</dd>
       <dt>Unit cost</dt><dd>{% if rev.unit_cost is not none %}{{ rev.unit_cost|num(2) }} €{% else %}—{% endif %}</dd>
       {% for a in attribute_rows %}
-      <dt{% if not a.active %} title="This attribute is no longer in use"{% endif %}>{{ a.label }}</dt><dd>{{ a.value }}{% if a.unit %} {{ a.unit }}{% endif %}</dd>
+      <dt{% if not a.active %} title="This attribute is no longer in use"{% endif %}>{{ a.label }}</dt><dd>{% if a.number %}{{ a.value|dec }}{% else %}{{ a.value }}{% endif %}{% if a.unit %} {{ a.unit }}{% endif %}</dd>
       {% endfor %}
     </dl>
   </section>
@@ -691,10 +691,10 @@
         {% else %}
         <td>{{ r.name }}{% if r.note %} <span class="small muted">· {{ r.note }}</span>{% endif %}</td>
         <td class="small">{{ r.load_case }}</td>
-        <td class="num value">{{ r.value }}</td>
+        <td class="num value">{{ r.value|dec }}</td>
         <td class="small">{{ r.unit }}</td>
-        <td class="num">{% if r.lower_limit is not none %}{{ r.lower_limit }}{% else %}<span class="muted">—</span>{% endif %}</td>
-        <td class="num">{% if r.upper_limit is not none %}{{ r.upper_limit }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="num">{% if r.lower_limit is not none %}{{ r.lower_limit|dec }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="num">{% if r.upper_limit is not none %}{{ r.upper_limit|dec }}{% else %}<span class="muted">—</span>{% endif %}</td>
         {% endif %}
         <td>{% if r.status != "none" %}{{ m.badge(r.status) }}{% else %}<span class="muted small">no limit</span>{% endif %}</td>
         <td class="small nowrap">{{ r.solver }}{% if r.solver_version %} {{ r.solver_version }}{% endif %}{% if r.source %}<br><span class="small muted" title="Read automatically from this file and line">from {{ r.source }}</span>{% endif %}</td>
@@ -725,9 +725,9 @@
       <tr>
         <td>{{ p.name }}</td>
         <td class="small">{{ p.load_case }}</td>
-        <td class="num value">{{ p.value }}</td>
+        <td class="num value">{{ p.value|dec }}</td>
         <td class="small">{{ p.unit }}</td>
-        <td class="num small">{% if p.lower_limit is not none %}{{ p.lower_limit }}{% else %}—{% endif %} … {% if p.upper_limit is not none %}{{ p.upper_limit }}{% else %}—{% endif %}</td>
+        <td class="num small">{% if p.lower_limit is not none %}{{ p.lower_limit|dec }}{% else %}—{% endif %} … {% if p.upper_limit is not none %}{{ p.upper_limit|dec }}{% else %}—{% endif %}</td>
         <td class="small"><span class="mono">{{ p.source_file }}</span> v{{ p.source_version }}<br><q>{{ p.quote }}</q> <span class="muted">· {{ p.proposed_by_name }}</span></td>
         {% if simulation.can_decide %}
         <td class="right nowrap">
@@ -913,7 +913,7 @@
         <td class="nowrap"><span class="mono">{{ l.child_latest_code }}</span> {{ m.badge(l.child_latest_state) }}
           {% if l.released_child_code %}<span class="small muted" title="This revision was released with {{ l.child_number }}/{{ l.released_child_code }}">· released with <span class="mono">{{ l.released_child_code }}</span></span>{% endif %}</td>
         {% if can.edit %}
-        <td class="num"><input form="line-{{ l.id }}" class="qty" type="text" name="quantity" value="{{ l.quantity|num(6) }}" inputmode="decimal" aria-label="Quantity"> {{ l.child_unit }}</td>
+        <td class="num"><input form="line-{{ l.id }}" class="qty" type="text" name="quantity" value="{{ l.quantity|raw_num(6) }}" inputmode="decimal" aria-label="Quantity"> {{ l.child_unit }}</td>
         <td><input form="line-{{ l.id }}" type="text" name="notes" value="{{ l.notes }}" maxlength="500" aria-label="Notes"></td>
         <td class="right nowrap">
           <button form="line-{{ l.id }}" class="small" type="submit">Save</button>

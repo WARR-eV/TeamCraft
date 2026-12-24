@@ -13,7 +13,7 @@
     </div>
     <p class="meta">
       Mass {{ r.mass_kg|sig }} kg{% if not r.complete %} <span class="marker-impact" title="See the warnings below">△ incomplete</span>{% endif %}
-      {% if r.cg_m %}· CG ({{ r.cg_m[0]|sig }}, {{ r.cg_m[1]|sig }}, {{ r.cg_m[2]|sig }}) m{% endif %}
+      {% if r.cg_m %}· CG ({{ r.cg_m[0]|sig }}{{ list_sep() }}{{ r.cg_m[1]|sig }}{{ list_sep() }}{{ r.cg_m[2]|sig }}) m{% endif %}
       · {{ r.line_count }} line{% if r.line_count != 1 %}s{% endif %}
       · source of the top level: {{ r.root_source|replace("_", " ") }}
     </p>
@@ -53,11 +53,11 @@
       <tr><th scope="row">Mass</th><td class="num">{{ r.mass_kg|sig }} kg</td>
         <td class="muted">placed {{ r.placed_mass_kg|sig }} kg{% if r.unplaced_mass_kg %}, without position {{ r.unplaced_mass_kg|sig }} kg{% endif %}</td></tr>
       {% if r.cg_m %}
-      <tr><th scope="row">Centre of gravity</th><td class="num mono">{{ r.cg_m[0]|sig }}, {{ r.cg_m[1]|sig }}, {{ r.cg_m[2]|sig }} m</td>
+      <tr><th scope="row">Centre of gravity</th><td class="num mono">{{ r.cg_m[0]|sig }}{{ list_sep() }}{{ r.cg_m[1]|sig }}{{ list_sep() }}{{ r.cg_m[2]|sig }} m</td>
         <td class="muted">x, y, z in the frame of the geometry files{% if r.unplaced_mass_kg %} – placed mass only{% endif %}</td></tr>
       {% endif %}
       {% if r.principal_moments %}
-      <tr><th scope="row">Principal moments</th><td class="num mono">{{ r.principal_moments[0]|sig }}, {{ r.principal_moments[1]|sig }}, {{ r.principal_moments[2]|sig }} kg·m²</td>
+      <tr><th scope="row">Principal moments</th><td class="num mono">{{ r.principal_moments[0]|sig }}{{ list_sep() }}{{ r.principal_moments[1]|sig }}{{ list_sep() }}{{ r.principal_moments[2]|sig }} kg·m²</td>
         <td class="muted">about the CG, largest first</td></tr>
       {% endif %}
     </tbody>
@@ -118,7 +118,7 @@
         <td class="nowrap"><span class="badge badge-mass-{{ l.source }}">{{ l.source_label }}</span></td>
         <td class="num">{{ l.unit_mass_kg|sig }}</td>
         <td class="num">{{ l.total_mass_kg|sig }}</td>
-        <td class="num mono nowrap">{% if l.cg_m %}{{ l.cg_m[0]|sig }}, {{ l.cg_m[1]|sig }}, {{ l.cg_m[2]|sig }}{% else %}—{% endif %}</td>
+        <td class="num mono nowrap">{% if l.cg_m %}{{ l.cg_m[0]|sig }}{{ list_sep() }}{{ l.cg_m[1]|sig }}{{ list_sep() }}{{ l.cg_m[2]|sig }}{% else %}—{% endif %}</td>
         <td class="small">{{ l.detail }}{% for w in l.warnings %}<br><span class="warn-text">△ {{ w }}</span>{% endfor %}</td>
       </tr>
     {% endfor %}
@@ -208,7 +208,7 @@
   <dl class="props">
     <dt>Geometry file</dt><dd>{% if chosen %}{{ chosen.filename }} ({{ chosen_unit }}{% if chosen.instances > 1 %}, {{ chosen.instances }} units{% endif %}){% else %}none{% endif %}</dd>
     <dt>Density override</dt><dd>{{ s.density_kg_m3|num(3) }}{% if s.density_kg_m3 is not none %} kg/m³{% endif %}</dd>
-    <dt>Measured mass</dt><dd>{{ s.measured_mass_kg|num(6) }}{% if s.measured_mass_kg is not none %} kg{% endif %}{% if measured_cg %} at ({{ measured_cg|join(", ") }}) m{% endif %}{% if s.measured_note %} – {{ s.measured_note }}{% endif %}</dd>
+    <dt>Measured mass</dt><dd>{{ s.measured_mass_kg|num(6) }}{% if s.measured_mass_kg is not none %} kg{% endif %}{% if measured_cg %} at ({% for v in measured_cg %}{{ v|dec }}{% if not loop.last %}{{ list_sep() }}{% endif %}{% endfor %}) m{% endif %}{% if s.measured_note %} – {{ s.measured_note }}{% endif %}</dd>
   </dl>
   <p class="hint">Check out the revision to change its mass settings.</p>
   {% endif %}

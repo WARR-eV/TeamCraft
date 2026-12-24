@@ -38,7 +38,7 @@
         <td>{{ u.display_name }} <span class="muted small mono">{{ u.username }}</span>{% if u.manager %} <span class="badge badge-member">manager</span>{% endif %}{% if not u.active %} <span class="badge badge-obsolete">deactivated</span>{% endif %}{% if u.source == "oidc" %} <span class="badge">IdP</span>{% endif %}</td>
         <td class="small nowrap">{{ m.time(u.last_active_at) }}</td>
         <td class="num">{{ u.checkouts }}</td>
-        <td class="small nowrap">{% if u.expires_at %}{{ u.expires_at }}{% if u.expired %} <span class="badge badge-rejected">expired</span>{% endif %}{% else %}<span class="dim">—</span>{% endif %}</td>
+        <td class="small nowrap">{% if u.expires_at %}{{ u.expires_at|day }}{% if u.expired %} <span class="badge badge-rejected">expired</span>{% endif %}{% else %}<span class="dim">—</span>{% endif %}</td>
         <td><input type="checkbox" name="release" value="{{ u.user_id }}" aria-label="Release the check-outs of {{ u.username }}"{% if ticked and u.checkouts > 0 %} checked{% endif %}{% if u.checkouts == 0 %} disabled{% endif %}></td>
         <td><input type="checkbox" name="demote" value="{{ u.user_id }}" aria-label="Demote {{ u.username }}"{% if ticked and u.manager %} checked{% endif %}{% if not u.manager %} disabled{% endif %}></td>
         <td><input type="checkbox" name="expire" value="{{ u.user_id }}" aria-label="Set member until for {{ u.username }}"></td>

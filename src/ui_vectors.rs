@@ -5,7 +5,7 @@
 
 use serde_json::Value;
 
-use crate::{assistant::render_markdown, domain, templates, util};
+use crate::{assistant::render_markdown, domain, i18n, templates, util};
 
 fn vectors(json: &str) -> Value {
     serde_json::from_str(json).expect("test vector JSON")
@@ -79,6 +79,26 @@ fn numbers_sizes_and_ages() {
     }
     for (seconds, text) in integer_cases(&v, "age") {
         assert_eq!(domain::format_age(seconds), text, "age {seconds}");
+    }
+}
+
+/// The `de` cases of format.json: the same formats with a decimal comma.
+#[test]
+fn german_numbers_and_sizes() {
+    let v = vectors(include_str!("../shared/test-vectors/format.json"));
+    let de = &v["de"];
+    let comma = |text: String| i18n::decimal("de", &text);
+    for (value, digits, text) in number_cases(de, "num") {
+        assert_eq!(comma(util::format_number(value, digits)), text);
+    }
+    for (value, digits, text) in number_cases(de, "fixed") {
+        assert_eq!(
+            comma(templates::filter_fixed(Some(value), Some(digits))),
+            text
+        );
+    }
+    for (bytes, text) in integer_cases(de, "bytes") {
+        assert_eq!(comma(util::format_bytes(bytes)), text);
     }
 }
 

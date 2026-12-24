@@ -27,10 +27,10 @@
           <td>{% if c.status == "new" or c.status == "differs" %}<input type="checkbox" name="child" value="{{ c.item_number }}" {% if c.selected %}checked{% endif %} aria-label="Add {{ c.item_number }}">{% endif %}</td>
           <td class="mono nowrap">{{ c.item_number }}</td>
           <td>{{ c.item_name }}</td>
-          <td class="num">{{ c.quantity_text }}</td>
+          <td class="num">{{ c.quantity_text|dec }}</td>
           <td>{{ c.quantity_label }}</td>
           <td class="small muted">{{ c.via }}</td>
-          <td>{{ c.status_label }}{% if c.status == "differs" %}: BOM {{ c.bom_quantity_text }}, CAD {{ c.quantity_text }}{% endif %}</td>
+          <td>{{ c.status_label }}{% if c.status == "differs" %}: BOM {{ c.bom_quantity_text|dec }}{{ list_sep() }}CAD {{ c.quantity_text|dec }}{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

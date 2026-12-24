@@ -66,7 +66,7 @@
   function formatBytes(n) {
     if (n <= 0) return "0 KiB";
     if (n < 1024 * 1024) return Math.max(1, Math.round(n / 1024)) + " KiB";
-    return (n / 1024 / 1024).toFixed(1) + " MiB";
+    return window.TeamCraftLocale.decimal((n / 1024 / 1024).toFixed(1)) + " MiB";
   }
 
   function sessionKey(revision, file) {
@@ -413,10 +413,12 @@
     });
   });
 
-  // Show timestamps in the viewer's local time zone.
+  // Show timestamps in the viewer's local time zone, in the date format of
+  // the page's language (shared/js/locale.js).
+  var dateLocale = window.TeamCraftLocale.locale();
   var fmt;
   try {
-    fmt = new Intl.DateTimeFormat(undefined, {
+    fmt = new Intl.DateTimeFormat(dateLocale, {
       year: "numeric", month: "2-digit", day: "2-digit",
       hour: "2-digit", minute: "2-digit"
     });
@@ -425,12 +427,12 @@
   }
   // <time data-date>: the date alone, for narrow columns (the title keeps the time).
   var dateFmt = null;
-  try { dateFmt = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "2-digit", day: "2-digit" }); } catch (e) { dateFmt = null; }
+  try { dateFmt = new Intl.DateTimeFormat(dateLocale, { year: "numeric", month: "2-digit", day: "2-digit" }); } catch (e) { dateFmt = null; }
   // <time data-day>: a calendar date without a time (Built on, #527). It parses
   // as midnight UTC, so it is formatted in UTC – the same day in every zone.
   var dayFmt = null;
   try {
-    dayFmt = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "UTC" });
+    dayFmt = new Intl.DateTimeFormat(dateLocale, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "UTC" });
   } catch (e) { dayFmt = null; }
   // also for rows swapped in later (the dashboard's activity filter)
   function localTimes(root) {

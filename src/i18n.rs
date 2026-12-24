@@ -130,6 +130,37 @@ pub fn t(lang: &str, id: &str, params: &[(String, String)]) -> String {
     fill(&text, params)
 }
 
+// Numbers and dates per language (#477), for pages only: the API, exports
+// and form fields keep the point and ISO dates. Twin: shared/js/locale.js.
+
+/// `text` – a number, or a size with its unit, written with a point – with
+/// the decimal separator of `lang`.
+pub fn decimal(lang: &str, text: &str) -> String {
+    if lang == "de" {
+        text.replace('.', ",")
+    } else {
+        text.to_string()
+    }
+}
+
+/// Between the numbers of a list: ", " would read as a decimal comma.
+pub fn list_separator(lang: &str) -> &'static str {
+    if lang == "de" {
+        "; "
+    } else {
+        ", "
+    }
+}
+
+/// The `chrono` format of a calendar date.
+pub fn date_format(lang: &str) -> &'static str {
+    if lang == "de" {
+        "%d.%m.%Y"
+    } else {
+        "%Y-%m-%d"
+    }
+}
+
 /// The placeholder names of a text (`{count}` → `count`).
 pub fn placeholders(text: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();

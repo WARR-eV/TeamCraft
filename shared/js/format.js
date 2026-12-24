@@ -5,7 +5,10 @@
 // src/util.rs, domain::format_age); both are pinned to the test vectors in
 // shared/test-vectors/labels.json and format.json (src/ui_vectors.rs,
 // scripts/shared-vectors.test.mjs). Change a rule in both places, or the
-// vectors fail.
+// vectors fail. The decimal separator and the date format follow the page's
+// language (locale.js).
+
+import "./locale.js";
 
 var MISSING = "—";
 
@@ -21,13 +24,14 @@ export function label(code) {
     .map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ");
 }
 
-/** Up to `digits` decimals (default 3), trailing zeros dropped, no grouping. */
+/** Up to `digits` decimals (default 3), trailing zeros dropped, no grouping.
+ *  For display only: an input field takes `String(v)`. */
 export function fmtNum(v, digits) {
   if (v === null || v === undefined || v === "") return MISSING;
   var n = Number(v);
   if (!isFinite(n)) return MISSING;
   var s = n.toFixed(digits === undefined ? 3 : digits);
-  return s.indexOf(".") < 0 ? s : s.replace(/0+$/, "").replace(/\.$/, "");
+  return globalThis.TeamCraftLocale.decimal(s.indexOf(".") < 0 ? s : s.replace(/0+$/, "").replace(/\.$/, ""));
 }
 
 /** Exactly `digits` decimals (default 2), so a column lines up. */
@@ -35,7 +39,7 @@ export function fmtFixed(v, digits) {
   if (v === null || v === undefined || v === "") return MISSING;
   var n = Number(v);
   if (!isFinite(n)) return MISSING;
-  return n.toFixed(digits === undefined ? 2 : digits);
+  return globalThis.TeamCraftLocale.decimal(n.toFixed(digits === undefined ? 2 : digits));
 }
 
 /** A byte count in binary units: `1023 B`, `1.5 KiB`, `1 TiB`. */
@@ -64,5 +68,5 @@ export function fmtDate(iso) {
   if (!iso) return MISSING;
   var d = new Date(iso);
   if (isNaN(d.getTime())) return String(iso);
-  return d.toLocaleString(undefined, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString(globalThis.TeamCraftLocale.locale(), { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }

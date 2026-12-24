@@ -1,6 +1,6 @@
 use axum::{
     extract::{Query, State},
-    http::header,
+    http::{header, HeaderMap},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
@@ -84,6 +84,7 @@ pub struct ActivityQuery {
 pub async fn activity(
     State(st): State<AppState>,
     WebUser(me): WebUser,
+    headers: HeaderMap,
     Query(q): Query<ActivityQuery>,
 ) -> AppResult<Response> {
     let exclude_self = match q.exclude_self {
@@ -100,6 +101,11 @@ pub async fn activity(
         json!({
             "activity": activity,
             "activity_filtered": filter != ActivityFilter::everyone(),
+            // the dates of the fragment in the page's language (#477)
+            "lang": headers
+                .get(header::ACCEPT_LANGUAGE)
+                .and_then(|v| v.to_str().ok())
+                .map_or("en", crate::i18n::negotiate),
         }),
         None,
     )

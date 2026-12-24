@@ -86,6 +86,54 @@ fn template_t(
     Ok(crate::i18n::t(&lang, &id, &params))
 }
 
+/// The page's language: `lang` of the context, English without one.
+fn page_lang(state: &minijinja::State) -> String {
+    state
+        .lookup("lang")
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_else(|| "en".to_string())
+}
+
+// The filters as the pages use them: in the page's language (#477). A form
+// field takes `raw_num` instead – it is read back with a point.
+
+fn page_num(state: &minijinja::State, value: Option<f64>, decimals: Option<usize>) -> String {
+    crate::i18n::decimal(&page_lang(state), &filter_num(value, decimals))
+}
+
+fn page_fixed(state: &minijinja::State, value: Option<f64>, decimals: Option<usize>) -> String {
+    crate::i18n::decimal(&page_lang(state), &filter_fixed(value, decimals))
+}
+
+fn page_sig(state: &minijinja::State, value: Option<f64>) -> String {
+    crate::i18n::decimal(&page_lang(state), &filter_sig(value))
+}
+
+fn page_filesize(state: &minijinja::State, value: i64) -> String {
+    crate::i18n::decimal(&page_lang(state), &filter_filesize(value))
+}
+
+/// A value that already is a number (or a number as text), as it stands but
+/// with the language's decimal separator.
+fn page_dec(state: &minijinja::State, value: minijinja::Value) -> String {
+    crate::i18n::decimal(&page_lang(state), &value.to_string())
+}
+
+/// `dt`. A macro passes `lang` itself: it only sees the context variables
+/// it names.
+fn page_dt(state: &minijinja::State, value: Option<String>, lang: Option<String>) -> String {
+    filter_dt(&lang.unwrap_or_else(|| page_lang(state)), value)
+}
+
+/// `day`: a calendar date (`2026-10-28`) in the language's format.
+fn page_day(state: &minijinja::State, value: Option<String>, lang: Option<String>) -> String {
+    filter_day(&lang.unwrap_or_else(|| page_lang(state)), value)
+}
+
+fn page_list_sep(state: &minijinja::State) -> String {
+    crate::i18n::list_separator(&page_lang(state)).to_string()
+}
+
 pub fn environment(instance_name: &str) -> Result<Environment<'static>, minijinja::Error> {
     let mut env = Environment::new();
     for (name, source) in TEMPLATES {
@@ -93,11 +141,15 @@ pub fn environment(instance_name: &str) -> Result<Environment<'static>, minijinj
     }
     // translated UI (#379): {{ t("nav.items") }}, {{ t("x", count=3) }}
     env.add_function("t", template_t);
-    env.add_filter("dt", filter_dt);
-    env.add_filter("num", filter_num);
-    env.add_filter("fixed", filter_fixed);
-    env.add_filter("sig", filter_sig);
-    env.add_filter("filesize", filter_filesize);
+    env.add_filter("dt", page_dt);
+    env.add_filter("day", page_day);
+    env.add_filter("num", page_num);
+    env.add_filter("raw_num", filter_num);
+    env.add_filter("fixed", page_fixed);
+    env.add_filter("sig", page_sig);
+    env.add_filter("dec", page_dec);
+    env.add_filter("filesize", page_filesize);
+    env.add_function("list_sep", page_list_sep);
     env.add_filter("label", filter_label);
     env.add_filter("glyph", |value: Option<String>| {
         crate::domain::state_glyph(value.as_deref().unwrap_or_default())
@@ -112,15 +164,31 @@ pub fn environment(instance_name: &str) -> Result<Environment<'static>, minijinj
     Ok(env)
 }
 
-/// RFC 3339 timestamp → `2026-11-03 14:05 UTC`. (The browser script
-/// rewrites `<time>` elements into the viewer's local time zone.)
-fn filter_dt(value: Option<String>) -> String {
+/// RFC 3339 timestamp → `2026-11-03 14:05 UTC` (German: `03.11.2026 …`).
+/// (The browser script rewrites `<time>` elements into the viewer's local
+/// time zone.)
+fn filter_dt(lang: &str, value: Option<String>) -> String {
     match value {
         Some(v) => match chrono::DateTime::parse_from_rfc3339(&v) {
-            Ok(t) => t
-                .with_timezone(&chrono::Utc)
-                .format("%Y-%m-%d %H:%M UTC")
-                .to_string(),
+            Ok(t) => {
+                let t = t.with_timezone(&chrono::Utc);
+                format!(
+                    "{} {} UTC",
+                    t.format(crate::i18n::date_format(lang)),
+                    t.format("%H:%M")
+                )
+            }
+            Err(_) => v,
+        },
+        None => "—".to_string(),
+    }
+}
+
+/// A calendar date `2026-10-28` in the language's format; other text as is.
+fn filter_day(lang: &str, value: Option<String>) -> String {
+    match value {
+        Some(v) => match chrono::NaiveDate::parse_from_str(&v, "%Y-%m-%d") {
+            Ok(d) => d.format(crate::i18n::date_format(lang)).to_string(),
             Err(_) => v,
         },
         None => "—".to_string(),
@@ -3103,6 +3171,43 @@ mod tests {
         }
     }
 
+    /// Pages write numbers and dates in their language (#477), also inside
+    /// the macros; form fields keep the point.
+    #[test]
+    fn numbers_and_dates_follow_the_language() {
+        let env = environment("TeamCraft Test").expect("templates compile");
+        let source = "{% import \"macros.html\" as m %}{{ 1.5|num }} {{ 2|fixed(2) }} {{ 1536|filesize }} {{ 0.25|dec }} {{ 1.5|raw_num }}{{ list_sep() }}{{ m.time(t) }} {{ m.day(d) }}";
+        let render = |lang: &str| {
+            env.render_str(
+                source,
+                minijinja::context! { lang => lang, t => TS, d => "2026-10-28" },
+            )
+            .unwrap()
+        };
+        let de = render("de");
+        assert!(de.starts_with("1,5 2,00 1,5 KiB 0,25 1.5; "), "{de}");
+        assert!(de.contains(">03.11.2026 14:05 UTC</time>"), "{de}");
+        assert!(de.contains("data-day>28.10.2026</time>"), "{de}");
+        let en = render("en");
+        assert!(en.starts_with("1.5 2.00 1.5 KiB 0.25 1.5, "), "{en}");
+        assert!(en.contains(">2026-11-03 14:05 UTC</time>"), "{en}");
+        assert!(en.contains("data-day>2026-10-28</time>"), "{en}");
+    }
+
+    /// A form field is read back: no filter that writes a decimal comma.
+    #[test]
+    fn form_fields_are_not_localized() {
+        for (name, source) in TEMPLATES {
+            for (i, _) in source.match_indices("value=\"{{") {
+                let expr = &source[i..];
+                let expr = &expr[..expr.find("}}").unwrap_or(expr.len())];
+                for filter in ["|num", "|fixed", "|sig", "|dec", "|filesize", "|dt", "|day"] {
+                    assert!(!expr.contains(filter), "{name}: {expr}");
+                }
+            }
+        }
+    }
+
     /// History rows link only the record number (#513 T25); the rest of the
     /// sentence is text, everything escaped.
     #[test]
@@ -3139,10 +3244,16 @@ mod tests {
     #[test]
     fn filters() {
         assert_eq!(
-            filter_dt(Some("2026-11-03T14:05:59.123Z".into())),
+            filter_dt("en", Some("2026-11-03T14:05:59.123Z".into())),
             "2026-11-03 14:05 UTC"
         );
-        assert_eq!(filter_dt(None), "—");
+        assert_eq!(
+            filter_dt("de", Some("2026-11-03T14:05:59.123Z".into())),
+            "03.11.2026 14:05 UTC"
+        );
+        assert_eq!(filter_dt("en", None), "—");
+        assert_eq!(filter_day("de", Some("2026-10-28".into())), "28.10.2026");
+        assert_eq!(filter_day("en", Some("2026-10-28".into())), "2026-10-28");
         assert_eq!(filter_num(Some(1.23456), None), "1.235");
         assert_eq!(filter_num(Some(2.0), Some(2)), "2");
         assert_eq!(filter_num(None, None), "—");

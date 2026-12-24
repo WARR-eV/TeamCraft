@@ -96,14 +96,14 @@ fn attribute_rows(defs: &[AttributeDef], values: &serde_json::Value) -> Vec<serd
         .filter_map(|d| {
             values.get(&d.key).map(|v| {
                 json!({ "key": d.key, "label": d.label, "unit": d.unit,
-                        "value": attribute_display(v), "active": d.active })
+                        "value": attribute_display(v), "number": v.is_number(), "active": d.active })
             })
         })
         .collect();
     // values of keys without a definition (should not happen) stay visible
     for (k, v) in values {
         if !defs.iter().any(|d| &d.key == k) {
-            rows.push(json!({ "key": k, "label": k, "unit": "", "value": attribute_display(v), "active": false }));
+            rows.push(json!({ "key": k, "label": k, "unit": "", "value": attribute_display(v), "number": v.is_number(), "active": false }));
         }
     }
     rows

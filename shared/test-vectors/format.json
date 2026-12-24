@@ -1,5 +1,5 @@
 {
-  "about": "Number, size and age formats. Pinned by src/ui_vectors.rs (util::format_number, util::format_bytes, the fixed filter, domain::format_age) and scripts/shared-vectors.test.mjs (shared/js/format.js). No thousands separators, '.' as decimal point; exact ties (0.125 to 2 places) are left out on purpose: Rust and JavaScript round them differently.",
+  "about": "Number, size and age formats. Pinned by src/ui_vectors.rs (util::format_number, util::format_bytes, the fixed filter, domain::format_age) and scripts/shared-vectors.test.mjs (shared/js/format.js). No thousands separators; '.' as decimal point, ',' in the language of \"de\" (src/i18n.rs decimal, shared/js/locale.js); exact ties (0.125 to 2 places) are left out on purpose: Rust and JavaScript round them differently.",
   "num": [
     [[0, 3], "0"],
     [[1.5, 3], "1.5"],
@@ -30,6 +30,23 @@
     [1099511627776, "1 TiB"],
     [1125899906842624, "1024 TiB"]
   ],
+  "de": {
+    "num": [
+      [[1.5, 3], "1,5"],
+      [[2.0, 3], "2"],
+      [[1234567.891, 2], "1234567,89"],
+      [[-3.14159, 2], "-3,14"]
+    ],
+    "fixed": [
+      [[1, 2], "1,00"],
+      [[1234.5, 1], "1234,5"]
+    ],
+    "bytes": [
+      [1023, "1023 B"],
+      [1536, "1,5 KiB"],
+      [5347737, "5,1 MiB"]
+    ]
+  },
   "age": [
     [-10, "just now"],
     [0, "just now"],

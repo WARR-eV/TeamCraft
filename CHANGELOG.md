@@ -19,9 +19,16 @@ see the notices in the README.
   starts and the working folder holds outdated copies, it gets their latest
   versions by itself – only unchanged copies; modified files, conflicts and
   files changed without a check-out are never touched. Not in the run of the
-  first sign-in. *Settings → Workspace* switches it off. The button for the same, now **Get all N outdated files**,
-  stands prominently at the top of the worklist instead of inside *Local
-  changes*.
+  first sign-in. *Settings → Workspace* switches it off. The button for the
+  same, now **Get all N outdated files**, stands prominently at the top of the
+  worklist instead of inside *Local changes*.
+- **Numbers and dates in the chosen language** (#477, part of #379): with
+  German, the web UI and TeamCraft Desktop show a decimal comma (`1,5 KiB`,
+  `0,125 kg`) and German dates (`24.12.2026`), also in the 3D viewer; lists
+  of numbers are separated by `;`. Units stay as they are. Input fields, the
+  API, CSV exports and stored texts (history, messages) keep the point and
+  their format. Desktop quantities in the structure view and the graph now
+  use the same number format as the tables.
 - **Design views of Inventor assemblies in the 3D viewer:** an Inventor
   assembly with design views (*View representations*) gets a *Design view*
   list in the toolbar of the 3D viewer – in the browser and in the desktop
