@@ -14,6 +14,8 @@ namespace TeamCraft.Cad.Preview
     {
         private const string Root = "C:\\Work\\Demo\\";
 
+        private const string SaveText = "You have not checked them out in TeamCraft. Check out the ones you changed \u2013 they are saved right after. Until then your changes are only in the open window.";
+
         // the working area of a 1366x768 screen with a taskbar
         private static readonly Size Laptop = new Size(1366, 728);
 
@@ -25,24 +27,24 @@ namespace TeamCraft.Cad.Preview
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            var one = Warn(WarningKind.Change, "bracket.ipt is not checked out", "Check it out before you change it, or the changes cannot be checked in.", false,
-                File("bracket.ipt", "Not checked out", true, true));
-            var taken = Warn(WarningKind.Change, "hub.ipt is checked out by someone else", "Do not change it. Ask Sam Example to check it in, or work on a copy.", false,
-                File("hub.ipt", "Checked out by Sam Example since Monday", false, true));
-            var notSaved = Warn(WarningKind.NotSaved, "3 files were not saved", "Check them out to save your changes.", false,
-                File("wheel-carrier.ipt", "Not checked out", true, true),
-                File("axle.ipt", "Not checked out", true, true),
-                File("motor-mount.ipt", "Checked out by Alex Example", false, true),
-                File("chassis.iam", "Not checked out", true, false),
-                File("drivetrain.iam", "Not checked out", true, false));
-            var many = Warn(WarningKind.NotSaved, "50 files were not saved", "Check them out to save your changes.", false,
-                Enumerable.Range(1, 50).Select(i => File($"frame-segment-{i:00}.ipt", i % 7 == 0 ? "A newer version exists on the server - get it first" : "Not checked out", i % 7 != 0, i <= 38)).ToArray());
-            var anyway = Warn(WarningKind.SavedAnyway, "2 files were saved although not checked out", "Check them out now, or these changes cannot be checked in.", false,
-                File("cover-plate.ipt", "Not checked out", true, true),
-                File("housing.iam", "Not checked out", true, true));
-            var unchecked_ = Warn(WarningKind.SavedUnchecked, "2 files were saved unchecked", "TeamCraft is not running. Start it to see whether these files are checked out.", true,
-                File("cover-plate.ipt", "State unknown", false, true),
-                File("housing.iam", "State unknown", false, true));
+            var one = Warn(WarningKind.Change, "bracket.ipt is not checked out", "Not checked out.", false,
+                File("bracket.ipt", "Not checked out.", true, true));
+            var taken = Warn(WarningKind.NotSaved, "hub.ipt was not saved", "It cannot be checked out now. Your changes are only in the open window \u2013 use Save Copy As to keep them.", false,
+                File("hub.ipt", "Checked out by Sam Example since Monday.", false, true));
+            var notSaved = Warn(WarningKind.NotSaved, "5 files were not saved", SaveText, false,
+                File("axle.ipt", "Not checked out.", true, true),
+                File("wheel-carrier.ipt", "Not checked out.", true, true),
+                File("motor-mount.ipt", "Checked out by Alex Example.", false, true),
+                File("chassis.iam", "Not checked out.", true, false),
+                File("drivetrain.iam", "Not checked out.", true, false));
+            var many = Warn(WarningKind.NotSaved, "50 files were not saved", SaveText, false,
+                Enumerable.Range(1, 50).Select(i => File($"frame-segment-{i:00}.ipt", i % 7 == 0 ? "A newer version is on the server." : "Not checked out.", i % 7 != 0, i <= 38)).ToArray());
+            var anyway = Warn(WarningKind.SavedAnyway, "2 files saved, but not checked out by you", "The changes are only on this computer. They cannot be checked in as long as you have not checked the files out.", false,
+                File("cover-plate.ipt", "Not checked out.", true, true),
+                File("housing.iam", "Not checked out.", true, true));
+            var unchecked_ = Warn(WarningKind.SavedUnchecked, "TeamCraft is not running", "Nobody checked this save. These files may not be checked out by you \u2013 then the changes cannot be checked in. Start TeamCraft to see their state.", true,
+                File("cover-plate.ipt", "Read-only: not checked out by you.", false, true),
+                File("housing.iam", "Read-only: not checked out by you.", false, true));
             var clean = new[] { new ReloadFile(Root + "bracket.ipt", false), new ReloadFile(Root + "chassis.iam", false) };
             var dirty = new[] { new ReloadFile(Root + "bracket.ipt", false), new ReloadFile(Root + "chassis.iam", true), new ReloadFile(Root + "axle.ipt", false) };
             var manyReload = Enumerable.Range(1, 50).Select(i => new ReloadFile(Root + $"frame-segment-{i:00}.ipt", i < 4)).ToArray();
@@ -52,7 +54,7 @@ namespace TeamCraft.Cad.Preview
                 var t = dark ? "dark" : "light";
                 var s = new DialogStyle(dark, 1f, Laptop);
                 Draw(folder, $"warn-change-1-{t}", new WarnDialog(one, s, null));
-                Draw(folder, $"warn-change-locked-{t}", new WarnDialog(taken, s, null));
+                Draw(folder, $"warn-notsaved-1-{t}", new WarnDialog(taken, s, null));
                 Draw(folder, $"warn-notsaved-{t}", new WarnDialog(notSaved, s, null));
                 Draw(folder, $"warn-notsaved-50-{t}", new WarnDialog(many, s, null));
                 Draw(folder, $"warn-savedanyway-{t}", new WarnDialog(anyway, s, null));
