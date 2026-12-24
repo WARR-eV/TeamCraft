@@ -105,6 +105,11 @@ says after the save which files may not be checked out by you.
 | *Check in all* | Opens *Check in all* in TeamCraft. |
 | *Get outdated* | TeamCraft lists the outdated open files and gets them after you confirm. Files you changed are left alone. |
 
+*Save and check in* and *Check in all* check **nothing** in when something
+would be missing: a changed file of yours cannot be saved (for example because
+it has to be loaded again), or a part that a checked-out file uses was never
+saved. The add-in names the file; save or reload it and try again.
+
 The last three and *New item* need a desktop app that offers them; with an
 older one they are grey.
 
@@ -113,7 +118,9 @@ lists them. *Reload* loads them from disk: it closes the windows that use these
 files and opens them again. Files with unsaved changes are
 marked, and the button then reads *Discard changes and reload*. *Not now*
 keeps what Inventor shows – such a file cannot be saved until you have loaded
-it again.
+it again, also after you closed its window while Inventor still holds it. While
+a part that was never saved uses one of these files, nothing is closed; the
+add-in asks you to save that part first.
 
 After each action the panel shows the new state within a few seconds. What
 others do – a check-out, a check-in, a new version of a file you have open –
