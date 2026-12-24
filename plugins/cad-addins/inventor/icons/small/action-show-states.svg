@@ -1,0 +1,9 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <rect x="1" y="2" width="3" height="3" rx="0" fill="#166a3f"/>
+  <rect x="1" y="7" width="3" height="3" rx="0" fill="#8a5300"/>
+  <rect x="1" y="12" width="3" height="3" rx="0" fill="#0761b0"/>
+  <rect x="6" y="2" width="9" height="2" rx="0" fill="#4a5464"/>
+  <rect x="6" y="7" width="9" height="2" rx="0" fill="#4a5464"/>
+  <rect x="6" y="12" width="9" height="2" rx="0" fill="#4a5464"/>
+</svg>

@@ -21,8 +21,9 @@ namespace TeamCraft.InventorAddIn
         private const string FileGroupId = "TeamCraft.Group.File";
         private const string AllGroupId = "TeamCraft.Group.All";
         private const string ViewGroupId = "TeamCraft.Group.View";
+        private const string ModelGroupId = "TeamCraft.Group.Model";
         // "TeamCraft.Panel" is the one group of the first draft, still removed on unload
-        private static readonly string[] GroupIds = { FileGroupId, AllGroupId, ViewGroupId, "TeamCraft.Panel" };
+        private static readonly string[] GroupIds = { FileGroupId, AllGroupId, ModelGroupId, ViewGroupId, "TeamCraft.Panel" };
         private const string WindowId = "TeamCraft.Status";
         // drawn in code (IconPictures.Sliders): the icon set has none for it
         private const string OptionsIcon = "options";
@@ -91,12 +92,25 @@ namespace TeamCraft.InventorAddIn
             var optionsButton = Add(defs, clientId, "Options", "TeamCraft.Options", query, OptionsIcon,
                 "Settings of the TeamCraft add-in.", ShowOptions, () => null);
 
-            var groups = new[]
+            var model = new List<Button>();
+            foreach (var feature in RibbonFeatures.All(app, session))
+            {
+                // each on its own: one that fails does not take the others along
+                WindowsHost.Guard("model button", () => model.Add(AddFeature(defs, clientId, feature)));
+            }
+
+            var groups = new List<Group>
             {
                 new Group(FileGroupId, "This file", new[] { checkOut, checkIn, getLatest }, new[] { show, newItem }),
                 new Group(AllGroupId, "Several files", new[] { checkInAll }, new[] { checkOutMany, getOutdated }),
-                new Group(ViewGroupId, "View", new Button[0], new[] { panelButton, optionsButton }),
             };
+            if (model.Count > 0)
+            {
+                // up to three large, more of them small
+                var few = model.Count <= 3;
+                groups.Add(new Group(ModelGroupId, "Model", few ? model.ToArray() : new Button[0], few ? new Button[0] : model.ToArray()));
+            }
+            groups.Add(new Group(ViewGroupId, "View", new Button[0], new[] { panelButton, optionsButton }));
             foreach (var name in RibbonNames)
             {
                 WindowsHost.Guard("ribbon " + name, () => AddTab(app.UserInterfaceManager.Ribbons[name], clientId, groups));
@@ -149,6 +163,35 @@ namespace TeamCraft.InventorAddIn
             buttons.Add(button);
             def.OnExecute += _ => WindowsHost.Guard(label, run);
             return button;
+        }
+
+        private Button AddFeature(Inv.ControlDefinitions defs, string clientId, IRibbonFeature feature)
+        {
+            var id = feature.Id;
+            var failed = false;
+            // WhyNot runs at every change: a failing one is logged once
+            string? Why()
+            {
+                try
+                {
+                    return feature.WhyNot();
+                }
+#pragma warning disable CA1031 // one feature must not stop the ribbon
+                catch (Exception e)
+                {
+                    if (!failed)
+                    {
+                        failed = true;
+                        Log.Error("feature " + id, e);
+                    }
+                    return "This does not work right now – see the add-in's log.";
+                }
+#pragma warning restore CA1031
+            }
+            // the icon set names its files action-…
+            var icon = feature.Icon.StartsWith("action-", StringComparison.Ordinal) ? feature.Icon : "action-" + feature.Icon;
+            return Add(defs, clientId, feature.Label, "TeamCraft.Feature." + id, Inv.CommandTypesEnum.kQueryOnlyCmdType,
+                icon, feature.Tip, feature.Run, Why);
         }
 
         // API help: ControlDefinitions.AddButtonDefinition – StandardIcon 16 px, LargeIcon 32 px
@@ -208,7 +251,7 @@ namespace TeamCraft.InventorAddIn
             });
         }
 
-        private void AddTab(Inv.Ribbon ribbon, string clientId, Group[] groups)
+        private void AddTab(Inv.Ribbon ribbon, string clientId, IReadOnlyList<Group> groups)
         {
             Inv.RibbonTab? tab = null;
             foreach (Inv.RibbonTab t in ribbon.RibbonTabs)
