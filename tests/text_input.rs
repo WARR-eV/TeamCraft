@@ -71,7 +71,7 @@ async fn a_search_finds_an_umlaut_in_both_unicode_forms() {
                 None,
             )
             .await;
-        let stored = r.json()["name"].as_str().unwrap().to_string();
+        let stored = r.json()["revision"]["name"].as_str().unwrap().to_string();
         assert!(stored.starts_with("Z\u{e4}hne"), "{stored:?}");
     }
     for query in ["Z%C3%A4hne", "Za%CC%88hne"] {
