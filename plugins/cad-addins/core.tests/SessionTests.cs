@@ -296,27 +296,7 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
-        public void After_its_check_out_ended_a_save_is_asked_about_again()
-        {
-            Connect();
-            session.Opened(P("free.ipt"));
-            State("not checked out", P("free.ipt"));
-            host.Choices.Enqueue(Choice.Continue);
-            Assert.True(session.BeforeSave(P("free.ipt")));
-            Assert.True(session.BeforeSave(P("free.ipt")));
-            Assert.Single(host.Warnings);
-            State("checked out by me, up to date", P("free.ipt"));
-            Assert.True(session.BeforeSave(P("free.ipt")));
-            Assert.Single(host.Warnings);
-            State("not checked out", P("free.ipt"));
-            host.Choices.Enqueue(Choice.Cancel);
-            Assert.False(session.BeforeSave(P("free.ipt")));
-            Assert.Equal(2, host.Warnings.Count);
-            Assert.Equal(WarningKind.Save, host.Warnings.Last().Kind);
-        }
-
-        [Fact]
-        public void A_change_the_cad_program_makes_by_itself_does_not_warn_but_a_save_still_asks()
+        public void A_change_the_cad_program_makes_by_itself_does_not_warn()
         {
             Connect();
             session.Opened(P("chassis.iam"));
@@ -327,16 +307,10 @@ namespace TeamCraft.Cad.Tests
             host.Pump();
             Assert.Empty(host.Warnings);
             Assert.Empty(desk.Take());
-            // the save guard asks all the same
-            host.Choices.Enqueue(Choice.Cancel);
-            Assert.False(session.BeforeSave(P("chassis.iam")));
-            Assert.Equal(WarningKind.Save, Assert.Single(host.Warnings).Kind);
             // the user's own change warns and is reported as before
-            host.Choices.Enqueue(Choice.Cancel);
             session.DocumentChanged(P("chassis.iam"));
             host.Pump();
-            Assert.Equal(2, host.Warnings.Count);
-            Assert.Equal(WarningKind.Change, host.Warnings.Last().Kind);
+            Assert.Equal(WarningKind.Change, Assert.Single(host.Warnings).Kind);
             Assert.Equal("first_change", (string)desk.Take().Single()["kind"]!);
         }
 
@@ -441,55 +415,12 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
-        public void The_save_guard_asks_before_an_unsafe_save()
-        {
-            Connect();
-            session.Opened(P("free.ipt"));
-            session.Opened(P("mine.ipt"));
-            session.Opened(P("sketch.ipt"));
-            State("not checked out", P("free.ipt"));
-            State("checked out by me, changed here", P("mine.ipt"));
-            State("a new file in the working folder", P("sketch.ipt"));
-            desk.Take();
-            Assert.True(session.BeforeSave(P("mine.ipt")));
-            Assert.True(session.BeforeSave(P("sketch.ipt")));
-            Assert.True(session.BeforeSave(""));
-            Assert.Empty(host.Warnings);
-            host.Choices.Enqueue(Choice.Cancel);
-            Assert.False(session.BeforeSave(P("free.ipt")));
-            Assert.Equal(WarningKind.Save, host.Warnings.Last().Kind);
-            Assert.Equal("Save free.ipt?", host.Warnings.Last().Title);
-            Assert.True(host.Warnings.Last().OfferCheckOut);
-            host.Choices.Enqueue(Choice.CheckOut);
-            Assert.False(session.BeforeSave(P("free.ipt")));
-            Assert.Equal("check_out", (string)desk.Take().Single()["action"]!);
-            host.Choices.Enqueue(Choice.Continue);
-            Assert.True(session.BeforeSave(P("free.ipt")));
-            // "save anyway" is not asked again for this document
-            Assert.True(session.BeforeSave(P("free.ipt")));
-            Assert.Equal(3, host.Warnings.Count);
-        }
-
-        [Fact]
-        public void The_save_guard_without_the_desktop_app_looks_at_the_read_only_flag()
-        {
-            host.ReadOnly.Add(P("locked.ipt"));
-            session.Start();
-            desk.Refuse();
-            host.Pump();
-            session.Opened(P("locked.ipt"));
-            Assert.True(session.BeforeSave(P("writable.ipt")));
-            host.Choices.Enqueue(Choice.Cancel);
-            Assert.False(session.BeforeSave(P("locked.ipt")));
-            Assert.Contains("read-only", Assert.Single(host.Warnings).Text);
-        }
-
-        [Fact]
         public void Save_and_check_in_saves_first()
         {
             Connect();
             session.Opened(P("mine.ipt"));
             State("checked out by me, changed here", P("mine.ipt"));
+            host.Dirty.Add(P("mine.ipt"));
             desk.Take();
             Assert.True(session.CheckIn(P("mine.ipt")));
             Assert.Equal(new[] { P("mine.ipt") }, host.Saved);
@@ -520,11 +451,22 @@ namespace TeamCraft.Cad.Tests
             host.Pump();
             Assert.Empty(host.Reloads);
             State("not checked out", P("old.ipt"));
-            Assert.Equal(new[] { P("old.ipt") }, host.Reloads);
-            // once
+            host.Advance(CadSession.ReloadDelay);
+            Assert.Equal(new[] { P("old.ipt") }, Assert.Single(host.Reloads));
+            Assert.Empty(session.OldInCad);
+            // somebody got it in the TeamCraft window: no question, the panel offers it
             State("not checked out", P("old.ipt"), "outdated");
             State("not checked out", P("old.ipt"));
+            host.Advance(CadSession.ReloadDelay);
             Assert.Single(host.Reloads);
+            Assert.Equal(new[] { P("old.ipt") }, session.OldInCad);
+            Assert.Equal(Attention.OldInCad, session.Find(P("old.ipt"))!.Attention);
+            host.ReloadAccepted = false;
+            Assert.False(session.Reload());
+            Assert.Single(session.OldInCad);
+            host.ReloadAccepted = true;
+            Assert.True(session.Reload());
+            Assert.Empty(session.OldInCad);
         }
 
         [Fact]
@@ -538,6 +480,7 @@ namespace TeamCraft.Cad.Tests
             desk.Receive(new JsonObject { ["t"] = "intent_ack", ["id"] = (long)intent["id"]!, ["ok"] = false, ["text"] = "no" });
             host.Pump();
             State("not checked out", P("old.ipt"));
+            host.Advance(CadSession.ReloadDelay);
             Assert.Empty(host.Reloads);
         }
 

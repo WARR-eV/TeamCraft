@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 
@@ -22,14 +24,31 @@ namespace TeamCraft.Cad
         /// <summary>The file at <paramref name="path"/> exists and is read-only.</summary>
         bool IsReadOnly(string path);
 
-        /// <summary>Shows a warning and waits for the user's choice (a modal dialog).</summary>
-        Choice Warn(Warning warning);
+        /// <summary>Shows a warning and waits for the user's answer (a modal dialog).</summary>
+        Answer Warn(Warning warning);
 
-        /// <summary>Saves the open document (and its changed dependents); <c>false</c> when it was not saved.</summary>
-        bool SaveDocument(string path);
+        /// <summary>
+        /// The documents with unsaved changes among <paramref name="path"/> and
+        /// everything it uses, in the order to save them (parts before the
+        /// assembly that uses them).
+        /// </summary>
+        IReadOnlyList<string> Unsaved(string path);
 
-        /// <summary>The file of an open document changed on disk (Get latest): offer to load it again.</summary>
-        void OfferReload(string path);
+        /// <summary>Saves each of these open documents by itself, without its dependents; <c>false</c> when one was not saved.</summary>
+        bool SaveDocuments(IReadOnlyList<string> documents);
+
+        /// <summary>
+        /// The files of these open documents changed on disk (TeamCraft got a
+        /// newer version): asks the user and loads them again.
+        /// <c>false</c> when they stay as they are.
+        /// </summary>
+        bool Reload(IReadOnlyList<string> documents);
+
+        /// <summary>The add-in's options as text (<see cref="Options"/>); <c>null</c> when none were kept.</summary>
+        string? ReadOptions();
+
+        /// <summary>Keeps the add-in's options.</summary>
+        void WriteOptions(string json);
 
         /// <summary>
         /// The project file the CAD program works with now (Inventor's active
@@ -90,62 +109,144 @@ namespace TeamCraft.Cad
     /// <summary>What the user chose in a warning.</summary>
     public enum Choice
     {
-        /// <summary>Go on (change anyway, save anyway).</summary>
+        /// <summary>Go on; closing the warning means the same.</summary>
         Continue,
 
-        /// <summary>Stop (do not save).</summary>
-        Cancel,
-
-        /// <summary>Ask TeamCraft to check the file out.</summary>
+        /// <summary>Ask TeamCraft to check files out (and save them afterwards, when they were not saved).</summary>
         CheckOut,
 
         /// <summary>Start the TeamCraft desktop app.</summary>
         StartDesktop,
     }
 
-    /// <summary>When the warning comes.</summary>
-    public enum WarningKind
+    /// <summary>The user's answer to a <see cref="Warning"/>.</summary>
+    public sealed class Answer
     {
-        /// <summary>The user started to change the document.</summary>
-        Change,
-
-        /// <summary>The document is about to be saved.</summary>
-        Save,
-    }
-
-    /// <summary>A warning the add-in shows, with the choices it offers.</summary>
-    public sealed class Warning
-    {
-        /// <summary>A warning.</summary>
-        public Warning(WarningKind kind, string path, string text, bool offerCheckOut, bool offerStart)
+        /// <summary>An answer; <paramref name="paths"/> are the files to check out (default: all the warning allows).</summary>
+        public Answer(Choice choice, IReadOnlyList<string>? paths = null, bool mute = false)
         {
-            Kind = kind;
-            Path = path;
-            Text = text;
-            OfferCheckOut = offerCheckOut;
-            OfferStart = offerStart;
+            Choice = choice;
+            Paths = paths;
+            Mute = mute;
         }
 
-        /// <summary>Change or save.</summary>
-        public WarningKind Kind { get; }
+        /// <summary>The button.</summary>
+        public Choice Choice { get; }
 
-        /// <summary>The document.</summary>
+        /// <summary>The files to check out; <c>null</c> for all the warning allows.</summary>
+        public IReadOnlyList<string>? Paths { get; }
+
+        /// <summary>Do not show this again for these files while the CAD program is open.</summary>
+        public bool Mute { get; }
+    }
+
+    /// <summary>What a warning is about.</summary>
+    public enum WarningKind
+    {
+        /// <summary>The user started to change files that are not safe to change.</summary>
+        Change,
+
+        /// <summary>A save left files out.</summary>
+        NotSaved,
+
+        /// <summary>A save wrote files that are not checked out (the user turned the protection off).</summary>
+        SavedAnyway,
+
+        /// <summary>A save wrote files whose state nobody knows: TeamCraft is not running.</summary>
+        SavedUnchecked,
+    }
+
+    /// <summary>A file a warning names.</summary>
+    public sealed class WarnedFile
+    {
+        /// <summary>A file and why it is named.</summary>
+        public WarnedFile(string path, string reason, bool canCheckOut, bool byUser)
+        {
+            Path = path;
+            Reason = reason;
+            CanCheckOut = canCheckOut;
+            ByUser = byUser;
+        }
+
+        /// <summary>The file.</summary>
         public string Path { get; }
 
         /// <summary>The file name.</summary>
         public string Name => CadSession.FileName(Path);
 
-        /// <summary>The title of the dialog.</summary>
-        public string Title => Kind == WarningKind.Save ? $"Save {Name}?" : $"{Name} is not checked out";
+        /// <summary>Why it is not safe to change, in words the user can act on.</summary>
+        public string Reason { get; }
 
-        /// <summary>What is wrong, in words the user can act on.</summary>
+        /// <summary>A check-out would help.</summary>
+        public bool CanCheckOut { get; }
+
+        /// <summary>The user changed it (<c>false</c>: only the CAD program updated it by itself).</summary>
+        public bool ByUser { get; }
+    }
+
+    /// <summary>One warning about one or several files, with the choices it offers.</summary>
+    public sealed class Warning
+    {
+        /// <summary>A warning.</summary>
+        public Warning(WarningKind kind, IReadOnlyList<WarnedFile> files, string title, string text, bool offerStart)
+        {
+            Kind = kind;
+            Files = files;
+            Title = title;
+            Text = text;
+            OfferStart = offerStart;
+        }
+
+        /// <summary>What it is about.</summary>
+        public WarningKind Kind { get; }
+
+        /// <summary>The files, the ones the user changed first.</summary>
+        public IReadOnlyList<WarnedFile> Files { get; }
+
+        /// <summary>What happened, in one line.</summary>
+        public string Title { get; }
+
+        /// <summary>What that means and what to do.</summary>
         public string Text { get; }
 
         /// <summary>Offer <see cref="Choice.CheckOut"/>.</summary>
-        public bool OfferCheckOut { get; }
+        public bool OfferCheckOut => Files.Any(f => f.CanCheckOut);
 
         /// <summary>Offer <see cref="Choice.StartDesktop"/>.</summary>
         public bool OfferStart { get; }
+    }
+
+    /// <summary>The add-in's own options, kept per Windows user.</summary>
+    public static class Options
+    {
+        /// <summary>The schema of the text.</summary>
+        public const string Schema = "teamcraft.cad.options";
+
+        /// <summary>A save leaves out files that are not checked out; on unless the text turns it off.</summary>
+        public static bool SkipUnsafeSaves(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json) || json!.Length > 64 * 1024)
+            {
+                return true;
+            }
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                return root.ValueKind != JsonValueKind.Object
+                    || Json.Str(root, "schema") != Schema
+                    || !root.TryGetProperty("skip_unsafe_saves", out var v)
+                    || v.ValueKind != JsonValueKind.False;
+            }
+            catch (JsonException)
+            {
+                return true;
+            }
+        }
+
+        /// <summary>The text to keep.</summary>
+        public static string Write(bool skipUnsafeSaves) =>
+            $"{{\"schema\":\"{Schema}\",\"version\":1,\"skip_unsafe_saves\":{(skipUnsafeSaves ? "true" : "false")}}}";
     }
 
     /// <summary><c>cad-link.json</c>: where the desktop app is, so an add-in can start it. No secret.</summary>

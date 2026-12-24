@@ -22,6 +22,10 @@ namespace TeamCraft.Cad.Tests
                 ["saved"] = l => Protocol.Event("saved", (string)l["path"]!),
                 ["saved as"] = l => Protocol.Event("saved_as", (string)l["path"]!, (string)l["old_path"]!),
                 ["check out"] = l => Protocol.Intent(7, "check_out", (string)l["path"]!),
+                ["check out several"] = l => Protocol.CheckOutMany(9, Texts(l["paths"]!)),
+                ["check in all"] = l => Protocol.Intent(10, "check_in_all", (string)l["path"]!),
+                ["get outdated"] = l => Protocol.Intent(11, "get_outdated", (string)l["path"]!),
+                ["new item"] = l => Protocol.Intent(12, "new_item", (string)l["path"]!),
                 ["ping"] = _ => Protocol.Ping(),
                 ["open taken"] = _ => Protocol.OpenAck(3, true, "", 132456),
                 ["open refused"] = l => Protocol.OpenAck(4, false, (string)l["text"]!, 0),
@@ -42,6 +46,7 @@ namespace TeamCraft.Cad.Tests
         [Fact]
         public void The_add_in_never_sends_what_the_desktop_app_refuses()
         {
+            var many = JsonNode.Parse(Protocol.CheckOutMany(1, new[] { "C:\\x.ipt", "C:\\y.ipt" }))!;
             var names = Vectors.All["desktop_refuses"]!.AsArray().Select(c => (string)c!["name"]!).ToList();
             var covered = new Dictionary<string, Action>
             {
@@ -55,6 +60,12 @@ namespace TeamCraft.Cad.Tests
                 ["an empty path"] = () => Assert.Empty(Protocol.Watch(new[] { "" }, Array.Empty<string>())),
                 ["not JSON"] = () => Assert.NotNull(JsonNode.Parse(Protocol.Ping())),
                 ["an answer to an open without id"] = () => Assert.NotNull(JsonNode.Parse(Protocol.OpenAck(1, true, "", 0))!["id"]),
+                // several files at once: only through CheckOutMany, which takes no list the desktop app refuses
+                ["a check-out of several without paths"] = () => Assert.Throws<ArgumentException>(() => Protocol.Intent(1, "check_out_many", "C:\\x.ipt")),
+                ["a check-out of several with an empty list"] = () => Assert.Throws<ArgumentException>(() => Protocol.CheckOutMany(1, Array.Empty<string>())),
+                ["more than 64 files in one request"] = () => Assert.Throws<ArgumentException>(() => Protocol.CheckOutMany(1, Enumerable.Range(0, 65).Select(i => $"C:\\{i}.ipt").ToList())),
+                ["an unusable path among several"] = () => Assert.Throws<ArgumentException>(() => Protocol.CheckOutMany(1, new[] { "C:\\x.ipt", "" })),
+                ["a path that is not among its paths"] = () => Assert.Contains((string)many["path"]!, Texts(many["paths"]!)),
                 ["an unknown result of an open"] = () => Assert.Throws<ArgumentException>(() => Protocol.OpenDone(3, "exploded", "")),
             };
             Assert.Equal(covered.Keys.OrderBy(k => k), names.OrderBy(k => k));
@@ -100,6 +111,7 @@ namespace TeamCraft.Cad.Tests
             Assert.True(signedIn.SignedIn && signedIn.ServerReachable);
             Assert.Equal("Sam Example", signedIn.User);
             Assert.Equal(1, signedIn.Version);
+            Assert.Equal(Protocol.Actions.Skip(4), signedIn.Capabilities);
             var nobody = Assert.IsType<Welcome>(Protocol.Parse(sends[1]));
             Assert.False(nobody.SignedIn);
             Assert.Null(nobody.User);
@@ -127,6 +139,26 @@ namespace TeamCraft.Cad.Tests
             Assert.Null(view.ModelState);
             Assert.Equal("Without covers", view.DesignView);
             Assert.Null(OpenRules.Refusal(view, null));
+            var acks = sends.Skip(8).Select(l => Assert.IsType<IntentAck>(Protocol.Parse(l))).ToList();
+            Assert.Equal(new long[] { 9, 10, 11, 12, 13 }, acks.Select(a => a.Id));
+            Assert.Equal(new[] { true, true, true, true, false }, acks.Select(a => a.Ok));
+            // an older desktop app names no capabilities
+            Assert.Empty(Assert.IsType<Welcome>(Protocol.Parse("{\"t\":\"welcome\",\"version\":1}")).Capabilities);
+        }
+
+        private static List<string> Texts(JsonNode list) => list.AsArray().Select(p => (string)p!).ToList();
+
+        [Fact]
+        public void Check_outs_of_many_files_stay_within_the_limits()
+        {
+            var many = Enumerable.Range(0, 150).Select(i => $"C:\\w\\part-{i}.ipt").ToList();
+            Assert.Equal(new[] { 64, 64, 22 }, Protocol.CheckOutBatches(many).Select(b => b.Count));
+            Assert.Equal(many, Protocol.CheckOutBatches(many).SelectMany(b => b));
+            // the limit counts bytes, and the first path goes out twice
+            var deep = Enumerable.Range(0, 40).Select(i => "C:\\" + new string('ä', 900) + $"-{i}.ipt").ToList();
+            var batches = Protocol.CheckOutBatches(deep.Prepend(""));
+            Assert.Equal(deep, batches.SelectMany(b => b));
+            Assert.All(batches, b => Assert.True(Encoding.UTF8.GetByteCount(Protocol.CheckOutMany(long.MaxValue, b)) <= Protocol.MaxLine));
         }
 
         [Fact]

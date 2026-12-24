@@ -32,8 +32,11 @@ namespace TeamCraft.Cad
         /// <summary>Longest path the desktop app takes (UTF-8 bytes).</summary>
         public const int MaxPath = 2048;
 
-        /// <summary>What an add-in may ask the desktop app for.</summary>
-        public static readonly IReadOnlyList<string> Actions = new[] { "check_out", "check_in", "get_latest", "show" };
+        /// <summary>What an add-in may ask the desktop app for: the first four with every desktop app, the others when its <c>welcome</c> names them.</summary>
+        public static readonly IReadOnlyList<string> Actions = new[]
+        {
+            "check_out", "check_in", "get_latest", "show", "check_out_many", "check_in_all", "get_outdated", "new_item",
+        };
 
         /// <summary>What an add-in reports.</summary>
         public static readonly IReadOnlyList<string> Events = new[] { "opened", "first_change", "saved", "saved_as", "renamed", "closed" };
@@ -190,7 +193,7 @@ namespace TeamCraft.Cad
         /// <summary>Asks the desktop app to act (<see cref="Actions"/>); the answer is an <c>intent_ack</c> with the same id.</summary>
         public static string Intent(long id, string action, string path)
         {
-            if (!Actions.Contains(action))
+            if (!Actions.Contains(action) || action == "check_out_many")
             {
                 throw new ArgumentException($"unknown action {action}", nameof(action));
             }
@@ -200,6 +203,59 @@ namespace TeamCraft.Cad
                 w.WriteNumber("id", id);
                 w.WriteString("action", action);
                 w.WriteString("path", path);
+            });
+        }
+
+        /// <summary>
+        /// The files of <c>check_out_many</c> requests, one list per request:
+        /// at most <see cref="MaxBatch"/> paths and <see cref="MaxLine"/> bytes
+        /// per line – a longer line would end the connection. Paths the desktop
+        /// app would refuse are left out.
+        /// </summary>
+        public static IReadOnlyList<IReadOnlyList<string>> CheckOutBatches(IEnumerable<string> paths)
+        {
+            const int overhead = 128; // the line without its paths, and some room
+            var batches = new List<IReadOnlyList<string>>();
+            var batch = new List<string>();
+            var size = 0;
+            foreach (var p in paths.Where(p => Usable(p)))
+            {
+                var cost = EncodedLength(p) + 1;
+                if (batch.Count == MaxBatch || (batch.Count > 0 && size + cost > MaxLine))
+                {
+                    batches.Add(batch);
+                    batch = new List<string>();
+                }
+                if (batch.Count == 0)
+                {
+                    // the first one is named twice: as path and in paths
+                    size = overhead + cost;
+                }
+                batch.Add(p);
+                size += cost;
+            }
+            if (batch.Count > 0)
+            {
+                batches.Add(batch);
+            }
+            return batches;
+        }
+
+        /// <summary>Asks the desktop app to check out several files in one question (one of <see cref="CheckOutBatches"/>).</summary>
+        public static string CheckOutMany(long id, IReadOnlyList<string> paths)
+        {
+            if (paths.Count == 0 || paths.Count > MaxBatch || !paths.All(p => Usable(p)))
+            {
+                throw new ArgumentException($"1 to {MaxBatch} usable paths", nameof(paths));
+            }
+            return Write(w =>
+            {
+                w.WriteString("t", "intent");
+                w.WriteNumber("id", id);
+                w.WriteString("action", "check_out_many");
+                w.WriteString("path", paths[0]);
+                w.WritePropertyName("paths");
+                WriteArray(w, paths);
             });
         }
 
@@ -270,7 +326,8 @@ namespace TeamCraft.Cad
                             Json.Int(root, "version") ?? 0,
                             Json.Bool(root, "signed_in"),
                             Json.Str(root, "user"),
-                            Json.Bool(root, "server_reachable"));
+                            Json.Bool(root, "server_reachable"),
+                            Json.Strings(root, "capabilities"));
                     case "state":
                         var state = DocState.From(root);
                         return state == null ? new Invalid("a state without a path") : new StateMessage(state);
@@ -309,8 +366,9 @@ namespace TeamCraft.Cad
     public sealed class Welcome : Incoming
     {
         /// <summary>Reads a <c>welcome</c>.</summary>
-        public Welcome(long version, bool signedIn, string? user, bool serverReachable)
+        public Welcome(long version, bool signedIn, string? user, bool serverReachable, IReadOnlyList<string> capabilities)
         {
+            Capabilities = capabilities;
             Version = version;
             SignedIn = signedIn;
             User = user;
@@ -328,6 +386,9 @@ namespace TeamCraft.Cad
 
         /// <summary>The TeamCraft server answers.</summary>
         public bool ServerReachable { get; }
+
+        /// <summary>The actions the desktop app takes beyond the first four; empty for an older one.</summary>
+        public IReadOnlyList<string> Capabilities { get; }
     }
 
     /// <summary>The TeamCraft state of one watched document.</summary>
@@ -414,6 +475,11 @@ namespace TeamCraft.Cad
 
         public static long? Int(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : (long?)null;
+
+        public static IReadOnlyList<string> Strings(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
+                ? v.EnumerateArray().Where(i => i.ValueKind == JsonValueKind.String).Select(i => i.GetString()!).ToList()
+                : new List<string>();
 
         public static JsonElement? Obj(JsonElement e, string name) =>
             e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? v : (JsonElement?)null;
