@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Linq;
 using TeamCraft.Cad;
+using TeamCraft.Cad.Windows;
+using Forms = System.Windows.Forms;
 
 namespace TeamCraft.InventorAddIn
 {
@@ -29,7 +31,15 @@ namespace TeamCraft.InventorAddIn
 
         public bool AnyOutdated => session.OutdatedCount > 0;
 
-        public void CheckOutSeveral() => session.CheckOutMany(session.CanCheckOut);
+        /// <summary>Lets the user pick the files (none ticked), then asks for them.</summary>
+        public void CheckOutSeveral(Forms.IWin32Window owner)
+        {
+            var picked = PickFilesDialog.Ask(owner, session.CanCheckOut);
+            if (picked != null && picked.Count > 0)
+            {
+                session.CheckOutMany(picked);
+            }
+        }
 
         public void CheckInAll() => session.CheckInAll();
 

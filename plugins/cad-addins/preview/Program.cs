@@ -29,6 +29,8 @@ namespace TeamCraft.Cad.Preview
         {
             var folder = args.Length > 0 ? args[0] : "png";
             Directory.CreateDirectory(folder);
+            // an error while painting ends the preview instead of opening a window
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             var states = Samples.All();
@@ -70,6 +72,15 @@ namespace TeamCraft.Cad.Preview
             form.Controls.Add(panel);
             form.Show();
             panel.Size = new Size(width, height);
+            panel.RefreshNow();
+            // the theme can change while Inventor runs: the fonts must survive it
+            for (var turn = 0; turn < 2; turn++)
+            {
+                panel.Dark = !dark;
+                Application.DoEvents();
+                panel.Dark = dark;
+                Application.DoEvents();
+            }
             panel.RefreshNow();
             if (name.StartsWith("selected", StringComparison.Ordinal))
             {

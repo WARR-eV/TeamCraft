@@ -121,11 +121,11 @@ namespace TeamCraft.Cad.Windows
 
             card.Controls.AddRange(new Control[] { icon, file, subtitle, within, headline, reason, primary });
             card.Controls.AddRange(secondary.ToArray());
-            card.Paint += (_, e) =>
+            card.Paint += (_, e) => PaintGuard.Run("panel card painting", () =>
             {
                 using var pen = new Pen(theme.Line);
                 e.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
-            };
+            });
             Controls.AddRange(new Control[] { link, card, notice, attention, all, search, empty, list, getOutdated, checkOutSelected, checkInAll, reloadAll });
             var tab = 0;
             foreach (var c in new Control[] { card, attention, all, search, list, getOutdated, checkOutSelected, checkInAll, reloadAll })

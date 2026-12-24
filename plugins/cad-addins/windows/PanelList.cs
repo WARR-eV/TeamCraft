@@ -162,7 +162,9 @@ namespace TeamCraft.Cad.Windows
             return new Rectangle(Width - Bar + S(2), y, Bar - S(4), length);
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        protected override void OnPaint(PaintEventArgs e) => PaintGuard.Run("panel list painting", () => Draw(e));
+
+        private void Draw(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.Clear(Theme.Card);
