@@ -4049,7 +4049,12 @@ async fn nx_assemblies_are_put_together_from_their_parts() {
     let scene = teamcraft::mesh::Instanced::decode(&instanced.body).unwrap();
     assert!(scene.parts.len() < scene.instances.len());
     assert_eq!(scene.drawn_triangles(), mesh.triangle_count());
-    assert_eq!(scene.flatten().bounds(), mesh.bounds());
+    // its placements are stored as f32: equal up to the last digit
+    let written = scene.flatten().bounds();
+    assert!(
+        written.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-3),
+        "{written:?} {b:?}"
+    );
 
     let thumb = app
         .api(
