@@ -27,6 +27,11 @@
 //   * a part's graph draws the assembly whose BOM uses it (where-used, #518),
 //     with a loading line above the canvas until that list answers;
 //     a graph with only the centre shows its note above the canvas (#519);
+//   * an Inventor assembly (ASM-CAD): its lists choose the model state and the
+//     design view, the state decides which cards there are, names other than
+//     the primary ones stand above a card without covering another one, a
+//     component the view hides has the crossed-out eye; a sub-assembly opens
+//     in the state and view it is placed in, and Back brings the choice back;
 //   * no page errors.
 // Then desktop/ui/index.html is loaded with a stubbed window.__TAURI__ and
 // must load every module without an error.
@@ -94,7 +99,32 @@ function bomOf(number, count) {
   }
   return out;
 }
+// ASM-CAD is an Inventor assembly with model states and design views; it
+// places ASM-SUB in a state and a view of its own.
+var CAD = {
+  "ASM-CAD": { file: "f-cad", states: ["[Primary]", "Open", "A model state with a very long name"], views: ["[Primary]", "Bare"], view: "Bare" },
+  "ASM-SUB": { file: "f-sub", states: ["[Primary]", "Wide"], views: ["[Primary]", "Service"], view: "[Primary]" }
+};
+function placedIn(number, state, view) {
+  function c(n, count, hidden, modelState, designView) {
+    var asm = n.startsWith("ASM");
+    return { number: n, code: "A", state: "in_work", item_type: asm ? "assembly" : "part", name: n, file_id: asm ? "f-sub" : "f-" + n,
+      filename: n + (asm ? ".iam" : ".ipt"), model_state: modelState || "[Primary]", design_view: designView || "[Primary]", count: count, hidden: hidden };
+  }
+  if (number === "ASM-SUB") return { read: true, exact: true, missing: 0, not_placed: [], components: [c("PRT-S1", state === "Wide" ? 2 : 1, 0)] };
+  var bare = view !== "[Primary]";
+  var list = [c("ASM-SUB", 1, 0, "Wide", "Service"), c("ASM-SUB", 1, 0)];
+  for (var i = 0; i < 10; i++) list.push(c("PRT-C" + i, 3, bare && i === 1 ? 3 : bare && i === 2 ? 1 : 0, i === 5 ? "A model state with a very long name" : null));
+  if (state === "Open") list = list.filter(function (x) { return x.number !== "PRT-C3"; });
+  return { read: true, exact: true, missing: 0, not_placed: state === "Open" ? ["PRT-C3"] : [], components: list };
+}
 export function centerData(number) {
+  if (CAD[number]) return {
+    rev: { item_number: number, code: "A", name: number, item_type: "assembly", state: "in_work" }, item: {}, revisions: [], changes: [],
+    files: [{ id: CAD[number].file, filename: number + ".iam", format_info: { preview: "inventor-assembly" } }],
+    bom: number === "ASM-CAD" ? [{ child_number: "PRT-C3", child_latest_code: "A", child_latest_state: "in_work", child_type: "part", child_name: "C3", quantity: 3 }] : [],
+    refs: { outgoing: [], incoming: [], files: [], file_referrers: [], impacts: [] }
+  };
   var asm = number.startsWith("ASM");
   return {
     rev: { item_number: number, code: "A", name: number + (asm ? " assembly" : " part"), item_type: asm ? "assembly" : "part", state: "in_work" },
@@ -136,6 +166,13 @@ export function api(method, p) {
     var list = whereUsedOf(decodeURIComponent(w[1]));
     return wuGate ? wuGate.done.then(function () { return list; }) : Promise.resolve(list);
   }
+  var f = p.match(/^\\/files\\/([^/]+)\\/(design-views|components)(?:\\?(.*))?$/);
+  if (f) {
+    var of = Object.keys(CAD).filter(function (k) { return CAD[k].file === f[1]; })[0], cad = CAD[of], q = new URLSearchParams(f[3] || "");
+    function named(n) { return { name: n }; }
+    return Promise.resolve(f[2] === "components" ? placedIn(of, q.get("model_state"), q.get("view"))
+      : { active: cad.view, views: cad.views.map(named), active_model_state: "[Primary]", model_states: cad.states.map(named) });
+  }
   var m = p.match(/^\\/items\\/([^/]+)(?:\\/revisions\\/([^/]+))?(\\/references)?$/);
   if (!m) return Promise.reject(new Error("unexpected " + p));
   var number = decodeURIComponent(m[1]);
@@ -161,18 +198,21 @@ window.__opened = opened;
 var current = null;
 window.__tab = function () {
   return { key: current.key, number: current.number, sub: current.sub, title: current.title,
+           shown: [current.viewerFile || null, current.viewerState || null, current.viewerView || null],
            trail: (current.trail || []).map(function (t) { return t.number + ":" + t.sub; }) };
 };
 window.__show = function (sub) { current.sub = sub; render(current); };
 export function findTab(key) { return current && current.key === key ? current : null; }
 export function openTab(t) { opened.push(t); }
-export function retargetTab(tab, data, sub) {
+export function retargetTab(tab, data, sub, shown) {
+  Object.assign(tab, shown || { viewerFile: null, viewerViewOf: null, viewerState: null, viewerView: null });
   tab.key = "rev:" + data.rev.item_number + ":" + data.rev.code;
   tab.number = data.rev.item_number; tab.code = data.rev.code;
   tab.title = data.rev.item_number + "/" + data.rev.code + " " + data.rev.name;
   tab.sub = sub; tab.data = data;
   render(tab);
 }
+window.__go = function (number) { current.trail = []; retargetTab(current, centerData(number), "graph"); };
 export function renderActive() { render(current); }
 export function render(tab) {
   current = tab;
@@ -211,7 +251,7 @@ export function fetchRevision(number) {
 }
 `;
 
-const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,">
 <link rel="stylesheet" href="/skins.css"><link rel="stylesheet" href="/app.css">
 <style>body { margin: 0; padding: 16px; width: 1200px; } #host { width: 1100px; }</style>
 </head><body><div id="host"></div>
@@ -475,8 +515,8 @@ async function checkGraph(browserType, name) {
 
   // Ctrl+click: a tab of its own, this one stays as it is
   await page.evaluate(() => { window.__opened.length = 0; });
-  await node("PRT-1-01").click({ modifiers: ["Control"] });
-  await node("ASM-1-15").click({ modifiers: ["Control"] });
+  await node("PRT-1-01").click({ modifiers: ["ControlOrMeta"] });
+  await node("ASM-1-15").click({ modifiers: ["ControlOrMeta"] });
   const opened = await page.evaluate(() => window.__opened.map((t) => t.key + ":" + t.sub));
   if (JSON.stringify(opened) !== JSON.stringify(["rev:PRT-1-01:A:overview", "rev:ASM-1-15:A:graph"])) {
     fail(`Ctrl+click opened ${JSON.stringify(opened)}`);
@@ -522,6 +562,62 @@ async function checkGraph(browserType, name) {
     if (lone.text !== "DOC-001 has no BOM children, references or assemblies that use it.") fail(`the lone note says ${JSON.stringify(lone.text)}`);
     if (!(lone.height > 0) || lone.bottom > lone.paneTop || lone.bottom > 980) fail("the lone note is not above the canvas in view");
   }
+
+  // ---- model states and design views of an Inventor assembly ----
+  const cards = (count, label) => page.waitForFunction((n) => document.querySelectorAll(".g-card").length === n && !document.querySelector(".is-stale"), count, { timeout: 5000 })
+    .catch(async () => fail(`${label}: ${await page.locator(".g-card").count()} cards, expected ${count}`));
+  const lists = page.locator(".graph-choice select");
+  await page.evaluate(() => window.__go("ASM-CAD"));
+  await cards(13, "the assembly as saved");
+  if ((await lists.count()) !== 2) fail(`${await lists.count()} lists, expected the model state and the design view`);
+  // the cut-off names stay near their card and cover no other card
+  const covered = await page.evaluate(() => {
+    const box = (e) => e.getBoundingClientRect();
+    const all = [...document.querySelectorAll(".g-node")];
+    return [...document.querySelectorAll(".g-tags")].filter((t) => all.some((c) => {
+      const a = box(t), b = box(c);
+      return a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    })).length;
+  });
+  if (covered) fail(`${covered} names cover a card`);
+  const tagsOf = (locator) => locator.locator("xpath=../*[contains(@class,'g-tags')]/span").evaluateAll((l) => l.map((e) => e.title));
+  const subs = node("ASM-SUB");
+  if (JSON.stringify(await tagsOf(subs.nth(0))) !== '["Model state: Wide","Design view: Service"]') fail(`the sub-assembly's names are ${JSON.stringify(await tagsOf(subs.nth(0)))}`);
+  if ((await tagsOf(subs.nth(1))).length) fail("the primary state and view are named");
+  if (JSON.stringify(await tagsOf(page.locator(".g-node.is-center"))) !== '["Design view: Bare"]') fail("the centre does not name its design view");
+  const eyes = () => page.evaluate(() => [...document.querySelectorAll(".g-hidden")].map((e) => e.closest(".g-node").title.split("/")[0] + ":" + e.textContent));
+  if (JSON.stringify(await eyes()) !== '["PRT-C1:","PRT-C2:1"]') fail(`crossed-out eyes on ${JSON.stringify(await eyes())}`);
+  await page.waitForTimeout(250); // the graph has faded in
+  if (shot && name === "chromium") await page.screenshot({ path: shot.replace(/(\.png)?$/, "-states.png") });
+  // the view decides about the eyes, the model state about the cards; the list keeps the focus
+  await lists.nth(1).focus();
+  await lists.nth(1).selectOption("[Primary]");
+  await page.waitForFunction(() => !document.querySelector(".g-hidden"), null, { timeout: 5000 }).catch(() => fail("eyes in a view that hides nothing"));
+  if (!(await page.evaluate(() => document.activeElement.tagName === "SELECT"))) fail("choosing a view took the focus from the list");
+  await lists.nth(0).selectOption("Open");
+  await cards(12, "the model state Open");
+  if (await node("PRT-C3").count()) fail("a component this model state suppresses is drawn");
+  aligned(await geometry(page), "in another model state", fail);
+  // a sub-assembly opens as it is placed – also as [Primary] – and Back restores the choice
+  await subs.nth(0).click();
+  await arrived("ASM-SUB", "graph");
+  const shownNow = async (label, want) => {
+    const got = (await tab()).shown;
+    if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${label}: shown is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+  };
+  await shownNow("the placed sub-assembly", ["f-sub", "Wide", "Service"]);
+  await cards(2, "the sub-assembly");
+  if ((await page.locator(".g-qty").first().textContent()) !== "×2") fail("the sub-assembly is not shown in the state it is placed in");
+  if ((await lists.nth(0).inputValue()) !== "Wide" || (await lists.nth(1).inputValue()) !== "Service") fail("the lists do not say how the sub-assembly is shown");
+  await page.locator("#back .graph-back").click();
+  await arrived("ASM-CAD", "graph");
+  await cards(12, "back in the assembly");
+  await shownNow("back in the assembly", ["f-cad", "Open", "[Primary]"]);
+  await page.evaluate(() => { window.__opened.length = 0; });
+  await subs.nth(0).click({ modifiers: ["ControlOrMeta"] });
+  await page.waitForFunction(() => window.__opened.length === 1, null, { timeout: 5000 }).catch(() => fail("Ctrl+click on a sub-assembly opens no tab"));
+  const own = await page.evaluate(() => { const t = window.__opened[0] || {}; return [t.viewerFile, t.viewerState, t.viewerView]; });
+  if (JSON.stringify(own) !== '["f-sub","Wide","Service"]') fail(`a tab of its own shows ${JSON.stringify(own)}`);
 
   if (errors.length) fail("page errors: " + errors.join(" | "));
   await browser.close();

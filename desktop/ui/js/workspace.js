@@ -229,6 +229,7 @@ export function revViewer(tab, el) {
     main = h("div.viewer-main", null, [h("div.row.viewer-selects", null, [stateSel, viewSel, largeBtn]), h("div.viewer-stage", null, [canvas, overlay]),
       h("div.viewer-bar", null, [status, h("div.row", null, [upBtn, resetBtn, stlBtn, stepBtn])]),
       otherBox,
+      stateSel && tab.viewerState ? h("p.hint", { text: "Components are where they were when this model state was last used in Inventor; Inventor may move some when it is activated." }) : null,
       h("p.hint", { text: "Drag to rotate, right-drag or Shift + drag to pan (other buttons: the mouse setting below the view), wheel to zoom, arrow keys to turn, double-click to reset." })])
   ]));
   largeBtn.setAttribute("aria-pressed", "false");

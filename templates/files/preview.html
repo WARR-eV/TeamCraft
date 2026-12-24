@@ -63,6 +63,7 @@
   <div class="viewer-bar">
     <p id="viewer-status" class="small muted" role="status">Loading …</p>
   </div>
+  {% if state_param %}<p class="hint">Components are where they were when this model state was last used in Inventor; Inventor may move some when it is activated.</p>{% endif %}
   <p class="hint">Drag to rotate, right-drag or Shift + drag to pan (other buttons: <em>Mouse</em> below the view), wheel or pinch to zoom, two fingers to pan, arrow keys to turn, double-click to reset.
     {% if is_brep %}STEP files are tessellated on the server (pure Rust B-rep kernel) the first time they are shown; large assemblies take a moment.{% endif %}
     {% if is_points %}Large point clouds are thinned out evenly for the preview.{% endif %}

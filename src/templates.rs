@@ -1863,12 +1863,14 @@ mod tests {
         let with_states = render(&env, "files/preview.html", states);
         assert!(with_states.contains("id=\"viewer-model-state\""));
         assert!(with_states.contains("Without &lt;cover&gt;</option>"));
+        assert!(with_states.contains("when this model state was last used"));
         assert!(
             with_states.contains("&model_state=Without%20%3Ccover%3E\""),
             "{with_states}"
         );
         let html = render(&env, "files/preview.html", views);
         assert!(!html.contains("viewer-model-state"), "no model states");
+        assert!(!html.contains("when this model state was last used"));
         assert!(html.contains("id=\"viewer-design-view\""), "{html}");
         assert!(html.contains("Default (active)"));
         assert!(

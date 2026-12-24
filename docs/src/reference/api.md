@@ -926,6 +926,32 @@ placement per occurrence (layout in `src/mesh/instanced.rs`); other files are
 (flag 256; layout in `src/mesh/model.rs`): a program can light the face under a
 click without guessing it from the angles between triangles.
 
+`GET /files/{id}/components` (and `/file-versions/{id}/components`, scope
+`read`, the file's read permission, `?view=` and `?model_state=` as for the
+mesh) lists what an Inventor assembly places on its top level in that model
+state, and what the design view hides of it:
+
+```json
+{ "read": true, "exact": true, "missing": 1, "not_placed": ["PRT-000014"],
+  "components": [
+    { "number": "ASM-000007", "code": "A", "state": "in_work",
+      "item_type": "assembly", "name": "Gripper", "file_id": "…",
+      "filename": "gripper.iam", "model_state": "Open",
+      "design_view": "[Primary]", "count": 2, "hidden": 1 }
+  ] }
+```
+
+* `components`: one entry for every file, model state and design view it is
+  placed in; `count` instances, of which the design view hides `hidden`. The
+  files are found like those of the preview: in the revision itself, otherwise
+  in the latest revision of an item. `model_state` is `null` when the file does
+  not say it for certain.
+* `not_placed`: items whose files the assembly names but does not place in this
+  model state. `missing`: components without a file the caller may see.
+* `exact` is `false` when the file has model states that cannot be read; the
+  list is then that of the last save. `read` is `false`, with empty lists, for
+  other formats and for files whose components cannot be read.
+
 `GET /files/{id}/other-state` (and `/file-versions/{id}/other-state`, scope
 `read`, the file's read permission, `?view=` and `?model_state=` as for the
 mesh) names what the preview may show in another model state:

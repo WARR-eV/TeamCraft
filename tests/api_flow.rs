@@ -4392,8 +4392,11 @@ fn inventor_assembly_in_views(
         );
         streams.extend([("/RSeStorage/Mdv", meta), ("/RSeStorage/Bdv", stream)]);
     }
-    // UFRxDoc: header, file table, occurrence records
+    // UFRxDoc: header (it starts with the number of the layout: 15 since
+    // Inventor 2024, 12 before), file table, occurrence records
+    let layout: u16 = if views.is_some() { 15 } else { 12 };
     let mut doc = vec![0x55; 0x50];
+    doc[..2].copy_from_slice(&layout.to_le_bytes());
     doc.extend((files.len() as u32).to_le_bytes());
     doc.extend(text16(""));
     doc.extend(0u32.to_le_bytes());
@@ -6442,6 +6445,24 @@ async fn sketchup_models_get_a_3d_preview_and_a_rendered_thumbnail() {
 /// `src/invstates.rs`): per state its name and the ids of the occurrences it
 /// suppresses; `active` is the one the file was saved in.
 fn with_model_states(assembly: Vec<u8>, states: &[(&str, &[u32])], active: usize) -> Vec<u8> {
+    let said: Vec<Vec<(u32, Option<&str>)>> = states
+        .iter()
+        .map(|(_, ids)| ids.iter().map(|&id| (id, None)).collect())
+        .collect();
+    let states: Vec<StateSays> = states
+        .iter()
+        .zip(&said)
+        .map(|((name, _), said)| (*name, said.as_slice()))
+        .collect();
+    with_component_states(assembly, &states, active)
+}
+
+/// A model state and what it says about occurrences by their id: `None`
+/// suppresses one, a name is the model state of its component.
+type StateSays<'a> = (&'a str, &'a [(u32, Option<&'a str>)]);
+
+/// [`with_model_states`] with the states of the components.
+fn with_component_states(assembly: Vec<u8>, states: &[StateSays], active: usize) -> Vec<u8> {
     use std::io::{Read, Seek, SeekFrom, Write};
     let text16 = |s: &str| {
         let units: Vec<u16> = s.encode_utf16().collect();
@@ -6449,12 +6470,19 @@ fn with_model_states(assembly: Vec<u8>, states: &[(&str, &[u32])], active: usize
         out.extend(units.iter().flat_map(|u| u.to_le_bytes()));
         out
     };
-    let list = |ids: &[u32]| {
-        let mut out = (ids.len() as u32).to_le_bytes().to_vec();
-        for id in ids {
+    let list = |said: &[(u32, Option<&str>)]| {
+        let mut out = (said.len() as u32).to_le_bytes().to_vec();
+        for (id, component) in said {
             out.extend(text16(&id.to_string()));
-            // suppressed, no component state
-            out.extend([1, 0, 0, 0, 0, 0, 0]);
+            match component {
+                // suppressed, no component state
+                None => out.extend([1, 0, 0, 0, 0]),
+                Some(name) => {
+                    out.extend([2, 0, 0, 1, 0]);
+                    out.extend(text16(name));
+                }
+            }
+            out.extend([0, 0]);
         }
         out
     };
@@ -6485,6 +6513,153 @@ fn with_model_states(assembly: Vec<u8>, states: &[(&str, &[u32])], active: usize
     }
     cfb.flush().unwrap();
     cfb.into_inner().into_inner()
+}
+
+/// What the Graph tab draws: the components a model state places, with the
+/// state and the view each is placed in and what the design view hides, named
+/// only to those who may see them.
+#[tokio::test]
+async fn the_components_of_an_assembly_are_those_of_the_model_state_and_view() {
+    let Some(app) = common::setup_with(&[("TEAMCRAFT_MAX_UPLOAD_MB", "8")]).await else {
+        return;
+    };
+    let (_, eng) = app.user_in("eng", Role::Editor, &["GEARBOX"]).await;
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROCKET"]).await;
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/projects",
+            &erika,
+            Some(json!({ "code": "NTK", "name": "Need to know", "visibility": "restricted" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let new = |kind: &str, name: &str, project: &str| json!({ "item_type": kind, "name": name, "project": project });
+    let station = app
+        .create_item(&eng, new("assembly", "Station", "GEARBOX"))
+        .await;
+    let sub = app
+        .create_item(&eng, new("assembly", "Gripper", "GEARBOX"))
+        .await;
+    let part = app.create_item(&eng, new("part", "Cover", "GEARBOX")).await;
+    let secret = app.create_item(&erika, new("part", "Hush", "NTK")).await;
+    // Sub twice (in the view *Service* once), the cover twice, the secret part
+    let assembly = inventor_assembly_in_views(
+        &["Sub.iam", "cover.ipt", "secret.ipt"],
+        &[
+            (0, "", [0.0; 3]),
+            (0, "", [0.0, 50.0, 0.0]),
+            (1, "", [0.0, 100.0, 0.0]),
+            (1, "", [0.0, 150.0, 0.0]),
+            (2, "", [0.0, 200.0, 0.0]),
+        ],
+        &[],
+        Some((
+            "Bare",
+            &[
+                ("Bare", &[(&[3], true)], &[(&[1], "Service")]),
+                ("Full", &[], &[]),
+            ],
+        )),
+    );
+    let assembly = with_component_states(
+        assembly,
+        &[
+            ("[Primary]", &[]),
+            ("Open", &[(1, Some("Wide")), (3, None), (4, None)]),
+        ],
+        0,
+    );
+    let ipt = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/cad/nist/ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt"),
+    )
+    .unwrap();
+    let gripper = inventor_assembly(&["cover.ipt"], &[(0, "shown", [0.0; 3])], &[]);
+    let mut ids = Vec::new();
+    for (item, token, name, data) in [
+        (&station, &eng, "Station.iam", &assembly),
+        (&sub, &eng, "Sub.iam", &gripper),
+        (&part, &eng, "cover.ipt", &ipt),
+        (&secret, &erika, "secret.ipt", &ipt),
+    ] {
+        let uri = format!("/api/v1/items/{item}/revisions/A/files");
+        let r = app
+            .api_multipart(&uri, token, &[(name, data.as_slice())], &[])
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{name}: {}", r.text());
+        ids.push(r.json()[0]["id"].as_str().unwrap().to_string());
+    }
+    let uri = format!("/api/v1/files/{}/components", ids[0]);
+    // number, model state, design view, count, hidden
+    let brief = |r: &serde_json::Value| -> Vec<serde_json::Value> {
+        let list = r["components"].as_array().unwrap();
+        list.iter()
+            .map(|c| {
+                json!([
+                    c["number"],
+                    c["model_state"],
+                    c["design_view"],
+                    c["count"],
+                    c["hidden"]
+                ])
+            })
+            .collect()
+    };
+    let r = app.api(Method::GET, &uri, &eng, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert!(!r.text().contains("Hush") && !r.text().contains(&secret));
+    let saved = r.json();
+    assert_eq!(
+        brief(&saved),
+        [
+            json!([sub, "[Primary]", "Service", 1, 0]),
+            json!([sub, "[Primary]", "[Primary]", 1, 0]),
+            json!([part, "[Primary]", "[Primary]", 2, 1]),
+        ]
+    );
+    assert_eq!(saved["read"], json!(true));
+    assert_eq!(saved["exact"], json!(true));
+    assert_eq!(
+        saved["missing"],
+        json!(1),
+        "the secret part is counted only"
+    );
+    assert_eq!(saved["not_placed"], json!([]));
+    let first = &saved["components"][0];
+    assert_eq!(first["file_id"], json!(ids[1]));
+    assert_eq!(first["item_type"], json!("assembly"));
+    assert_eq!(first["state"], json!("in_work"));
+
+    // another state: the cover is gone, one gripper is in a state of its own
+    let open = format!("{uri}?model_state=Open&view=Full");
+    let r = app.api(Method::GET, &open, &eng, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        brief(&r.json()),
+        [
+            json!([sub, "Wide", "[Primary]", 1, 0]),
+            json!([sub, "[Primary]", "[Primary]", 1, 0]),
+        ]
+    );
+    assert_eq!(r.json()["not_placed"], json!([part]));
+    // who may see it is told of the secret part
+    let r = app.api(Method::GET, &open, &erika, None).await;
+    assert_eq!(brief(&r.json()).len(), 3, "{}", r.text());
+    assert_eq!(r.json()["missing"], json!(0));
+
+    // names the file does not have, and a file that places nothing
+    for query in ["model_state=Nope", "view=Nope"] {
+        let r = app
+            .api(Method::GET, &format!("{uri}?{query}"), &eng, None)
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{query}: {}", r.text());
+    }
+    let of_part = format!("/api/v1/files/{}/components", ids[2]);
+    let r = app.api(Method::GET, &of_part, &eng, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["read"], json!(false));
+    app.teardown().await;
 }
 
 /// The model states of an Inventor assembly (#650, #654): the preview shows

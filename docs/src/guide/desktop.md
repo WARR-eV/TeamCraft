@@ -158,7 +158,20 @@ check-outs and reviews, and a **local working folder**:
   itself (SVG with an HTML layer for the cards, no external engine), in the
   colours of the chosen skin. While the assemblies that use the item are
   still loading, a line above the graph says so; when nothing is around the
-  item, a note in the same place says that;
+  item, a note in the same place says that.
+  Above the graph of an Inventor assembly are the lists *Model state* and
+  *Design view*, as in the 3D viewer (what you choose holds for both). The
+  model state decides which components are drawn and how many instances ×n
+  counts; what it suppresses is left out. A component the design view hides
+  stays and has a red, crossed-out eye, with a number when only some of its
+  instances are hidden. The names above a card are the model state and the
+  design view the component is placed in, unless they are *[Primary]*; long
+  names are cut, the tooltip has them whole. A component placed in several
+  states or views has one card for each. Clicking a sub-assembly opens it in
+  the model state and design view it is placed in, and *← Back* returns to
+  what you had chosen. A dashed line leads to a component that is not in the
+  BOM. A note says how many components are not in TeamCraft or not visible to
+  you. An older server names no components: the graph then shows the BOM;
 * the *Workspace* tab shows per file where it is, whether it is up to date,
   modified, outdated, in conflict, new, missing or a name clash, whether it
   is read-only, and who holds the lock for how long; opening an outdated

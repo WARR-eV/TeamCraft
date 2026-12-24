@@ -4,6 +4,69 @@
 // No imports and no DOM: scripts/desktop-graph-rules.test.mjs tests it with
 // plain Node.js.
 
+/** The name of Inventor's built-in model state and design view. */
+var PRIMARY = "[Primary]";
+
+/** The Inventor assemblies among the files of a revision: their model states
+ *  and design views can be chosen. */
+export function graphAssemblies(files) {
+  return (files || []).filter(function (f) { return !!f.format_info && f.format_info.preview === "inventor-assembly"; });
+}
+
+/** The path of what assembly `fileId` places in a model state and a design
+ *  view (null: as last saved). */
+export function componentsPath(fileId, chosen) {
+  var query = [["view", chosen.view], ["model_state", chosen.state]].filter(function (q) { return q[1]; })
+    .map(function (q) { return q[0] + "=" + encodeURIComponent(q[1]); }).join("&");
+  return "/files/" + encodeURIComponent(fileId) + "/components" + (query ? "?" + query : "");
+}
+
+/**
+ * How a sub-assembly is shown when it is opened from the assembly above it:
+ * in the model state and the design view that one places it in. `answer` is
+ * `GET /files/{id}/design-views` of the sub-assembly. In `{state, view}`, null
+ * stands for the one of the last save, as in the 3D viewer; `lost` lists the
+ * names the file does not have (any more).
+ */
+export function placedChoice(answer, modelState, designView) {
+  var lost = [];
+  function pick(list, active, wanted) {
+    var names = (Array.isArray(list) ? list : []).map(function (x) { return x.name; });
+    if (!wanted) return null;
+    // the primary one comes first, whatever the file calls it
+    var name = names.indexOf(wanted) >= 0 ? wanted : wanted === PRIMARY ? names[0] || null : null;
+    if (!name && wanted !== PRIMARY) lost.push(wanted);
+    return name === active ? null : name;
+  }
+  var a = answer || {};
+  return { state: pick(a.model_states, a.active_model_state, modelState),
+    view: pick(a.views, a.active, designView), lost: lost };
+}
+
+/** The names above a card: a model state and a design view other than the
+ *  primary one. */
+export function nodeTags(n) {
+  var tags = [];
+  if (n.modelState && n.modelState !== PRIMARY) tags.push({ kind: "state", what: "Model state", name: n.modelState });
+  if (n.designView && n.designView !== PRIMARY) tags.push({ kind: "view", what: "Design view", name: n.designView });
+  return tags;
+}
+
+/** What the crossed-out eye of a card says; null when nothing is hidden.
+ *  `short` stands next to the eye: how many, when only some are hidden. */
+export function hiddenMark(n) {
+  if (!n.hidden) return null;
+  if (n.hidden >= (n.qty || 1)) return { short: "", text: "Hidden in this design view" };
+  return { short: String(n.hidden), text: n.hidden + " of " + n.qty + " hidden in this design view" };
+}
+
+/** The note about placed components without an item to draw; null for none. */
+export function graphMissingText(count) {
+  if (!count) return null;
+  return count + (count === 1 ? " component of this assembly is" : " components of this assembly are") +
+    " not in TeamCraft, or you may not see " + (count === 1 ? "it." : "them.");
+}
+
 /**
  * The neighbour nodes of a centre, deduplicated by item number. "down" = BOM
  * children and references; "up" = the assemblies whose BOM uses this item
@@ -13,11 +76,31 @@
  * The where-used rows are those of every revision of a parent, newest first
  * (the server orders them so): the first row of a parent is the one drawn.
  * Rows the user may not read are not in the list (the server leaves them out).
+ *
+ * `placed` (`GET /files/{id}/components`): what an Inventor assembly places in
+ * the model state and design view shown. Its components are the nodes then,
+ * one for every model state and view a component is placed in, with the number
+ * of instances; items of the file that this model state does not place are left
+ * out. Lines and references the file does not know stay.
  */
-export function neighbours(d) {
-  var by = {}, order = [];
+export function neighbours(d, placed) {
+  var by = {}, order = [], inFile = {}, left = {}, inBom = {};
+  if (placed && placed.read) {
+    (d.bom || []).forEach(function (b) { inBom[b.child_number] = true; });
+    (placed.not_placed || []).forEach(function (number) { left[number] = true; });
+    (placed.components || []).forEach(function (c) {
+      if (d.rev && c.number === d.rev.item_number) return; // a file of the item itself
+      var k = c.number + (inFile[c.number] ? "\n" + order.length : "");
+      inFile[c.number] = true;
+      by[k] = { number: c.number, code: c.code, state: c.state, type: c.item_type, name: c.name,
+        dir: "down", rel: inBom[c.number] ? "bom" : "reference", qty: c.count, hidden: c.hidden,
+        modelState: c.model_state, designView: c.design_view, fileId: c.file_id, placedFile: c.filename };
+      order.push(k);
+    });
+  }
   function add(n) {
     if (!n.number || !n.code) return; // unresolved: nothing to open or draw
+    if (n.dir === "down" && (inFile[n.number] || left[n.number])) return; // the file decides
     var k = n.number;
     var ex = by[k];
     if (!ex) { by[k] = n; order.push(k); return; }

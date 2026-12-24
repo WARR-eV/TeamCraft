@@ -112,6 +112,15 @@ pub struct Section<'a> {
 }
 
 impl Segment {
+    /// The bytes that were inflated for it.
+    pub fn len(&self) -> u64 {
+        self.data.len() as u64
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.data.is_empty()
+    }
+
     /// The sections in order; `Err` at the first section whose framing does
     /// not check out.
     pub fn sections(&self) -> Sections<'_> {

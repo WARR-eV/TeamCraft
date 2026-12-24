@@ -167,9 +167,26 @@ Before the fix, none of the 229 files gave a 3D preview.
   other assembly, keep the flag. The form is told by the records, not by a
   version number or the compression, because it is not known which
   release changed which part. (Until 2026-12-24 only an assembly without any
-  title counted; real files mix both, #649.)
+  title counted; real files mix both, #649.) Extended later that day, see
+  *Titles do not tell the release*.
 * The files of Inventor 2019 to 2022 must read exactly as before: the NIST
   fixtures and the existing tests stay as they are.
+
+### Titles do not tell the release
+
+2026-12-24, counted over 151 assembly files (compared with the release in
+their property sets):
+
+* `UFRxDoc` starts with the `u16` number of its layout: 12 in 3 files of
+  Inventor 2019 to 2021, 15 in all 148 files of Inventor 2024, 2025 and 2027.
+* Files with layout 15 have a title in no record (61), in some (26) or in
+  **all** (61), in each of the three releases.
+* Flag `0x40` was set in 2 titled records, two versions of one file. Inventor
+  2027 shows that component; its BOM structure is *Reference*.
+
+So the rule for Inventor 2024 and later goes by the layout: the design views
+decide, whatever the titles. An assembly with an older layout and a title in
+every record keeps the flag.
 
 ## Not verified
 
@@ -177,8 +194,8 @@ Before the fix, none of the 229 files gave a 3D preview.
   whether Inventor 2026 already uses the new type words, the untitled
   occurrence records and the design-view visibility, or only the new
   compression.
-* Whether files with titled records also store what is hidden in
-  `DesignViewSegment` in this form. If they do, reading it for them too
+* Whether the files of Inventor 2019 to 2023 also store what is hidden in
+  `DesignViewSegment` completely. If they do, reading it for them too
   would show the active view exactly; today the flag is used for them.
 * Flexible sub-assemblies in Inventor 2027 files: the corpus has
   positional overrides (kind 1, not applied) but no re-posed child (kind 2).

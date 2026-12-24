@@ -13,11 +13,28 @@ see the notices in the README.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-24
+
+0.3.2 is mostly about Autodesk Inventor: model states and design views in the
+3D preview, parts in their colours, exact dimensions, STEP files without
+Inventor and a new add-in, with many fixes of the desktop app. Unlike other
+releases that raise only the last number, it has new features and three
+database migrations (0082 to 0084): back up before the upgrade.
+
+The installers do not contain the Inventor add-in; it is built from the source
+on a computer with Inventor.
+
 ### Added
 
 - **The 3D viewer of the desktop app names the components that may be shown
   in another model state**, with a link to each item
   (`GET /files/{id}/other-state`).
+- **Model states and design views in the Graph tab of the desktop app.** Of an
+  Inventor assembly the tab shows the components of the chosen model state with
+  their number of instances, marks what the design view hides with a
+  crossed-out eye, and names the state and view a component is placed in when
+  they are not *[Primary]*. A click on a sub-assembly opens it in that state and
+  view (`GET /files/{id}/components`).
 - **The BOM says when it differs from the CAD file.** The revision and BOM
   pages show how many lines do, and for an Inventor assembly with model
   states which state the quantities are of. *Create BOM from CAD references*
@@ -254,6 +271,15 @@ see the notices in the README.
 
 ### Fixed
 
+- **Inventor assemblies last saved in another model state than *[Primary]***
+  offered no model states, and could show deleted components and miss new ones,
+  in the 3D preview, the design views and the file references. All of it now
+  comes from the document of the state saved last. Another model state shows
+  its components where that state has them.
+- **Inventor assemblies whose components all have a name of their own**
+  offered no design views, and the 3D preview left out components with the BOM
+  structure *Reference*. The design views now decide in every assembly saved
+  by Inventor 2024 or later.
 - **References of Inventor assemblies** are the files the assembly's file
   table lists. Old names, report text and names read wrongly from elsewhere
   in the file no longer appear; quantities of files listed after an iPart
@@ -531,13 +557,21 @@ see the notices in the README.
   seeds; `pdftext` is under the no-panic lints.
 
 ### Mixed versions
-- *Show archived items* in the desktop app needs a server with this version;
-  against an older one the box does not appear. The question about old copies
-  works with every server that has the CAD archive. An older desktop app never
-  lists archived items in *Files*.
-- People in the search of the desktop app and *Export STL…* on their page need
-  a server with this version; against an older one the search lists items
-  only. *Open in…* needs the desktop app and the Inventor add-in of this
+
+- **This server, a 0.3.1 desktop app:** it works, no version notice (both are
+  0.3), and the app offers 0.3.2 as an update. It does not have the new
+  functions. Assembly previews show the model state and design view of the
+  last save; the app has no list to choose others and gets the written-out
+  mesh as before, up to 8 million triangles. It never lists archived items in
+  *Files*. Change requests whose affected items somebody cannot all see can
+  no longer be triaged or decided by them, in any app.
+- **0.3.2 desktop app, a 0.3.1 server:** it works, no notice; what needs the
+  new server is missing: the lists of design views and model states (in the
+  *Graph* tab too, which then shows the BOM), *Show archived items*, the difference between BOM and CAD file, and people in the
+  search (and with them *Export STL…* on their page). *Measure* measures on
+  the mesh. *Export STEP…* is there but ends in an error. The question about
+  old copies of archived items works.
+- **Inventor add-in:** *Open in…* needs the desktop app and the add-in of this
   version; with an older add-in the file opens as before.
 
 ### Documentation
@@ -3708,7 +3742,8 @@ Changes since the `v0.2.0` tag.
   app keeps the private file and shows a warning. Server addresses with plain
   `http://` to another computer get a warning.
 
-[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.20...v0.3.0
 [0.2.20]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.19...v0.2.20
