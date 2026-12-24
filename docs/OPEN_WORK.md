@@ -1103,8 +1103,8 @@ needs an issue with a reason first (see *Direction*).
   whether the working folder really lacks the active group's files (#423)
 - [ ] Responsive pages on large data (1M files, 100k items, 10k-line BOMs – see the scale targets)
 - [ ] Faster opening of large CAD files and assemblies – #574: preview conversions one per CPU core but one
-  (`TEAMCRAFT_PREVIEW_PARALLEL`) and gzip-compressed preview meshes are done; left: instancing in TCMESH (each distinct
-  part once plus its placements, drawn as instances by the viewer) and thinning dense scan meshes for assembly previews
+  (`TEAMCRAFT_PREVIEW_PARALLEL`) and gzip-compressed preview meshes are done, as is instancing (`TCMESH02`: each distinct
+  part once plus its placements, drawn as instances by the viewer); left: thinning dense scan meshes for assembly previews
 - [ ] Configurable lifecycle states and site-specific allowed transitions instead of one built-in state machine
 - [ ] Electrical routing and harness data in the product definition
 - [ ] Repair CAD references after a file is renamed or moved

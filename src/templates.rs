@@ -1811,7 +1811,9 @@ mod tests {
         );
         assert!(html.contains("coloured by a result field"), "result hint");
         let html = render(&env, "files/preview.html", preview("stl", true));
-        assert!(html.contains(&format!("data-src=\"/file-versions/{ME}/mesh\"")));
+        assert!(html.contains(&format!(
+            "data-src=\"/file-versions/{ME}/mesh?instances=1\""
+        )));
         assert!(!html.contains("viewer-stl"), "no STL export of an STL file");
         assert!(html.contains("/static/shared/v/") && html.contains("/js/viewer.js\""));
         assert!(html.contains("first &lt;draft&gt;"), "comments are escaped");
@@ -1845,7 +1847,7 @@ mod tests {
             "names are escaped"
         );
         assert!(
-            html.contains("/mesh?view=Front%20%26%20%3CTop%3E\""),
+            html.contains("/mesh?instances=1&view=Front%20%26%20%3CTop%3E\""),
             "{html}"
         );
         render(

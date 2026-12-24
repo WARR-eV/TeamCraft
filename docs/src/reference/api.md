@@ -912,6 +912,12 @@ permission) list them:
 A file with no readable views (any other format, older Inventor assemblies)
 answers `active: null` and an empty `views`.
 
+`GET /files/{id}/mesh` (and `/file-versions/{id}/mesh`) answers the binary
+preview mesh `TCMESH01`: of an assembly, every occurrence written out. With
+`?instances=1` an assembly comes as `TCMESH02` instead: every part once and a
+placement per occurrence (layout in `src/mesh/instanced.rs`); other files are
+`TCMESH01` either way.
+
 `GET /files/{id}/mesh?view=<name>` (and `/file-versions/{id}/mesh?view=`)
 returns the assembly as that view shows it, also inside its sub-assemblies: a
 sub-assembly shows the design view the chosen one sets for it, otherwise its

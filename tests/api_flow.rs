@@ -4019,7 +4019,8 @@ async fn nx_assemblies_are_put_together_from_their_parts() {
         .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
         .filter(|name| name.contains(".asm-"))
         .collect::<Vec<_>>();
-    assert_eq!(composed.len(), 2, "the mesh and its image: {composed:?}");
+    // the image is drawn from the instanced form, the API gets the other one
+    assert_eq!(composed.len(), 3, "both meshes and the image: {composed:?}");
     assert!(
         composed.iter().all(|name| !name.contains(".tmp")),
         "{composed:?}"
@@ -4040,6 +4041,15 @@ async fn nx_assemblies_are_put_together_from_their_parts() {
         )
         .await;
     assert_eq!(again.body, r.body, "cached");
+    // on request every part comes once, with the same geometry in all
+    let instanced = app
+        .api(Method::GET, &format!("{mesh_uri}?instances=1"), &eng, None)
+        .await;
+    assert_eq!(instanced.status, StatusCode::OK, "{}", instanced.text());
+    let scene = teamcraft::mesh::Instanced::decode(&instanced.body).unwrap();
+    assert!(scene.parts.len() < scene.instances.len());
+    assert_eq!(scene.drawn_triangles(), mesh.triangle_count());
+    assert_eq!(scene.flatten().bounds(), mesh.bounds());
 
     let thumb = app
         .api(

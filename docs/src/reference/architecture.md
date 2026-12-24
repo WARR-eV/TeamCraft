@@ -145,10 +145,11 @@ PostgreSQL.
   most once a minute per
   token.
 * **Assembly previews** (`services::assemblies`): the distinct parts are
-  converted as many at a time as the preview queue runs (`PreviewLimits::parallel`, `TEAMCRAFT_PREVIEW_PARALLEL`: one per CPU core but one), each instance is placed straight into
-  the
-  assembly mesh (`Mesh::append_placed`, no copy of the part per instance) and
-  a part's mesh is given up after its last placement.
+  converted as many at a time as the preview queue runs (`PreviewLimits::parallel`, `TEAMCRAFT_PREVIEW_PARALLEL`: one per CPU core but one), every part is loaded once; the
+  viewer gets it once with a placement per occurrence (`TCMESH02`,
+  `mesh/instanced.rs`, on `?instances=1`), other clients the written-out mesh
+  (`Instanced::flatten`, which gives a part's mesh up after its last
+  placement).
 * **Thumbnails and compositions** (`Previews::render`): an image in the cache
   is answered at once; a missing thumbnail is drawn and an assembly preview
   composed at most `preview::MAX_RENDERS` at a time and once per cache entry –

@@ -83,7 +83,8 @@ pub(super) async fn download_version(
     web::version_response(&st, &me, &log, id, &headers).await
 }
 
-/// 3D preview mesh of the current version (binary `TCMESH01`, see `mesh`).
+/// 3D preview mesh of the current version (binary `TCMESH01`, see `mesh`;
+/// with `?instances=1` an assembly comes as `TCMESH02`, see `mesh::Instanced`).
 pub(super) async fn file_mesh(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
