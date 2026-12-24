@@ -100,7 +100,12 @@ namespace TeamCraft.InventorAddIn
                 ShowCounts();
                 work.Start();
             });
-            legend.FormClosed += (_, _) => Stop();
+            // the window closes itself: Stop must not close it again
+            legend.FormClosed += (_, _) =>
+            {
+                legend = null;
+                Stop();
+            };
             legend.Show(new Owner(owner));
             session.Changed += StatesChanged;
             ShowCounts();
@@ -141,12 +146,17 @@ namespace TeamCraft.InventorAddIn
 
         private void Gathered() => WindowsHost.Guard("state colors update", () =>
         {
+            // an assembly changed while it was read: look again once that is done
+            if (coloring != null && rescan && coloring.Reading)
+            {
+                return;
+            }
             gather.Stop();
             if (coloring == null)
             {
                 return;
             }
-            if (rescan && !coloring.Reading)
+            if (rescan)
             {
                 rescan = false;
                 coloring.Rescan();
@@ -194,11 +204,7 @@ namespace TeamCraft.InventorAddIn
             legend = null;
             WindowsHost.Guard("legend close", () =>
             {
-                if (window != null && !window.Disposing && !window.IsDisposed)
-                {
-                    window.Close();
-                    window.Dispose();
-                }
+                window?.Close();
             });
         }
 
