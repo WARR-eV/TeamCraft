@@ -54,6 +54,7 @@ release.
    told.
 
 The requester can **withdraw** the request while it is *New* or *In Triage*.
+Administrators can too; the web UI asks them first.
 The revision page shows the open requests on its item (with their number on
 the *Request change…* button); the dashboard and the desktop worklist list
 the requests *assigned to me* and *my open requests*. Every step is in the

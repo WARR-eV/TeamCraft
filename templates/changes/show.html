@@ -25,7 +25,7 @@
     {% endif %}
     {% if can.withdraw %}
     <form method="post" action="/changes/{{ change.id }}/withdraw"
-          data-confirm="Withdraw {{ change.number }} from review? All decisions are reset.">
+          data-confirm="Withdraw {{ change.number }} from review? All decisions are reset.{% if change.created_by != me.id %} {{ change.created_by_name }} created it, not you.{% endif %}">
       <button type="submit">Withdraw</button>
     </form>
     {% endif %}

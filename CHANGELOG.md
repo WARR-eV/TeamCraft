@@ -108,6 +108,13 @@ see the notices in the README.
   folders; managers and administrators see them with *Show archived items*
   (#652). `GET /api/v1/favorites` still answers all favorites, now with
   `archived_at`.
+- **UI review #513, smaller points:** the "not found" page of a signed-in user
+  says that the object does not exist or belongs to a project group you are not
+  a member of – in the same words for both, so it reveals nothing. Withdrawing
+  somebody else's change request now asks first, and withdrawing somebody
+  else's change from review names its creator. The note of a rejected change in
+  the desktop app has an *Open in browser* link. A search hint too long for the
+  web top bar ends with "…" instead of being cut off.
 
 ### Fixed
 
