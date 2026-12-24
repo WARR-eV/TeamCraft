@@ -85,6 +85,15 @@ unblocking it in Inventor 2027, updating, removing, passing the built folder
 on – is in
 [docs/src/guide/inventor-addin.md](../../docs/src/guide/inventor-addin.md#install).
 
+## Known limit: a file replaced while it is being opened
+
+The add-in tells a document that is older than its file by the file's time of
+last write and size, taken once Inventor has loaded it and after Inventor's own
+saves. A file that TeamCraft replaces in the seconds Inventor is still loading
+it (a large assembly and its parts) is stamped with the new content, so the old
+document in memory is not told apart unless the file's state had said it was
+behind. Closing and opening the document again loads the new content.
+
 ## Manual test in Inventor
 
 Run on a licensed Windows machine after every change of the Inventor shell
