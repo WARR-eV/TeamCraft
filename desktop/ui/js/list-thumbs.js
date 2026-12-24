@@ -8,6 +8,7 @@
 
 import { h, invoke } from "./core.js";
 import { rowThumb } from "./files-view.js";
+import { forgetLost } from "./picture-rules.js";
 
 // Blob URL promises by SHA-256; beyond LIST_THUMB_MAX the least recently used
 // one is revoked, so a long session does not keep every picture alive.
@@ -38,6 +39,7 @@ function listThumbUrl(sha, id) {
   else {
     p = listThumbUrls[sha] = invoke("file_bytes", { kind: "thumbnail", id: id })
       .then(function (bytes) { return URL.createObjectURL(new Blob([bytes])); });
+    forgetLost(listThumbUrls, sha, listThumbOrder);
     while (listThumbOrder.length >= LIST_THUMB_MAX) {
       var old = listThumbOrder.shift();
       listThumbUrls[old].then(function (u) { URL.revokeObjectURL(u); }, function () {});

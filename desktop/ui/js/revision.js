@@ -23,6 +23,7 @@ import { LOOP_TIP_KEY, loopTip, loopTipAfter } from "./onboarding-rules.js";
 import { t } from "/static/shared/js/i18n.js";
 import { archiveNotice, fetchArchive, trashTool } from "./archive.js";
 import { archivedBlock } from "./archive-rules.js";
+import { forgetLost } from "./picture-rules.js";
 
 function storedLoopTip() {
   try { return localStorage.getItem(LOOP_TIP_KEY); } catch (e) { return null; }
@@ -362,7 +363,12 @@ export function renderRevision(tab, body, toolbar) {
     overview: revOverview, files: revFiles, structure: revStructure, whereused: revWhereUsed, references: revReferences,
     graph: revGraph, changes: revChanges, history: revHistory, viewer: revViewer, workspace: revWorkspace
   }[tab.sub] || revOverview;
-  Promise.resolve().then(function () { return render(tab, content); }).catch(function (err) {
+  // a sub-tab that asks the server says so when the answer takes a moment
+  var loading = h("p.loading", { text: "Loading" });
+  var slow = setTimeout(function () { if (!content.firstChild) content.appendChild(loading); }, 150);
+  function answered() { clearTimeout(slow); loading.remove(); }
+  Promise.resolve().then(function () { return render(tab, content); }).then(answered, function (err) {
+    answered();
     content.appendChild(errorNotice("p.notice.error", errorText(err), "Showing " + (tab.sub || "overview") + " of " + tab.number + "/" + tab.code,
       revisionInputs(tab.data && tab.data.rev, [["sub-tab", tab.sub || "overview"]])));
   });
@@ -498,9 +504,12 @@ export var thumbCache = {};
 /** The preview image stored in an Inventor, Solid Edge or SolidWorks file. */
 export function thumbImage(f) {
   var img = h("img.file-thumb.hidden", { alt: "", title: "Preview image stored in the file" });
-  var url = thumbCache[f.sha256] || (thumbCache[f.sha256] = invoke("file_bytes", { kind: "thumbnail", id: f.id })
-    .then(function (bytes) { return URL.createObjectURL(new Blob([bytes])); }));
-  url.then(function (u) { img.src = u; img.classList.remove("hidden"); }, function () { /* the file has none */ });
+  if (!thumbCache[f.sha256]) {
+    thumbCache[f.sha256] = invoke("file_bytes", { kind: "thumbnail", id: f.id })
+      .then(function (bytes) { return URL.createObjectURL(new Blob([bytes])); });
+    forgetLost(thumbCache, f.sha256);
+  }
+  thumbCache[f.sha256].then(function (u) { img.src = u; img.classList.remove("hidden"); }, function () { /* the file has none */ });
   return img;
 }
 

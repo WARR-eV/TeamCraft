@@ -81,6 +81,18 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop app on a slow server, feedback:**
+  - a double click on *New* opens one *New item* dialog, and the status bar
+    says what it waits for;
+  - the right-click menu no longer opens late over what one does meanwhile:
+    a click, a key or another window cancels it;
+  - *Where used*, *History*, *Workspace* and the other sub-tabs of a revision
+    show *Loading …* instead of an empty area;
+  - a preview image or attachment that was lost to a network error is asked
+    for again; it stayed away until the app was restarted.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

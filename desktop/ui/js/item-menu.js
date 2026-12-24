@@ -18,6 +18,8 @@ import { drawHome } from "./navigator.js";
 
 var menuState = null;
 var pending = 0;
+/** Ends the wait for a menu's data (its listeners), or null. */
+var endWait = null;
 
 export function initItemMenu() {
   document.addEventListener("contextmenu", function (e) {
@@ -31,12 +33,43 @@ export function initItemMenu() {
   });
 }
 
+/** The menu asked for is not wanted any more: its answer is ignored. */
+function cancelPending() {
+  if (!endWait) return;
+  endWait();
+  pending++;
+}
+
+/** Until the menu opens, a click, a key or another window cancels it: on a
+ *  slow server it would otherwise open over what one does meanwhile and take
+ *  the focus out of the field one types in. */
+function startWait() {
+  function onInput(e) {
+    // the keys that opened the menu may still be down
+    if (e.type === "keydown" && (e.repeat || ["Shift", "Control", "Alt", "Meta", "ContextMenu"].indexOf(e.key) >= 0)) return;
+    cancelPending();
+  }
+  document.addEventListener("pointerdown", onInput, true);
+  document.addEventListener("keydown", onInput, true);
+  window.addEventListener("blur", onInput);
+  document.body.classList.add("menu-loading");
+  endWait = function () {
+    endWait = null;
+    document.removeEventListener("pointerdown", onInput, true);
+    document.removeEventListener("keydown", onInput, true);
+    window.removeEventListener("blur", onInput);
+    document.body.classList.remove("menu-loading");
+  };
+}
+
 function openItemMenu(number, code, x, y, anchor) {
   closeMenu(false);
+  cancelPending();
   var mine = ++pending;
-  document.body.classList.add("menu-loading");
+  startWait();
   fetchRevision(number, code).then(function (d) {
     if (mine !== pending) return;
+    endWait();
     var cad = mainCadFile(d.files, groupDefault(d.rev).family);
     var entries = itemMenuEntries({
       number: number, can: revisionAbilities(d), why: revisionReasons(d),
@@ -47,9 +80,9 @@ function openItemMenu(number, code, x, y, anchor) {
     });
     showMenu(number + "/" + code, entries, x, y, anchor, function (id) { runEntry(id, d, cad); });
   }, function (err) {
-    if (mine === pending) toast(errorText(err), "error");
-  }).then(function () {
-    if (mine === pending) document.body.classList.remove("menu-loading");
+    if (mine !== pending) return;
+    endWait();
+    toast(errorText(err), "error");
   });
 }
 
