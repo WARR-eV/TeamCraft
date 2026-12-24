@@ -15,7 +15,7 @@
 //!   can have one), and the flag marks components with the BOM structure
 //!   *Reference*, which are visible; what is hidden is said by the design
 //!   view shown (below). The stream starts with the `u16` number of its
-//!   layout ([`VIEWS_SINCE`]), which tells the two apart.
+//!   layout (`VIEWS_SINCE`), which tells the two apart.
 //!
 //!   The records are followed by property blocks that are not walked here,
 //!   so they are found by scanning for exactly this shape with known ids.
