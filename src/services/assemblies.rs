@@ -18,7 +18,8 @@
 //!    iteration suffix), the way file
 //!    references are matched (`references::files_of_revision`): a file of
 //!    the assembly's own revision first, otherwise the latest revision of
-//!    another item the viewer may see. A CATIA product names no files: a
+//!    another item the viewer may see (one in the CAD archive only where
+//!    `references::stands_for_name` says so). A CATIA product names no files: a
 //!    component is the document whose `CATProdCont` UUID it refers to
 //!    (among the CATIA files of the product's revision and those found by
 //!    name), otherwise `<part number>.CATPart` or `.CATProduct` by name.
@@ -62,7 +63,7 @@ use crate::{
     mesh::{Mesh, MAX_TRIANGLES},
     nxasm::{self, Kind},
     preview::{PreviewFormat, MAX_PARALLEL},
-    services::access,
+    services::{access, references},
     AppState,
 };
 
@@ -173,9 +174,11 @@ async fn resolve(
          JOIN items i ON i.id = r.item_id
          WHERE lower(f.filename) = ANY($1)
            AND (r.id = $2 OR (r.item_id <> (SELECT item_id FROM revisions WHERE id = $2)
-                AND r.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = r.item_id)))
+                AND r.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = r.item_id)
+                AND {}))
            AND {}
-         ORDER BY (r.id = $2) DESC, i.number, f.filename",
+         ORDER BY (r.id = $2) DESC, i.archived_at IS NOT NULL, i.number, f.filename",
+        references::stands_for_name("i", "$2"),
         access::item_visible("i", 3)
     ))
     .bind(&keys)

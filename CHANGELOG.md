@@ -39,6 +39,20 @@ see the notices in the README.
   image and resets (the nightly job now), `reseed <checkout>` empties the
   database, seeds it again and takes a new snapshot.
 
+### Fixed
+
+- **Archived items free their file names (#653):** an item in the CAD archive
+  no longer counts where TeamCraft looks for a file by its name. The duplicate
+  check of new files, the upload guard and *Move to…* let another item have
+  the same name in the same folder. References, *BOM from CAD references*, the
+  3D preview of an assembly, *Get* and the release check use the item that is
+  not archived; without one, the file counts as not in TeamCraft. A part that
+  is still in the BOM of an assembly, and the parts of an archived assembly,
+  are found as before.
+- **Desktop app: *Add files… → Check in now* (#612)** opens the check-in
+  dialog on the first click. It stopped with "Cannot read properties of null
+  (reading 'rev')".
+
 ### Security
 
 - **Sandbox for the file parsers (threat model F21, Linux):** the child

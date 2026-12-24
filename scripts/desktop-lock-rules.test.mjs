@@ -109,4 +109,19 @@ test("a check-in elsewhere: open revision tabs that still show the old lock load
   assert.deepEqual(R.staleLockTabs([stale], null), []);
 });
 
+// the check-in right after *Add files…* (#612): the tab was just reloaded and
+// holds no data, which crashed the dialog
+{
+  let loads = 0;
+  const load = (tab) => { loads++; tab.data = { rev: { id: "r-1", checked_out_by: "u-1" } }; return Promise.resolve(tab.data); };
+  const reloaded = { kind: "revision", number: "PRT-1", code: "A", data: null };
+  assert.equal((await R.tabRevision(reloaded, load)).checked_out_by, "u-1", "read again when the tab holds none");
+  assert.equal((await R.tabRevision(reloaded, load)).id, "r-1");
+  assert.equal(loads, 1, "a tab with data is not read again");
+  await assert.rejects(R.tabRevision({ data: null }, () => Promise.reject(new Error("offline"))), /offline/);
+  await assert.rejects(R.tabRevision({ data: null }, () => Promise.resolve(null)), /could not be read/);
+  n++;
+  console.log("ok - an action on a tab without data reads its revision first (#612)");
+}
+
 console.log(n + " tests passed");
