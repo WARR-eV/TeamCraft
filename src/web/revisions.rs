@@ -36,7 +36,7 @@ use crate::{
 };
 
 /// Logs a file download when the file's group keeps a read log.
-async fn log_file(
+pub(crate) async fn log_file(
     st: &AppState,
     log: &AccessCtx,
     me: &Actor,
@@ -137,7 +137,7 @@ async fn attribute_fields(
 /// The 3D preview of a file: by its stored format, or by its name while
 /// the format is not classified yet.
 fn preview_of(file: &FileRecord) -> Option<PreviewFormat> {
-    PreviewFormat::of_format(&file.format).or_else(|| PreviewFormat::of(&file.filename))
+    PreviewFormat::of_file(&file.format, &file.filename)
 }
 
 /// The file whose picture heads the revision page (#412): a native file with
@@ -1599,11 +1599,11 @@ async fn preview_page(
     let chosen = views.as_ref().map(|v| {
         view.as_deref()
             .filter(|name| v.get(name).is_some())
-            .unwrap_or(v.active.as_str())
+            .unwrap_or(v.default_view())
             .to_string()
     });
     let view_param = match (&views, &chosen) {
-        (Some(v), Some(c)) if *c != v.active => Some(c.clone()),
+        (Some(v), Some(c)) if c != v.default_view() => Some(c.clone()),
         _ => None,
     };
     // start the conversion while the browser loads the page (with the
@@ -1630,9 +1630,9 @@ async fn preview_page(
             "is_result": format.is_result(),
             "design_views": views.as_ref().map(|v| v.views.iter().map(|d| json!({
                 "name": d.name,
-                "hidden": d.hidden.len(),
+                "hidden": d.hidden_components(),
             })).collect::<Vec<_>>()),
-            "active_view": views.as_ref().map(|v| v.active.clone()),
+            "active_view": views.as_ref().and_then(|v| v.active.clone()),
             "chosen_view": chosen,
             "view_param": view_param,
         }),

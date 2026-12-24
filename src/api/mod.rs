@@ -22,8 +22,10 @@ mod feed_api;
 mod files_api;
 mod items_api;
 mod notifications_api;
+mod people_api;
 mod projects_api;
 mod references_api;
+mod stl_api;
 
 use axum::{
     extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
@@ -81,6 +83,8 @@ pub fn router(state: &AppState) -> Router<AppState> {
             get(tokens_api::list_tokens).post(tokens_api::create_token),
         )
         .route("/tokens/{id}", delete(tokens_api::revoke_token))
+        .route("/users/suggest", get(people_api::people_suggest))
+        .route("/users/{id}/overview", get(people_api::person_overview))
         .route("/users/{id}/holdings", get(user_holdings))
         .route("/users/{id}/offboard", post(user_offboard))
         .route("/worklist", get(worklist))
@@ -398,6 +402,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/files/{id}/restore", post(restore_file))
         .route("/file-versions/{id}/content", get(download_version))
         .route("/files/{id}/mesh", get(file_mesh))
+        .route("/files/{id}/stl", get(stl_api::file_stl))
         .route("/file-versions/{id}/mesh", get(version_mesh))
         .route("/files/{id}/design-views", get(file_design_views))
         .route(
@@ -600,6 +605,8 @@ async fn index() -> Json<Value> {
             "POST   /api/v1/tokens                                    {name, expires_in_days?: 1..3650 (absent = never), scope?: full|write|read_only|mcp_only} – the value is answered once",
             "DELETE /api/v1/tokens/{id}                               revoke a token (your own; admins: any)",
             "POST   /api/v1/users/{id}/offboard                       {release_checkouts?, hand_over_to?: username, revoke_tokens?, confirm_no_manager?} – admins: deactivate a leaver and hand over / release / revoke in one step",
+            "GET    /api/v1/users/suggest?q=                         people by username or display name: {people: [{id, username, display_name}]}, active accounts only, at most 5",
+            "GET    /api/v1/users/{id}/overview                     a person: the revisions they checked files into most recently (checkins, at most 50, with their files) and the check-outs they hold now (checkouts) – what you may not see is left out",
             "GET    /api/v1/users/{id}/holdings                     what a user still holds: check-outs, open change orders, pending reviews, change requests, owned items, memberships, tokens – admins; group managers for their groups",
             "GET    /api/v1/projects                                  the groups you may see (restricted groups only for members and admins)",
             "POST   /api/v1/projects                                  {code, name, description?, oidc_group?, visibility?}",
@@ -681,7 +688,7 @@ async fn index() -> Json<Value> {
             "GET    /api/v1/items/{number}/revisions/{code}/workset?rule=&references=true  desktop Get: files of the structure and the CAD files it references, with folder, version, sha256, lock",
             "GET    /api/v1/items/{number}/revisions/{code}/structure?rule=latest|released&limit=  one level of the structure view: BOM lines with resolved revision, state, lock owner, used_in",
             "GET    /api/v1/projects/{code}/structure?limit=&offset=  top-level items of a group (not used in any BOM of the group) for the structure view",
-            "GET    /api/v1/projects/{code}/files?folder=&limit=&offset=  file browser: the sub-folders and the files of one folder of a group (latest revision of every item; items without files in their own folder; at the top also project_folders: the folders holding an Inventor project file .ipj)",
+            "GET    /api/v1/projects/{code}/files?folder=&archived=&limit=&offset=  file browser: the sub-folders and the files of one folder of a group (latest revision of every item; items without files in their own folder; at the top also project_folders: the folders holding an Inventor project file .ipj); archived=include also lists archived items (archived_at) for managers of the group and admins and is ignored for others – archived_shown and can_show_archived say which",
             "GET    /api/v1/projects/{code}/folders                   every folder of the group (of files, items and created folders, with the folders above them), for the desktop app",
             "POST   /api/v1/projects/{code}/folders                   {path} – create a folder that is listed while it is empty (editors of the group; 201 created, 200 existed)",
             "DELETE /api/v1/projects/{code}/folders?path=             remove a created folder and the created ones below it (files are never touched)",
@@ -754,6 +761,7 @@ async fn index() -> Json<Value> {
             "GET    /api/v1/files/{id}/content                   resumable: Range: bytes=N- with If-Range: \"<sha256>\" (ETag) → 206",
             "GET    /api/v1/files/{id}/thumbnail                      preview image stored in Inventor, Solid Edge and SolidWorks files (PNG or BMP, 404 if none)",
             "GET    /api/v1/revisions/{id}/thumbnail                  main thumbnail of a revision: the preview image of its main CAD file (assembly > part > model > drawing > JT; ETag, If-None-Match → 304; 404 if none or not readable)",
+            "GET    /api/v1/files/{id}/stl?deviation=                 a single part as binary STL in millimetres; deviation = largest distance from the surface in mm (0.001–10, default 0.01), for STEP parts – files with their own triangles are exported as stored; 400 for assemblies and files without a 3D preview",
             "GET    /api/v1/files/{id}/versions",
             "POST   /api/v1/files/{id}/restore                        {version}",
             "GET    /api/v1/file-versions/{id}/content           resumable like /files/{id}/content",

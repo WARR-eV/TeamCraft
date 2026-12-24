@@ -31,6 +31,23 @@ namespace TeamCraft.Cad
         /// <summary>The file of an open document changed on disk (Get latest): offer to load it again.</summary>
         void OfferReload(string path);
 
+        /// <summary>
+        /// The project file the CAD program works with now (Inventor's active
+        /// <c>.ipj</c>); <c>null</c> when it has none or does not tell.
+        /// </summary>
+        string? ActiveProject { get; }
+
+        /// <summary>The CAD program's main window, for the desktop app to bring to the front; 0 when there is none.</summary>
+        long MainWindow { get; }
+
+        /// <summary>
+        /// Opens a file and makes it the active document: in
+        /// <paramref name="modelState"/> and <paramref name="designView"/>,
+        /// <c>null</c> for what the CAD program chooses itself. Returns when it
+        /// is loaded; <c>false</c> when the CAD program did not open it.
+        /// </summary>
+        bool OpenDocument(string path, string? modelState, string? designView);
+
         /// <summary>The text of <c>cad-link.json</c>, where the desktop app writes its program path; <c>null</c> when it is not there.</summary>
         string? ReadDesktopInfo();
 

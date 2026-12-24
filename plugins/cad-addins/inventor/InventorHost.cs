@@ -8,7 +8,7 @@ using Inv = Inventor;
 
 namespace TeamCraft.InventorAddIn
 {
-    /// <summary>The Inventor half of the host: Inventor's window, saving and reloading documents.</summary>
+    /// <summary>The Inventor half of the host: Inventor's window, opening, saving and reloading documents.</summary>
     internal sealed class InventorHost : WindowsHost
     {
         private readonly Inv.Application app;
@@ -79,6 +79,57 @@ namespace TeamCraft.InventorAddIn
                 Log.Write($"reload of {path}: {e.Message}");
                 MessageBox.Show(Owner, $"Inventor could not load {name} again – close it and open it again yourself.", "TeamCraft", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
+        }
+
+        /// <summary>The project file (<c>.ipj</c>) Inventor works with.</summary>
+        public override string? ActiveProject
+        {
+            get
+            {
+                try
+                {
+                    return app.DesignProjectManager.ActiveDesignProject.FullFileName;
+                }
+                catch (COMException e)
+                {
+                    Log.Write($"active project: {e.Message}");
+                    return null;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Opens a file in a window and makes it active. A model state becomes
+        /// a part of the full document name (<c>chassis.iam&lt;Name&gt;</c>), a
+        /// design view goes into the options. Nothing is decided here: the
+        /// core checked path and names and opens again without them on <c>false</c>.
+        /// </summary>
+        public override bool OpenDocument(string path, string? modelState, string? designView)
+        {
+            try
+            {
+                var name = modelState == null ? path : app.FileManager.GetFullDocumentName(path, modelState);
+                Inv._Document doc;
+                if (designView == null)
+                {
+                    doc = app.Documents.Open(name, true);
+                }
+                else
+                {
+                    var options = app.TransientObjects.CreateNameValueMap();
+                    options.Add("DesignViewRepresentation", designView);
+                    doc = app.Documents.OpenWithOptions(name, options, true);
+                }
+                doc.Activate();
+                return true;
+            }
+#pragma warning disable CA1031 // Inventor's errors come as several exception types; whatever it is, the core goes on without the choice
+            catch (Exception e)
+            {
+                Log.Write($"open {path} (model state {modelState ?? "–"}, design view {designView ?? "–"}): {e.GetType().Name}: {e.Message}");
+                return false;
+            }
+#pragma warning restore CA1031
         }
 
         private sealed class Win32Window : IWin32Window

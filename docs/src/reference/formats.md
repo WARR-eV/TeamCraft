@@ -164,16 +164,33 @@ visibility of each occurrence come from the stream `UFRxDoc`, the
 placements from `AmRxSegment`, including the poses a parent gives the
 children of flexible sub-assemblies. Hidden and suppressed components are
 left out, and components are found by the file name of their stored path.
-Files of Inventor 2027 store no occurrence titles and keep what is hidden
-with the design views: for them the hidden components are those the active
-design view (`DesignViewSegment`) lists, and flag `0x40` (there: BOM
-structure *Reference*) is ignored. Their typed arrays name the kind of
-number (element types 4, 8, 14, 16 instead of 0); see
+The typed arrays of Inventor 2027 name the kind of number (element types 4,
+8, 14, 16 instead of 0); see
 [Research: Inventor 2026 and later](../research/inventor-zstd-streams.md).
-The other design views of such a file can be chosen in the 3D viewer
-(`invplace::design_views`, `?view=` on the mesh routes); sub-assemblies
-keep their active view. Not covered: design views of files before Inventor
-2027 (only the saved one is shown), weld beads, drawings and presentations.
+
+An assembly with at least one occurrence record without a title takes what is
+hidden from its **design views** (`DesignViewSegment`), and flag `0x40` (there:
+BOM structure *Reference*) is ignored:
+
+- a view hides or shows components by their path of occurrence ids, also
+  inside sub-assemblies (class `71C22321`; last byte 0 = hidden, 1 = shown);
+- it links a component to a design view of the component's own file (class
+  `D4DDE1F5`), which is then applied inside it; without a link the component
+  shows its primary view, nothing hidden;
+- the outermost assembly that says something about a component counts;
+- the primary view `[Primary]` hides nothing. It is also shown when the name
+  stored as active is none of the file's views.
+
+The view is chosen in the 3D viewer (`invplace::design_views`, `?view=` on the
+mesh routes). An assembly whose records all have a title shows only its saved
+view. Sources: own files compared with Inventor (#649, #651) and, for the show
+flag and the place of the path in older releases, the public description
+`docs/inventor/FORMAT.md` of
+[solidcraft-autodesk-import](https://github.com/patrickiel/solidcraft-autodesk-import)
+at commit `023f506` (CC-BY-4.0); details in
+[Research: Model states and design views](../research/inventor-model-states.md).
+Not covered: model states (with several of them the preview shows suppressed
+components too), weld beads, drawings and presentations.
 
 Creo parts (`.prt.N`, `src/mesh/creo/`) store no display tessellation. The
 3D preview is tessellated from the B-rep in the `VisibGeom` section: the
@@ -398,8 +415,19 @@ unsupported surface type, broken trimming, or a panic inside the kernel – the
 faces are tessellated one by one and only the bad ones are missing. The
 viewer then says **partial preview: N of M faces**.
 
-Not applied: length units (the viewer shows model units as in the file) and
-assembly placements (`MAPPED_ITEM`, `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
+A hollow inside a solid (`BREP_WITH_VOIDS`) is a shell that the file turns
+over (`ORIENTED_CLOSED_SHELL` with the orientation `.F.`); its triangles point
+into the hollow, so the volume of the hollow is taken off in the mass
+properties and in an STL export.
+
+A part can be exported as STL with a chosen chord deviation (#608,
+`GET /files/{id}/stl`, `mesh::read_step_part`): the solids are tessellated
+anew and scaled to millimetres by the length unit the file names
+(`LENGTH_UNIT`, SI or a conversion such as inch). An assembly, or a part with
+a face the kernel cannot tessellate, is refused.
+
+Not applied in the preview: length units (the viewer shows model units as in
+the file) and assembly placements (`MAPPED_ITEM`, `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
 – every shell appears in its own coordinates). STEP files above 256 MB are
 not previewed; the conversion has a time limit of 180 s and the usual
 triangle limit.
