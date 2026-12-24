@@ -547,8 +547,8 @@ const NOT_GUARDED: &[(&str, &str)] = &[
     ),
     (
         "bom_references::has_structure",
-        "one yes/no for a revision both callers (web::revisions::show, checkouts::file_status) \
-         loaded with revisions::get first",
+        "one yes/no for a revision its callers (web::revisions::show, checkouts::file_status, \
+         bom_references::differences) loaded with revisions::get first",
     ),
     (
         "bom_references::load_files",

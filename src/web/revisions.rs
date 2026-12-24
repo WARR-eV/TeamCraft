@@ -414,6 +414,11 @@ pub async fn show(
     // check-in step (e.g. an assembly whose parts are not in TeamCraft yet)
     let bom_structure =
         rev.checked_out_by == Some(me.id) && bom_references::has_structure(&st.db, rev.id).await?;
+    let cad_differences = if lines.is_empty() {
+        None
+    } else {
+        bom_references::differences(&st, me, id).await?
+    };
     let files_hint = domain::files_hint(
         state,
         rev.checked_out_by,
@@ -526,6 +531,7 @@ pub async fn show(
             "similar": similar_parts,
             "lines": lines,
             "cad_structure": cad_structure,
+            "cad_differences": cad_differences,
             "bom_structure": bom_structure,
             "where_used": where_used,
             "interchange": interchange,

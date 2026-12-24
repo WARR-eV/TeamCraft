@@ -56,6 +56,9 @@
   </div>
 </div>
 
+{% if cad_differences %}
+<p class="notice">{{ cad_differences.lines }} line{% if cad_differences.lines != 1 %}s differ{% else %} differs{% endif %} from the CAD file{% if cad_differences.model_state %} (quantities of {{ cad_differences.model_state }}){% endif %} – <a href="/revisions/{{ rev.id }}/bom/from-references">compare</a></p>
+{% endif %}
 <div class="card">
   {% if rows %}
   <p class="bom-tools" data-bom-tools hidden>

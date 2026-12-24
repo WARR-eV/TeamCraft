@@ -591,3 +591,69 @@ async fn the_web_checkin_form_has_the_box_ticked() {
     assert!(!checked_out(&app, &asm).await);
     app.teardown().await;
 }
+
+#[tokio::test]
+async fn a_line_gone_from_the_cad_file_is_shown_and_removed_only_on_request() {
+    let app = app_or_skip!();
+    let (_, eng) = app.user_in("eng", Role::Editor, &["ROCKET"]).await;
+    let asm = item(&app, &eng, "assembly").await;
+    let mut parts = Vec::new();
+    for name in ["bolt.stp", "nut.stp", "glue.stp"] {
+        let part = item(&app, &eng, "part").await;
+        first(&app, &eng, &part, name, name.as_bytes()).await;
+        parts.push(part);
+    }
+    let (bolt, nut, glue) = (parts[0].clone(), parts[1].clone(), parts[2].clone());
+    let v1 = step_assembly("pump.stp", &[("bolt.stp", 3), ("nut.stp", 2)]);
+    let r = checkin(
+        &app,
+        &eng,
+        &asm,
+        &[("pump.stp", v1.as_slice())],
+        &[("bom_from_references", "true")],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    // a line added by hand, for a part no CAD file names
+    checkout(&app, &eng, &asm).await;
+    add_line(&app, &eng, &asm, &glue, 1.0).await;
+    let v2 = step_assembly("pump.stp", &[("bolt.stp", 3)]);
+    let r = checkin(&app, &eng, &asm, &[("pump.stp", v2.as_slice())], &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+
+    let uri = format!("/api/v1/items/{asm}/revisions/A/bom/from-references");
+    let plan = app.api(Method::GET, &uri, &eng, None).await.json();
+    let listed: Vec<&str> = plan["to_remove"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["item_number"].as_str().unwrap())
+        .collect();
+    assert_eq!(listed, [nut.as_str()], "{plan}");
+    // the page of the released or checked in revision says so
+    let cookie = app.login("eng").await;
+    let id = revision_id(&app, &asm).await;
+    for page in [format!("/revisions/{id}"), format!("/revisions/{id}/bom")] {
+        let r = app.get_page(&page, Some(&cookie)).await;
+        assert_eq!(r.status, StatusCode::OK, "{page}: {}", r.text());
+        assert!(
+            r.text().contains("1 line differs from the CAD file"),
+            "{page}"
+        );
+    }
+
+    checkout(&app, &eng, &asm).await;
+    let r = app
+        .api(Method::POST, &uri, &eng, Some(json!({ "remove": [glue] })))
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "added by hand");
+    let r = app
+        .api(Method::POST, &uri, &eng, Some(json!({ "remove": [nut] })))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(strings(&r.json()["removed"]), std::slice::from_ref(&nut));
+    let mut expected = vec![(bolt, 3.0), (glue, 1.0)];
+    expected.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(bom(&app, &eng, &asm).await, expected);
+    app.teardown().await;
+}

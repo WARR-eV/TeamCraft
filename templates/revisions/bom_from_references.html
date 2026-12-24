@@ -16,7 +16,7 @@
 <p class="notice">The revision is not checked out by you: check out to create the BOM.</p>
 {% endif %}
 <section class="card">
-  {% if plan.children %}
+  {% if plan.children or plan.to_remove %}
   <form method="post" action="/revisions/{{ rev.id }}/bom/from-references">
     <div class="table-wrap">
     <table>
@@ -33,6 +33,17 @@
           <td>{{ c.status_label }}{% if c.status == "differs" %}: BOM {{ c.bom_quantity_text|dec }}{{ list_sep() }}CAD {{ c.quantity_text|dec }}{% endif %}</td>
         </tr>
       {% endfor %}
+      {% for l in plan.to_remove %}
+        <tr>
+          <td><label class="check"><input type="checkbox" name="remove" value="{{ l.item_number }}" aria-label="Remove the line of {{ l.item_number }}"> remove line</label></td>
+          <td class="mono nowrap">{{ l.item_number }}</td>
+          <td>{{ l.item_name }}</td>
+          <td class="num">0</td>
+          <td>CAD 0</td>
+          <td class="small muted">–</td>
+          <td>differs: BOM {{ l.bom_quantity_text|dec }}{{ list_sep() }}CAD 0</td>
+        </tr>
+      {% endfor %}
       </tbody>
     </table>
     </div>
@@ -41,7 +52,7 @@
     {% endif %}
     <div class="actions">
       {% if editable %}
-      <button type="submit">Add the ticked lines</button>
+      <button type="submit">{% if plan.to_remove %}Apply the ticked lines{% else %}Add the ticked lines{% endif %}</button>
       {% elif can_checkout %}
       <button type="submit" name="checkout" value="1">Check out and create</button>
       {% endif %}

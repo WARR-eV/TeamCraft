@@ -33,7 +33,8 @@
 //! * **Lines:** only children of the plan can be chosen; an existing line is
 //!   never duplicated or replaced, its quantity is changed only when
 //!   `update_quantities` is set; a child that would make the BOM circular is
-//!   refused per line.
+//!   refused per line. A line is removed only when `remove` names it and the
+//!   plan lists it in `to_remove`.
 //! * **Locks:** the parent revision row.
 //! * **Audit:** `bom.add` per line (as `bom::add_tx`), `bom.update` per
 //!   changed quantity and one `bom.from_references` with the counts.
@@ -70,6 +71,8 @@ use crate::{
 
 /// Note of a line whose quantity the CAD file does not tell.
 pub const ASSUMED_NOTE: &str = "quantity not known from the CAD file – check it";
+/// Start of the note of a line made from counted CAD instances.
+const COUNTED_NOTE: &str = "From the CAD references (";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -135,6 +138,55 @@ pub struct PlannedChild {
     pub selected: bool,
 }
 
+/// A BOM line the CAD files count as 0: its part is there but placed nowhere,
+/// suppressed or excluded from the BOM, or – for a line made from the CAD
+/// file – no longer referenced. Lines added by hand for parts without a CAD
+/// file are never listed.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ObsoleteLine {
+    pub item_id: Uuid,
+    pub item_number: String,
+    pub item_name: String,
+    pub bom_quantity: f64,
+    pub bom_quantity_text: String,
+}
+
+/// A BOM line as [`obsolete_lines`] looks at it.
+#[derive(sqlx::FromRow)]
+struct LineRow {
+    item_id: Uuid,
+    item_number: String,
+    item_name: String,
+    quantity: f64,
+    notes: String,
+}
+
+/// The lines whose CAD quantity is 0. `referenced`: every item a counted or
+/// uncounted reference of the files can mean; `excluded`: the items behind
+/// references that count 0.
+fn obsolete_lines(
+    lines: Vec<LineRow>,
+    referenced: &HashSet<Uuid>,
+    excluded: &[Uuid],
+) -> Vec<ObsoleteLine> {
+    lines
+        .into_iter()
+        .filter(|l| !referenced.contains(&l.item_id))
+        .filter(|l| {
+            excluded.contains(&l.item_id)
+                || l.notes.starts_with(COUNTED_NOTE)
+                || l.notes == ASSUMED_NOTE
+        })
+        .map(|l| ObsoleteLine {
+            item_id: l.item_id,
+            item_number: l.item_number,
+            item_name: l.item_name,
+            bom_quantity: l.quantity,
+            bom_quantity_text: util::format_number(l.quantity, 4),
+        })
+        .collect()
+}
+
 /// A referenced file TeamCraft does not have (or not visible to the actor).
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Unmatched {
@@ -146,6 +198,8 @@ pub struct Unmatched {
 pub struct Plan {
     pub revision_id: Uuid,
     pub children: Vec<PlannedChild>,
+    /// Lines of the BOM that the CAD files count as 0.
+    pub to_remove: Vec<ObsoleteLine>,
     pub not_in_teamcraft: Vec<Unmatched>,
     /// Referenced items in project groups the actor may not see (counted,
     /// not named).
@@ -506,9 +560,37 @@ async fn compare_on(
         .unmatched
         .retain(|u| !hidden_keys.contains(u.name.to_lowercase().as_str()));
     let hidden_items: HashSet<Uuid> = hidden.iter().map(|(_, id)| *id).collect();
+    let to_remove = if structure {
+        let lines = sqlx::query_as::<_, LineRow>(sql!(
+            "SELECT i.id AS item_id, i.number AS item_number, i.name AS item_name,
+                    bl.quantity, bl.notes
+             FROM bom_lines bl
+             JOIN items i ON i.id = bl.child_item_id
+             WHERE bl.parent_revision_id = $1 AND {}
+             ORDER BY i.number",
+            access::item_visible("i", 2)
+        ))
+        .bind(revision_id)
+        .bind(&actor.hidden_projects)
+        .fetch_all(&mut *conn)
+        .await?;
+        let mut referenced: HashSet<Uuid> = children.iter().map(|c| c.item_id).collect();
+        for src in &sources {
+            for name in &src.file.references {
+                let counted = src.counts.and_then(|c| c.get(&name.name.to_lowercase()));
+                if counted != Some(&0) {
+                    referenced.extend(name.matches.iter().map(|m| m.item_id));
+                }
+            }
+        }
+        obsolete_lines(lines, &referenced, &collected.excluded_items)
+    } else {
+        Vec::new()
+    };
     Ok(Plan {
         revision_id,
         children,
+        to_remove,
         not_in_teamcraft: collected.unmatched,
         hidden: hidden_items.len() as i64,
         excluded: collected.excluded,
@@ -525,6 +607,9 @@ pub struct ApplyRequest {
     /// Also change the quantity of existing lines that differ.
     #[serde(default)]
     pub update_quantities: bool,
+    /// Item numbers of lines of `to_remove` to remove.
+    #[serde(default)]
+    pub remove: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
@@ -537,6 +622,7 @@ pub struct Refused {
 pub struct ApplyResult {
     pub added: Vec<String>,
     pub updated: Vec<String>,
+    pub removed: Vec<String>,
     /// Chosen but left as they are (already in the BOM, quantity differs
     /// without `update_quantities`).
     pub skipped: Vec<String>,
@@ -552,9 +638,9 @@ pub async fn apply(
 ) -> AppResult<ApplyResult> {
     let rev = revisions::get(&st.db, actor, RevisionId(revision_id)).await?;
     revisions::ensure_editable(&rev, actor)?;
-    if req.children.is_empty() {
+    if req.children.is_empty() && req.remove.is_empty() {
         return Err(AppError::BadRequest(
-            "Choose at least one child to add.".into(),
+            "Choose at least one child to add or line to remove.".into(),
         ));
     }
     let plan = plan(st, actor, revision_id).await?;
@@ -577,11 +663,53 @@ pub async fn apply(
         }
     }
 
+    let mut obsolete: Vec<&ObsoleteLine> = Vec::new();
+    for number in &req.remove {
+        let number = number.trim();
+        let Some(line) = plan.to_remove.iter().find(|l| l.item_number == number) else {
+            return Err(AppError::BadRequest(format!(
+                "The CAD files of this revision do not count {number} as 0."
+            )));
+        };
+        if seen.insert(number.to_string()) {
+            obsolete.push(line);
+        }
+    }
+
     let mut tx = st.db.begin().await?;
     let parent = revisions::lock(&mut tx, revision_id).await?;
     revisions::ensure_editable(&parent, actor)?;
-    let result =
+    let mut result =
         apply_children(&mut tx, actor, &parent, &chosen, |_| req.update_quantities).await?;
+    for line in obsolete {
+        let removed: Option<Uuid> = sqlx::query_scalar(
+            "DELETE FROM bom_lines WHERE parent_revision_id = $1 AND child_item_id = $2
+             RETURNING id",
+        )
+        .bind(parent.id)
+        .bind(line.item_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        // gone already: another session removed it
+        let Some(line_id) = removed else { continue };
+        bom::touch(&mut tx, parent.id).await?;
+        audit::record_related(
+            &mut tx,
+            Some(actor),
+            "bom.remove",
+            "revision",
+            Some(parent.id),
+            Some(line.item_id),
+            format!(
+                "Removed {} from {} (CAD references)",
+                line.item_number,
+                revisions::label(&parent)
+            ),
+            json!({ "item_id": parent.item_id, "line_id": line_id }),
+        )
+        .await?;
+        result.removed.push(line.item_number.clone());
+    }
     audit::record_related(
         &mut tx,
         Some(actor),
@@ -590,16 +718,18 @@ pub async fn apply(
         Some(parent.id),
         None,
         format!(
-            "Created BOM lines of {} from the CAD references: {} added, {} updated",
+            "Created BOM lines of {} from the CAD references: {} added, {} updated, {} removed",
             revisions::label(&parent),
             result.added.len(),
-            result.updated.len()
+            result.updated.len(),
+            result.removed.len()
         ),
         json!({
             "item_id": parent.item_id,
             "source": "cad_references",
             "added": result.added.len(),
             "updated": result.updated.len(),
+            "removed": result.removed.len(),
             "skipped": result.skipped.len(),
             "refused": result.refused.len(),
         }),
@@ -879,6 +1009,72 @@ pub(crate) async fn apply_on_checkin(
     Ok(Some(result))
 }
 
+/// How the BOM of a revision differs from its CAD files.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Differences {
+    /// Lines with another counted quantity or a CAD quantity of 0.
+    pub lines: usize,
+    /// The model state the CAD quantities are those of, for a file with
+    /// several.
+    pub model_state: Option<String>,
+}
+
+/// The lines of the plan that differ from what the CAD files count. A new
+/// child is not a differing line, nor is an *assumed 1*.
+fn differing_lines(plan: &Plan) -> usize {
+    plan.children
+        .iter()
+        .filter(|c| {
+            c.status == ChildStatus::Differs && c.quantity_source == QuantitySource::CadInstances
+        })
+        .count()
+        + plan.to_remove.len()
+}
+
+/// For the notice on the revision and BOM pages: `None` without a difference
+/// (or without a structure file). Compares with the counts stored with the
+/// references; no file is read unless something differs.
+pub async fn differences(
+    st: &AppState,
+    actor: &Actor,
+    revision_id: Uuid,
+) -> AppResult<Option<Differences>> {
+    let rev = revisions::get(&st.db, actor, RevisionId(revision_id)).await?;
+    access::ensure_visible(actor, rev.project_id, access::not_found_revision())?;
+    if !has_structure(&st.db, revision_id).await? {
+        return Ok(None);
+    }
+    let (lines, assemblies) = {
+        let mut conn = st.db.acquire().await?;
+        let lines = differing_lines(&plan_on(&mut conn, actor, &rev).await?);
+        if lines == 0 {
+            return Ok(None);
+        }
+        let assemblies: Vec<String> = sqlx::query_scalar(
+            "SELECT sha256 FROM files
+             WHERE revision_id = $1 AND format = 'inventor-assembly'
+             ORDER BY filename",
+        )
+        .bind(revision_id)
+        .fetch_all(&mut *conn)
+        .await?;
+        (lines, assemblies)
+    };
+    let mut model_state = None;
+    for sha256 in assemblies {
+        let states =
+            crate::services::assemblies::model_states(st, &sha256, "inventor-assembly").await?;
+        if let Some(states) = states {
+            model_state = Some(match states.active() {
+                Some(name) => format!("model state \u{201c}{name}\u{201d}"),
+                None => "the model state saved last".to_string(),
+            });
+            break;
+        }
+    }
+    Ok(Some(Differences { lines, model_state }))
+}
+
 /// Number of matched, not yet used structure children (for the hint on the
 /// revision page): children found in the CAD references with the status new.
 pub fn new_children(plan: &Plan) -> usize {
@@ -1127,6 +1323,33 @@ mod tests {
         let counts = stored_counts(&asm).unwrap();
         assert_eq!(counts.get("bolt.ipt"), Some(&4));
         assert_eq!(counts.get("glue.ipt"), Some(&0));
+    }
+
+    #[test]
+    fn lines_the_cad_files_count_as_nothing() {
+        let line = |item: u128, notes: &str| LineRow {
+            item_id: Uuid::from_u128(item),
+            item_number: format!("PRT-{item}"),
+            item_name: String::new(),
+            quantity: 3.0,
+            notes: notes.to_string(),
+        };
+        let lines = vec![
+            // still referenced
+            line(1, "From the CAD references (3 instances)"),
+            // excluded in the CAD file, added by hand
+            line(2, ""),
+            // made from the CAD file and gone from it
+            line(3, "From the CAD references (3 instances)"),
+            line(4, ASSUMED_NOTE),
+            // added by hand, no CAD file: screws, glue
+            line(5, "M4 screws"),
+        ];
+        let referenced: HashSet<Uuid> = [Uuid::from_u128(1)].into();
+        let found = obsolete_lines(lines, &referenced, &[Uuid::from_u128(2)]);
+        let numbers: Vec<&str> = found.iter().map(|l| l.item_number.as_str()).collect();
+        assert_eq!(numbers, ["PRT-2", "PRT-3", "PRT-4"]);
+        assert_eq!(found[0].bom_quantity_text, "3");
     }
 
     #[test]

@@ -888,6 +888,9 @@
       {% if cad_structure %}<a class="button small" href="/revisions/{{ rev.id }}/bom/from-references" title="{% if can.edit %}Preview the parts the CAD files use and add them as BOM lines{% else %}Check out to create the BOM from the CAD references{% endif %}">Create BOM from CAD references…</a>{% endif %}
     </div>
   </div>
+  {% if cad_differences %}
+  <p class="notice">{{ cad_differences.lines }} line{% if cad_differences.lines != 1 %}s differ{% else %} differs{% endif %} from the CAD file{% if cad_differences.model_state %} (quantities of {{ cad_differences.model_state }}){% endif %} – <a href="/revisions/{{ rev.id }}/bom/from-references">compare</a></p>
+  {% endif %}
   {% if cad_structure and not lines and references.suggestions.bom %}
   <p class="notice">The CAD file uses {{ references.suggestions.bom|length }} part(s) that are in TeamCraft – <a href="/revisions/{{ rev.id }}/bom/from-references">create the BOM from it?</a></p>
   {% endif %}
