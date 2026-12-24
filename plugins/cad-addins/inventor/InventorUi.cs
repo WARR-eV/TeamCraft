@@ -1,70 +1,124 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
 using TeamCraft.Cad;
 using TeamCraft.Cad.Windows;
 using Inv = Inventor;
+using Forms = System.Windows.Forms;
 
 namespace TeamCraft.InventorAddIn
 {
     /// <summary>
     /// The ribbon tab <em>TeamCraft</em> on the zero-document, part, assembly
-    /// and drawing ribbons, and the dockable TeamCraft panel. The buttons act
-    /// on the active document and follow its state.
+    /// and drawing ribbons, and the dockable TeamCraft panel. The buttons of
+    /// <em>This file</em> act on the active document and follow its state.
     /// </summary>
     internal sealed class InventorUi : IDisposable
     {
         private const string TabId = "TeamCraft.Tab";
-        private const string PanelId = "TeamCraft.Panel";
+        private const string FileGroupId = "TeamCraft.Group.File";
+        private const string AllGroupId = "TeamCraft.Group.All";
+        private const string ViewGroupId = "TeamCraft.Group.View";
+        // "TeamCraft.Panel" is the one group of the first draft, still removed on unload
+        private static readonly string[] GroupIds = { FileGroupId, AllGroupId, ViewGroupId, "TeamCraft.Panel" };
         private const string WindowId = "TeamCraft.Status";
+        // drawn in code (IconPictures.Sliders): the icon set has none for it
+        private const string OptionsIcon = "options";
         private static readonly string[] RibbonNames = { "ZeroDoc", "Part", "Assembly", "Drawing" };
 
         private readonly Inv.Application app;
         private readonly CadSession session;
-        private readonly List<Inv.ButtonDefinition> definitions = new List<Inv.ButtonDefinition>();
+        private readonly RibbonActions actions;
+        private readonly List<Button> buttons = new List<Button>();
         private readonly List<Inv.RibbonTab> tabs = new List<Inv.RibbonTab>();
-        private readonly Inv.ButtonDefinition checkOut;
-        private readonly Inv.ButtonDefinition checkIn;
-        private readonly Inv.ButtonDefinition getLatest;
-        private readonly Inv.ButtonDefinition show;
-        private readonly Inv.ButtonDefinition panelButton;
         private readonly Inv.DockableWindow? window;
         private readonly StatusPanel panel;
+        private double dpi = 96;
+        // session.Changed comes often; the ribbon is brought up to date once, shortly after
+        private readonly Forms.Timer refresh = new Forms.Timer { Interval = 100 };
+        // held so that the event stays connected
+        private Inv.ApplicationEvents? options;
+        private string theme;
 
         public InventorUi(Inv.Application app, CadSession session, string clientId, bool firstTime)
         {
             this.app = app;
             this.session = session;
+            actions = new RibbonActions(session);
+            theme = ThemeFolder();
+            WindowsHost.Guard("screen dpi", () =>
+            {
+                using var screen = Graphics.FromHwnd(new IntPtr(app.MainFrameHWND));
+                dpi = screen.DpiX;
+            });
+
+            const Inv.CommandTypesEnum query = Inv.CommandTypesEnum.kQueryOnlyCmdType;
             var defs = app.CommandManager.ControlDefinitions;
-            checkOut = Button(defs, clientId, "Check out", "TeamCraft.CheckOut", Inv.CommandTypesEnum.kQueryOnlyCmdType,
-                "Check out the active file in TeamCraft – TeamCraft asks you to confirm.");
-            checkIn = Button(defs, clientId, "Save and check in", "TeamCraft.CheckIn", Inv.CommandTypesEnum.kFileOperationsCmdType,
-                "Save the active file, then check it in from the TeamCraft window.");
-            getLatest = Button(defs, clientId, "Get latest", "TeamCraft.GetLatest", Inv.CommandTypesEnum.kQueryOnlyCmdType,
-                "Get the latest version from TeamCraft; then Inventor offers to load it again.");
-            show = Button(defs, clientId, "Show in TeamCraft", "TeamCraft.Show", Inv.CommandTypesEnum.kQueryOnlyCmdType,
-                "Show the revision of the active file in TeamCraft.");
-            panelButton = Button(defs, clientId, "TeamCraft panel", "TeamCraft.Panel", Inv.CommandTypesEnum.kQueryOnlyCmdType,
-                "Show or hide the TeamCraft panel.");
 
-            checkOut.OnExecute += _ => OnActive("check out", p => session.CheckOut(p));
-            checkIn.OnExecute += _ => OnActive("check in", p => session.CheckIn(p));
-            getLatest.OnExecute += _ => OnActive("get latest", p => session.GetLatest(p));
-            show.OnExecute += _ => OnActive("show", p => session.Show(p));
-            panelButton.OnExecute += _ => WindowsHost.Guard("panel", TogglePanel);
+            var checkOut = Add(defs, clientId, "Check out", "TeamCraft.CheckOut", query, "action-check-out",
+                "Check out the active file, so that you can change it. TeamCraft asks you to confirm.",
+                () => OnActive(p => session.CheckOut(p)), () => FileState("check_out", b => b.CheckOut));
+            var checkIn = Add(defs, clientId, "Save and check in", "TeamCraft.CheckIn", Inv.CommandTypesEnum.kFileOperationsCmdType, "action-check-in",
+                "Save the active file, then check it in from the TeamCraft window.",
+                () => OnActive(p => session.CheckIn(p)), () => FileState("check_in", b => b.CheckIn));
+            var getLatest = Add(defs, clientId, "Get latest", "TeamCraft.GetLatest", query, "action-get-latest",
+                "Get the latest version of the active file from TeamCraft; then Inventor offers to load it again.",
+                () => OnActive(p => session.GetLatest(p)), () => FileState("get_latest", b => b.GetLatest));
+            var show = Add(defs, clientId, "Show in TeamCraft", "TeamCraft.Show", query, "action-show",
+                "Show the revision of the active file in the TeamCraft window.",
+                () => OnActive(p => session.Show(p)), () => FileState("show", b => b.Show));
+            var newItem = Add(defs, clientId, "New item", "TeamCraft.NewItem", query, "action-new-item",
+                "Add the active file to TeamCraft as a new item. TeamCraft asks you for the details.",
+                () => OnActive(p => actions.NewItem(p)), () => Offered(RibbonActions.NewItemFromFile, () => FileState("new_item", b => b.NewItem)));
 
+            var checkOutMany = Add(defs, clientId, "Check out several", "TeamCraft.CheckOutMany", query, "action-check-out",
+                "Check out the open files at once. TeamCraft lists them and asks you to confirm.",
+                () => actions.CheckOutSeveral(), () => Offered(RibbonActions.CheckOutMany, () => actions.AnyToCheckOut ? null : "No open file can be checked out."));
+            var checkInAll = Add(defs, clientId, "Check in all", "TeamCraft.CheckInAll", query, "action-check-in",
+                "Open \"Check in all\" in the TeamCraft window.",
+                () => actions.CheckInAll(), () => Offered(RibbonActions.CheckInAllOpen, () => null));
+            var getOutdated = Add(defs, clientId, "Get outdated", "TeamCraft.GetOutdated", query, "action-get-all-outdated",
+                "Get the newer versions of the open files. TeamCraft lists them first; changed files are left alone.",
+                () => actions.GetOutdated(), () => Offered(RibbonActions.GetOutdatedOpen, () => actions.AnyOutdated ? null : "No open file is outdated."));
+
+            var panelButton = Add(defs, clientId, "Panel", "TeamCraft.Panel", query, "action-panel",
+                "Show or hide the TeamCraft panel.", TogglePanel, () => null);
+            var optionsButton = Add(defs, clientId, "Options", "TeamCraft.Options", query, OptionsIcon,
+                "Settings of the TeamCraft add-in.", ShowOptions, () => null);
+
+            var groups = new[]
+            {
+                new Group(FileGroupId, "This file", new[] { checkOut, checkIn, getLatest }, new[] { show, newItem }),
+                new Group(AllGroupId, "All open files", new[] { checkInAll }, new[] { checkOutMany, getOutdated }),
+                new Group(ViewGroupId, "View", new Button[0], new[] { panelButton, optionsButton }),
+            };
             foreach (var name in RibbonNames)
             {
-                WindowsHost.Guard("ribbon " + name, () => AddTab(app.UserInterfaceManager.Ribbons[name], clientId));
+                WindowsHost.Guard("ribbon " + name, () => AddTab(app.UserInterfaceManager.Ribbons[name], clientId, groups));
             }
 
             panel = new StatusPanel(session);
             window = Window(clientId, firstTime);
-            session.Changed += UpdateButtons;
+            refresh.Tick += (_, _) =>
+            {
+                refresh.Stop();
+                UpdateButtons();
+            };
+            // the theme is an application option (API help: ApplicationEvents.OnApplicationOptionChange)
+            WindowsHost.Guard("theme events", () =>
+            {
+                var events = app.ApplicationEvents;
+                events.OnApplicationOptionChange += OptionChanged;
+                options = events;
+            });
+            session.Changed += Changed;
             UpdateButtons();
         }
 
-        private Inv.ButtonDefinition Button(Inv.ControlDefinitions defs, string clientId, string label, string id, Inv.CommandTypesEnum type, string tip)
+        private Button Add(Inv.ControlDefinitions defs, string clientId, string label, string id, Inv.CommandTypesEnum type,
+            string icon, string tip, Action run, Func<string?> why)
         {
             // left over from an add-in that was not unloaded cleanly
             WindowsHost.Guard("old button " + id, () =>
@@ -78,12 +132,69 @@ namespace TeamCraft.InventorAddIn
                     }
                 }
             });
-            var def = defs.AddButtonDefinition(label, id, type, clientId, tip, tip, Type.Missing, Type.Missing, Inv.ButtonDisplayEnum.kAlwaysDisplayText);
-            definitions.Add(def);
-            return def;
+            object small = Type.Missing;
+            object large = Type.Missing;
+            WindowsHost.Guard("icons " + id, () =>
+            {
+                small = Picture(icon, 16) ?? Type.Missing;
+                large = Picture(icon, 32) ?? Type.Missing;
+            });
+            var def = defs.AddButtonDefinition(label, id, type, clientId, tip, tip, small, large, Inv.ButtonDisplayEnum.kDisplayTextInLearningMode);
+            var button = new Button(def, icon, tip, why);
+            buttons.Add(button);
+            def.OnExecute += _ => WindowsHost.Guard(label, run);
+            return button;
         }
 
-        private void AddTab(Inv.Ribbon ribbon, string clientId)
+        // API help: ControlDefinitions.AddButtonDefinition – StandardIcon 16 px, LargeIcon 32 px
+        private object? Picture(string icon, int basePixels)
+        {
+            var size = IconPictures.Size(basePixels, dpi);
+            return icon == OptionsIcon ? IconPictures.Sliders(theme, size) : IconPictures.Picture(theme, icon, size);
+        }
+
+        // API help: Application.ThemeManager, ThemeManager.ActiveTheme, Theme.Name
+        private string ThemeFolder()
+        {
+            var folder = "light";
+            WindowsHost.Guard("theme", () => folder = IconPictures.Folder(app.ThemeManager.ActiveTheme.Name));
+            return folder;
+        }
+
+        private void OptionChanged(Inv.EventTimingEnum when, Inv.NameValueMap context, out Inv.HandlingCodeEnum handling)
+        {
+            handling = Inv.HandlingCodeEnum.kEventNotHandled;
+            if (when != Inv.EventTimingEnum.kAfter)
+            {
+                return;
+            }
+            WindowsHost.Guard("theme change", () =>
+            {
+                var now = ThemeFolder();
+                if (now == theme)
+                {
+                    return;
+                }
+                theme = now;
+                // API help: ButtonDefinition.StandardIcon, ButtonDefinition.LargeIcon (get/set)
+                foreach (var b in buttons)
+                {
+                    WindowsHost.Guard("new icons", () =>
+                    {
+                        dynamic def = b.Definition;
+                        dynamic? small = Picture(b.Icon, 16);
+                        dynamic? large = Picture(b.Icon, 32);
+                        if (small != null && large != null)
+                        {
+                            def.StandardIcon = small;
+                            def.LargeIcon = large;
+                        }
+                    });
+                }
+            });
+        }
+
+        private void AddTab(Inv.Ribbon ribbon, string clientId, Group[] groups)
         {
             Inv.RibbonTab? tab = null;
             foreach (Inv.RibbonTab t in ribbon.RibbonTabs)
@@ -96,19 +207,34 @@ namespace TeamCraft.InventorAddIn
             }
             tab ??= ribbon.RibbonTabs.Add("TeamCraft", TabId, clientId, "", false, false);
             tabs.Add(tab);
-            Inv.RibbonPanel? panelOfTab = null;
-            foreach (Inv.RibbonPanel p in tab.RibbonPanels)
+            RemoveGroups(tab);
+            foreach (var group in groups)
             {
-                if (p.InternalName == PanelId)
+                var added = tab.RibbonPanels.Add(group.Title, group.Id, clientId, "", false);
+                foreach (var b in group.Large)
                 {
-                    panelOfTab = p;
-                    break;
+                    added.CommandControls.AddButton(b.Definition, true, true, "", false);
+                }
+                foreach (var b in group.Small)
+                {
+                    added.CommandControls.AddButton(b.Definition, false, true, "", false);
                 }
             }
-            panelOfTab ??= tab.RibbonPanels.Add("TeamCraft", PanelId, clientId, "", false);
-            foreach (var def in new[] { checkOut, checkIn, getLatest, show, panelButton })
+        }
+
+        private static void RemoveGroups(Inv.RibbonTab tab)
+        {
+            var old = new List<Inv.RibbonPanel>();
+            foreach (Inv.RibbonPanel p in tab.RibbonPanels)
             {
-                panelOfTab.CommandControls.AddButton(def, true, true, "", false);
+                if (GroupIds.Contains(p.InternalName))
+                {
+                    old.Add(p);
+                }
+            }
+            foreach (var p in old)
+            {
+                p.Delete();
             }
         }
 
@@ -147,57 +273,143 @@ namespace TeamCraft.InventorAddIn
             }
         }
 
-        private void OnActive(string what, Func<string, bool> action)
+        private void ShowOptions()
         {
-            WindowsHost.Guard(what, () =>
-            {
-                var path = session.Active?.Path;
-                if (path != null)
-                {
-                    action(path);
-                }
-            });
+            using var dialog = new OptionsDialog(session);
+            dialog.ShowDialog(new Owner(new IntPtr(app.MainFrameHWND)));
         }
 
+        private void OnActive(Func<string, bool> action)
+        {
+            var path = session.Active?.Path;
+            if (path != null)
+            {
+                action(path);
+            }
+        }
+
+        // why a button of the active file is gray, null when it is not
+        private string? FileState(string action, Func<Buttons, bool> allowed)
+        {
+            var doc = session.Active;
+            return RibbonText.Why(action, session.Link, doc, allowed(session.ButtonsFor(doc?.Path)));
+        }
+
+        private string? Offered(string capability, Func<string?> why) =>
+            RibbonText.NoLink(session.Link)
+            ?? (actions.Offers(capability) ? why() : "This TeamCraft app cannot do this yet – update TeamCraft.");
+
+        private void Changed()
+        {
+            if (!refresh.Enabled)
+            {
+                refresh.Start();
+            }
+        }
+
+        // only what changed goes to Inventor: every property set is a COM call that redraws
         private void UpdateButtons()
         {
-            WindowsHost.Guard("ribbon state", () =>
+            foreach (var b in buttons)
             {
-                var b = session.ButtonsFor(session.Active?.Path);
-                checkOut.Enabled = b.CheckOut;
-                checkIn.Enabled = b.CheckIn;
-                getLatest.Enabled = b.GetLatest;
-                show.Enabled = b.Show;
-            });
+                WindowsHost.Guard("ribbon state", () =>
+                {
+                    var why = b.Why();
+                    var enabled = why == null;
+                    var tip = RibbonText.Tip(b.Tip, why);
+                    if (enabled != b.Enabled)
+                    {
+                        b.Definition.Enabled = enabled;
+                        b.Enabled = enabled;
+                    }
+                    if (tip != b.ShownTip)
+                    {
+                        b.Definition.ToolTipText = tip;
+                        b.ShownTip = tip;
+                    }
+                });
+            }
         }
 
         public void Dispose()
         {
-            session.Changed -= UpdateButtons;
+            session.Changed -= Changed;
+            refresh.Dispose();
+            WindowsHost.Guard("theme events off", () =>
+            {
+                if (options != null)
+                {
+                    options.OnApplicationOptionChange -= OptionChanged;
+                }
+            });
             WindowsHost.Guard("remove window", () => window?.Delete());
             panel.Dispose();
             foreach (var tab in tabs)
             {
                 WindowsHost.Guard("remove tab", () =>
                 {
-                    foreach (Inv.RibbonPanel p in tab.RibbonPanels)
-                    {
-                        if (p.InternalName == PanelId)
-                        {
-                            p.Delete();
-                            break;
-                        }
-                    }
+                    RemoveGroups(tab);
                     if (tab.RibbonPanels.Count == 0)
                     {
                         tab.Delete();
                     }
                 });
             }
-            foreach (var def in definitions)
+            foreach (var b in buttons)
             {
-                WindowsHost.Guard("remove button", def.Delete);
+                WindowsHost.Guard("remove button", b.Definition.Delete);
             }
+        }
+
+        private sealed class Owner : Forms.IWin32Window
+        {
+            public Owner(IntPtr handle) => Handle = handle;
+
+            public IntPtr Handle { get; }
+        }
+
+        private sealed class Button
+        {
+            public Button(Inv.ButtonDefinition definition, string icon, string tip, Func<string?> why)
+            {
+                Definition = definition;
+                Icon = icon;
+                Tip = tip;
+                ShownTip = tip;
+                Why = why;
+            }
+
+            public Inv.ButtonDefinition Definition { get; }
+
+            public string Icon { get; }
+
+            public string Tip { get; }
+
+            public Func<string?> Why { get; }
+
+            // what Inventor has now
+            public bool Enabled { get; set; } = true;
+
+            public string ShownTip { get; set; }
+        }
+
+        private sealed class Group
+        {
+            public Group(string id, string title, Button[] large, Button[] small)
+            {
+                Id = id;
+                Title = title;
+                Large = large;
+                Small = small;
+            }
+
+            public string Id { get; }
+
+            public string Title { get; }
+
+            public Button[] Large { get; }
+
+            public Button[] Small { get; }
         }
     }
 }
