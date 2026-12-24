@@ -81,6 +81,13 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop app: the notification settings can be saved.** Saving them ended
+  in "Unsupported method PUT", and *Import CAD folder…* could not set the
+  default CAD program of the group: the app's command for API calls did not
+  know `PUT`.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its
