@@ -24,6 +24,13 @@ namespace TeamCraft.Cad
         /// <summary>The file at <paramref name="path"/> exists and is read-only.</summary>
         bool IsReadOnly(string path);
 
+        /// <summary>
+        /// What tells one content of a file from another without reading it:
+        /// time of the last write and size. <c>null</c> when there is no such
+        /// file or it cannot be asked. The read-only flag is not part of it.
+        /// </summary>
+        string? FileStamp(string path);
+
         /// <summary>Shows a warning and waits for the user's answer (a modal dialog).</summary>
         Answer Warn(Warning warning);
 

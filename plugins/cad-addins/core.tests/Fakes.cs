@@ -17,6 +17,11 @@ namespace TeamCraft.Cad.Tests
 
         public HashSet<string> ReadOnly { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>The files on disk as far as a test cares: another text is another content.</summary>
+        public Dictionary<string, string> Stamps { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        public string? FileStamp(string path) => Stamps.TryGetValue(path, out var s) ? s : null;
+
         public List<Warning> Warnings { get; } = new List<Warning>();
 
         /// <summary>What the user chooses in the next warnings (Continue when empty).</summary>

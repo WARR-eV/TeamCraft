@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: MPL-2.0
+using Xunit;
+
+namespace TeamCraft.Cad.Tests
+{
+    /// <summary>A document older than its file is never saved over it, whatever the states told.</summary>
+    public class StaleTests
+    {
+        private const string Root = "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\";
+        private const string Free = "not checked out";
+        private const string Mine = "checked out by me, up to date";
+
+        private readonly FakeHost host = new FakeHost();
+        private readonly FakeTransport desk = new FakeTransport();
+        private readonly CadSession session;
+
+        public StaleTests()
+        {
+            session = new CadSession(host, desk, "inventor", "2026.2", "0.1.0");
+            session.Start();
+            Connect();
+        }
+
+        private static string P(string name) => Root + name;
+
+        private void Connect()
+        {
+            desk.Accept();
+            host.Pump();
+            desk.Receive(Messages.Welcome());
+            host.Pump();
+            desk.Take();
+        }
+
+        private void Reconnect()
+        {
+            desk.Drop();
+            host.Advance(System.TimeSpan.FromMinutes(1));
+            Connect();
+        }
+
+        private void State(string name, string vector)
+        {
+            desk.Receive(Messages.State(vector, P(name)));
+            host.Pump();
+        }
+
+        private void Open(string name, string vector)
+        {
+            host.Stamps[P(name)] = "as loaded";
+            session.Opened(P(name));
+            State(name, vector);
+            session.DocumentChanged(P(name));
+            host.Pump();
+            host.Warnings.Clear();
+        }
+
+        // the CAD program writes the file between before and after
+        private bool Save(string name, string written)
+        {
+            var go = session.BeforeSave(P(name));
+            if (go)
+            {
+                host.Stamps[P(name)] = written;
+                session.Saved(P(name));
+            }
+            else
+            {
+                session.SaveAborted(P(name));
+            }
+            return go;
+        }
+
+        private void AssertReloadOffered(string name)
+        {
+            host.Advance(CadSession.SaveQuiet);
+            host.Advance(CadSession.ReloadDelay);
+            Assert.Equal(new[] { P(name) }, Assert.Single(host.Reloads));
+        }
+
+        [Fact]
+        public void Check_out_and_save_never_writes_over_a_version_the_check_out_brought()
+        {
+            Open("a.ipt", Free);
+            host.Choices.Enqueue(Choice.CheckOut);
+            Assert.False(Save("a.ipt", "old content"));
+            host.Advance(CadSession.SaveQuiet);
+            // somebody checked in just before; the add-in never heard "outdated"
+            host.Stamps[P("a.ipt")] = "newer";
+            host.ReloadAccepted = false;
+            State("a.ipt", Mine);
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(host.Saved);
+            Assert.Contains("not saved", session.Notice!);
+            Assert.Equal(new[] { P("a.ipt") }, session.OldInCad);
+            AssertReloadOffered("a.ipt");
+            Assert.False(Save("a.ipt", "old content"));
+        }
+
+        [Fact]
+        public void A_file_replaced_between_the_state_and_the_delayed_save_is_left_alone()
+        {
+            Open("a.ipt", Free);
+            host.Choices.Enqueue(Choice.CheckOut);
+            Assert.False(Save("a.ipt", "old content"));
+            host.Advance(CadSession.SaveQuiet);
+            State("a.ipt", Mine);
+            host.Stamps[P("a.ipt")] = "newer";
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(host.Saved);
+        }
+
+        [Fact]
+        public void A_new_version_that_came_while_disconnected_is_not_saved_over()
+        {
+            Open("a.ipt", Mine);
+            Reconnect();
+            host.Stamps[P("a.ipt")] = "newer";
+            State("a.ipt", Mine);
+            Assert.False(Save("a.ipt", "old content"));
+            AssertReloadOffered("a.ipt");
+        }
+
+        [Fact]
+        public void Without_a_connection_the_file_itself_tells()
+        {
+            Open("a.ipt", Mine);
+            desk.Drop();
+            host.Pump();
+            host.Stamps[P("a.ipt")] = "newer";
+            session.SkipUnsafeSaves = false;
+            host.ReloadAccepted = false;
+            Assert.False(Save("a.ipt", "old content"));
+            AssertReloadOffered("a.ipt");
+            // once offered, the panel keeps offering it
+            Assert.False(Save("a.ipt", "old content"));
+            host.Advance(CadSession.SaveQuiet);
+            host.Advance(CadSession.ReloadDelay);
+            Assert.Single(host.Reloads);
+            host.ReloadAccepted = true;
+            Assert.True(session.Reload());
+            Assert.True(Save("a.ipt", "mine again"));
+        }
+
+        [Fact]
+        public void Own_saves_are_no_new_version()
+        {
+            Open("chassis.iam", Mine);
+            Open("a.ipt", Mine);
+            Assert.True(Save("a.ipt", "1"));
+            Assert.True(Save("a.ipt", "2"));
+            // an assembly with its part, and a file saved for two of its documents
+            Assert.True(session.BeforeSave(P("chassis.iam")));
+            Assert.True(session.BeforeSave(P("a.ipt")));
+            host.Stamps[P("a.ipt")] = "3";
+            host.Stamps[P("chassis.iam")] = "3";
+            Assert.True(session.BeforeSave(P("a.ipt")));
+            session.Saved(P("a.ipt"));
+            session.Saved(P("chassis.iam"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.True(Save("a.ipt", "4"));
+            Assert.True(Save("chassis.iam", "4"));
+            Assert.Empty(session.OldInCad);
+        }
+
+        [Fact]
+        public void A_file_unloaded_and_opened_again_is_not_old()
+        {
+            Open("a.ipt", Mine);
+            session.Closed(P("a.ipt"));
+            session.Sync(System.Array.Empty<string>());
+            host.Stamps[P("a.ipt")] = "newer";
+            session.Opened(P("a.ipt"));
+            State("a.ipt", Mine);
+            Assert.True(Save("a.ipt", "next"));
+        }
+
+        [Fact]
+        public void A_file_closed_but_still_in_memory_stays_old()
+        {
+            Open("a.ipt", Mine);
+            host.Stamps[P("a.ipt")] = "newer";
+            session.Closed(P("a.ipt"));
+            session.Sync(new[] { P("a.ipt") });
+            Assert.False(Save("a.ipt", "old content"));
+        }
+    }
+}

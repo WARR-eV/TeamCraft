@@ -22,7 +22,7 @@ namespace TeamCraft.Cad
         // comes in the panel only, not over a dialog that may still be open
         private const int MaxSaveRounds = 60;
 
-        private const string OldInCadText = "TeamCraft got a newer version after this file was opened – load it again first.";
+        private const string OldInCadText = "The file changed on disk after it was opened here (a newer version) – load it again first.";
 
         private readonly HashSet<string> muted;
         private readonly HashSet<string> toldOnce;
@@ -123,7 +123,7 @@ namespace TeamCraft.Cad
         {
             var byUser = doc == null || doc.Changed;
             var s = doc?.State;
-            if (doc != null && doc.OldInCad)
+            if (Stale(path))
             {
                 // the loaded document is older than the file: saving it would undo what others checked in
                 return (Verdict.Skip, new WarnedFile(path, OldInCadText, false, byUser));
@@ -181,6 +181,10 @@ namespace TeamCraft.Cad
                 else
                 {
                     TellUnsafe(done);
+                }
+                if (reloadDue)
+                {
+                    ScheduleReload();
                 }
             });
         }
@@ -323,7 +327,7 @@ namespace TeamCraft.Cad
                 saveWhenMineTimer?.Dispose();
                 saveWhenMineTimer = null;
             }
-            if (doc.OldInCad)
+            if (Stale(doc.Path))
             {
                 Tell($"{FileName(doc.Path)} is checked out, but not saved. {OldInCadText}", doc.Path);
                 return;
@@ -336,8 +340,14 @@ namespace TeamCraft.Cad
             // the states of one check-out come one after the other: save them together
             host.Schedule(SaveQuiet, () =>
             {
-                var now = mineNow.Where(p => docs.TryGetValue(p, out var d) && !d.OldInCad).ToList();
+                var now = mineNow.Where(p => docs.ContainsKey(p) && !Stale(p)).ToList();
+                var old = mineNow.FirstOrDefault(p => docs.ContainsKey(p) && !now.Contains(p));
                 mineNow.Clear();
+                if (!disposed && old != null)
+                {
+                    Tell($"{FileName(old)} is checked out, but not saved. {OldInCadText}", old);
+                    Raise();
+                }
                 if (disposed || now.Count == 0)
                 {
                     return;

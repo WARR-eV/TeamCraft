@@ -117,6 +117,9 @@ namespace TeamCraft.Cad
         private readonly List<Doc> toWarn = new List<Doc>();
         private IReadOnlyList<string> capabilities = Array.Empty<string>();
         private bool reloadWanted;
+        private bool reloadDue;
+        // each file in the CAD program's memory as it was when loaded or last saved by it
+        private readonly Dictionary<string, string> stamps;
         private IDisposable? reload;
         private IDisposable? overdue;
         private string? within;
@@ -146,6 +149,7 @@ namespace TeamCraft.Cad
             toldOnce = new HashSet<string>(this.paths);
             toldOffline = new HashSet<string>(this.paths);
             saveWhenMine = new HashSet<string>(this.paths);
+            stamps = new Dictionary<string, string>(this.paths);
             skipUnsafeSaves = Options.SkipUnsafeSaves(host.ReadOptions());
         }
 
@@ -473,13 +477,7 @@ namespace TeamCraft.Cad
                 doc.OldInCad = true;
                 if (reloadWanted)
                 {
-                    reload?.Dispose();
-                    reload = host.Schedule(ReloadDelay, () =>
-                    {
-                        reload = null;
-                        reloadWanted = false;
-                        Reload();
-                    });
+                    ScheduleReload();
                 }
             }
             if (before != null && before.LockMe && before.File == "modified" && s.File == "up_to_date")
@@ -555,6 +553,74 @@ namespace TeamCraft.Cad
             }
         }
 
+        // one question for everything found within a moment; not in the middle
+        // of a save, whose end asks then
+        private void ScheduleReload()
+        {
+            reloadDue = true;
+            reload?.Dispose();
+            reload = host.Schedule(ReloadDelay, () =>
+            {
+                reload = null;
+                if (disposed || batch != null)
+                {
+                    return;
+                }
+                reloadDue = false;
+                reloadWanted = false;
+                Reload();
+            });
+        }
+
+        // The file on disk is not the one in the CAD program's memory: told by
+        // a state (OldInCad) or, whatever the states missed (a check-out that
+        // brought a newer file, no connection), by the file itself.
+        private bool Stale(string path)
+        {
+            docs.TryGetValue(path, out var doc);
+            if (doc != null && doc.OldInCad)
+            {
+                return true;
+            }
+            // while the CAD program saves a file, the file is its own doing
+            if ((batch != null && batch.Running.Contains(path)) || !stamps.TryGetValue(path, out var loaded))
+            {
+                return false;
+            }
+            var now = host.FileStamp(path);
+            if (now == null || now == loaded)
+            {
+                return false;
+            }
+            if (doc != null)
+            {
+                doc.OldInCad = true;
+                if (batch == null)
+                {
+                    ScheduleReload();
+                }
+                else
+                {
+                    reloadDue = true;
+                }
+                Raise();
+            }
+            return true;
+        }
+
+        private void Stamp(string path)
+        {
+            var now = host.FileStamp(path);
+            if (now == null)
+            {
+                stamps.Remove(path);
+            }
+            else
+            {
+                stamps[path] = now;
+            }
+        }
+
         /// <summary>
         /// Asks to load the files again that TeamCraft replaced on disk
         /// (<see cref="OldInCad"/>). <c>false</c> when there are none or they
@@ -572,6 +638,7 @@ namespace TeamCraft.Cad
                 if (docs.TryGetValue(p, out var d))
                 {
                     d.OldInCad = false;
+                    Stamp(p);
                     d.Changed = false;
                     d.NotSaved = false;
                 }
@@ -695,6 +762,11 @@ namespace TeamCraft.Cad
                     changed |= Untrack(d.Path);
                 }
             }
+            // gone from memory: loaded afresh the next time
+            foreach (var p in stamps.Keys.Where(p => !seen.Contains(p)).ToList())
+            {
+                stamps.Remove(p);
+            }
             foreach (var p in now)
             {
                 changed |= Track(p);
@@ -750,6 +822,7 @@ namespace TeamCraft.Cad
         public void Saved(string path)
         {
             SaveEnded(path, true);
+            Stamp(path);
             if (docs.TryGetValue(path, out var doc))
             {
                 SendEvent("saved", path);
@@ -768,6 +841,7 @@ namespace TeamCraft.Cad
             if (string.IsNullOrEmpty(oldPath) || !docs.ContainsKey(oldPath!))
             {
                 Opened(newPath);
+                Stamp(newPath);
                 if (string.IsNullOrEmpty(oldPath) && docs.ContainsKey(newPath) && active == null)
                 {
                     active = docs[newPath].Path;
@@ -782,7 +856,9 @@ namespace TeamCraft.Cad
             var wasActive = active != null && paths.Equals(active, oldPath!);
             var old = docs[oldPath!].Path;
             Untrack(old);
+            stamps.Remove(old);
             Track(newPath);
+            Stamp(newPath);
             if (wasActive && docs.ContainsKey(newPath))
             {
                 active = docs[newPath].Path;
@@ -800,6 +876,11 @@ namespace TeamCraft.Cad
             var d = new Doc(path);
             docs[path] = d;
             order.Add(d);
+            // kept over Closed: the CAD program may still hold what it loaded
+            if (!stamps.ContainsKey(d.Path))
+            {
+                Stamp(d.Path);
+            }
             QueueWatch(path, true);
             return true;
         }
@@ -1038,7 +1119,7 @@ namespace TeamCraft.Cad
         // only what the user may change: everything else stays as it is on disk
         private bool SaveMine(IReadOnlyList<string> unsaved)
         {
-            var mine = unsaved.Where(p => docs.TryGetValue(p, out var d) && d.State != null && !d.State.WarnOnChange && !d.OldInCad).ToList();
+            var mine = unsaved.Where(p => docs.TryGetValue(p, out var d) && d.State != null && !d.State.WarnOnChange && !Stale(p)).ToList();
             return mine.Count == 0 || host.SaveDocuments(mine);
         }
 
