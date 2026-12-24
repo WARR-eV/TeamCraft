@@ -1393,10 +1393,10 @@ mod tests {
             ],
             &[(1, 1, "Used:1", true), (2, 2, "Other:1", true)],
         );
-        let primary = [(1, false, ""), (2, true, "")];
-        let full = [(1, false, ""), (2, false, "")];
+        // a state lists only the occurrences it says something about
+        let primary = [(2, true, "")];
         d.extend(crate::invstates::tests::states_doc(
-            &[("[Primary]", &primary[..]), ("Full", &full[..])],
+            &[("[Primary]", &primary[..]), ("Full", &[])],
             0,
         ));
         let bytes = assembly(

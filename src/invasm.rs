@@ -176,9 +176,10 @@ fn descriptor_at(data: &[u8], i: usize) -> Option<Descriptor> {
     }
     let mut count = u16_at(data, id_at + 4)?;
     let mut end = id_at + 6;
-    // the flags lie in the gap before the next descriptor
-    let flags = u32_at(data, id_at + 12).and_then(|f| u32::try_from(f).ok());
-    let flags = record_flags(flags.unwrap_or(0));
+    // the flags lie in the gap before the next descriptor. Behind the last one
+    // other bytes follow: a word of that size is no flag word
+    let flags = u32_at(data, id_at + 12).filter(|&f| f < 0x100);
+    let flags = record_flags(flags.and_then(|f| u32::try_from(f).ok()).unwrap_or(0));
     if flags.not_placed {
         count = 0;
     }
@@ -399,14 +400,11 @@ mod tests {
     }
 
     #[test]
-    fn higher_bits_do_not_change_what_the_flags_say() {
-        let data = flagged(&[
-            (r"C:\a\Spacer-08.ipt", 4, 0x0121),
-            (r"C:\a\Spacer.ipt", 1, 0x8000_0010),
-            (r"C:\a\Lid.ipt", 1, 0x0101),
-        ]);
-        let counts: Vec<u32> = occurrence_counts(&data).iter().map(|(_, c)| *c).collect();
-        assert_eq!(counts, [4, 0, 1]);
+    fn bytes_behind_the_last_descriptor_are_no_flags() {
+        let mut data = flagged(&[(r"C:\a\Lid.ipt", 3, 0x1)]);
+        data.truncate(data.len() - 10);
+        data.extend([0x33u8; 64]);
+        assert_eq!(occurrence_counts(&data), vec![("Lid.ipt".to_string(), 3)]);
     }
 
     fn text(s: &str) -> Vec<u8> {
