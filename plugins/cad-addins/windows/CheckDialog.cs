@@ -19,8 +19,8 @@ namespace TeamCraft.Cad.Windows
         private static readonly TimeSpan Slice = TimeSpan.FromMilliseconds(100);
 
         private readonly Label status;
-        private readonly Button problemsTab;
-        private readonly Button partsTab;
+        private readonly Tab problemsTab;
+        private readonly Tab partsTab;
         private readonly Button copy;
         private readonly Button open;
         private readonly DataGridView problems;
@@ -42,10 +42,10 @@ namespace TeamCraft.Cad.Windows
             status.SetBounds(pad, title.Bottom + Px(6), width, Math.Max(Px(20), Font.Height + Px(4)));
             Controls.Add(status);
 
-            problemsTab = Push("&Problems", true);
-            partsTab = Push("Parts &list");
-            problemsTab.Margin = Padding.Empty;
-            partsTab.Margin = new Padding(Px(8), 0, 0, 0);
+            problemsTab = NewTab("&Problems");
+            partsTab = NewTab("Parts &list");
+            problemsTab.Checked = true;
+            partsTab.Margin = new Padding(Px(4), 0, 0, 0);
             problemsTab.Enabled = partsTab.Enabled = false;
             var tabs = new FlowLayoutPanel { Font = Font, AutoSize = true, WrapContents = false, Margin = Padding.Empty, Location = new Point(pad, status.Bottom + Px(8)), TabIndex = 0 };
             tabs.Controls.AddRange(new Control[] { problemsTab, partsTab });
@@ -74,8 +74,7 @@ namespace TeamCraft.Cad.Windows
             Controls.Add(row);
             ClientSize = new Size(width + (2 * pad), row.Bottom + pad);
 
-            problemsTab.Click += (_, _) => ShowTab(false);
-            partsTab.Click += (_, _) => ShowTab(true);
+            partsTab.CheckedChanged += (_, _) => ShowTab(partsTab.Checked);
             open.Click += (_, _) => Pick();
             copy.Click += (_, _) => Copy();
 
@@ -145,6 +144,7 @@ namespace TeamCraft.Cad.Windows
                 if (p.Severity == CheckSeverity.Error)
                 {
                     problems.Rows[i].Cells[0].Style.ForeColor = Danger;
+                    problems.Rows[i].Cells[0].Style.SelectionForeColor = Danger;
                 }
             }
             foreach (var r in found.Parts)
@@ -159,6 +159,7 @@ namespace TeamCraft.Cad.Windows
             status.AccessibleName = status.Text;
             problemsTab.Text = $"&Problems ({found.Problems.Count})";
             problemsTab.AccessibleName = $"Problems ({found.Problems.Count})";
+            problemsTab.Fit(Px(16), Px(32));
             problemsTab.Enabled = partsTab.Enabled = true;
             copy.Enabled = found.Parts.Count > 0;
             ShowTab(false);
@@ -166,14 +167,31 @@ namespace TeamCraft.Cad.Windows
 
         internal void ShowTab(bool list)
         {
+            (list ? partsTab : problemsTab).Checked = true;
             parts.Visible = list;
             problems.Visible = !list;
-            foreach (var (tab, on) in new[] { (problemsTab, !list), (partsTab, list) })
-            {
-                tab.Font = new Font(Font, on ? FontStyle.Bold | FontStyle.Underline : FontStyle.Regular);
-                tab.AccessibleDescription = on ? "Selected" : "";
-            }
             Current();
+        }
+
+        // the tabs and the selected row take the panel's colours, a contrast theme Windows' own
+        private PanelTheme Theme => Dark ? PanelTheme.Dark : PanelTheme.Light;
+
+        private Tab NewTab(string text)
+        {
+            var contrast = SystemInformation.HighContrast;
+            var tab = new Tab
+            {
+                Font = Font,
+                Text = text,
+                AccessibleName = text.Replace("&", ""),
+                Margin = Padding.Empty,
+                Ink = ForeColor,
+                Dim = contrast ? ForeColor : Muted,
+                Line = contrast ? SystemColors.Highlight : Theme.Accent,
+                Thickness = Math.Max(2, Px(3)),
+            };
+            tab.Fit(Px(16), Px(32));
+            return tab;
         }
 
         private static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
@@ -242,6 +260,11 @@ namespace TeamCraft.Cad.Windows
             grid.RowTemplate.Height = Math.Max(Px(24), Font.Height + Px(6));
             grid.DefaultCellStyle.BackColor = back;
             grid.DefaultCellStyle.ForeColor = ForeColor;
+            if (!SystemInformation.HighContrast)
+            {
+                grid.DefaultCellStyle.SelectionBackColor = Theme.Selected;
+                grid.DefaultCellStyle.SelectionForeColor = ForeColor;
+            }
             grid.ColumnHeadersDefaultCellStyle.BackColor = header;
             grid.ColumnHeadersDefaultCellStyle.ForeColor = ForeColor;
             grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = header;
@@ -276,6 +299,55 @@ namespace TeamCraft.Cad.Windows
             };
             grid.CurrentCellChanged += (_, _) => Current();
             return grid;
+        }
+
+        // a tab as in the panel: text and a line under the open one; a radio button, so that screen readers say which one is on
+        private sealed class Tab : RadioButton
+        {
+            public Tab()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+                AutoSize = false;
+                TabStop = true;
+            }
+
+            public Color Ink { get; set; }
+
+            public Color Dim { get; set; }
+
+            public Color Line { get; set; }
+
+            public int Thickness { get; set; }
+
+            public void Fit(int padding, int height) =>
+                Size = new Size(TextRenderer.MeasureText(Text, Font).Width + padding, height);
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                try
+                {
+                    var back = Parent?.BackColor ?? BackColor;
+                    e.Graphics.Clear(back);
+                    var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+                        | (ShowKeyboardCues ? TextFormatFlags.Default : TextFormatFlags.HidePrefix);
+                    TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Checked ? Ink : Dim, back, flags);
+                    if (Checked)
+                    {
+                        using var brush = new SolidBrush(Line);
+                        e.Graphics.FillRectangle(brush, 0, Height - Thickness, Width, Thickness);
+                    }
+                    if (Focused && ShowFocusCues)
+                    {
+                        ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -2, -4), Ink, back);
+                    }
+                }
+#pragma warning disable CA1031 // nothing may escape into the CAD program's message loop
+                catch (Exception error)
+                {
+                    Log.Error("tab painting", error);
+                }
+#pragma warning restore CA1031
+            }
         }
     }
 }
