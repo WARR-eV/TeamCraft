@@ -20,7 +20,12 @@ pub fn png(mesh: &Mesh, size: u32) -> Option<Vec<u8>> {
     if mesh.is_point_cloud() || size == 0 {
         return None;
     }
-    let rgba = draw(
+    Some(encode_png(size, size, &draw_mesh(mesh, size as usize)?))
+}
+
+/// RGBA pixels of one mesh, see [`draw`].
+fn draw_mesh(mesh: &Mesh, size: usize) -> Option<Vec<u8>> {
+    draw(
         mesh.bounds(),
         |piece| {
             piece(Piece {
@@ -30,9 +35,8 @@ pub fn png(mesh: &Mesh, size: u32) -> Option<Vec<u8>> {
                 mirrored: false,
             })
         },
-        size as usize,
-    )?;
-    Some(encode_png(size, size, &rgba))
+        size,
+    )
 }
 
 /// [`png`] of an assembly, drawn occurrence by occurrence without writing
@@ -373,7 +377,7 @@ mod tests {
         // IHDR: 64 × 64, RGBA
         assert_eq!(png.get(16..24), Some(&[0, 0, 0, 64, 0, 0, 0, 64][..]));
         assert_eq!(png.get(25), Some(&6));
-        let rgba = draw(&cube(), 64).unwrap();
+        let rgba = draw_mesh(&cube(), 64).unwrap();
         let alpha: Vec<u8> = rgba.chunks(4).filter_map(|p| p.get(3).copied()).collect();
         assert_eq!(alpha.first(), Some(&0), "corner is background");
         assert_eq!(alpha.get(32 * 64 + 32), Some(&255), "centre is the cube");
