@@ -15,7 +15,10 @@
 //!
 //! * **Permission:** a hidden group answers "not found"; nothing of it is
 //!   counted or listed.
+//! * **Archived items** are left out of the files and the counts; only who may
+//!   see them there (`archive::browse_rights`, #652) gets them on request.
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -23,8 +26,9 @@ use uuid::Uuid;
 use crate::{
     auth::Actor,
     cadformat::{self, FormatKind},
+    domain::ArchivedFilter,
     error::{AppError, AppResult},
-    services::{access, Page},
+    services::{access, archive, Page},
 };
 
 /// More sub-folders than this are never returned for one folder.
@@ -77,6 +81,9 @@ pub struct Entry {
     /// user's own – display names are not unique).
     pub checked_out_by: Option<Uuid>,
     pub checked_out_by_name: Option<String>,
+    /// When the item went to the archive (only in an answer with
+    /// `archived_shown`); it is read-only.
+    pub archived_at: Option<DateTime<Utc>>,
 }
 
 /// One folder of a group.
@@ -95,6 +102,12 @@ pub struct Level {
     /// folder its Home starts in (issue #352). A project file at the top of
     /// the group is no suggestion: Home starts there anyway.
     pub project_folders: Vec<String>,
+    /// The files, items and counts include the archived ones (asked for, and
+    /// the caller may see them here).
+    pub archived_shown: bool,
+    /// The caller may have the archived items of this group shown: its
+    /// managers and administrators (`archive::browse_rights`).
+    pub can_show_archived: bool,
 }
 
 /// The latest revision of the item aliased `i`.
@@ -104,20 +117,35 @@ const LATEST: &str = "CROSS JOIN LATERAL (SELECT r.id, r.code, r.state, r.name, 
 
 /// The sub-folders and entries of `folder` (normalised by
 /// `domain::normalize_folder`; `""` = the top) in a project group.
+/// `with_archived` asks for the archived items too; it is ignored for who may
+/// not see them here ([`Level::can_show_archived`]).
 pub async fn level(
     pool: &PgPool,
     actor: &Actor,
     project_id: Uuid,
     folder: &str,
     page: Page,
+    with_archived: bool,
 ) -> AppResult<Level> {
     access::ensure_visible(
         actor,
         Some(project_id),
         AppError::not_found("Project group not found."),
     )?;
+    let can_show_archived = archive::browse_rights(pool, actor)
+        .await?
+        .in_group(Some(project_id));
+    let archived_shown = with_archived && can_show_archived;
     // archived items are not part of the group's daily files
-    let visible = format!("{} AND i.archived_at IS NULL", access::item_visible("i", 2));
+    let visible = format!(
+        "{} AND {}",
+        access::item_visible("i", 2),
+        if archived_shown {
+            ArchivedFilter::Include.sql("i")
+        } else {
+            ArchivedFilter::Exclude.sql("i")
+        }
+    );
     // $3 = the folder; a file is below it when its folder starts with
     // "<folder>/" (every folder is below the top). The comparison is on the
     // prefix itself, not a LIKE pattern: folder names may contain % and _.
@@ -170,7 +198,7 @@ pub async fn level(
          FROM (SELECT f.id AS file_id, f.filename, f.size_bytes, COALESCE(f.format, '') AS format,
                       f.sha256,
                       i.number AS item_number, i.item_type, lr.name, lr.code, lr.state,
-                      lr.checked_out_by, u.display_name AS checked_out_by_name
+                      lr.checked_out_by, u.display_name AS checked_out_by_name, i.archived_at
                FROM items i {LATEST}
                JOIN files f ON f.revision_id = lr.id
                LEFT JOIN users u ON u.id = lr.checked_out_by
@@ -178,7 +206,7 @@ pub async fn level(
                UNION ALL
                SELECT NULL::uuid, NULL::text, NULL::bigint, '', NULL::text,
                       i.number, i.item_type, lr.name, lr.code, lr.state, lr.checked_out_by,
-                      u.display_name
+                      u.display_name, i.archived_at
                FROM items i {LATEST}
                LEFT JOIN users u ON u.id = lr.checked_out_by
                WHERE i.project_id = $1 AND {visible} AND i.folder = $3
@@ -208,13 +236,14 @@ pub async fn level(
         })
         .collect();
     // the folders of the project files; a file stored before its format was
-    // known is found by its extension
+    // known is found by its extension. A project file in the archive is never
+    // a folder to start in, whatever is listed.
     let project_folders = if folder.is_empty() {
         sqlx::query_scalar::<_, String>(sql!(
             "SELECT f.folder
              FROM items i {LATEST}
              JOIN files f ON f.revision_id = lr.id
-             WHERE i.project_id = $1 AND {visible} AND f.folder <> ''
+             WHERE i.project_id = $1 AND {visible} AND i.archived_at IS NULL AND f.folder <> ''
                AND (f.format = 'inventor-project' OR lower(f.filename) LIKE '%.ipj')
              GROUP BY f.folder
              ORDER BY lower(f.folder), f.folder
@@ -233,6 +262,8 @@ pub async fn level(
         entries,
         total,
         project_folders,
+        archived_shown,
+        can_show_archived,
     })
 }
 

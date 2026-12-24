@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // TeamCraft Desktop – the rules of refreshing lock data (#451): when the
 // *Check-outs* tab polls, which response may still be applied, which tabs
-// load again. Pure functions (no DOM, no Tauri), tested by
-// scripts/desktop-lock-rules.test.mjs; lock-overview.js and shell.js use them.
+// load again, and the revision an action on a tab runs on (#612). Pure
+// functions (no DOM, no Tauri), tested by scripts/desktop-lock-rules.test.mjs;
+// lock-overview.js, shell.js and workspace.js use them.
 
 /**
  * Numbers a request of `o` (a tab, or the worklist's counter): the returned
@@ -63,6 +64,20 @@ export function locksDiffer(a, b) {
  */
 export function forgetHiddenLocks(tabs, active) {
   (tabs || []).forEach(function (t) { if (t.kind === "locks" && t !== active) t.data = null; });
+}
+
+/**
+ * The revision of a tab for an action that starts now: the one the tab
+ * holds, or the one `load(tab)` reads when it holds none – right after a
+ * reload, or while it still loads. *Add files… → Check in now* crashed
+ * there (#612). Always a promise.
+ */
+export function tabRevision(tab, load) {
+  if (tab.data && tab.data.rev) return Promise.resolve(tab.data.rev);
+  return load(tab).then(function (data) {
+    if (!data || !data.rev) throw new Error("The revision could not be read – open it again.");
+    return data.rev;
+  });
 }
 
 /**

@@ -421,6 +421,30 @@ pub struct OpenPlan {
     pub note: String,
 }
 
+impl OpenPlan {
+    /// A running instance opened the file; `other` is its label when it is
+    /// another installation than the planned one (empty = that one).
+    pub fn reused_by(&mut self, other: String) {
+        self.reused = true;
+        if !other.is_empty() {
+            self.reason = format!(
+                "{other} was already running – it opened the file (the project group asks for no version; {} would have started otherwise).",
+                self.label
+            );
+            self.label = other;
+        }
+    }
+}
+
+/// Two notes for the user as one; either may be empty.
+pub fn join_notes(first: &str, second: &str) -> String {
+    match (first.is_empty(), second.is_empty()) {
+        (true, _) => second.to_string(),
+        (false, true) => first.to_string(),
+        (false, false) => format!("{first} {second}"),
+    }
+}
+
 /// Chooses the program for a file (see the module documentation).
 pub fn plan(installed: &[Installed], wish: &Wish) -> OpenPlan {
     let system = |reason: String, fallback: bool| OpenPlan {
@@ -656,7 +680,6 @@ pub const ASK_DEADLINE_SECS: u64 = 14;
 /// nearest folder, from the file's own up to the working folder `root`,
 /// that holds exactly one. A folder with several makes it unknown, and so
 /// does a file outside the working folder (`None` for both).
-#[cfg_attr(not(windows), allow(dead_code))]
 pub fn project_file(file: &Path, root: &Path) -> Option<PathBuf> {
     let mut found = nearest_project_files(file, root)?;
     (found.len() == 1).then(|| found.remove(0))
@@ -1490,6 +1513,22 @@ pub fn open_in_running(
     }
 }
 
+/// Brings the main window of a running `program` to the front, as its
+/// TeamCraft add-in names it (src/cadlink.rs) – only a window that belongs to
+/// one of the program's processes. Windows; elsewhere nothing happens.
+pub fn raise_window(program: &Installed, window: i64) {
+    #[cfg(windows)]
+    {
+        if let (Some(runner), Ok(handle)) = (runner(&program.family), isize::try_from(window)) {
+            foreground::raise(handle, &running::running_pids(runner.image));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (program, window);
+    }
+}
+
 /// What a script that ended without an answer said on its error output: the
 /// first line that is not empty, cut at 160 characters ([`Running::Failed`]);
 /// nothing said – [`Running::Nothing`], a new instance without a note.
@@ -1907,6 +1946,37 @@ mod tests {
             label: label(&short_name(family), version),
             path: PathBuf::from(format!("/p/{family}-{version}")),
         }
+    }
+
+    #[test]
+    fn a_plan_says_which_running_instance_opened_the_file() {
+        let installed = [inst("inventor", "2026")];
+        let wish = Wish {
+            file_family: "inventor".into(),
+            ..Wish::default()
+        };
+        let mut same = plan(&installed, &wish);
+        let reason = same.reason.clone();
+        same.reused_by(String::new());
+        assert!(same.reused);
+        assert_eq!(same.label, "Inventor 2026");
+        assert_eq!(same.reason, reason, "the planned one: nothing to explain");
+        let mut other = plan(&installed, &wish);
+        other.reused_by("Inventor 2025".into());
+        assert!(other.reused);
+        assert_eq!(other.label, "Inventor 2025");
+        assert!(
+            other
+                .reason
+                .starts_with("Inventor 2025 was already running")
+                && other.reason.contains("Inventor 2026 would have started"),
+            "{}",
+            other.reason
+        );
+        assert_eq!(join_notes("", ""), "");
+        assert_eq!(join_notes("One.", ""), "One.");
+        assert_eq!(join_notes("", "Two."), "Two.");
+        assert_eq!(join_notes("One.", "Two."), "One. Two.");
     }
 
     #[test]
