@@ -62,6 +62,6 @@
 </section>
 {% endif %}
 {% if plan.excluded %}
-<p class="small muted">Left out (excluded from the BOM in the CAD file): {% for n in plan.excluded %}{{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+<p class="small muted">Left out (not placed, suppressed or excluded from the BOM in the CAD file): {% for n in plan.excluded %}{{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
 {% endblock %}

@@ -85,6 +85,11 @@ rescan-references --format inventor-assembly` (a migration that marks them
 for the startup scan would change v0.1.0 data, which the upgrade test
 forbids).
 
+The references of an assembly are the files of its file table (`n` records,
+`invplace`), not the text found elsewhere in the file, which keeps old names
+and paths. A file of the table that no occurrence record refers to is placed
+nowhere and counts 0 (2026-12-24), when the records are complete.
+
 Suppressed occurrences are left out (2026-11-11): each suppressed record is
 taken off the file whose name it carries; a file with only suppressed
 occurrences counts 0 – still referenced and tracked, but not in the BOM,

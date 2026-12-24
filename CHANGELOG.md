@@ -193,6 +193,10 @@ see the notices in the README.
 
 ### Fixed
 
+- **References of Inventor assemblies** are the files the assembly's file
+  table lists. Old names, report text and names read wrongly from elsewhere
+  in the file no longer appear; a component that is placed nowhere counts 0
+  instead of "not known". Run *Rescan references* for files already stored.
 - **Desktop app and Inventor add-in: a question Inventor asks while opening is
   no longer hidden** (#656). Opening an assembly from the desktop app brings
   Inventor to the front. The app says *Opened* only once Inventor is done;
