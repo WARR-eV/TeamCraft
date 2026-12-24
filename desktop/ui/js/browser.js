@@ -13,7 +13,7 @@ import { openRevision } from "./revision.js";
 import { canEdit, canEditProject } from "./shell.js";
 import { newItemDialog } from "./dialogs.js";
 import { thumbIco } from "./list-thumbs.js";
-import { checkedOutClass, countText, entryIconType, entryName, entryRevision, entryTitle, favouritePath, favouriteSuggestions, folderKey, groupTotal, isMineLock, mergeEntries, parentFolder, relockedEntry, remaining, sortEntries, sortFolders } from "./files-view.js";
+import { archivedClass, checkedOutClass, countText, entryIconType, entryName, entryRevision, entryTitle, favouritePath, favouriteSuggestions, folderKey, groupTotal, isMineLock, mergeEntries, parentFolder, relockedEntry, remaining, sortEntries, sortFolders } from "./files-view.js";
 
 /** Entries asked for per request (the server's maximum). */
 var PAGE = 500;
@@ -39,8 +39,45 @@ function row(spec, attrs, children, onOpen) {
   return el;
 }
 
-function fetchLevel(p, path, offset) {
-  return api("GET", "/projects/" + enc(p.code) + "/files?folder=" + enc(path) + "&limit=" + PAGE + "&offset=" + offset);
+function fetchLevel(p, path, offset, opts) {
+  return api("GET", "/projects/" + enc(p.code) + "/files?folder=" + enc(path) + "&limit=" + PAGE + "&offset=" + offset +
+    (opts.archived ? "&archived=include" : ""));
+}
+
+// ------------------------------------------------ archived items (#652)
+
+/** The switch *Show archived items*: `on` – whether it is on, `may` – the
+ *  groups (by code) in which the server lets the user show them. Kept for
+ *  the running session only and for one user: off after every start. */
+var archivedShown = { user: null, on: false, may: {} };
+
+function archivedMemory() {
+  var user = state.me ? state.me.id : null;
+  if (archivedShown.user !== user) archivedShown = { user: user, on: false, may: {} };
+  return archivedShown;
+}
+
+/** Whether Files asks for the archived items too; the server lists them
+ *  only for managers of the group and administrators. */
+export function archivedWanted() {
+  return archivedMemory().on;
+}
+
+/** The switch *Show archived items* for project group `p`; hidden until the
+ *  server says that the user may show them there (renderFiles). `redraw`
+ *  draws Home again. */
+export function archivedSwitch(p, redraw) {
+  var memory = archivedMemory();
+  var box = h("input", { type: "checkbox", checked: memory.on, on: { change: function () {
+    archivedMemory().on = box.checked;
+    redraw();
+    // drawn anew: the keyboard stays on the switch
+    var again = document.querySelector("#navigator .archived-switch input");
+    if (again) again.focus();
+  } } });
+  return h("label.check.small.archived-switch" + (memory.may[p.code] ? "" : ".hidden"), {
+    title: "Also list the archived items of " + p.code + ", greyed out and read-only – only its managers and administrators can show them"
+  }, [box, "Show archived items"]);
 }
 
 /**
@@ -48,7 +85,8 @@ function fetchLevel(p, path, offset) {
  * `opts.sort` is the order of the files (files-view.js sortEntries),
  * `opts.count` the element that gets the number of rows of the group, and
  * `opts.olderServer()` draws the list for a server that does not know the
- * file browser yet.
+ * file browser yet. `opts.archived` asks for the archived items too, and
+ * `opts.archivedSwitch` is their switch, shown when the user may use it.
  *
  * The favourite folder (issue #352): `opts.favourite` is the group's
  * favourite folder (`""` = none), `opts.atTop` shows the top of the group
@@ -68,7 +106,9 @@ export function renderFiles(p, ul, opts) {
   // the banner is up before the list: a folder that cannot be listed can
   // still be left
   drawBar(p, opts, null);
-  return fetchLevel(p, root, 0).then(function (level) {
+  return fetchLevel(p, root, 0, opts).then(function (level) {
+    archivedMemory().may[p.code] = !!level.can_show_archived;
+    if (opts.archivedSwitch) opts.archivedSwitch.classList.toggle("hidden", !level.can_show_archived);
     if (opts.count) opts.count.textContent = String(groupTotal(level));
     drawBar(p, opts, level);
     // an empty group names the next step by role (#423)
@@ -142,8 +182,9 @@ function drawBar(p, opts, level) {
 /** Loads one folder into `ul`. */
 function loadFolder(p, path, ul, opts) {
   clear(ul);
+  ul.removeAttribute("data-paged");
   ul.appendChild(h("li.loading", { text: "Loading" }));
-  return fetchLevel(p, path, 0).then(function (level) {
+  return fetchLevel(p, path, 0, opts).then(function (level) {
     drawLevel(p, path, ul, level, opts, "This folder is empty.");
   }, function (err) {
     clear(ul);
@@ -156,11 +197,13 @@ function drawLevel(p, path, ul, level, opts, emptyText) {
   var loaded = level.entries || [];
   var total = level.total || loaded.length;
   function more() {
-    fetchLevel(p, path, loaded.length).then(function (next) {
+    fetchLevel(p, path, loaded.length, opts).then(function (next) {
       var before = loaded.length;
       loaded = mergeEntries(loaded, next.entries);
       // nothing new came: the list shrank meanwhile, there is no more
       if (loaded.length === before) total = loaded.length;
+      // a live update would cut it back to the first page (navigator.js refreshHome)
+      ul.setAttribute("data-paged", "");
       paint();
     }, function (err) { toast(errorText(err), "error"); });
   }
@@ -217,7 +260,7 @@ function folderNode(p, f, opts) {
     } }
   }, svgIcon(ICONS.plus)) : null;
   var node = row("div.node.folder", {
-    title: f.path + " – " + countText(f.files, "file", "files"), "aria-expanded": String(open)
+    title: f.path + " – " + countText(f.files, "file", "files"), "aria-expanded": String(open), "data-folder": f.path
   }, [
     twisty, h("span.ico", null, svgIcon(ICONS.folder)),
     h("span.label", null, h("strong", { text: f.name })),
@@ -240,11 +283,14 @@ function folderNode(p, f, opts) {
 function entryNode(p, path, e, opts) {
   var key = "rev:" + e.item_number + ":" + e.code;
   // no Move to… while anybody – the user included – has it checked out
-  // (services::moves): one's own files are moved in the working folder
-  var movable = !!e.file_id && !e.checked_out_by && !e.checked_out_by_name && canEdit() && p.active && canEditProject(p.id);
+  // (services::moves): one's own files are moved in the working folder; an
+  // archived item is read-only until it is restored
+  var movable = !!e.file_id && !e.archived_at && !e.checked_out_by && !e.checked_out_by_name && canEdit() && p.active && canEditProject(p.id);
   var file = movable ? { file_id: e.file_id, filename: e.filename, folder: path } : null;
   var meta = [];
-  if (e.state) meta.push(badge(e.state));
+  // archived: that mark alone, the state is in the tooltip
+  if (e.archived_at) meta.push(h("span.badge.badge-archived", { text: "archived" }));
+  else if (e.state) meta.push(badge(e.state));
   if (e.checked_out_by_name) meta.push(lockOwner(e.checked_out_by_name, isMineLock(e, state.me)));
   // Move to…: this file, or all picked files when it is one of them
   if (movable) {
@@ -257,7 +303,7 @@ function entryNode(p, path, e, opts) {
       } }
     }, svgIcon(ICONS.folderMove)));
   }
-  var node = row("div.node.file" + checkedOutClass(e) + (state.active === key ? ".selected" : "") +
+  var node = row("div.node.file" + checkedOutClass(e) + archivedClass(e) + (state.active === key ? ".selected" : "") +
     (movable && picked.files[e.file_id] ? ".picked" : ""), {
     title: entryTitle(e, label), "data-item": e.item_number, "data-rev": e.code, "data-file": e.file_id || ""
   }, [
@@ -293,7 +339,7 @@ function pickedFiles() {
 
 /** The bar above the list while files are picked: how many, *Move to…*,
  *  *Clear*. */
-function drawPickBar(p, opts) {
+export function drawPickBar(p, opts) {
   var ul = opts.topList;
   if (!ul || !ul.parentNode) return;
   var bar = ul.previousElementSibling;
@@ -344,6 +390,31 @@ function lockOwner(name, mine) {
  * again, which would lose the scroll position and the open folders.
  */
 export function markLock(item, code, holder, holderId) {
+  var now = Date.now();
+  recentMarks = recentMarks.filter(function (m) { return now - m.at < RECENT_MARK_MS; });
+  recentMarks.push({ at: now, item: item, code: code, holder: holder, holderId: holderId });
+  paintLock(item, code, holder, holderId);
+}
+
+/** The marks of the last while: a list asked for before them does not know them. */
+var recentMarks = [];
+var RECENT_MARK_MS = 30000;
+
+/** The rows on the page now were asked for at `since` (navigator.js
+ *  refreshHome): marks again what `markLock` marked and the user picked after
+ *  that. */
+export function remarkRows(since) {
+  if (pickedFiles().length) {
+    Array.prototype.forEach.call(document.querySelectorAll("#navigator .node.file[data-file]"), function (node) {
+      if (!node.dataset.file || !picked.files[node.dataset.file]) return;
+      node.classList.add("picked");
+      node.setAttribute("aria-selected", "true");
+    });
+  }
+  recentMarks.forEach(function (m) { if (m.at >= since) paintLock(m.item, m.code, m.holder, m.holderId); });
+}
+
+function paintLock(item, code, holder, holderId) {
   var rows = document.querySelectorAll("#navigator .node.file[data-item][data-rev]");
   Array.prototype.forEach.call(rows, function (node) {
     if (node.dataset.item !== item || node.dataset.rev !== code) return;

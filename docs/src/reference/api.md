@@ -392,7 +392,8 @@ and `GET /live/stream` is the event stream above, with the same limits.
 comma-separated) the list page `page` – `/items?…` or `/vault?…` as the
 browser shows it, nothing else – lists now on that very page, with the
 user's read rights and the page's own query (`items::search` with its filters
-and page number, the vault folder or search with its limit of 500 rows); a filter the page itself would refuse matches nothing, a hidden group
+and page number, the vault folder or search with its limit of 500 rows and
+its archived items where the user may show them); a filter the page itself would refuse matches nothing, a hidden group
 answers `404`. A list bound to no group asks it for the items the feed named
 that it does not show yet. Signed out, all three answer `401` with a JSON
 error instead of the sign-in page. Every signed-in page carries the cursor
@@ -578,7 +579,7 @@ caller cannot read is a placeholder (`restricted: true`, no identity); hidden
 assemblies are not counted in `used_in`.
 
 The desktop file browser (*Home*, *Files*) reads one folder of a group at a
-time: `GET /projects/{code}/files?folder=&limit=&offset=` answers
+time: `GET /projects/{code}/files?folder=&archived=&limit=&offset=` answers
 `{folder, folders, entries, total}` for the folder (`chassis/brackets`; empty
 = the top of the group; normalised like the `folder` of an upload). `folders`
 are the folders directly below it (`name`, `path` to ask for, `files` = files
@@ -596,6 +597,15 @@ folder; `limit` is at most 500. `project_folders` names, at the top of the
 group only (empty below it), the folders that hold an Inventor project file
 (`.ipj`; at most 20, by path, not the top itself) – the desktop suggests them
 as the favourite folder Home starts in.
+
+Archived items are left out of the entries and of every count.
+`archived=include` adds them for the managers of the group and
+administrators; for everybody else it is ignored, not refused, so the answer
+says what it holds: `archived_shown` (archived items are included) and
+`can_show_archived` (the caller may ask for them in this group). Every entry
+has `archived_at` (`null` when the item is not archived); an archived one is
+read-only. `project_folders` never comes from an archived item. An older server
+sends none of these fields and never lists archived items.
 
 Two read-only summaries of a group, also for the desktop (#422; a hidden
 group answers 404, items of hidden groups are never counted):
@@ -763,13 +773,15 @@ the caller cannot read are left out; a successor there is a placeholder with
 ### CAD archive and trash requests
 
 Archived items are left out of `GET /items` (and its search, `similar`,
-`/items/suggest`, the file browser `GET /projects/{code}/files` and
-`GET /projects/{code}/size`) unless `archived=only` or `archived=include` is
-given (`exclude` is the default; unknown values count as `exclude`). An item
-carries `archived_at`, `archived_by_name` and `archive_reason`; a list row
-`archived_at`. An archived item answers `409` to every change (check-out,
-check-in, revise, BOM line that uses it, change order, `PATCH /items/{number}`)
-until it is restored. See [CAD archive](../guide/archive.md) and
+`/items/suggest` and `GET /projects/{code}/size`) unless `archived=only` or
+`archived=include` is given (`exclude` is the default; unknown values count as
+`exclude`). The file browser `GET /projects/{code}/files` leaves them out too
+and knows `archived=include` only, for managers of the group and
+administrators. An item carries `archived_at`, `archived_by_name` and
+`archive_reason`; a list row `archived_at` (also in `GET /favorites`, which
+keeps archived favorites). An archived item answers `409` to every change
+(check-out, check-in, revise, BOM line that uses it, change order,
+`PATCH /items/{number}`) until it is restored. See [CAD archive](../guide/archive.md) and
 [who may do what](../admin/permissions.md#cad-archive).
 
 | Request | Body / answer |
@@ -798,8 +810,8 @@ decided_at, decision_note, checked_out ("B by Jane Doe" or null), used_in}`.
 | Revisions               | `GET/PATCH /items/{number}/revisions/{code\|latest}`, `checkout`, `checkin`, `cancel-checkout`, `file-status`, `revise`, `obsolete`; `POST /checkouts` (several at once, a result per revision); `POST /revisions/stamps` (whether open revisions changed, see above); `GET /revisions/{id}/thumbnail` – the picture of the main model (see below)                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Worklist                | `GET /worklist` (check-outs, reviews, impacts and `impact_groups`, statistics, `archive_requests_to_decide`, `my_archive_requests`), `POST /worklist/checkin-all`; `GET /activity?limit=&exclude_self=&include=&exclude=` – the recent activity the caller may see (audit entries, newest first, 1–50, default 15, redacted like the web dashboard's *Recent activity*; the desktop Home tab, #513); `exclude_self=true` leaves out the caller's own entries, `include=` / `exclude=` take comma-separated user ids (only / never these people, at most 50 each, `400` for a malformed id) – without them everyone, also for administrators and managers (only the web dashboard hides their own entries by default); the web UI has the same rows as an HTML fragment at `/dashboard/activity` (without `exclude_self` the reader's default) and its people picker at `/users/suggest?q=` (`{"people": [{id, username, display_name, active}]}`, at most 10; deactivated users only for administrators)                                                                                                                                                                                                                                 |
 | Live feed               | `GET /feed?since=` (what changed since a cursor, with the caller's rights), `GET /feed/stream` (server-sent events: `ready`, `change`) – see above                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Users                   | `GET /users/{id}/holdings` – what a user still holds (check-outs, open change orders, pending reviews, change requests, owned items, memberships, tokens), as the caller may see it: administrators, and group managers for the groups they manage; `POST /users/{id}/offboard` `{hand_over_to?: username, release_checkouts?, revoke_tokens?, confirm_no_manager?}` – administrators deactivate a leaver in one step (see [When someone leaves](../admin/users.md#when-someone-leaves))                                                     |
-| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574; `?view=<name>`: a design view of an Inventor 2027 assembly, see below), `/design-views`, `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                      |
+| Users                   | `GET /users/suggest?q=` (active people by username or display name) and `GET /users/{id}/overview` (their latest check-ins and current check-outs, as far as the caller may see them), #608, see [People](#people); `GET /users/{id}/holdings` – what a user still holds (check-outs, open change orders, pending reviews, change requests, owned items, memberships, tokens), as the caller may see it: administrators, and group managers for the groups they manage; `POST /users/{id}/offboard` `{hand_over_to?: username, release_checkouts?, revoke_tokens?, confirm_no_manager?}` – administrators deactivate a leaver in one step (see [When someone leaves](../admin/users.md#when-someone-leaves))                                                     |
+| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574; `?view=<name>`: a design view of an Inventor assembly, see below), `/stl` (a part as binary STL, #608, see [below](#a-part-as-an-stl-file)), `/design-views`, `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                           |
 | Uploads                 | `POST /uploads`, `PATCH/HEAD/GET/DELETE /uploads/{id}`, `POST /uploads/{id}/finish` – chunked, resumable uploads of large files                                                                                                                                                                                                                                                                                                                                                                                                              |
 | BOM                     | `GET/POST …/bom` (`rule=latest\|released\|as_released`, `expand=true`), `PATCH/DELETE /bom-lines/{id}`, `…/package` (Pack and Go ZIP); the expanded tree has `project_id` per line (`null` for restricted placeholders)                                                                                                                                                                                                                                                                                                                      |
 | BOM import              | `POST /bom-imports` (new assembly), `POST …/bom/import` (into a checked-out revision); multipart `file` = CSV/Excel table or STEP assembly, `dry_run=true` returns the plan (with `attribute_columns`, `unused_columns`, per item `classification` and `attributes`)                                                                                                                                                                                                                                                                         |
@@ -860,27 +872,108 @@ is the cache key (the web pages add it as `?v=`).
 
 ### Design views of Inventor assemblies
 
-An Inventor 2027 assembly keeps its design views (*View representations*)
-with the components each of them hides. `GET /files/{id}/design-views` and
+An Inventor assembly keeps its design views (*View representations*) with
+the components each of them hides. `GET /files/{id}/design-views` and
 `GET /file-versions/{id}/design-views` (scope `read`, the file's read
 permission) list them:
 
 ```json
-{ "active": "Default", "views": [ { "name": "Default", "hidden": 0 }, { "name": "Front", "hidden": 3 } ] }
+{
+  "active": "Default",
+  "views": [
+    { "name": "[Primary]", "hidden": 0 },
+    { "name": "Default", "hidden": 0 },
+    { "name": "Front", "hidden": 3 }
+  ],
+  "model_states": [],
+  "active_model_state": null
+}
 ```
 
-`active` is the view active at the last save, `hidden` the number of
-components the view hides at the top level. A file with no readable views
-(any other format, Inventor files saved before 2027) answers
-`{ "active": null, "views": [] }`.
+* `views`: the primary view `[Primary]` first – Inventor's built-in view that
+  hides nothing –, then the stored ones. `hidden` is the number of components
+  the view hides at the top level.
+* `active`: the view active at the last save, or `null` when the file names
+  none of its views; the preview then shows the primary view.
+* `model_states`, `active_model_state`: the names of the model states,
+  `[Primary]` first, and the one active at the last save. **Not read yet**:
+  always `[]` and `null`
+  ([why](../research/inventor-model-states.md)). An empty list means *not
+  known*, not *one model state*.
+
+A file with no readable views (any other format, older Inventor assemblies)
+answers `active: null` and an empty `views`.
 
 `GET /files/{id}/mesh?view=<name>` (and `/file-versions/{id}/mesh?view=`)
-returns the assembly as that view shows it; sub-assemblies keep their own
-active view. The name must be one of the file's views: an empty name, one
+returns the assembly as that view shows it, also inside its sub-assemblies: a
+sub-assembly shows the design view the chosen one sets for it, otherwise its
+primary view. The name must be one of the file's views: an empty name, one
 longer than 512 bytes, a view the file does not have or a file that is no
 Inventor assembly answer `400` – a preview is composed and cached only for
 the file's own views. Without `view`, or with the active view, the answer
-is the usual preview.
+is the usual preview (`active: null`: the primary view).
+
+### A part as an STL file
+
+`GET /files/{id}/stl?deviation=<mm>` (scope `read`, the file's read
+permission) answers the current version of a single part as binary STL in
+millimetres (`model/stl`, named like the file with the ending `.stl`).
+
+`deviation` is the largest distance between the triangles and the real
+surface in millimetres: a number from `0.001` to `10`, `0.01` without the
+parameter. It applies to STEP files, which are tessellated anew; all other
+files are answered with the triangles of their 3D preview – see
+[Parts as STL files](../guide/files.md#parts-as-stl-files). The first request
+of a file and deviation waits for the conversion (up to three minutes for a
+large STEP part), later ones are answered from the cache.
+
+`400` with the reason: a deviation outside the bounds, an assembly, a point
+cloud, a simulation result, a file without 3D preview, or a STEP part that
+cannot be tessellated completely. `404`: no such file, or one the caller may
+not see. In a restricted group with a read log the request is logged like a
+download of the file.
+
+### People
+
+`GET /users/suggest?q=` (scope `read`) finds active users whose username or
+display name contains the text, at most five, for every signed-in user:
+
+```json
+{ "people": [ { "id": "…", "username": "jdoe", "display_name": "Jane Doe" } ] }
+```
+
+An empty text finds nobody. E-mail address, role and sign-in data are never
+part of the answer, for administrators either.
+
+`GET /users/{id}/overview` (scope `read`) answers what this person checked in
+last and holds now:
+
+```json
+{
+  "person": { "id": "…", "username": "jdoe", "display_name": "Jane Doe" },
+  "checkins": [ {
+    "revision_id": "…", "item_number": "PRT-000012", "code": "B", "name": "Bracket", "item_type": "part",
+    "state": "in_work", "project_code": "ROVER", "checked_in_at": "2026-12-24T01:12:00Z",
+    "files": [ { "id": "…", "filename": "bracket.step", "format": "step", "size_bytes": 48213,
+                 "version": 3, "current_version": 3, "checked_in_at": "2026-12-24T01:12:00Z", "stl": "tessellated" } ],
+    "file_count": 1
+  } ],
+  "checkouts": [ {
+    "revision_id": "…", "item_number": "PRT-000015", "code": "A", "name": "Plate", "item_type": "part",
+    "state": "in_work", "project_code": "ROVER", "checked_out_at": "2026-12-23T16:40:00Z"
+  } ]
+}
+```
+
+`checkins` holds the last 50 revisions the person stored files in, the newest
+first, each with at most 100 of these files (`file_count` counts all):
+`version` is the person's newest version, a higher `current_version` means
+that somebody else changed the file since. Files a new revision took over are
+no check-ins, and archived items are left out. `stl` says how the file can be
+exported: `tessellated` (a deviation applies), `preview` (the triangles of its
+3D preview) or `null`. `checkouts` lists up to 200 check-outs, the longest
+held first. Revisions the caller may not see are left out of both lists
+without a hint. An unknown or deactivated person answers `404`.
 
 ### Similar parts
 
