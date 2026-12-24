@@ -217,7 +217,10 @@ namespace TeamCraft.InventorAddIn
                     Log.Write($"before save of {doc.FullFileName} to {target} (with {Text(context, "TopLevelSaveFileName")})");
                     // an unchanged document saved over itself: see BeforeSave
                     var changed = !string.Equals(target, doc.FullFileName, StringComparison.OrdinalIgnoreCase) || doc.Dirty;
-                    proceed = session.BeforeSave(target, Text(context, "TopLevelSaveFileName"), changed);
+                    // unreadable counts as older: then the file is judged, not let through
+                    var older = true;
+                    WindowsHost.Guard("needs migrating", () => older = doc.NeedsMigrating);
+                    proceed = session.BeforeSave(target, Text(context, "TopLevelSaveFileName"), changed, older);
                 });
                 if (!proceed)
                 {

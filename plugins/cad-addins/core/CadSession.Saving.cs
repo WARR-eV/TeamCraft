@@ -133,23 +133,26 @@ namespace TeamCraft.Cad
         /// <c>false</c> when it must not be (the shell cancels this one file).
         /// Never asks; the message comes once the save operation is over.
         /// The shell does not report a copy saved under another name here.
-        /// A document without unsaved changes (<paramref name="changed"/> off)
-        /// is never refused: Inventor writes nothing for it and goes on, but a
-        /// refusal would end its whole save.
+        /// A read-only document without unsaved changes (<paramref name="changed"/>
+        /// off) is not refused: there is nothing to write, and a refusal would
+        /// end Inventor's whole save. Unless an older Inventor version wrote it
+        /// (<paramref name="older"/>): that one Inventor writes all the same and
+        /// takes the protection off.
         /// </summary>
-        public bool BeforeSave(string path, string? top = null, bool changed = true)
+        public bool BeforeSave(string path, string? top = null, bool changed = true, bool older = false)
         {
             if (!Protocol.Usable(path))
             {
                 return true;
             }
             docs.TryGetValue(path, out var doc);
+            var nothingToWrite = !changed && !older && host.IsReadOnly(path);
             if (resaved != null)
             {
                 // the add-in's own save, judged before: never a new round
-                return Judge(doc, path).Verdict != Verdict.Skip;
+                return nothingToWrite || Judge(doc, path, older).Verdict != Verdict.Skip;
             }
-            if (!changed)
+            if (nothingToWrite)
             {
                 batch ??= new SaveBatch(paths) { Command = saveCommand };
                 batch.Top = string.IsNullOrEmpty(top) ? batch.Top : top;
@@ -164,17 +167,22 @@ namespace TeamCraft.Cad
             {
                 batch.Top = top;
             }
-            var (verdict, file) = Judge(doc, path);
-            if (verdict == Verdict.Skip)
+            var (verdict, file) = Judge(doc, path, older);
+            if (verdict == Verdict.Skip && older && !changed && !Stale(path))
+            {
+                // nothing of the user's: one line at most, not a file that "was not saved"
+                batch.Older.Add(path);
+            }
+            else if (verdict == Verdict.Skip)
             {
                 batch.Running.Remove(path);
-                batch.Left[path] = file!;
+                batch.Left[path] = changed ? file! : new WarnedFile(path, file!.Reason, file.CanCheckOut, false);
                 if (doc != null)
                 {
                     doc.NotSaved = true;
                 }
             }
-            else
+            else if (changed)
             {
                 batch.Running.Add(path);
                 batch.Left.Remove(path);
@@ -220,7 +228,7 @@ namespace TeamCraft.Cad
             WaitForSaveEnd();
         }
 
-        private (Verdict Verdict, WarnedFile? File) Judge(Doc? doc, string path)
+        private (Verdict Verdict, WarnedFile? File) Judge(Doc? doc, string path, bool older = false)
         {
             var byUser = doc == null || doc.Changed;
             var s = doc?.State;
@@ -258,6 +266,12 @@ namespace TeamCraft.Cad
                     ? (Verdict.Skip, new WarnedFile(path, "Read-only, and TeamCraft has not told its state yet.", false, byUser))
                     : (Verdict.Save, null);
             }
+            // read-only and not known to be the user's: not checked out. Saving an
+            // old file would write it and take the protection off
+            if (readOnly && older && skipUnsafeSaves)
+            {
+                return (Verdict.Skip, new WarnedFile(path, "Read-only, from an older Inventor version: not checked out by you.", false, byUser));
+            }
             return readOnly || (doc != null && doc.LastUnsafe)
                 ? (Verdict.Tell, new WarnedFile(path, readOnly ? "Read-only: not checked out by you." : "Not checked out by you when TeamCraft was last connected.", false, byUser))
                 : (Verdict.Save, null);
@@ -292,7 +306,7 @@ namespace TeamCraft.Cad
                 {
                     Stamp(f);
                 }
-                if (done.Left.Count > 0 || done.Command == SaveAllCommand)
+                if (done.Left.Count > 0 || done.Older.Count > 0 || done.Command == SaveAllCommand)
                 {
                     TellLeftOut(done);
                 }
@@ -314,7 +328,10 @@ namespace TeamCraft.Cad
         {
             var offered = new List<string>();
             var unticked = new Dictionary<string, string>(paths);
-            var early = done.Left.Count > 0;
+            var early = done.Left.Count > 0 || done.Older.Count > 0;
+            var older = done.Older.Count == 0 ? ""
+                : done.Older.Count == 1 ? "1 older file was left as it is."
+                : $"{done.Older.Count} older files were left as they are.";
             // ended for good: not one that never reported its end
             if (done.Running.Count == 0 && saveCommand == null)
             {
@@ -322,7 +339,7 @@ namespace TeamCraft.Cad
                 // saving while closing. A save of one part takes nothing along
                 var candidates = (done.Command == SaveAllCommand ? host.UnsavedAll()
                     : done.Command == SaveOneCommand && done.Top != null && done.Top.EndsWith(".iam", StringComparison.OrdinalIgnoreCase) ? host.Unsaved(done.Top)
-                    : Array.Empty<string>()).Where(p => !done.Left.ContainsKey(p)).ToList();
+                    : Array.Empty<string>()).Where(p => !done.Left.ContainsKey(p) && !done.Older.Contains(p)).ToList();
                 // Inventor's own Save Copy As for a read-only file ends a save too
                 early |= candidates.Any(host.IsReadOnly);
                 var notMine = new Dictionary<string, WarnedFile>(paths);
@@ -342,6 +359,11 @@ namespace TeamCraft.Cad
             var files = Sorted(done.Left.Values);
             if (files.Count == 0 && offered.Count == 0)
             {
+                if (older.Length > 0)
+                {
+                    Tell(older, done.Older.First());
+                    Raise();
+                }
                 TellUnsafe(done);
                 return;
             }
@@ -399,6 +421,10 @@ namespace TeamCraft.Cad
                 text = one
                     ? "It cannot be saved over the file now. Your changes are only in the open window – use Save Copy As to keep them."
                     : "They cannot be saved over the files now. Your changes are only in the open window – use Save Copy As to keep them.";
+            }
+            if (older.Length > 0)
+            {
+                text += "\n\n" + older;
             }
             var answer = host.Warn(new Warning(WarningKind.NotSaved, files, title, text, false) { Unsaved = offered, Unticked = unticked });
             if (disposed)
@@ -668,7 +694,11 @@ namespace TeamCraft.Cad
                 Unsafe = new Dictionary<string, WarnedFile>(paths);
                 Written = new HashSet<string>(paths);
                 Aborted = new HashSet<string>(paths);
+                Older = new HashSet<string>(paths);
             }
+
+            /// <summary>Unchanged files of an older Inventor version the save was refused for.</summary>
+            public HashSet<string> Older { get; }
 
             /// <summary>Files the CAD program reported as saved.</summary>
             public HashSet<string> Written { get; }

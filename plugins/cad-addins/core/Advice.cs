@@ -61,6 +61,11 @@ namespace TeamCraft.Cad
             {
                 return Attention.Conflict;
             }
+            // saving is refused and nothing else helps before the reload
+            if (oldInCad)
+            {
+                return Attention.OldInCad;
+            }
             if (notSaved)
             {
                 return Attention.NotSaved;
@@ -68,10 +73,6 @@ namespace TeamCraft.Cad
             if (s != null && s.WarnOnChange && (changed || s.File == "modified"))
             {
                 return Attention.ChangedNotMine;
-            }
-            if (oldInCad)
-            {
-                return Attention.OldInCad;
             }
             if (s == null)
             {
@@ -84,10 +85,16 @@ namespace TeamCraft.Cad
             return s.Managed && (Behind(s) || s.File == "moved") ? Attention.Outdated : Attention.None;
         }
 
+        /// <summary>What the panel says about a file that was replaced on disk.</summary>
+        public static string ReloadReason(bool unsavedChanges) => unsavedChanges
+            ? "A newer file is on disk. Use Save Copy As to keep your changes, then reload."
+            : "A newer file is on disk. Reload to see it.";
+
         /// <summary>The next step for a document whose state is known.</summary>
-        public static DocStep StepOf(DocState? s, bool changed)
+        public static DocStep StepOf(DocState? s, bool changed, bool oldInCad = false)
         {
-            if (s == null)
+            // the reload comes first (its own button), except where a conflict is shown
+            if (s == null || (oldInCad && s.File != "conflict"))
             {
                 return DocStep.None;
             }
