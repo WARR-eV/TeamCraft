@@ -272,7 +272,11 @@ see the notices in the README.
   items. With only these filters set there was no button.
   `POST /api/v1/searches` takes them too.
 
-<!-- 729 -->
+- **Desktop app: the state of the working folder survives a blocked file.** When
+  another program (a virus scanner, a sync client) held `.teamcraft/state.json`
+  open for a moment, the app took it for empty and wrote it back that way: the
+  base versions of all files were lost. It now waits a moment, and otherwise
+  reports an error instead of writing.
 
 ### Security
 
