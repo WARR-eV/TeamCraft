@@ -406,6 +406,7 @@ async fn refuse_clashes(
          JOIN revisions r ON r.id = f.revision_id
          JOIN items i ON i.id = r.item_id
          WHERE i.project_id = ANY($1) AND lower(f.filename) = ANY($2)
+           AND i.archived_at IS NULL
            AND r.seq = (SELECT max(lr.seq) FROM revisions lr WHERE lr.item_id = i.id)",
     )
     .bind(&projects)

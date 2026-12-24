@@ -79,6 +79,7 @@
     - [Instance counts of Inventor assemblies](research/inventor-instance-counts.md)
     - [Model states and design views of Inventor files](research/inventor-model-states.md)
     - [Public readers of Inventor files](research/inventor-public-readers.md)
+    - [Inventor previews from the exact solid](research/inventor-exact-solid.md)
     - [Crash reports from the desktop app](research/crash-reporting.md)
     - [Mass properties from exported meshes](research/mass-properties.md)
     - [3D preview of Fusion designs](research/fusion-ogs-preview.md)

@@ -38,6 +38,17 @@ namespace TeamCraft.Cad
         /// <summary>What an add-in reports.</summary>
         public static readonly IReadOnlyList<string> Events = new[] { "opened", "first_change", "saved", "saved_as", "renamed", "closed" };
 
+        /// <summary>
+        /// What this add-in can do for the desktop app beyond showing states,
+        /// named in <c>hello</c>: <c>open</c> – open an assembly in a model
+        /// state and a design view (<see cref="OpenRequest"/>). The desktop app
+        /// asks only an add-in that names it.
+        /// </summary>
+        public static readonly IReadOnlyList<string> Capabilities = new[] { "open" };
+
+        /// <summary>How an <c>open</c> ended: in the chosen model state and design view, without them, or not at all.</summary>
+        public static readonly IReadOnlyList<string> OpenResults = new[] { "as_asked", "plain", "failed" };
+
         // Non-ASCII stays as it is (UTF-8), quotes, backslashes and control
         // characters are escaped – the desktop app reads both.
         private static readonly JsonWriterOptions WriterOptions = new JsonWriterOptions
@@ -80,6 +91,8 @@ namespace TeamCraft.Cad
             w.WriteString("cad", cad);
             w.WriteString("cad_version", cadVersion);
             w.WriteString("addin_version", addinVersion);
+            w.WritePropertyName("capabilities");
+            WriteArray(w, Capabilities);
         });
 
         /// <summary>
@@ -190,6 +203,45 @@ namespace TeamCraft.Cad
             });
         }
 
+        /// <summary>
+        /// The first answer to an <c>open</c>, before the CAD program loads the
+        /// file: taken (<paramref name="text"/> may hold a remark for the
+        /// user), or refused with the reason in <paramref name="text"/>.
+        /// <paramref name="window"/> is the CAD program's main window, which
+        /// the desktop app brings to the front (0: none).
+        /// </summary>
+        public static string OpenAck(long id, bool ok, string text, long window) => Write(w =>
+        {
+            w.WriteString("t", "open_ack");
+            w.WriteNumber("id", id);
+            w.WriteBoolean("ok", ok);
+            w.WriteString("text", text);
+            if (window != 0)
+            {
+                w.WriteNumber("window", window);
+            }
+            else
+            {
+                w.WriteNull("window");
+            }
+        });
+
+        /// <summary>The second answer to a taken <c>open</c>, once the CAD program is done with the file (<see cref="OpenResults"/>).</summary>
+        public static string OpenDone(long id, string result, string text)
+        {
+            if (!OpenResults.Contains(result))
+            {
+                throw new ArgumentException($"unknown result {result}", nameof(result));
+            }
+            return Write(w =>
+            {
+                w.WriteString("t", "open_done");
+                w.WriteNumber("id", id);
+                w.WriteString("result", result);
+                w.WriteString("text", text);
+            });
+        }
+
         /// <summary>Is the desktop app still there? It answers <c>pong</c>.</summary>
         public static string Ping() => Write(w => w.WriteString("t", "ping"));
 
@@ -224,6 +276,14 @@ namespace TeamCraft.Cad
                         return state == null ? new Invalid("a state without a path") : new StateMessage(state);
                     case "intent_ack":
                         return new IntentAck(Json.Int(root, "id") ?? -1, Json.Bool(root, "ok"), Json.Str(root, "text") ?? "");
+                    case "open":
+                        return new OpenRequest(
+                            Json.Int(root, "id") ?? -1,
+                            Json.Str(root, "path") ?? "",
+                            Json.Str(root, "folder") ?? "",
+                            Json.Str(root, "project"),
+                            Json.Str(root, "model_state"),
+                            Json.Str(root, "design_view"));
                     case "error":
                         return new ErrorMessage(Json.Str(root, "text") ?? "", Json.Bool(root, "fatal"));
                     case "pong":
