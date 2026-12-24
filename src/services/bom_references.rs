@@ -33,9 +33,10 @@
 //! * **Lines:** only children of the plan can be chosen; an existing line is
 //!   never duplicated or replaced, its quantity is changed only when
 //!   `update_quantities` is set; a child that would make the BOM circular is
-//!   refused per line. A part may have several lines: together they are
-//!   compared with the CAD quantity, and only the one line made from the CAD
-//!   file is changed (`line_to_change`). A line is removed only when `remove`
+//!   refused per line. A part may have several lines (`compare_lines`): the
+//!   one made from the CAD file is compared with the CAD quantity and is the
+//!   only one changed; without exactly one such line their sum is compared
+//!   and nothing is changed. A line is removed only when `remove`
 //!   names it by id, the plan lists it in `to_remove` and it is still as it
 //!   was shown (`state`).
 //! * **Locks:** the parent revision row.
@@ -49,7 +50,8 @@
 //! (`bom_from_references`) runs `apply_on_checkin` in the check-in's
 //! transaction, after the new versions and their references are stored:
 //! new children are added, CAD-counted quantities corrected, circular
-//! children refused, nothing removed (see its invariants).
+//! children refused, nothing removed, parts with several lines only reported
+//! (see its invariants).
 
 use std::{
     collections::{HashMap, HashSet},
@@ -139,12 +141,13 @@ pub struct PlannedChild {
     pub via: String,
     pub status: ChildStatus,
     pub status_label: &'static str,
-    /// The quantity of the existing BOM lines of the part, together.
+    /// The BOM quantity held against the CAD count: that of the line made
+    /// from the CAD file, else of all lines of the part together.
     pub bom_quantity: Option<f64>,
     /// How many lines the part has.
     pub bom_lines: usize,
-    /// A differing quantity that cannot be changed here: several lines, and
-    /// not exactly one of them can take the difference.
+    /// A differing quantity that cannot be changed here: several lines, none
+    /// of them the only one made from the CAD file.
     pub by_hand: bool,
     /// Ticked by default (new lines).
     pub selected: bool,
@@ -211,25 +214,41 @@ fn made_from_cad(notes: &str) -> bool {
     notes.starts_with(COUNTED_NOTE) || notes == ASSUMED_NOTE
 }
 
-/// Which of the lines of one part gets another quantity so that together they
-/// come to `cad`, and which quantity: the only line, or of several the one
-/// made from the CAD file. `None` when that cannot be told or the other lines
-/// already hold `cad` or more.
-fn line_to_change(lines: &[LineRow], cad: f64) -> Option<(Uuid, f64)> {
-    if let [only] = lines {
-        return Some((only.id, cad));
-    }
+/// How the lines of one part compare with what the CAD files count for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LineCheck {
+    /// The quantity held against the CAD count: that of the one line made
+    /// from the CAD file, else the sum of all lines.
+    quantity: f64,
+    matches: bool,
+    /// The line the comparison page may set to the CAD quantity: the one made
+    /// from the CAD file, or else the only line there is.
+    change: Option<Uuid>,
+}
+
+/// The one rule for the lines of a part (at least one), used by the notice,
+/// the comparison page and the check-in. The line made from the CAD file is
+/// the measure, whatever was added by hand beside it; without exactly one
+/// such line the sum is.
+fn compare_lines(lines: &[LineRow], cad: f64) -> LineCheck {
     let mut from_cad = lines.iter().filter(|l| made_from_cad(&l.notes));
-    let (Some(line), None) = (from_cad.next(), from_cad.next()) else {
-        return None;
+    let marked = match (from_cad.next(), from_cad.next()) {
+        (Some(line), None) => Some(line),
+        _ => None,
     };
-    let others: f64 = lines
-        .iter()
-        .filter(|l| l.id != line.id)
-        .map(|l| l.quantity)
-        .sum();
-    let quantity = cad - others;
-    (quantity > 1e-9).then_some((line.id, quantity))
+    let quantity = match marked {
+        Some(line) => line.quantity,
+        None => lines.iter().map(|l| l.quantity).sum(),
+    };
+    let only = match lines {
+        [line] => Some(line),
+        _ => None,
+    };
+    LineCheck {
+        quantity,
+        matches: (quantity - cad).abs() < 1e-9,
+        change: marked.or(only).map(|l| l.id),
+    }
 }
 
 /// The lines of the BOM of a revision whose parts the actor may see, grouped
@@ -307,6 +326,9 @@ pub struct Plan {
     pub hidden: i64,
     /// Components of the CAD files that are excluded from the BOM there.
     pub excluded: Vec<String>,
+    /// A CAD file of the revision waits to be read again: what is stored may
+    /// be out of date, so no line is removed or changed by it.
+    pub being_read: bool,
     /// The revision has a file whose references describe its structure.
     #[serde(skip)]
     pub structure: bool,
@@ -450,11 +472,11 @@ pub(crate) fn collect(files: &[SourceFile<'_>]) -> Collected {
     out
 }
 
-/// Compares a candidate with the existing BOM line (`bom_quantity`) and the
-/// cycle check.
-pub(crate) fn status_of(bom_quantity: Option<f64>, quantity: f64, circular: bool) -> ChildStatus {
-    match bom_quantity {
-        Some(q) if (q - quantity).abs() < 1e-9 => ChildStatus::AlreadyInBom,
+/// The status of a candidate: how the lines of its part compare with the CAD
+/// quantity (`compare_lines`), or without a line whether one may be added.
+fn status_of(check: Option<LineCheck>, circular: bool) -> ChildStatus {
+    match check {
+        Some(c) if c.matches => ChildStatus::AlreadyInBom,
         Some(_) => ChildStatus::Differs,
         None if circular => ChildStatus::Circular,
         None => ChildStatus::New,
@@ -482,6 +504,8 @@ struct FileRow {
     id: Uuid,
     format: String,
     size_bytes: i64,
+    /// Whether the reference scan has read the current version.
+    scanned: bool,
 }
 
 /// The stored instance counts of one file, by lower case name (`None`: the
@@ -558,11 +582,28 @@ async fn plan_on(
         .filter_map(|f| stored_counts(f).map(|c| (f.file_id, c)))
         .collect();
     let unread = unread_structure(&rows, &files);
+    let being_read = being_read(&rows);
     let mut plan = compare_on(conn, actor, rev, &files, &meta, &counts, cycles).await?;
-    if unread {
+    plan.being_read = being_read;
+    if unread || being_read {
         plan.to_remove.clear();
     }
+    if being_read {
+        for child in &mut plan.children {
+            if child.quantity_source == QuantitySource::Assumed {
+                child.quantity_label = "still being read";
+            }
+        }
+    }
     Ok(plan)
+}
+
+/// Whether a file waits for the reference scan (after an update that reads it
+/// better): what is stored for it may be out of date.
+fn being_read(files: &[FileRow]) -> bool {
+    files
+        .iter()
+        .any(|row| !row.scanned && crate::cadrefs::scans(&row.format))
 }
 
 /// Whether a file that may describe the structure was not read completely:
@@ -588,8 +629,11 @@ async fn load_files(
 ) -> AppResult<(Vec<FileWithReferences>, Vec<FileRow>)> {
     let files = references::files_of_revision_on(conn, actor, revision_id).await?;
     let rows = sqlx::query_as::<_, FileRow>(
-        "SELECT id, COALESCE(format, '') AS format, size_bytes FROM files
-         WHERE revision_id = $1",
+        "SELECT f.id, COALESCE(f.format, '') AS format, f.size_bytes,
+                COALESCE(fv.references_scanned, FALSE) AS scanned
+         FROM files f
+         LEFT JOIN file_versions fv ON fv.file_id = f.id AND fv.version = f.current_version
+         WHERE f.revision_id = $1",
     )
     .bind(revision_id)
     .fetch_all(&mut *conn)
@@ -625,11 +669,11 @@ async fn compare_on(
     let mut children = Vec::new();
     for c in collected.children {
         let own = existing.get(&c.item_id).map_or(&[][..], Vec::as_slice);
-        let bom_quantity = (!own.is_empty()).then(|| own.iter().map(|l| l.quantity).sum::<f64>());
-        let circular = cycles
-            && bom_quantity.is_none()
-            && bom::creates_cycle(conn, rev.item_id, c.item_id).await?;
-        let status = status_of(bom_quantity, c.quantity, circular);
+        let check = (!own.is_empty()).then(|| compare_lines(own, c.quantity));
+        let bom_quantity = check.map(|k| k.quantity);
+        let circular =
+            cycles && check.is_none() && bom::creates_cycle(conn, rev.item_id, c.item_id).await?;
+        let status = status_of(check, circular);
         children.push(PlannedChild {
             item_id: c.item_id,
             item_number: c.item_number,
@@ -644,7 +688,7 @@ async fn compare_on(
             status_label: status.label(),
             bom_quantity,
             bom_lines: own.len(),
-            by_hand: status == ChildStatus::Differs && line_to_change(own, c.quantity).is_none(),
+            by_hand: check.is_some_and(|k| !k.matches && k.change.is_none()),
             selected: status == ChildStatus::New,
         });
     }
@@ -766,8 +810,10 @@ pub async fn apply(
     let mut tx = st.db.begin().await?;
     let parent = revisions::lock(&mut tx, revision_id).await?;
     revisions::ensure_editable(&parent, actor)?;
-    let mut result =
-        apply_children(&mut tx, actor, &parent, &chosen, |_| req.update_quantities).await?;
+    let mut result = apply_children(&mut tx, actor, &parent, &chosen, |_, _| {
+        req.update_quantities && !plan.being_read
+    })
+    .await?;
     // below the lock: a line is removed only as it was listed
     let lines = lines_of(&mut tx, actor, parent.id).await?;
     let mut asked = HashSet::new();
@@ -850,15 +896,16 @@ pub async fn apply(
 }
 
 /// The shared step of [`apply`] and [`apply_on_checkin`], on the locked
-/// parent: adds the chosen children that have no line yet, changes the
-/// quantity of a differing line where `update` says so, refuses a child that
+/// parent: adds the chosen children that have no line yet, sets the line of a
+/// differing part to the CAD quantity (`compare_lines`) where `update`, given
+/// the child and its number of lines, says so, refuses a child that
 /// would make the BOM circular. Never removes a line.
 async fn apply_children(
     tx: &mut PgConnection,
     actor: &Actor,
     parent: &Revision,
     chosen: &[&PlannedChild],
-    update: impl Fn(&PlannedChild) -> bool,
+    update: impl Fn(&PlannedChild, usize) -> bool,
 ) -> AppResult<ApplyResult> {
     // decided under the lock: another session may have added lines meanwhile
     let existing = by_part(&lines_of(tx, actor, parent.id).await?);
@@ -874,20 +921,19 @@ async fn apply_children(
         };
         let own = existing.get(&child.item_id);
         let change = own
-            .filter(|lines| {
-                let total: f64 = lines.iter().map(|l| l.quantity).sum();
-                (total - child.quantity).abs() >= 1e-9 && update(child)
-            })
+            .filter(|lines| update(child, lines.len()))
             .and_then(|lines| {
-                let (id, quantity) = line_to_change(lines, child.quantity)?;
+                let check = compare_lines(lines, child.quantity);
+                let id = check.change.filter(|_| !check.matches)?;
                 let before = lines.iter().find(|l| l.id == id)?.quantity;
-                Some((id, before, quantity))
+                Some((id, before))
             });
         match own {
             Some(_) if change.is_some() => {
-                let Some((line_id, before, quantity)) = change else {
+                let Some((line_id, before)) = change else {
                     continue;
                 };
+                let quantity = child.quantity;
                 sqlx::query(
                     "UPDATE bom_lines SET quantity = $3 WHERE id = $1 AND parent_revision_id = $2",
                 )
@@ -953,6 +999,9 @@ pub struct CheckinBom {
     pub added: Vec<String>,
     /// Lines whose quantity was corrected to the counted CAD instances.
     pub updated: Vec<String>,
+    /// Parts with several lines that differ from the counted CAD instances:
+    /// a check-in leaves them alone.
+    pub differs: Vec<String>,
     /// Lines whose child the CAD files no longer reference – kept.
     pub kept_not_in_cad: Vec<String>,
     /// Referenced files TeamCraft does not have – never created.
@@ -966,6 +1015,7 @@ impl CheckinBom {
     pub fn is_empty(&self) -> bool {
         self.added.is_empty()
             && self.updated.is_empty()
+            && self.differs.is_empty()
             && self.kept_not_in_cad.is_empty()
             && self.not_in_teamcraft.is_empty()
             && self.refused.is_empty()
@@ -974,9 +1024,14 @@ impl CheckinBom {
     /// One line for the check-in result: `BOM: 4 lines added, 1 quantity
     /// changed · not in TeamCraft: Lager.ipt · no longer in the CAD file:
     /// PRT-000012 (kept)`; `None` when no line was added, changed or refused
-    /// (nothing changed: no line, even with lines kept or files missing).
+    /// and no part with several lines differs (even with lines kept or files
+    /// missing).
     pub fn summary(&self) -> Option<String> {
-        if self.added.is_empty() && self.updated.is_empty() && self.refused.is_empty() {
+        if self.added.is_empty()
+            && self.updated.is_empty()
+            && self.refused.is_empty()
+            && self.differs.is_empty()
+        {
             return None;
         }
         fn plural(n: usize, one: &str, many: &str) -> String {
@@ -1003,6 +1058,12 @@ impl CheckinBom {
         if !self.refused.is_empty() {
             let names: Vec<&str> = self.refused.iter().map(|r| r.child.as_str()).collect();
             parts.push(format!("refused (circular): {}", names.join(", ")));
+        }
+        if !self.differs.is_empty() {
+            parts.push(format!(
+                "several lines differ from the CAD file: {} (left as they are)",
+                self.differs.join(", ")
+            ));
         }
         if !self.not_in_teamcraft.is_empty() {
             parts.push(format!(
@@ -1057,8 +1118,10 @@ async fn lines_not_in(
 ///   references of the new versions (no file is parsed under the lock).
 /// * **Lines:** children with the status *new* are added; the quantity of a
 ///   differing line is changed only when the CAD file counts it (*CAD
-///   instances*, never an *assumed 1*); a circular child is refused; no line
-///   is ever removed – lines whose child is no longer referenced are reported
+///   instances*, never an *assumed 1*); a part with several lines is never
+///   changed, only reported as `differs`; while a file of the revision waits
+///   to be read again (`being_read`) no quantity is changed; a circular child
+///   is refused; no line is ever removed – lines whose child is no longer referenced are reported
 ///   as `kept_not_in_cad` (a child whose components are only excluded from
 ///   the BOM in the CAD file is still referenced: kept, not reported),
 ///   referenced files TeamCraft does not have as `not_in_teamcraft`.
@@ -1083,10 +1146,20 @@ pub(crate) async fn apply_on_checkin(
         .iter()
         .filter(|c| c.status != ChildStatus::AlreadyInBom)
         .collect();
-    let applied = apply_children(&mut *tx, actor, parent, &chosen, |c| {
-        c.quantity_source == QuantitySource::CadInstances
+    let applied = apply_children(&mut *tx, actor, parent, &chosen, |c, lines| {
+        lines == 1 && !plan.being_read && c.quantity_source == QuantitySource::CadInstances
     })
     .await?;
+    let differs = chosen
+        .iter()
+        .filter(|c| {
+            !plan.being_read
+                && c.bom_lines > 1
+                && c.status == ChildStatus::Differs
+                && c.quantity_source == QuantitySource::CadInstances
+        })
+        .map(|c| c.item_number.clone())
+        .collect();
     // children still in the CAD file: counted ones and those only excluded
     // from its BOM there (not "no longer in the CAD file")
     let mut referenced: Vec<Uuid> = plan.children.iter().map(|c| c.item_id).collect();
@@ -1095,6 +1168,7 @@ pub(crate) async fn apply_on_checkin(
     let result = CheckinBom {
         added: applied.added,
         updated: applied.updated,
+        differs,
         kept_not_in_cad,
         not_in_teamcraft: plan.not_in_teamcraft.into_iter().map(|u| u.name).collect(),
         refused: applied.refused,
@@ -1118,6 +1192,7 @@ pub(crate) async fn apply_on_checkin(
                 "source": "checkin",
                 "added": result.added.len(),
                 "updated": result.updated.len(),
+                "differs": result.differs.len(),
                 "kept_not_in_cad": result.kept_not_in_cad.len(),
                 "not_in_teamcraft": result.not_in_teamcraft.len(),
                 "refused": result.refused.len(),
@@ -1142,6 +1217,9 @@ pub struct Differences {
 /// of one part count as one). A new
 /// child is not a differing line, nor is an *assumed 1*.
 fn differing_lines(plan: &Plan) -> usize {
+    if plan.being_read {
+        return 0;
+    }
     plan.children
         .iter()
         .filter(|c| {
@@ -1506,9 +1584,8 @@ mod tests {
         assert_eq!(found[0].bom_quantity_text, "3");
     }
 
-    #[test]
-    fn of_two_lines_of_a_part_only_the_one_from_the_cad_file_changes() {
-        let line = |id: u128, quantity: f64, notes: &str| LineRow {
+    fn line(id: u128, quantity: f64, notes: &str) -> LineRow {
+        LineRow {
             id: Uuid::from_u128(id),
             find_number: 10,
             item_id: Uuid::from_u128(1),
@@ -1516,22 +1593,30 @@ mod tests {
             item_name: String::new(),
             quantity,
             notes: notes.to_string(),
-        };
+        }
+    }
+
+    #[test]
+    fn the_line_from_the_cad_file_is_the_measure_of_a_part() {
         let cad = "From the CAD references (3 instances)";
-        let both = [line(1, 3.0, cad), line(2, 2.0, "spares")];
-        assert_eq!(line_to_change(&both, 7.0), Some((Uuid::from_u128(1), 5.0)));
-        // the other line alone already holds as much
-        assert_eq!(line_to_change(&both, 2.0), None);
-        // two lines from the CAD file, or none: not guessed
+        let id = |n: u128| Some(Uuid::from_u128(n));
+        let check = |lines: &[LineRow], count: f64| {
+            let c = compare_lines(lines, count);
+            (c.quantity, c.matches, c.change)
+        };
+        // a line by hand beside it does not matter
+        let both = [line(1, 4.0, cad), line(2, 2.0, "spares")];
+        assert_eq!(check(&both, 4.0), (4.0, true, id(1)));
+        let both = [line(1, 5.0, cad), line(2, 2.0, "spares")];
+        assert_eq!(check(&both, 4.0), (5.0, false, id(1)));
+        // no such line, or two: the sum, and nothing to change
+        let by_hand = [line(1, 1.0, ""), line(2, 3.0, "")];
+        assert_eq!(check(&by_hand, 4.0), (4.0, true, None));
+        assert_eq!(check(&by_hand, 5.0), (4.0, false, None));
         let twice = [line(1, 3.0, cad), line(2, 2.0, ASSUMED_NOTE)];
-        assert_eq!(line_to_change(&twice, 7.0), None);
-        let by_hand = [line(1, 3.0, ""), line(2, 2.0, "")];
-        assert_eq!(line_to_change(&by_hand, 7.0), None);
+        assert_eq!(check(&twice, 7.0), (5.0, false, None));
         // one line: as before, whoever made it
-        assert_eq!(
-            line_to_change(&[line(1, 3.0, "")], 7.0),
-            Some((Uuid::from_u128(1), 7.0))
-        );
+        assert_eq!(check(&[line(1, 3.0, "")], 7.0), (3.0, false, id(1)));
         assert_ne!(line_state(3.0, 10, cad), line_state(3.0, 20, cad));
         assert_ne!(line_state(3.0, 10, cad), line_state(2.0, 10, cad));
     }
@@ -1542,6 +1627,7 @@ mod tests {
             id: Uuid::from_u128(id),
             format: format.into(),
             size_bytes,
+            scanned: true,
         };
         // the helper `file` has the id 9
         let read = [file(
@@ -1596,6 +1682,7 @@ mod tests {
                 "PRT-4".into(),
             ],
             updated: vec!["PRT-5".into()],
+            differs: Vec::new(),
             kept_not_in_cad: vec!["PRT-000012".into()],
             not_in_teamcraft: vec!["Lager.ipt".into()],
             refused: Vec::new(),
@@ -1612,6 +1699,14 @@ mod tests {
             ..CheckinBom::default()
         };
         assert_eq!(only_report.summary(), None);
+        let differs = CheckinBom {
+            differs: vec!["PRT-6".into()],
+            ..CheckinBom::default()
+        };
+        assert_eq!(
+            differs.summary().unwrap(),
+            "BOM unchanged · several lines differ from the CAD file: PRT-6 (left as they are)"
+        );
         let refused = CheckinBom {
             refused: vec![Refused {
                 child: "ASM-1".into(),
@@ -1627,11 +1722,20 @@ mod tests {
 
     #[test]
     fn status_compares_with_the_bom() {
-        assert_eq!(status_of(None, 2.0, false), ChildStatus::New);
-        assert_eq!(status_of(None, 2.0, true), ChildStatus::Circular);
-        assert_eq!(status_of(Some(2.0), 2.0, false), ChildStatus::AlreadyInBom);
-        assert_eq!(status_of(Some(2.0), 4.0, false), ChildStatus::Differs);
+        assert_eq!(status_of(None, false), ChildStatus::New);
+        assert_eq!(status_of(None, true), ChildStatus::Circular);
+        assert_eq!(
+            status_of(Some(compare_lines(&[line(1, 2.0, "")], 2.0)), false),
+            ChildStatus::AlreadyInBom
+        );
+        assert_eq!(
+            status_of(Some(compare_lines(&[line(1, 2.0, "")], 4.0)), false),
+            ChildStatus::Differs
+        );
         // an existing line is never "circular"
-        assert_eq!(status_of(Some(2.0), 2.0, true), ChildStatus::AlreadyInBom);
+        assert_eq!(
+            status_of(Some(compare_lines(&[line(1, 2.0, "")], 2.0)), true),
+            ChildStatus::AlreadyInBom
+        );
     }
 }

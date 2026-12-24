@@ -276,6 +276,10 @@ pub(super) fn checkin_bom_summary(lang: &str, bom: &CheckinBom) -> Option<String
         bom.refused.iter().map(|r| r.child.as_str()).collect(),
     );
     listed(
+        "flash.checkin_bom.differs",
+        bom.differs.iter().map(String::as_str).collect(),
+    );
+    listed(
         "flash.checkin_bom.not_in_teamcraft",
         bom.not_in_teamcraft.iter().map(String::as_str).collect(),
     );
@@ -384,6 +388,7 @@ mod tests {
         let bom = CheckinBom {
             added: vec!["P-1".into()],
             updated: vec!["P-2".into(), "P-3".into()],
+            differs: vec!["P-6".into()],
             kept_not_in_cad: vec!["P-4".into()],
             not_in_teamcraft: vec!["a.ipt".into()],
             refused: vec![Refused {

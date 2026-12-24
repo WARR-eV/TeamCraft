@@ -334,17 +334,21 @@ async fn read_head_and_tail(path: &std::path::Path, max: u64, tail: bool) -> (Ve
 }
 
 /// Scans the current versions that were stored before reference tracking
-/// existed (or before their format was known) for referenced CAD files.
-/// Returns how many versions were scanned.
+/// existed (or before their format was known) for referenced CAD files, and
+/// those a migration marked to be read again (a better reader). Returns how
+/// many versions were scanned.
 ///
 /// # Invariants
 ///
 /// * **Permission:** none (maintenance task of the server, no actor).
-/// * **Locks:** none.
+/// * **Locks:** the file version row (`FOR UPDATE`) while its references are
+///   replaced.
 /// * **Audit / notifications / webhooks:** none.
-/// * **Atomic:** one transaction per version (`references::store_file_references`
-///   stores the names and sets `references_scanned`), so an interrupted run
-///   can be repeated.
+/// * **Atomic:** one transaction per version (the old references go and
+///   `references::store_file_references` stores the names and sets
+///   `references_scanned`), so an interrupted run goes on where it stopped.
+///   A scan that finds nothing keeps the stored names and forgets their
+///   counts.
 pub async fn scan_unscanned_references(pool: &PgPool, vault: &Vault) -> AppResult<u64> {
     #[derive(sqlx::FromRow)]
     struct Row {
@@ -370,6 +374,20 @@ pub async fn scan_unscanned_references(pool: &PgPool, vault: &Vault) -> AppResul
             _ => (Vec::new(), None),
         };
         let mut tx = pool.begin().await?;
+        sqlx::query("SELECT 1 FROM file_versions WHERE id = $1 FOR UPDATE")
+            .bind(row.version_id)
+            .execute(&mut *tx)
+            .await?;
+        // a failed scan finds nothing: the names stay, their old counts do not
+        let replace = if names.is_empty() {
+            "UPDATE file_references SET instances = NULL WHERE file_version_id = $1"
+        } else {
+            "DELETE FROM file_references WHERE file_version_id = $1"
+        };
+        sqlx::query(replace)
+            .bind(row.version_id)
+            .execute(&mut *tx)
+            .await?;
         references::store_file_references(&mut tx, row.version_id, &names).await?;
         references::store_export_name(&mut tx, row.version_id, export_name.as_deref()).await?;
         tx.commit().await?;

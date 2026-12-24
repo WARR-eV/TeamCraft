@@ -107,9 +107,12 @@ plan, `POST …/bom/from-references` with
 `{"children": ["PRT-000004"], "update_quantities": false}` applies it.
 
 The revision and BOM pages say how many lines differ from the CAD file. A
-part with several lines is compared with their sum; a changed quantity goes
-to the one line made from the CAD file, otherwise it is left for you to
-change. Lines the CAD file counts as 0 are listed with **remove line**, not
+part with several lines is compared by the one line made from the CAD file,
+whatever was added by hand beside it; ticking the part sets that line to the
+CAD quantity. Without exactly one such line the sum of the lines is compared,
+and a difference is left for you to change. A check-in never changes a part
+with several lines, it only says that it differs. While CAD files are still
+being read after an update, no line is changed or offered for removal. Lines the CAD file counts as 0 are listed with **remove line**, not
 ticked: a part that is placed nowhere, suppressed or excluded from the BOM,
 or a line made from the CAD file whose part it no longer names. Nothing is
 listed when the CAD files were not read completely or a count is not known,

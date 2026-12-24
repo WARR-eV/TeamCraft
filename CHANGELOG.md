@@ -20,10 +20,12 @@ see the notices in the README.
   states which state the quantities are of. *Create BOM from CAD references*
   also lists lines the CAD file counts as 0, to remove by ticking them;
   nothing is changed on its own. The quantities are those stored with the
-  files: run `teamcraft rescan-references` after updating.
-- *Create BOM from CAD references* compares a part that has several lines
-  with their sum and changes only the line made from the CAD file (before:
-  one of the lines, chosen by chance).
+  files; Inventor assemblies are read again in the background after the
+  update, and until then no line is changed or offered for removal.
+- *Create BOM from CAD references* compares a part that has several lines by
+  the line made from the CAD file, or without one by their sum, and changes
+  only that line (before: one of the lines, chosen by chance). A check-in
+  never changes a part with several lines.
 - **Testing builds say that they are one.** A server or desktop app built with
   `TEAMCRAFT_BUILD_LABEL` (a short text such as
   `Testing build, 24 Dec 2026, 15:10`) shows it beside the version number:
@@ -41,8 +43,7 @@ see the notices in the README.
   3D viewer (browser and desktop app) has a list to switch between them. A part
   is drawn in the shape of its model state; where that may not be what is
   drawn, the viewer says so.
-  For the counts of files already stored, run
-  `teamcraft rescan-references --format inventor-assembly` once.
+  Files already stored are read again in the background after the update.
 - **Inventor add-in: Show states in the model** colors the parts of an
   assembly by their TeamCraft state (checked out by you, by others, outdated,
   not in TeamCraft), with a legend. The document is not changed.
@@ -219,9 +220,9 @@ see the notices in the README.
 - **Inventor assemblies: names stored across two sectors are found.** A file
   name that lay across two sectors of the assembly file was not found, so the
   part was missing under *References* and in the BOM from the CAD file. The
-  names now also come from the assembly's file table. For files already
-  stored, run `teamcraft rescan-references --format inventor-assembly` once,
-  then *Create BOM from CAD references* on the affected assemblies.
+  names now also come from the assembly's file table. Files already stored
+  are read again in the background after the update; then use *Create BOM
+  from CAD references* on the affected assemblies.
 
 - **Desktop app: the window stays above the taskbar.** On a small screen
   (1366×768, or 1920×1080 at 150 %) the window reached behind the taskbar and

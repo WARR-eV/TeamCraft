@@ -83,13 +83,16 @@ export function bomFromCadDialog(rev) {
           box,
           h("span.mono", { text: c.item_number }),
           c.item_name,
-          h("span", { title: c.quantity_label, text: c.quantity_text + (c.quantity_source === "assumed" ? " (assumed)" : "") }),
+          h("span", { title: c.quantity_label, text: c.quantity_text + (c.quantity_source === "assumed" ? (p.being_read ? " (still being read)" : " (assumed)") : "") }),
           c.bom_quantity_text == null ? "–" : c.bom_quantity_text,
           c.status_label
         ]
       };
     });
     result.appendChild(table(["", "Number", "Name", "CAD", "BOM", "Status"], rows, { numeric: [3, 4] }));
+    if (p.being_read) {
+      result.appendChild(h("p.hint", { text: "CAD files of this revision are still being read: the quantities may be out of date, and no line is changed." }));
+    }
     if (p.not_in_teamcraft.length) {
       result.appendChild(h("p.hint", { text: p.not_in_teamcraft.length + " referenced files are not in TeamCraft: " +
         p.not_in_teamcraft.slice(0, 5).map(function (u) { return u.name; }).join(", ") + (p.not_in_teamcraft.length > 5 ? ", …" : "") }));

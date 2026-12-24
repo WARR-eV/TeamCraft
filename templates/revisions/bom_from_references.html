@@ -15,6 +15,9 @@
 {% elif not editable %}
 <p class="notice">The revision is not checked out by you: check out to create the BOM.</p>
 {% endif %}
+{% if plan.being_read %}
+<p class="notice">CAD files of this revision are still being read. Until then the quantities may be out of date, and no line is changed or removed.</p>
+{% endif %}
 <section class="card">
   {% if plan.children or plan.to_remove %}
   <form method="post" action="/revisions/{{ rev.id }}/bom/from-references">
@@ -47,7 +50,7 @@
       </tbody>
     </table>
     </div>
-    {% if differs %}
+    {% if differs and not plan.being_read %}
     <label class="check"><input type="checkbox" name="update_quantities" value="1"> Also change the quantity of the ticked lines that differ</label>
     {% endif %}
     <div class="actions">
