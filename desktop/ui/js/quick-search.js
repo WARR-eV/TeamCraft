@@ -7,7 +7,7 @@
 // texts) are in js/quick-search-rules.js; js/shell.js starts it.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, badge, h } from "./core.js";
+import { $, badge, focusReturn, h } from "./core.js";
 import { pickerThumb, suggestItems } from "./bom-lines.js";
 import { openRevision } from "./revision.js";
 import { QUICK_DEBOUNCE_MS, quickEnter, quickHint, quickMove, quickQuery, quickRows, quickStatus } from "./quick-search-rules.js";
@@ -131,6 +131,6 @@ export function initQuickSearch() {
     setTimeout(function () { if (document.activeElement !== input) { close(); asked = ""; } }, 100);
   });
   input.addEventListener("focus", function () {
-    if (quickQuery(input.value)) { asked = ""; lookup(); }
+    if (!focusReturn.running && quickQuery(input.value)) { asked = ""; lookup(); }
   });
 }

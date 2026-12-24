@@ -85,7 +85,9 @@ Keyboard: `Ctrl/Cmd+N` new item, `Ctrl/Cmd+F` search, `F5` refresh,
 `Ctrl` + mouse wheel or `Ctrl/Cmd` + `+` / `-` / `0`. Rows that open something take
 the focus and open with `Enter` or `Space` (`rowKeys` in `ui/js/core.js` – use it for
 every new row with a click). `dialog()` makes the window behind it `inert`, so `Tab`
-stays in the dialog, and gives the focus back when it closes.
+stays in the dialog. `Esc` or a click beside it gives the focus back; after a button of
+the dialog only the place for the next `Tab` is kept, so an `Enter` held or pressed twice
+does not open and confirm the dialog again.
 
 ## Continuous integration
 

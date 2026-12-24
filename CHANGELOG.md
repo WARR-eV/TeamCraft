@@ -85,7 +85,7 @@ see the notices in the README.
 
 - **Desktop app with the keyboard:** `Tab` left an open dialog for the window
   behind it, where `Enter` opened *Settings* over the dialog. It stays in the
-  dialog now, and the focus returns to where it was when the dialog closes.
+  dialog now, and after the dialog it goes on from where one was before.
   The rows of the worklist, *Changes*, *Projects*, the structure, the archive
   and the tables of a tab could only be opened with the mouse; `Tab` reaches
   them, `Enter` or `Space` opens them.

@@ -894,7 +894,8 @@ Keyboard: `Ctrl/Cmd+N` new item, `Ctrl/Cmd+F` search, `F5` refresh,
 `Tab` reaches every row that opens something – in *Files*, the worklist,
 *Changes*, *Projects*, the structure and the tables of a tab; `Enter` or
 `Space` opens it, Shift+F10 its menu. While a dialog is open, `Tab` stays in
-it; when it closes, the focus returns to where it was.
+it. After `Esc` the focus is back where it was; after a button of the dialog
+the next `Tab` goes on from there.
 
 ## New parts in a checked-out assembly
 
