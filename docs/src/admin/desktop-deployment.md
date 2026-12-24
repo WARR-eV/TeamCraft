@@ -42,8 +42,13 @@ Registry values under `Software\Policies\TeamCraft` in
 * **Intune:** *Devices → Configuration → Import ADMX* with `TeamCraft.admx` and
   `en-US\TeamCraft.adml` (the German ADML is only for the Group Policy editor).
 * **By hand or script:** `reg add "HKLM\Software\Policies\TeamCraft" /v ServerUrl /t REG_SZ /d https://plm.example.org`.
-* **Silent install:** `msiexec /i TeamCraft_<version>_x64_en-US.msi /qn`
-  installs without questions (a per-machine MSI is still open in #378).
+* **Silent install:** the `.msi` installs for all users of the computer
+  (under *Program Files*). From an elevated prompt or your deployment tool,
+  `msiexec /i TeamCraft_<version>_x64_en-US.msi /qn /norestart` installs it
+  without questions (ARM64: `_arm64_en-US.msi`); it does not start the app. A
+  computer without the Microsoft Edge WebView2 Runtime needs internet access
+  during the install, which then downloads it. The `-setup.exe` installs for
+  one user only.
 
 ## macOS
 
@@ -58,7 +63,9 @@ out a key to let users choose.
 ## Linux
 
 A JSON object in `/etc/teamcraft/policies.json` (readable by the users, owned
-by root), e.g.
+by root). The **Flatpak** does not see the computer's `/etc` from its sandbox,
+so this file does not apply to it: roll out the `.deb`, `.rpm` or AppImage
+where policies are needed. For example:
 
 ```json
 {
