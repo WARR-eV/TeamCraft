@@ -2,6 +2,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Windows.Forms;
 
 namespace TeamCraft.Cad.Windows
@@ -23,10 +24,15 @@ namespace TeamCraft.Cad.Windows
 
         public float Factor { get; set; } = 1;
 
+        // icon only, where the text does not fit; the text stays its name
+        public bool Compact { get; set; }
+
         private int S(int v) => (int)Math.Round(v * Factor);
 
-        public int WantedWidth =>
+        public int WantedWidth => Compact && Icon != null ? S(36) :
             TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPrefix).Width + S(16) + (Icon == null ? 0 : S(22));
+
+        private static Color Blend(Color a, Color b) => Color.FromArgb((a.R + b.R) / 2, (a.G + b.G) / 2, (a.B + b.B) / 2);
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -38,27 +44,33 @@ namespace TeamCraft.Cad.Windows
             }
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             using var path = PanelPaint.Round(r, S(4));
-            var fill = Primary ? Theme.Accent : Theme.Card;
+            var fill = Primary && Enabled ? Theme.Accent : Theme.Card;
             using (var brush = new SolidBrush(fill))
             {
                 g.FillPath(brush, path);
             }
-            using (var pen = new Pen(Primary ? Theme.Accent : Theme.Line))
+            using (var pen = new Pen(Primary && Enabled ? Theme.Accent : Theme.Line))
             {
                 g.DrawPath(pen, path);
             }
-            var ink = Primary ? Theme.OnAccent : Theme.Ink;
+            var ink = !Enabled ? Blend(Theme.Dim, Theme.Card) : Primary ? Theme.OnAccent : Theme.Ink;
             var iconSize = Icon == null ? 0 : S(16);
-            var text = TextRenderer.MeasureText(g, Text, Font, Size.Empty, TextFormatFlags.NoPrefix).Width;
-            var all = Math.Min(Width - S(8), text + (iconSize == 0 ? 0 : iconSize + S(6)));
+            var compact = Compact && Icon != null;
+            var text = compact ? 0 : TextRenderer.MeasureText(g, Text, Font, Size.Empty, TextFormatFlags.NoPrefix).Width;
+            var all = Math.Min(Width - S(8), text + (iconSize == 0 ? 0 : iconSize + (compact ? 0 : S(6))));
             var x = (Width - all) / 2;
             if (Icon != null)
             {
-                g.DrawImage(Icon, x, (Height - iconSize) / 2, iconSize, iconSize);
+                using var faded = new ImageAttributes();
+                faded.SetColorMatrix(new ColorMatrix { Matrix33 = Enabled ? 1f : 0.35f });
+                g.DrawImage(Icon, new Rectangle(x, (Height - iconSize) / 2, iconSize, iconSize), 0, 0, Icon.Width, Icon.Height, GraphicsUnit.Pixel, faded);
                 x += iconSize + S(6);
             }
-            TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, Width - x - S(4), Height), ink, fill,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if (!compact)
+            {
+                TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, Width - x - S(4), Height), ink, fill,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
             if (Focused && ShowFocusCues)
             {
                 using var focus = new Pen(Primary ? Theme.OnAccent : Theme.Accent, Math.Max(1, S(2)));
