@@ -35,9 +35,19 @@ dotnet build -c Release inventor       # Windows with Inventor installed
 ```
 
 CI (`.github/workflows/cad-addins.yml`) builds and tests `core`,
-`core.tests` and `windows` on Linux; the Inventor shell needs Inventor's API
-assembly, which CI does not have, so it is built and checked on a licensed
-machine with the test script below.
+`core.tests` and `windows` on Linux and builds `preview`, `preview-dialogs` and
+`inventor/Icon.tests`; the Inventor shell needs Inventor's API assembly, which
+CI does not have, so it is built and checked on a licensed machine.
+
+### Before every pull request
+
+- [ ] `dotnet test core.tests`
+- [ ] `dotnet build windows`, `preview`, `preview-dialogs`, `inventor/Icon.tests`
+- [ ] **build `inventor/` on a computer with Inventor**
+  (`dotnet build -c Release inventor`) – CI cannot, a green CI says nothing
+  about it
+- [ ] after a change of `inventor/` or `windows/`: the
+  [test script](#manual-test-in-inventor) below
 
 ### Licences
 
