@@ -81,6 +81,14 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **REST API: two `PATCH` requests at once both stay.** Requests that changed
+  different fields of the same revision, BOM line, change request or
+  simulation result at the same moment were both answered with 200, but one
+  change was lost: each wrote back all fields as they were when it came in.
+  The fields a request does not name are now read after the row is locked.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

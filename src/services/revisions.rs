@@ -330,9 +330,26 @@ pub async fn update(
     upd: RevisionUpdate,
 ) -> AppResult<Revision> {
     let upd = upd.validated()?;
+    update_with(pool, actor, id, |_| Ok(upd)).await
+}
+
+/// [`update`] with the new values made from the stored ones. `change` sees the
+/// revision after it was locked, so a request that names only some fields
+/// keeps what another request wrote to the others a moment before.
+///
+/// # Invariants
+///
+/// As [`update`].
+pub async fn update_with(
+    pool: &PgPool,
+    actor: &Actor,
+    id: Uuid,
+    change: impl FnOnce(&Revision) -> AppResult<RevisionUpdate>,
+) -> AppResult<Revision> {
     let mut tx = pool.begin().await?;
     let rev = lock(&mut tx, id).await?;
     ensure_editable(&rev, actor)?;
+    let upd = change(&rev)?.validated()?;
     let attributes =
         attributes::apply_changes(&mut tx, &rev.item_type, &rev.attributes, &upd.attributes)
             .await?;

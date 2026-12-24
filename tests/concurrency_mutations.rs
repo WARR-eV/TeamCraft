@@ -788,3 +788,96 @@ async fn member_changes_without_permission_are_refused_even_at_once() {
     );
     app.teardown().await;
 }
+
+// ---------------------------------------------------------------------------
+// Partial updates (PATCH)
+// ---------------------------------------------------------------------------
+
+/// Two PATCH requests that start together and name different fields.
+async fn patch_both(app: &common::TestApp, token: &str, uri: &str, one: Value, two: Value) {
+    let (x, y) = tokio::join!(
+        app.api(Method::PATCH, uri, token, Some(one)),
+        app.api(Method::PATCH, uri, token, Some(two))
+    );
+    assert_eq!(sorted(&[&x, &y]), [200, 200], "{}", describe(&[&x, &y]));
+}
+
+async fn get_json(app: &common::TestApp, token: &str, uri: &str) -> Value {
+    let r = app.api(Method::GET, uri, token, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{uri}: {}", r.text());
+    r.json()
+}
+
+/// Each PATCH keeps the fields it does not name as they are when it writes,
+/// not as they were when the request came in: both changes stay.
+#[tokio::test]
+async fn patches_of_different_fields_at_once_both_stay() {
+    let app = app_or_skip!();
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROCKET"]).await;
+    let part = new_part(&app, &erika, "Bracket").await;
+    let bolt = new_part(&app, &erika, "Bolt").await;
+    let rev = format!("/api/v1/items/{part}/revisions/A");
+    let line = post_ok(
+        &app,
+        &erika,
+        &format!("{rev}/bom"),
+        json!({ "child": bolt, "quantity": 1 }),
+    )
+    .await;
+    let line = format!("/api/v1/bom-lines/{}", line["id"].as_str().unwrap());
+    let request = post_ok(
+        &app,
+        &erika,
+        "/api/v1/change-requests",
+        json!({ "title": "Too heavy", "items": [{ "item": part }] }),
+    )
+    .await;
+    let request = format!(
+        "/api/v1/change-requests/{}",
+        request["change_request"]["number"].as_str().unwrap()
+    );
+
+    for round in 1..=5 {
+        let (a, b) = (format!("a{round}"), format!("b{round}"));
+
+        patch_both(
+            &app,
+            &erika,
+            &rev,
+            json!({ "description": a }),
+            json!({ "material": b }),
+        )
+        .await;
+        let now = get_json(&app, &erika, &rev).await;
+        assert_eq!(now["revision"]["description"], json!(a), "round {round}");
+        assert_eq!(now["revision"]["material"], json!(b), "round {round}");
+        assert_eq!(now["revision"]["name"], "Bracket");
+
+        patch_both(
+            &app,
+            &erika,
+            &line,
+            json!({ "quantity": round + 1 }),
+            json!({ "notes": b }),
+        )
+        .await;
+        let now = get_json(&app, &erika, &rev).await;
+        let now = &now["bom"][0];
+        assert_eq!(now["quantity"], json!(f64::from(round + 1)), "{now}");
+        assert_eq!(now["notes"], json!(b), "{now}");
+
+        patch_both(
+            &app,
+            &erika,
+            &request,
+            json!({ "title": a }),
+            json!({ "description": b }),
+        )
+        .await;
+        let now = get_json(&app, &erika, &request).await;
+        let now = &now["change_request"];
+        assert_eq!(now["title"], json!(a), "{now}");
+        assert_eq!(now["description"], json!(b), "{now}");
+    }
+    app.teardown().await;
+}
