@@ -1208,7 +1208,9 @@ pub async fn workspace_local_changes(
     let mut results = Vec::with_capacity(revisions.len());
     // (revision id, lower-case file name) → path below the working folder
     let mut rels: HashMap<(String, String), String> = HashMap::new();
+    let mut gone = Vec::new();
     for r in revisions {
+        let mut lost = Vec::new();
         let files: Result<Vec<(String, String)>, String> =
             workspace::status(&api, &root, r.project.as_deref(), &r.item, &r.code)
                 .await
@@ -1216,15 +1218,23 @@ pub async fn workspace_local_changes(
                     s.files
                         .into_iter()
                         .map(|f| {
+                            // a file that was never fetched has no base version
+                            if f.state == "missing" && f.base_version.is_some() {
+                                lost.push(f.name.clone());
+                            }
                             rels.insert((r.id.clone(), f.name.to_lowercase()), f.path);
                             (f.name, f.state)
                         })
                         .collect()
                 })
                 .map_err(|e| e.to_string());
+        if !lost.is_empty() {
+            gone.push((r.id.clone(), lost));
+        }
         results.push((r, files));
     }
     let mut report = layout::local_changes(results);
+    report.gone = gone;
     // where the files to check in are: *Check in all* reads them for the
     // names of new files they use (#561)
     for c in &mut report.changed {

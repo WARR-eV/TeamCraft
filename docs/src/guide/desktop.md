@@ -182,7 +182,11 @@ check-outs and reviews, and a **local working folder**:
   by default – created in its folder before the check-in, with its BOM from
   the CAD file, and checked in – or *Add to ITEM/REV*, which warns that a
   second model file of an item is usually wrong, or *Leave it on this
-  computer* (#561). New parts and assemblies elsewhere in the working folder
+  computer* (#561). A file you **renamed or deleted** in the working folder is
+  named in the dialog (also in *Check in all*), with a new file next to it
+  that may be the renamed one: the server keeps its version, and changes
+  under the new name are not checked in – give the file its old name back
+  first. New parts and assemblies elsewhere in the working folder
   that the files you check in use are offered before the dialog opens (see
   [New parts in a checked-out assembly](#new-parts-in-a-checked-out-assembly));
 * **Update the BOM from the CAD file** (#407) – a box in *Check in…*,

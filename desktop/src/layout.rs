@@ -1016,6 +1016,11 @@ pub struct LocalChanges {
     /// treated as at risk by the callers (`atRisk` in `ui/js/shell.js`:
     /// nothing is released blindly).
     pub unreadable: Vec<(CheckoutRef, String)>,
+    /// Files this computer had that are not in the working folder any more –
+    /// deleted or renamed by hand: revision id and names, filled in by
+    /// `workspace_local_changes`. The check-in does not touch them and does
+    /// not know a renamed one, so *Check in all* names them.
+    pub gone: Vec<(String, Vec<String>)>,
 }
 
 /// Sorts check-outs by the states of their local files (`(name, state)` per

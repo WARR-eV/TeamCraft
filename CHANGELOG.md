@@ -81,6 +81,14 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop check-in, renamed files:** after a file of a check-out was renamed
+  in the file manager, *Check in…* said *No modified or new files* and ended
+  the check-out; the changes stayed on the computer unnoticed. *Check in…*
+  and *Check in all* name files that are gone from the working folder and the
+  new file next to them that may be the renamed one.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its
