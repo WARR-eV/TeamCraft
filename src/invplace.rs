@@ -521,6 +521,87 @@ fn views_of<F: Read + Seek>(
     Some(views)
 }
 
+/// Where one file of an assembly's table is placed, over all its model states.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FileUse {
+    /// The file has an occurrence, suppressed or not.
+    pub placed: bool,
+    /// In how many model states an occurrence of it is not suppressed; 0 for
+    /// a file with one state.
+    pub states: usize,
+}
+
+/// Where the files of an assembly's table are placed (see [`file_uses`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileUses {
+    /// The name of the model state active at the last save, where it can be
+    /// told.
+    pub saved: Option<String>,
+    /// The file has several model states.
+    pub several: bool,
+    /// Every occurrence of every state is known with its file.
+    pub complete: bool,
+    /// By the file's lookup key (`cadrefs::count_key`).
+    pub files: HashMap<String, FileUse>,
+}
+
+fn uses_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Option<FileUses>> {
+    let several = !invstates::member_keys(ole).is_empty();
+    let Some(assembly) = assembly_in(ole)? else {
+        return Ok(None);
+    };
+    let doc = invpart::read_stream(ole, Path::new("/UFRxDoc"), MAX_DOC)?;
+    // every state, also those that cannot be drawn from the main document
+    let states = invstates::read(&doc);
+    if states.is_none() && several {
+        return Ok(None);
+    }
+    let complete = assembly.occurrences.len() >= assembly.placements.len()
+        && assembly.occurrences.iter().all(|o| o.file != 0)
+        && states.as_ref().is_none_or(|s| {
+            s.clone()
+                .complete(|id| assembly.placements.contains_key(&id))
+                .is_some_and(|c| c.states.len() == s.states.len())
+        });
+    let mut files: HashMap<String, FileUse> = HashMap::new();
+    for f in &assembly.files {
+        let own: Vec<u32> = assembly
+            .occurrences
+            .iter()
+            .filter(|o| o.file == f.id)
+            .map(|o| o.id)
+            .collect();
+        let used = states.as_ref().map_or(0, |s| {
+            s.states
+                .iter()
+                .filter(|state| own.iter().any(|&id| !state.suppresses(id)))
+                .count()
+        });
+        let entry = files
+            .entry(crate::cadrefs::count_key(file_name(&f.path)))
+            .or_default();
+        entry.placed |= !own.is_empty();
+        entry.states = entry.states.max(used);
+    }
+    Ok(Some(FileUses {
+        saved: states.as_ref().and_then(|s| s.active().map(str::to_string)),
+        several: states.is_some(),
+        complete,
+        files,
+    }))
+}
+
+/// Where the files of an assembly are placed over all its model states, so
+/// that a part the saved state does not count is not taken for unused. `None`
+/// for other files and where it cannot be told.
+pub fn file_uses(path: &Path) -> io::Result<Option<FileUses>> {
+    let file = io::BufReader::new(std::fs::File::open(path)?);
+    let Ok(mut ole) = cfb::CompoundFile::open(file) else {
+        return Ok(None);
+    };
+    uses_in(&mut ole)
+}
+
 /// What [`components_in`] reads.
 struct Found {
     components: Vec<Component>,
@@ -1300,6 +1381,39 @@ mod tests {
             )],
             &[("/UFRxDoc", doc)],
         )
+    }
+
+    #[test]
+    fn a_file_suppressed_in_the_saved_state_counts_the_states_that_use_it() {
+        let mut d = doc(
+            &[
+                (1, r"C:\a\Used.ipt"),
+                (2, r"C:\a\Other.ipt"),
+                (3, r"C:\a\Spare.ipt"),
+            ],
+            &[(1, 1, "Used:1", true), (2, 2, "Other:1", true)],
+        );
+        let primary = [(1, false, ""), (2, true, "")];
+        let full = [(1, false, ""), (2, false, "")];
+        d.extend(crate::invstates::tests::states_doc(
+            &[("[Primary]", &primary[..]), ("Full", &full[..])],
+            0,
+        ));
+        let bytes = assembly(
+            vec![
+                (0, placement(1, [0.0; 3], true)),
+                (0, placement(2, [1.0, 0.0, 0.0], false)),
+            ],
+            d,
+        );
+        let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
+        let uses = uses_in(&mut ole).unwrap().unwrap();
+        assert_eq!(uses.saved.as_deref(), Some("[Primary]"));
+        assert!(uses.several && uses.complete, "{uses:?}");
+        let of = |name: &str| uses.files[name];
+        assert_eq!((of("used.ipt").placed, of("used.ipt").states), (true, 2));
+        assert_eq!((of("other.ipt").placed, of("other.ipt").states), (true, 1));
+        assert_eq!((of("spare.ipt").placed, of("spare.ipt").states), (false, 0));
     }
 
     #[test]

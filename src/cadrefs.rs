@@ -563,7 +563,7 @@ pub struct FileRef {
 
 /// The lookup key of a referenced file name: normalised as [`finish`] does,
 /// lower case.
-fn count_key(name: &str) -> String {
+pub(crate) fn count_key(name: &str) -> String {
     cadformat::normalize_name(&crate::util::nfc(name)).to_lowercase()
 }
 

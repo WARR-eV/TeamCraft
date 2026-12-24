@@ -19,7 +19,9 @@ see the notices in the README.
   pages show how many lines do, and for an Inventor assembly with model
   states which state the quantities are of. *Create BOM from CAD references*
   also lists lines the CAD file counts as 0, to remove by ticking them;
-  nothing is changed on its own. The quantities are those stored with the
+  nothing is changed on its own. A line of a part that other model states of
+  an Inventor assembly use says so. The desktop app's *Quantities from CAD…*
+  lists these lines too. The quantities are those stored with the
   files; Inventor assemblies are read again in the background after the
   update, and until then no line is changed or offered for removal.
 - *Create BOM from CAD references* compares a part that has several lines by

@@ -160,6 +160,10 @@ pub struct PlannedChild {
 /// files is known.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ObsoleteLine {
+    /// Where the CAD file still uses the part, for an Inventor assembly (`0 in
+    /// [Primary], used in 2 other model states`); only *not placed in any
+    /// model state* means unused.
+    pub model_states: Option<String>,
     pub line_id: Uuid,
     pub find_number: i32,
     /// What the line said when listed; a removal sends it back.
@@ -295,6 +299,7 @@ fn obsolete_lines(
         .filter(|l| !referenced.contains(&l.item_id))
         .filter(|l| excluded.contains(&l.item_id) || by_note && made_from_cad(&l.notes))
         .map(|l| ObsoleteLine {
+            model_states: None,
             line_id: l.id,
             find_number: l.find_number,
             state: line_state(l.quantity, l.find_number, &l.notes),
@@ -504,6 +509,7 @@ struct FileRow {
     id: Uuid,
     format: String,
     size_bytes: i64,
+    sha256: String,
     /// Whether the reference scan has read the current version.
     scanned: bool,
 }
@@ -562,7 +568,90 @@ pub async fn plan(st: &AppState, actor: &Actor, revision_id: Uuid) -> AppResult<
     let rev = revisions::get(&st.db, actor, RevisionId(revision_id)).await?;
     access::ensure_visible(actor, rev.project_id, access::not_found_revision())?;
     let mut conn = st.db.acquire().await?;
-    plan_on(&mut conn, actor, &rev, true).await
+    let mut plan = plan_on(&mut conn, actor, &rev, true).await?;
+    if !plan.to_remove.is_empty() {
+        tell_model_states(st, &mut conn, actor, rev.id, &mut plan.to_remove).await?;
+    }
+    Ok(plan)
+}
+
+/// Says on every line to remove where the Inventor assemblies still use its
+/// part: the counts are those of one model state. Read from the stored files,
+/// only when there is such a line.
+async fn tell_model_states(
+    st: &AppState,
+    conn: &mut PgConnection,
+    actor: &Actor,
+    revision_id: Uuid,
+    lines: &mut [ObsoleteLine],
+) -> AppResult<()> {
+    let (files, rows) = load_files(conn, actor, revision_id).await?;
+    let assemblies: Vec<String> = rows
+        .into_iter()
+        .filter(|r| r.format == "inventor-assembly")
+        .map(|r| r.sha256)
+        .collect();
+    if assemblies.is_empty() {
+        return Ok(());
+    }
+    let mut read = Vec::new();
+    for sha256 in assemblies {
+        let path = st.vault.object_path(&sha256)?;
+        let uses = tokio::task::spawn_blocking(move || crate::invplace::file_uses(&path))
+            .await
+            .map_err(|e| {
+                AppError::Other(anyhow::anyhow!("reading the model states failed: {e}"))
+            })?;
+        read.push(uses.ok().flatten());
+    }
+    for line in lines {
+        let names: HashSet<String> = files
+            .iter()
+            .flat_map(|f| &f.references)
+            .filter(|r| r.matches.iter().any(|m| m.item_id == line.item_id))
+            .map(|r| crate::cadrefs::count_key(&r.name))
+            .collect();
+        line.model_states = Some(model_states_note(&read, &names));
+    }
+    Ok(())
+}
+
+/// The note of a line to remove; `read`: per assembly where its files are
+/// placed (`None`: could not be told); `names`: the files of the part.
+fn model_states_note(
+    read: &[Option<crate::invplace::FileUses>],
+    names: &HashSet<String>,
+) -> String {
+    let (mut placed, mut several, mut unsure) = (false, false, false);
+    let (mut states, mut saved) = (0, None);
+    for uses in read {
+        let Some(uses) = uses else {
+            unsure = true;
+            continue;
+        };
+        unsure |= !uses.complete;
+        several |= uses.several;
+        for found in names.iter().filter_map(|n| uses.files.get(n)) {
+            placed |= found.placed;
+            if found.states > states {
+                states = found.states;
+                saved = uses.saved.as_deref();
+            }
+        }
+    }
+    if states > 0 {
+        let saved = saved.unwrap_or("the saved model state");
+        let plural = if states == 1 { "" } else { "s" };
+        format!("0 in {saved}, used in {states} other model state{plural}")
+    } else if unsure {
+        "may be used in another model state: not all of them could be read".to_string()
+    } else if !placed {
+        "not placed in any model state".to_string()
+    } else if several {
+        "suppressed in every model state".to_string()
+    } else {
+        "placed, but suppressed or excluded from the BOM".to_string()
+    }
 }
 
 /// The plan of `rev` on one connection: inside a transaction it sees the
@@ -629,7 +718,7 @@ async fn load_files(
 ) -> AppResult<(Vec<FileWithReferences>, Vec<FileRow>)> {
     let files = references::files_of_revision_on(conn, actor, revision_id).await?;
     let rows = sqlx::query_as::<_, FileRow>(
-        "SELECT f.id, COALESCE(f.format, '') AS format, f.size_bytes,
+        "SELECT f.id, COALESCE(f.format, '') AS format, f.size_bytes, f.sha256,
                 COALESCE(fv.references_scanned, FALSE) AS scanned
          FROM files f
          LEFT JOIN file_versions fv ON fv.file_id = f.id AND fv.version = f.current_version
@@ -1632,11 +1721,35 @@ mod tests {
     }
 
     #[test]
+    fn only_a_part_no_state_places_is_called_unused() {
+        use crate::invplace::{FileUse, FileUses};
+        let uses = |placed, states, complete| {
+            Some(FileUses {
+                saved: Some("[Primary]".into()),
+                several: true,
+                complete,
+                files: [("bolt.ipt".to_string(), FileUse { placed, states })].into(),
+            })
+        };
+        let bolt: HashSet<String> = ["bolt.ipt".to_string()].into();
+        let note = |read: Option<FileUses>| model_states_note(&[read], &bolt);
+        assert_eq!(
+            note(uses(true, 2, true)),
+            "0 in [Primary], used in 2 other model states"
+        );
+        assert_eq!(note(uses(false, 0, true)), "not placed in any model state");
+        assert_eq!(note(uses(true, 0, true)), "suppressed in every model state");
+        assert!(note(uses(false, 0, false)).starts_with("may be used"));
+        assert!(note(None).starts_with("may be used"));
+    }
+
+    #[test]
     fn a_structure_file_without_references_was_not_read() {
         let row = |id: u128, format: &str, size_bytes: i64| FileRow {
             id: Uuid::from_u128(id),
             format: format.into(),
             size_bytes,
+            sha256: String::new(),
             scanned: true,
         };
         // the helper `file` has the id 9

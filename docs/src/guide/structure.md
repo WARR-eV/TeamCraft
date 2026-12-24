@@ -120,7 +120,12 @@ and no line is listed for its note alone while a referenced file leads to no
 item. The quantities are those stored with the file; `teamcraft
 rescan-references` renews them for files stored before an update.
 
-Over the API the plan lists such lines in `to_remove`; send
+For an Inventor assembly the quantities are those of one model state, so such
+a line says where the part is still used (*0 in [Primary], used in 2 other
+model states*); only *not placed in any model state* means unused. The desktop
+app's *Quantities from CAD…* lists the same lines.
+
+Over the API the plan lists such lines in `to_remove` (with `model_states`); send
 `"remove": [{"line_id": "…", "state": "…"}]` with the values listed there. A
 line that changed since is kept and named in `changed`.
 

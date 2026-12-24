@@ -44,7 +44,7 @@
           <td class="num">0</td>
           <td>CAD 0</td>
           <td class="small muted">–</td>
-          <td>differs: BOM {{ l.bom_quantity_text|dec }}{{ list_sep() }}CAD 0</td>
+          <td>differs: BOM {{ l.bom_quantity_text|dec }}{{ list_sep() }}CAD 0{% if l.model_states %}<div class="small muted">{{ l.model_states }}</div>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
