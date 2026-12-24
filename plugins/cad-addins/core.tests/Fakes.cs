@@ -81,11 +81,15 @@ namespace TeamCraft.Cad.Tests
         /// <summary>Each question to load files again.</summary>
         public List<IReadOnlyList<string>> Reloads { get; } = new List<IReadOnlyList<string>>();
 
+        /// <summary>What the CAD program does while it loads files again.</summary>
+        public Action? WhileReloading { get; set; }
+
         public bool ReloadAccepted { get; set; } = true;
 
         public bool Reload(IReadOnlyList<string> documents)
         {
             Reloads.Add(documents);
+            WhileReloading?.Invoke();
             return ReloadAccepted;
         }
 

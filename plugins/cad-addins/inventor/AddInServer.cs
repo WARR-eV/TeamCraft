@@ -44,6 +44,7 @@ namespace TeamCraft.InventorAddIn
                 Log.Write($"TeamCraft add-in {Version} in Inventor {version} (first time: {firstTime})");
                 host = new InventorHost(app);
                 session = new CadSession(host, new PipeTransport(), "inventor", version, Version);
+                host.Loaded = session.Loaded;
                 events = new DocumentEvents(app, session, host);
                 ui = new InventorUi(app, session, ClientId, firstTime);
                 events.SyncAll();

@@ -42,18 +42,28 @@ namespace TeamCraft.InventorAddIn
         /// <summary>Tracks every document open now and the active one.</summary>
         public void SyncAll()
         {
-            var open = new List<string>();
-            var now = new HashSet<object>(ReferenceEqualityComparer.Instance);
-            foreach (Inv._Document d in app.Documents)
-            {
-                known[d] = d.FullFileName;
-                open.Add(d.FullFileName);
-                now.Add(d);
-            }
+            var docs = app.Documents.Cast<Inv._Document>().ToList();
+            var now = new HashSet<object>(docs, ReferenceEqualityComparer.Instance);
             // parts closed with their assembly fire no event: let them go
-            foreach (var gone in known.Keys.Where(k => !now.Contains(k)).ToList())
+            var gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var old in known.Keys.Where(k => !now.Contains(k)).ToList())
             {
-                known.Remove(gone);
+                gone.Add(known[old]);
+                known.Remove(old);
+            }
+            // a file that left memory and is back under another document was
+            // read from disk again, unless one of its documents stayed
+            var stayed = new HashSet<string>(known.Values, StringComparer.OrdinalIgnoreCase);
+            var open = new List<string>();
+            foreach (var d in docs)
+            {
+                var path = d.FullFileName;
+                if (!known.ContainsKey(d) && gone.Contains(path) && !stayed.Contains(path))
+                {
+                    session.Loaded(path);
+                }
+                known[d] = path;
+                open.Add(path);
             }
             session.Sync(open);
             // a part edited in place is the active file, the window's document its assembly
@@ -73,9 +83,25 @@ namespace TeamCraft.InventorAddIn
             }
             WindowsHost.Guard("open", () =>
             {
-                known[doc] = doc.FullFileName;
+                Opened(doc);
                 session.Opened(doc.FullFileName);
             });
+        }
+
+        // as in SyncAll, for a document opened before the list was looked at again
+        private void Opened(Inv._Document doc)
+        {
+            var path = doc.FullFileName;
+            if (!known.ContainsKey(doc))
+            {
+                var before = known.Where(k => string.Equals(k.Value, path, StringComparison.OrdinalIgnoreCase)).Select(k => k.Key).ToList();
+                if (before.Count > 0 && !app.Documents.Cast<object>().Any(before.Contains))
+                {
+                    before.ForEach(k => known.Remove(k));
+                    session.Loaded(path);
+                }
+            }
+            known[doc] = path;
         }
 
         private void OnActivate(Inv._Document doc, Inv.EventTimingEnum beforeOrAfter, Inv.NameValueMap context, out Inv.HandlingCodeEnum handlingCode)
@@ -204,7 +230,6 @@ namespace TeamCraft.InventorAddIn
             }
             WindowsHost.Guard("close", () =>
             {
-                known.Remove(doc);
                 changeLogged.Remove("user|" + fullDocumentName);
                 changeLogged.Remove("inventor|" + fullDocumentName);
                 session.Closed(fullDocumentName);

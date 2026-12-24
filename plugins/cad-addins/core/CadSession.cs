@@ -740,6 +740,26 @@ namespace TeamCraft.Cad
             Raise();
         }
 
+        /// <summary>
+        /// The CAD program read this file into memory again (reopened by a
+        /// reload, or after it had left memory without a word): what it holds
+        /// now is what is on disk. Not for a document another of the same file
+        /// is still in memory with.
+        /// </summary>
+        public void Loaded(string path)
+        {
+            if (!Protocol.Usable(path))
+            {
+                return;
+            }
+            Stamp(path);
+            if (oldPaths.Remove(path) && docs.TryGetValue(path, out var doc))
+            {
+                doc.OldInCad = false;
+                Raise();
+            }
+        }
+
         /// <summary>A document was closed.</summary>
         public void Closed(string path)
         {
