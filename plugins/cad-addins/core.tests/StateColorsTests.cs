@@ -60,7 +60,7 @@ namespace TeamCraft.Cad.Tests
                 return Parts.Count;
             }
 
-            public int Count() => Parts.Count;
+            public string Outline() => Parts.Count + " " + string.Join("|", Parts.Select(p => p?.Path).Distinct().OrderBy(p => p));
 
             public ModelPart? Read(int index) => Parts[index];
 
@@ -111,7 +111,7 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
-        public void A_changed_assembly_is_read_again_only_with_another_number_of_parts()
+        public void A_changed_assembly_is_read_again_only_with_other_parts()
         {
             var painter = Many(10);
             var c = new ModelColoring(painter, _ => StateColor.Mine);
@@ -124,6 +124,11 @@ namespace TeamCraft.Cad.Tests
             Assert.True(c.Reading);
             Finish(c);
             Assert.Equal(11, painter.Shown[StateColor.Mine].Count);
+
+            // one part replaced: as many as before, another file
+            painter.Parts[10] = new ModelPart("q:1", "b.ipt", false);
+            c.Look();
+            Assert.True(c.Reading);
         }
 
         [Fact]

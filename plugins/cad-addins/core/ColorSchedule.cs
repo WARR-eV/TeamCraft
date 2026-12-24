@@ -45,6 +45,14 @@ namespace TeamCraft.Cad
         private TimeSpan? changed;
         private TimeSpan? states;
 
+        /// <summary>
+        /// The name of the active command (Inventor's
+        /// <c>CommandManager.ActiveCommand</c>) means nothing runs: none, or
+        /// the select tool.
+        /// </summary>
+        public static bool IsIdle(string? command) =>
+            string.IsNullOrEmpty(command) || command!.StartsWith("AppSelect", StringComparison.Ordinal);
+
         /// <summary>The assembly was changed: each change starts the quiet time anew.</summary>
         public void AssemblyChanged(TimeSpan now) => changed = now;
 

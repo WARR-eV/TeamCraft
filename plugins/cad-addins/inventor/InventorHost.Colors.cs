@@ -44,11 +44,21 @@ namespace TeamCraft.InventorAddIn
                 return count;
             }
 
-            public int Count()
+            public string Outline()
             {
-                var count = 0;
-                WindowsHost.Guard("leaf count", () => count = assembly.ComponentDefinition.Occurrences.AllLeafOccurrences.Count);
-                return count;
+                var outline = "";
+                WindowsHost.Guard("assembly outline", () =>
+                {
+                    var files = new List<string>();
+                    foreach (Inv._Document used in assembly.AllReferencedDocuments)
+                    {
+                        files.Add(used.FullFileName);
+                    }
+                    files.Sort(StringComparer.OrdinalIgnoreCase);
+                    var count = assembly.ComponentDefinition.Occurrences.AllLeafOccurrences.Count;
+                    outline = count + "|" + string.Join("|", files);
+                });
+                return outline;
             }
 
             public ModelPart? Read(int index)
@@ -89,7 +99,8 @@ namespace TeamCraft.InventorAddIn
                 var items = app.TransientObjects.CreateObjectCollection();
                 foreach (var i in indices)
                 {
-                    items.Add(leaves![i + 1]);
+                    // one that is gone must not take the others with it
+                    WindowsHost.Guard("highlight occurrence", () => items.Add(leaves![i + 1]));
                 }
                 set.AddMultipleItems(items);
             });

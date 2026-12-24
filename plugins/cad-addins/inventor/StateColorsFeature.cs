@@ -51,7 +51,13 @@ namespace TeamCraft.InventorAddIn
             input.OnTerminateCommand += CommandEnded;
         }
 
-        private void CommandStarted(string name, Inv.NameValueMap context) => commands.Add(name);
+        private void CommandStarted(string name, Inv.NameValueMap context)
+        {
+            if (!ColorSchedule.IsIdle(name))
+            {
+                commands.Add(name);
+            }
+        }
 
         private void CommandEnded(string name, Inv.NameValueMap context) => commands.Remove(name);
 
@@ -62,7 +68,7 @@ namespace TeamCraft.InventorAddIn
             {
                 return false;
             }
-            if (string.IsNullOrEmpty(app.CommandManager.ActiveCommand))
+            if (ColorSchedule.IsIdle(app.CommandManager.ActiveCommand))
             {
                 commands.Clear();
                 return false;

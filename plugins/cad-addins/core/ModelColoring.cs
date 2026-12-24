@@ -44,8 +44,11 @@ namespace TeamCraft.Cad
         /// <summary>Looks at the assembly again; returns how many part occurrences it has.</summary>
         int List();
 
-        /// <summary>How many part occurrences the assembly has now; the last <see cref="List"/> stays.</summary>
-        int Count();
+        /// <summary>
+        /// A cheap summary of what the assembly holds now – how many
+        /// occurrences, of which files; the last <see cref="List"/> stays.
+        /// </summary>
+        string Outline();
 
         /// <summary>Occurrence <paramref name="index"/> of the last <see cref="List"/>; <c>null</c> for one without a file or suppressed.</summary>
         ModelPart? Read(int index);
@@ -81,6 +84,7 @@ namespace TeamCraft.Cad
         private List<(int Index, ModelPart Part)>? reading;
         private int next;
         private int total;
+        private string outline = "";
 
         /// <summary>Colors through <paramref name="painter"/>; <paramref name="groupOf"/> asks for a part's current group.</summary>
         public ModelColoring(IModelPainter painter, Func<ModelPart, StateColor> groupOf)
@@ -113,14 +117,15 @@ namespace TeamCraft.Cad
         public void Rescan()
         {
             total = painter.List();
+            outline = painter.Outline();
             next = 0;
             reading = new List<(int, ModelPart)>();
         }
 
-        /// <summary>After a change of the assembly: reads it again only when it has another number of occurrences.</summary>
+        /// <summary>After a change of the assembly: reads it again only when it holds another number of occurrences or other files.</summary>
         public void Look()
         {
-            if (painter.Count() != total)
+            if (painter.Outline() != outline)
             {
                 Rescan();
             }

@@ -34,6 +34,14 @@ namespace TeamCraft.Cad.Tests
             Assert.Equal(ColorTask.Step, s.Next(Ms(10180), false, true));
         }
 
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData("", true)]
+        [InlineData("AppSelectNorthwestArrowCmd", true)]
+        [InlineData("AssemblyConstraintCmd", false)]
+        public void The_select_tool_is_not_a_running_command(string? command, bool idle) =>
+            Assert.Equal(idle, ColorSchedule.IsIdle(command));
+
         [Fact]
         public void State_changes_are_gathered_and_only_recolor()
         {
