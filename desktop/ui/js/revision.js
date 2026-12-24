@@ -369,7 +369,7 @@ export function renderRevision(tab, body, toolbar) {
   }[tab.sub] || revOverview;
   Promise.resolve().then(function () { return render(tab, content); }).catch(function (err) {
     content.appendChild(errorNotice("p.notice.error", errorText(err), "Showing " + (tab.sub || "overview") + " of " + tab.number + "/" + tab.code,
-      revisionInputs(tab.data && tab.data.rev, [["sub-tab", tab.sub || "overview"]])));
+      revisionInputs(tab.data && tab.data.rev, [["sub-tab", tab.sub || "overview"]]), { retry: renderActive }));
   });
 }
 

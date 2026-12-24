@@ -51,7 +51,7 @@ export function selectView(view) {
   var render = { home: renderHome, projects: renderProjects, worklist: renderWorklist, changes: renderChanges, search: renderSearch, notifications: renderNotifications, agent: renderAgentView }[view] || renderHome;
   Promise.resolve().then(render).catch(function (err) {
     clear(nav);
-    nav.appendChild(errorNotice("p.notice.error", errorText(err), "Showing " + view, [["view", view]]));
+    nav.appendChild(errorNotice("p.notice.error", errorText(err), "Showing " + view, [["view", view]], { retry: function () { selectView(view); } }));
   });
 }
 
@@ -532,7 +532,8 @@ export function loadProjectItems(p, ul, count, opts) {
     items.forEach(function (it) { ul.appendChild(itemNode(it, opts)); });
   }, function (err) {
     clear(ul);
-    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the items of " + p.code, [["group", p.code], ["view", "all items"]]));
+    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the items of " + p.code, [["group", p.code], ["view", "all items"]],
+      { retry: function () { loadProjectItems(p, ul, count, opts); } }));
   });
 }
 
@@ -1594,7 +1595,8 @@ function loadStructureRoots(p, ul, count) {
     if (cut.hidden) ul.appendChild(h("li.empty", { text: "… and " + cut.hidden + " more – use the search or All items" }));
   }, function (err) {
     clear(ul);
-    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the structure of " + p.code, [["group", p.code], ["view", "structure"], ["rule", structureRule()]]));
+    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the structure of " + p.code, [["group", p.code], ["view", "structure"], ["rule", structureRule()]],
+      { retry: function () { loadProjectItems(p, ul, count); } }));
   });
 }
 
@@ -1679,6 +1681,7 @@ function loadStructureChildren(n, key, ul, showAll) {
   }, function (err) {
     clear(ul);
     ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the BOM of " + n.item_number + "/" + n.code,
-      [["item", n.item_number], ["revision", n.code], ["rule", structureRule()]]));
+      [["item", n.item_number], ["revision", n.code], ["rule", structureRule()]],
+      { retry: function () { loadStructureChildren(n, key, ul, showAll); } }));
   });
 }

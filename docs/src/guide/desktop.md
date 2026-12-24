@@ -1688,7 +1688,9 @@ could not be loaded, the new-item file check, *No BOM lines found* in the BOM
 import preview, the error on the 3D view (also when the model cannot be read
 or the graphics memory runs out) and the problems of *Check in all*. These
 errors are also among the session's error messages a later report can add –
-each once, even when the list showing it is drawn again. Escape in the report
+each once, even when the list showing it is drawn again. Where a view, a
+list or a tab could not be loaded, **Try again** next to the error loads it once
+more. Escape in the report
 dialog closes only the report, not the dialog it was opened from. *Help →
 Report a Problem…* opens the same dialog without one. It shows the report before anything
 leaves the app: a title (what you did and the error), the action, its key

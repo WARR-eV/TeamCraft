@@ -436,7 +436,7 @@ export function renderActive() {
     clear(toolbar);
     // a problem report (#381) names no person
     var what = tab.kind === "person" ? "the page of a person" : tab.title;
-    body.appendChild(errorNotice("p.notice.error", errorText(err), "Opening " + what, tabInputs(tab)));
+    body.appendChild(errorNotice("p.notice.error", errorText(err), "Opening " + what, tabInputs(tab), { retry: reloadActive }));
   });
 }
 

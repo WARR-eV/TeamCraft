@@ -242,7 +242,9 @@ see the notices in the README.
   left out of the worklist, the notifications and the impact analysis of a
   change order. After a *Restore* the check is in the worklist.
 
-<!-- 715 -->
+- **Desktop app: *Try again* after a failed load:** when a view, a list or a
+  tab could not be loaded, the error offered only *Report…*. It now also has
+  *Try again*.
 
 <!-- 718 -->
 
