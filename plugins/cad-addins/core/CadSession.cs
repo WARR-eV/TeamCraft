@@ -1057,9 +1057,10 @@ namespace TeamCraft.Cad
         /// </summary>
         public bool CheckIn(string path)
         {
-            if (ButtonsFor(path).CheckIn && !SaveMine(host.Unsaved(path)))
+            var refusal = ButtonsFor(path).CheckIn ? SaveMine(host.Unsaved(path), $"{FileName(path)} was not saved") : null;
+            if (refusal != null)
             {
-                Tell($"{FileName(path)} was not saved – nothing was checked in.", path);
+                Tell(refusal, path);
                 Raise();
                 return false;
             }
@@ -1073,9 +1074,10 @@ namespace TeamCraft.Cad
             {
                 return false;
             }
-            if (!SaveMine(order.SelectMany(d => host.Unsaved(d.Path)).Distinct(paths).ToList()))
+            var refusal = SaveMine(order.SelectMany(d => host.Unsaved(d.Path)).Distinct(paths).ToList(), "Not everything was saved");
+            if (refusal != null)
             {
-                Tell("Not everything was saved – nothing was checked in.", about);
+                Tell(refusal, about);
                 Raise();
                 return false;
             }
@@ -1116,11 +1118,39 @@ namespace TeamCraft.Cad
 
         private string NotConnected => Link == LinkState.Refused && problem != null ? problem : "TeamCraft is not running – start it first.";
 
-        // only what the user may change: everything else stays as it is on disk
-        private bool SaveMine(IReadOnlyList<string> unsaved)
+        // Saves what the user may change; another user's files stay as they are
+        // on disk. A changed file of the user's that cannot be saved stops the
+        // check-in before anything is saved: it would go in without the change.
+        // The reason, or null when all is on disk.
+        private string? SaveMine(IReadOnlyList<string> unsaved, string notSaved)
         {
-            var mine = unsaved.Where(p => docs.TryGetValue(p, out var d) && d.State != null && !d.State.WarnOnChange && !Stale(p)).ToList();
-            return mine.Count == 0 || host.SaveDocuments(mine);
+            var mine = new List<string>();
+            foreach (var p in unsaved)
+            {
+                docs.TryGetValue(p, out var d);
+                string? why = null;
+                if (Stale(p))
+                {
+                    why = OldInCadText;
+                }
+                else if (d?.State == null)
+                {
+                    why = "TeamCraft has not told its state yet.";
+                }
+                else if (!d.State.WarnOnChange)
+                {
+                    mine.Add(p);
+                }
+                else if (d.State.LockMe)
+                {
+                    why = d.State.EditWhy ?? d.State.Summary;
+                }
+                if (why != null)
+                {
+                    return $"Nothing was checked in. {FileName(p)}: {why}";
+                }
+            }
+            return mine.Count == 0 || host.SaveDocuments(mine) ? null : $"{notSaved} – nothing was checked in.";
         }
 
         /// <summary><em>Get latest</em>: TeamCraft lets the user choose what to get; the add-in offers to load the file again once it is up to date.</summary>
