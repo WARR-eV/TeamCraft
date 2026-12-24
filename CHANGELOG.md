@@ -325,6 +325,15 @@ see the notices in the README.
   `no-new-privileges`. An existing `docker-compose.yml` is not changed; add
   `security_opt: ["no-new-privileges:true"]` to `db` by hand.
 - **CI (F26):** third-party GitHub Actions are pinned to commit hashes.
+- **Change requests (#659):** triaging, assigning, deciding, reopening and
+  creating or linking the change order need the view on every affected item, as
+  change orders do. Before, membership in one affected group was enough, so a
+  request could be decided without seeing all of it. This holds for
+  administrators too where a group is hidden from them.
+- **Back-channel logout tokens are accepted once (#659):** a repeated token id
+  (`jti`) is refused, so a captured token cannot end a later sign-in; a token
+  without one is refused (the specification requires it). Database migration
+  0082.
 - **Downloads re-check the file (threat model F8, F10):** a download hashes
   the blob while it streams and compares the SHA-256 at the end. A blob
   changed on disk ends the answer with an error (the client sees a cut-off

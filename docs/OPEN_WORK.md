@@ -120,6 +120,9 @@ says so in its notes, and nothing moves to the next stage with an open blocker.
     - [x] F7: end TeamCraft sessions of users removed at the IdP – OpenID Connect back-channel logout
       (`/auth/oidc/backchannel-logout`, #173 step 9). Left: shorter SSO sessions for providers without back-channel
       logout (`TEAMCRAFT_OIDC_SESSION_HOURS`, unpublished `ga/oidc-hardening` work)
+    - [x] #659 follow-ups: a logout token is accepted once (`jti`, migration 0082); triage and decision of a change
+      request need the view on every affected item. Left in #659: parsers in the server process (F27), webhook
+      secrets at rest, `secure_endpoint`, `Range` answers, `workspace_open_cad`
     - [x] F8: a download hashes the blob while it streams and ends short on a mismatch (`vault::VerifiedBlob`, audit
       record `vault.checksum_mismatch`, `tests/download_integrity.rs`). Left: `Range` answers are not hash-checked
     - [x] F9: disk quota per user and in total for uploads (`services::quotas`, `teamcraft user quota` /
