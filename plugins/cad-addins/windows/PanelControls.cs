@@ -96,7 +96,13 @@ namespace TeamCraft.Cad.Windows
                 g.DrawImage(Icon, new Rectangle(x, (Height - iconSize) / 2, iconSize, iconSize), 0, 0, Icon.Width, Icon.Height, GraphicsUnit.Pixel, faded);
                 x += iconSize + S(6);
             }
-            if (!compact)
+            if (Icon == null && text + S(8) > Width)
+            {
+                // a sign on a small square button: centred, never cut to an ellipsis
+                TextRenderer.DrawText(g, Text, Font, ClientRectangle, ink, fill,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+            }
+            else if (!compact)
             {
                 TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, Width - x - S(4), Height), ink, fill,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -110,7 +116,7 @@ namespace TeamCraft.Cad.Windows
         }
     }
 
-    /// <summary>One of the two filter tabs: a radio button, so that screen readers say which one is on.</summary>
+    /// <summary>One of the filter tabs: a radio button, so that screen readers say which one is on.</summary>
     internal sealed class PanelTab : RadioButton
     {
         public PanelTab()
@@ -124,8 +130,11 @@ namespace TeamCraft.Cad.Windows
 
         public float Factor { get; set; } = 1;
 
-        public int WantedWidth =>
-            TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPrefix).Width + (int)(16 * Factor);
+        // room around the text; less in a narrow panel
+        public int Pad { get; set; } = 16;
+
+        public int WidthOf(string text, int pad) =>
+            TextRenderer.MeasureText(text, Font, Size.Empty, TextFormatFlags.NoPrefix).Width + (int)(pad * Factor);
 
         protected override void OnPaint(PaintEventArgs e) => PaintGuard.Run("panel tab painting", () => Draw(e));
 

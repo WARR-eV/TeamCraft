@@ -35,8 +35,10 @@ namespace TeamCraft.Cad.Windows
         private readonly Label notice = TextLabel("Answer of TeamCraft");
 
         // list
-        private readonly TextBox search = new TextBox { PlaceholderText = "Find a file", BorderStyle = BorderStyle.FixedSingle, AccessibleName = "Find a file" };
+        private readonly TextBox search = new TextBox { PlaceholderText = "File, number, name, person", BorderStyle = BorderStyle.FixedSingle, AccessibleName = "Find a file" };
+        private readonly PanelButton clear = new PanelButton { Text = "✕", AccessibleName = "Clear search" };
         private readonly PanelTab attention = new PanelTab();
+        private readonly PanelTab mine = new PanelTab();
         private readonly PanelTab all = new PanelTab { Text = "All", Checked = true };
         private readonly PanelList list = new PanelList();
         private readonly Label empty = TextLabel("Open documents");
@@ -58,7 +60,7 @@ namespace TeamCraft.Cad.Windows
         private Font? bold;
         private bool pending;
         private bool drawing;
-        private const int SearchFrom = 20;
+        private const int SearchFrom = 10;
         private const string NeedsServer = "Needs the server.";
         private bool showList;
         private bool showSearch;
@@ -67,6 +69,11 @@ namespace TeamCraft.Cad.Windows
         private bool showCardIcon;
         private int shownSecondary;
         private List<PanelButton> bulk = new List<PanelButton>();
+        // files in the tabs: needing attention, mine, all
+        private (int Attention, int Mine, int All) counts;
+        // what the panel itself has to say, until something else happens
+        private string? said;
+        private (string? Notice, string? Active) saidAt;
 
         /// <summary>A panel showing <paramref name="source"/>; create it on the user-interface thread.</summary>
         public StatusPanel(IPanelSource source)
@@ -84,11 +91,20 @@ namespace TeamCraft.Cad.Windows
                 b.Click += (_, _) => SendTag(b);
                 secondary.Add(b);
             }
-            search.TextChanged += (_, _) => Draw();
+            search.TextChanged += (_, _) => Guard("panel search", () =>
+            {
+                list.ScrollToTop();
+                Draw();
+            });
             search.KeyDown += (_, e) => Guard("panel search", () =>
             {
                 if (e.KeyCode == Keys.Escape)
                 {
+                    // the first press empties the box, the next one goes to the list
+                    if (search.Text.Length == 0)
+                    {
+                        list.Focus();
+                    }
                     search.Clear();
                     e.Handled = e.SuppressKeyPress = true;
                 }
@@ -108,13 +124,33 @@ namespace TeamCraft.Cad.Windows
                     tips.SetToolTip(card, text);
                 }
             });
+            clear.Click += (_, _) => Guard("panel search", () =>
+            {
+                search.Clear();
+                search.Focus();
+            });
             getOutdated.Click += (_, _) => Send(PanelCommand.GetOutdated);
             checkOutSelected.Click += (_, _) => Guard("panel button", () => Send(PanelCommand.CheckOutMany, Selection()));
-            list.SelectionChanged += () => Draw();
+            list.SelectionChanged += () =>
+            {
+                said = null;
+                Draw();
+            };
             reloadAll.Click += (_, _) => Send(PanelCommand.Reload);
             checkInAll.Click += (_, _) => Send(PanelCommand.CheckInAll);
-            attention.CheckedChanged += (_, _) => Draw();
-            list.Activated += () => Guard("panel list", ShowSelected);
+            foreach (var t in new[] { attention, mine, all })
+            {
+                t.CheckedChanged += (sender, _) => Guard("panel tab", () =>
+                {
+                    // once per switch: for the tab that is on now
+                    if (((PanelTab)sender!).Checked)
+                    {
+                        list.ScrollToTop();
+                        Draw();
+                    }
+                });
+            }
+            list.Activated += () => Guard("panel list", Activate);
             var menu = new ContextMenuStrip();
             menu.Opening += (_, e) =>
             {
@@ -131,11 +167,22 @@ namespace TeamCraft.Cad.Windows
                 using var pen = new Pen(theme.Line);
                 e.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
             });
-            Controls.AddRange(new Control[] { link, card, notice, attention, all, search, empty, list, getOutdated, checkOutSelected, checkInAll, reloadAll });
+            Controls.AddRange(new Control[] { link, card, notice, attention, mine, all, search, clear, empty, list, getOutdated, checkOutSelected, checkInAll, reloadAll });
             var tab = 0;
-            foreach (var c in new Control[] { card, attention, all, search, list, getOutdated, checkOutSelected, checkInAll, reloadAll })
+            foreach (var c in new Control[] { card, attention, mine, all, search, clear, list, getOutdated, checkOutSelected, checkInAll, reloadAll })
             {
                 c.TabIndex = tab++;
+            }
+            // Inventor's message loop may not ask ProcessCmdKey: each control hears Ctrl+F itself
+            foreach (var c in new Control[] { primary, attention, mine, all, search, clear, list, getOutdated, checkOutSelected, checkInAll, reloadAll }.Concat(secondary))
+            {
+                c.KeyDown += (_, e) => Guard("panel key", () =>
+                {
+                    if (e.KeyData == (Keys.Control | Keys.F) && FocusSearch())
+                    {
+                        e.Handled = e.SuppressKeyPress = true;
+                    }
+                });
             }
 
             redraw.Tick += (_, _) =>
@@ -193,6 +240,55 @@ namespace TeamCraft.Cad.Windows
             set => (value ? attention : all).Checked = true;
         }
 
+        /// <summary>Shows only what the user has checked out.</summary>
+        public bool OnlyMine
+        {
+            get => mine.Checked;
+            set => (value ? mine : all).Checked = true;
+        }
+
+        /// <summary>
+        /// Shows files in the model and opens them; without it the list offers
+        /// neither.
+        /// </summary>
+        public IModelPicker? Picker
+        {
+            get => picker;
+            set
+            {
+                picker = value;
+                list.DefaultAction = value == null ? "Show in TeamCraft" : "Select in model or show in TeamCraft";
+            }
+        }
+
+        private IModelPicker? picker;
+
+        // for the preview: as if typed
+        internal void Find(string text) => search.Text = text;
+
+        // only asked while the focus is in the panel: Inventor's own Ctrl+F stays its own
+        private bool FocusSearch()
+        {
+            if (!search.Visible)
+            {
+                return false;
+            }
+            search.Focus();
+            search.SelectAll();
+            return true;
+        }
+
+        /// <inheritdoc/>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            var taken = false;
+            if (keyData == (Keys.Control | Keys.F) && ContainsFocus)
+            {
+                Guard("panel key", () => taken = FocusSearch());
+            }
+            return taken || base.ProcessCmdKey(ref msg, keyData);
+        }
+
         /// <summary>Draws what the source says now, without waiting.</summary>
         public void RefreshNow() => Draw();
 
@@ -228,7 +324,7 @@ namespace TeamCraft.Cad.Windows
                 oldBold = null;
             }
             Font = normal;
-            foreach (var c in new Control[] { link, subtitle, within, reason, notice, attention, all, search, list, empty, getOutdated, checkOutSelected, checkInAll, reloadAll }.Concat(secondary))
+            foreach (var c in new Control[] { link, subtitle, within, reason, notice, attention, mine, all, search, clear, list, empty, getOutdated, checkOutSelected, checkInAll, reloadAll }.Concat(secondary))
             {
                 c.Font = normal;
             }
@@ -257,13 +353,13 @@ namespace TeamCraft.Cad.Windows
             empty.BackColor = theme.Card;
             empty.TextAlign = ContentAlignment.MiddleCenter;
             link.TextAlign = ContentAlignment.MiddleLeft;
-            foreach (var b in new[] { primary, getOutdated, checkOutSelected, checkInAll, reloadAll }.Concat(secondary))
+            foreach (var b in new[] { primary, clear, getOutdated, checkOutSelected, checkInAll, reloadAll }.Concat(secondary))
             {
                 b.Theme = theme;
                 b.Factor = Factor;
                 b.Invalidate();
             }
-            foreach (var t in new[] { attention, all })
+            foreach (var t in new[] { attention, mine, all })
             {
                 t.Theme = theme;
                 t.Factor = Factor;
@@ -304,6 +400,69 @@ namespace TeamCraft.Cad.Windows
             if (d != null && d.Buttons.Show)
             {
                 Send(PanelCommand.Show, d.Path);
+            }
+        }
+
+        // double click or Enter: in the model where the file is in it, else as before in TeamCraft
+        private void Activate()
+        {
+            var d = list.Selected;
+            if (d != null && picker != null && picker.CanSelect(new[] { d.Path }))
+            {
+                SelectInModel(new[] { d.Path });
+                return;
+            }
+            ShowSelected();
+        }
+
+        private void SelectInModel(string[] paths)
+        {
+            var count = picker?.SelectInModel(paths) ?? 0;
+            Say(count == 0 ? "Nothing selected: not used in the active assembly."
+                : count == 1 ? "Selected 1 component in the model."
+                : $"Selected {count} components in the model.");
+        }
+
+        private void Say(string text)
+        {
+            said = text;
+            saidAt = (model.Notice, model.ActivePath);
+            Draw();
+        }
+
+        private void Open(string path)
+        {
+            if (picker != null && !picker.Open(path))
+            {
+                Say("Inventor did not open " + path.Substring(path.LastIndexOfAny(new[] { '\\', '/' }) + 1) + ".");
+            }
+        }
+
+        // what the CAD program can do with the files, above what TeamCraft can
+        private void AddModelItems(ContextMenuStrip menu, IReadOnlyList<PanelDoc> docs)
+        {
+            if (picker == null)
+            {
+                return;
+            }
+            var paths = docs.Select(d => d.Path).ToArray();
+            var usable = picker.CanSelect(paths);
+            var select = menu.Items.Add("Select in model", null, (_, _) => Guard("panel menu", () => SelectInModel(paths)));
+            select.Enabled = usable;
+            select.ToolTipText = usable ? "" : "Not used in the active assembly.";
+            if (paths.Length > 1)
+            {
+                return;
+            }
+            var path = paths[0];
+            if (!string.Equals(path, model.ActivePath, StringComparison.OrdinalIgnoreCase))
+            {
+                menu.Items.Add("Open", null, (_, _) => Guard("panel menu", () => Open(path)));
+            }
+            var drawing = PanelSearch.DrawingOf(path, System.IO.File.Exists);
+            if (drawing != null)
+            {
+                menu.Items.Add("Open drawing", null, (_, _) => Guard("panel menu", () => Open(drawing)));
             }
         }
 
@@ -357,7 +516,17 @@ namespace TeamCraft.Cad.Windows
             {
                 return false;
             }
-            if (list.Chosen.Count > 1)
+            var several = list.Chosen.Count > 1;
+            AddModelItems(menu, several ? list.Chosen : new[] { d });
+            var split = menu.Items.Count;
+            void Separate()
+            {
+                if (split > 0 && menu.Items.Count > split)
+                {
+                    menu.Items.Insert(split, new ToolStripSeparator());
+                }
+            }
+            if (several)
             {
                 var picked = Selection();
                 if (picked.Length > 0 && model.CanCheckOutMany && model.Link == PanelLink.Connected)
@@ -366,6 +535,7 @@ namespace TeamCraft.Cad.Windows
                     var all = menu.Items.Add(CheckOutText(picked.Length, of), icons.Get("action-check-out", S(16), false), (_, _) => Send(PanelCommand.CheckOutMany, picked));
                     all.ToolTipText = CheckOutTip(picked.Length, of);
                 }
+                Separate();
                 return menu.Items.Count > 0;
             }
             foreach (var a in Actions(d))
@@ -376,6 +546,7 @@ namespace TeamCraft.Cad.Windows
                 item.Enabled = a.Enabled;
                 item.ToolTipText = a.Enabled ? "" : NeedsServer;
             }
+            Separate();
             return menu.Items.Count > 0;
         }
 
@@ -457,7 +628,11 @@ namespace TeamCraft.Cad.Windows
                     DrawCard(active, known);
                 }
 
-                notice.Text = model.Notice ?? "";
+                if (said != null && saidAt != (model.Notice, model.ActivePath))
+                {
+                    said = null;
+                }
+                notice.Text = said ?? model.Notice ?? "";
                 tips.SetToolTip(notice, notice.Text);
 
                 var rows = model.Documents
@@ -465,24 +640,31 @@ namespace TeamCraft.Cad.Windows
                     .ThenByDescending(d => d.Mine)
                     .ThenBy(d => d.FileName, StringComparer.OrdinalIgnoreCase)
                     .ToList();
-                var needing = rows.Count(d => d.Attention != Attention.None);
-                attention.Text = $"Needs attention ({needing})";
-                all.Text = $"All ({rows.Count})";
+                counts = (rows.Count(d => d.Attention != Attention.None), rows.Count(d => d.Mine), rows.Count);
+                // never taken away under the user's hands: a live update must not move the focus
+                showSearch = search.Focused || (showList && (model.Documents.Count >= SearchFrom || search.Text.Length > 0));
+                var find = showSearch ? search.Text.Trim() : "";
+                if (find.Length > 0)
+                {
+                    rows = rows.Where(d => PanelSearch.Matches(find, d.FileName, d.Subtitle, d.LockedBy)).ToList();
+                }
+                var found = rows.Count;
                 if (attention.Checked)
                 {
                     rows = rows.Where(d => d.Attention != Attention.None).ToList();
                 }
-                showSearch = showList && model.Documents.Count >= SearchFrom;
-                var find = showSearch ? search.Text.Trim() : "";
-                if (find.Length > 0)
+                else if (mine.Checked)
                 {
-                    rows = rows.Where(d => d.FileName.Contains(find, StringComparison.OrdinalIgnoreCase)
-                        || d.Subtitle.Contains(find, StringComparison.OrdinalIgnoreCase)).ToList();
+                    rows = rows.Where(d => d.Mine).ToList();
                 }
                 list.ActivePath = model.ActivePath;
                 list.Fill(rows);
                 list.Invalidate();
-                empty.Text = rows.Count > 0 ? "" : find.Length > 0 ? "No file found." : attention.Checked ? "✓ Nothing needs attention." : "No open documents.";
+                empty.Text = rows.Count > 0 ? ""
+                    : find.Length > 0 ? (found > 0 ? $"Not in this tab. All has {found}." : "No file found.")
+                    : attention.Checked ? "✓ Nothing needs attention."
+                    : mine.Checked ? "You have nothing checked out."
+                    : "No open documents.";
 
                 // a button for several files only when the card's button does not cover it
                 bulk = new List<PanelButton>();
@@ -507,8 +689,8 @@ namespace TeamCraft.Cad.Windows
                 checkOutSelected.AccessibleDescription = CheckOutTip(picked, checkable);
                 var old = model.ReloadCount;
                 Bulk(old > 1 || (old == 1 && !(active?.OldInCad ?? false)), reloadAll, $"Reload {old}", "action-refresh");
-                var mine = model.Documents.Count(d => d.Mine);
-                Bulk(model.CanCheckInAll && (mine > 1 || (mine == 1 && !(active?.Mine ?? false))), checkInAll, "Check in all my files", "action-check-in");
+                var own = counts.Mine;
+                Bulk(model.CanCheckInAll && (own > 1 || (own == 1 && !(active?.Mine ?? false))), checkInAll, "Check in all my files", "action-check-in");
 
                 // without the server nothing for several files can be done, only loading again
                 if (model.Link == PanelLink.ServerUnreachable)
@@ -736,15 +918,17 @@ namespace TeamCraft.Cad.Windows
             y += nh + S(4);
 
             var tabHeight = S(28);
-            var aw = Math.Min(attention.WantedWidth, width * 2 / 3);
-            attention.SetBounds(pad, y, aw, tabHeight);
-            all.SetBounds(pad + aw + S(4), y, Math.Min(all.WantedWidth, width - aw - S(4)), tabHeight);
+            Tabs(pad, y, width, tabHeight);
             y += tabHeight + S(2);
             search.Visible = showSearch;
+            clear.Visible = showSearch && search.Text.Length > 0;
             if (showSearch)
             {
-                search.SetBounds(pad, y + S(2), width, search.PreferredHeight);
-                y += search.PreferredHeight + S(6);
+                var high = search.PreferredHeight;
+                var side = search.Text.Length > 0 ? high + S(4) : 0;
+                search.SetBounds(pad, y + S(2), width - side, high);
+                clear.SetBounds(pad + width - high, y + S(2), high, high);
+                y += high + S(6);
             }
 
             var bottom = ClientSize.Height - pad;
@@ -763,12 +947,43 @@ namespace TeamCraft.Cad.Windows
             var listHeight = Math.Max(S(40), bottom - y);
             var none = empty.Text.Length > 0;
             attention.Visible = showList;
+            mine.Visible = showList;
             all.Visible = showList;
             empty.Visible = showList && none;
             list.Visible = showList && !none;
             empty.SetBounds(pad, y, width, Math.Min(listHeight, S(48)));
             list.SetBounds(pad, y, width, listHeight);
             list.Fill(list.Rows);
+        }
+
+        // three tabs side by side: the longest words that fit the width
+        private void Tabs(int x, int y, int width, int height)
+        {
+            var (n, own, total) = counts;
+            var tabs = new[] { attention, mine, all };
+            var full = new[] { $"Needs attention ({n})", $"Mine ({own})", $"All ({total})" };
+            var choices = new (string[] Texts, int Pad)[]
+            {
+                (full, 16),
+                (new[] { $"Attention ({n})", full[1], full[2] }, 10),
+                (new[] { $"Attention {n}", $"Mine {own}", $"All {total}" }, 6),
+                (new[] { $"! {n}", $"Mine {own}", $"All {total}" }, 6),
+            };
+            var gap = S(2);
+            var (texts, room) = choices.FirstOrDefault(c => c.Texts.Select((t, i) => tabs[i].WidthOf(t, c.Pad)).Sum() + (2 * gap) <= width);
+            if (texts == null)
+            {
+                (texts, room) = choices[choices.Length - 1];
+            }
+            var left = x;
+            for (var i = 0; i < tabs.Length; i++)
+            {
+                tabs[i].Text = texts[i];
+                tabs[i].AccessibleName = full[i];
+                var w = Math.Max(0, Math.Min(tabs[i].WidthOf(texts[i], room), x + width - left));
+                tabs[i].SetBounds(left, y, w, height);
+                left += w + gap;
+            }
         }
 
         /// <inheritdoc/>
