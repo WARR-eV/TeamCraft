@@ -181,7 +181,13 @@ see the notices in the README.
   and the tables of a tab could only be opened with the mouse; `Tab` reaches
   them, `Enter` or `Space` opens them.
 
-<!-- 688 -->
+- **Desktop app, sign-in screen:**
+  - started without a network, or while the server restarted, the app asked to
+    sign in again although the sign-in was still good, and stayed there. It
+    says that the server does not answer now, tries again by itself and opens;
+  - after an expired sign-in, requests in the background reset the screen: an
+    address typed under *change* and the *cancel* of a running browser sign-in
+    disappeared.
 
 <!-- 692 -->
 
