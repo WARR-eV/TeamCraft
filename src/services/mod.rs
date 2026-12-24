@@ -115,7 +115,22 @@ impl Page {
         let page = page.unwrap_or(1).max(1);
         Page {
             limit: per_page,
-            offset: (page - 1) * per_page,
+            offset: (page - 1).saturating_mul(per_page),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_number_never_becomes_a_negative_offset() {
+        assert_eq!(Page::from_page_number(Some(3), 50).offset, 100);
+        for first in [None, Some(1), Some(0), Some(-7)] {
+            assert_eq!(Page::from_page_number(first, 50).offset, 0);
+        }
+        // far beyond the last page: an empty list, not a database error
+        assert_eq!(Page::from_page_number(Some(i64::MAX), 50).offset, i64::MAX);
     }
 }

@@ -157,7 +157,15 @@ see the notices in the README.
   file name there finds the item from Windows and the other way round. Texts
   stored decomposed before keep their form until they are saved again.
 
-<!-- 680 -->
+- **REST API, wrong input gets a proper answer:**
+  - a BOM line without a find number after the line 2147483647 answers 409
+    instead of "Internal server error";
+  - `reopen` takes up *deferred* change requests only, as documented; a new
+    one went into triage without an assignee;
+  - `items/bulk`, 3D notes and `usage` answer a missing field with the
+    documented JSON error (400) instead of plain text (422);
+  - mass and cost of an item are at most 1,000,000,000. A larger sum in a BOM
+    was `null` and still marked complete; it is marked incomplete now.
 
 <!-- 682 -->
 

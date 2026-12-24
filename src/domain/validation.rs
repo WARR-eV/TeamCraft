@@ -182,11 +182,19 @@ pub fn limit_text(field: &str, value: &str, max: usize) -> Result<String, AppErr
     Ok(v.into_owned())
 }
 
-/// Validates an optional non-negative number such as a mass or a cost.
+/// Largest mass (kg) or cost of one item: far above any real one, and small
+/// enough that a roll-up stays a number.
+pub const MAX_ITEM_VALUE: f64 = 1e9;
+
+/// Validates an optional non-negative number such as a mass or a cost, at
+/// most [`MAX_ITEM_VALUE`].
 pub fn validate_non_negative(field: &str, value: Option<f64>) -> Result<Option<f64>, AppError> {
     match value {
         Some(v) if !v.is_finite() || v < 0.0 => Err(AppError::BadRequest(format!(
             "{field} must be a non-negative number."
+        ))),
+        Some(v) if v > MAX_ITEM_VALUE => Err(AppError::BadRequest(format!(
+            "{field} must be at most {MAX_ITEM_VALUE}."
         ))),
         other => Ok(other),
     }

@@ -1179,7 +1179,7 @@ async fn branding_logo(
 async fn usage_report(
     State(st): State<AppState>,
     ApiUser(_me): ApiUser,
-    Json(report): Json<Value>,
+    ApiJson(report): ApiJson<Value>,
 ) -> AppResult<StatusCode> {
     let today = chrono::Utc::now().date_naive();
     let report = crate::services::usage::check_report(&report, today)?;
