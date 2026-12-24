@@ -20,6 +20,7 @@ import { loadRequest, openRequest, renderRequest } from "./requests.js";
 import { newItemDialog } from "./dialogs.js";
 import { homeStartCard } from "./onboarding.js";
 import { dropSlot, keysToClose, moveBy, moveItem, stepIndex } from "./tab-order.js";
+import { forgetOlder } from "./late-rules.js";
 
 // ======================================================================
 // Tabs
@@ -89,14 +90,21 @@ export function closeTab(key) {
   if (i === -1) return;
   var wasActive = state.active === key;
   state.tabs.splice(i, 1);
-  disposeViewer();
-  if (wasActive) {
-    // the neighbour comes to the front like any other tab (a Check-outs tab
-    // loads again, #451; the agent's context follows)
-    var next = state.tabs[i] || state.tabs[i - 1];
-    if (next) { activate(next.key); return; }
-    state.active = null;
+  // a tab in the background: the one in front stays as it is, with its 3D
+  // view and a comment typed but not sent
+  if (!wasActive) {
+    renderTabs();
+    // the assistants show which object they work on: it may be the closed one
+    var front = activeTab();
+    if (front && front.kind === "agent" && agent.contextKey === key) renderActive();
+    else assistantContextChanged();
+    return;
   }
+  // the neighbour comes to the front like any other tab (a Check-outs tab
+  // loads again, #451; the agent's context follows)
+  var next = state.tabs[i] || state.tabs[i - 1];
+  if (next) { activate(next.key); return; }
+  state.active = null;
   renderTabs();
   renderActive();
 }
@@ -415,10 +423,14 @@ export function renderActive() {
     return;
   }
   body.appendChild(h("p.loading", { text: "Loading " + tab.title }));
+  var before = tab.loadRun;
   var load = tab.kind === "change" ? loadChange(tab) : tab.kind === "request" ? loadRequest(tab) :
     tab.kind === "locks" ? loadLocks(tab) : tab.kind === "person" ? loadPerson(tab) : loadRevision(tab);
+  var run = tab.loadRun, painting = false;
   load.then(function () {
-    if (state.active !== tab.key) return;
+    // loaded again meanwhile and this answer was refused: that load paints it
+    if (state.active !== tab.key || !tab.data || (run !== before && tab.shownRun !== run)) return;
+    painting = true;
     clear(body);
     clear(toolbar);
     if (tab.kind === "change") renderChange(tab, body, toolbar);
@@ -430,6 +442,8 @@ export function renderActive() {
   }).catch(function (err) {
     // a failed load or a bug while rendering: never leave an empty tab
     if (state.active !== tab.key) return;
+    // an older load failed: the newer one shows its data or its own error
+    if (!painting && tab.loadRun !== run) return;
     clear(body);
     // a render error may have left half a toolbar whose buttons act on
     // data the tab no longer shows
@@ -442,7 +456,7 @@ export function renderActive() {
 
 export function reloadActive() {
   var tab = activeTab();
-  if (tab) tab.data = null;
+  if (tab) { tab.data = null; forgetOlder(tab); }
   renderActive();
 }
 

@@ -150,7 +150,17 @@ see the notices in the README.
   default CAD program of the group: the app's command for API calls did not
   know `PUT`.
 
-<!-- 674 -->
+- **Desktop app on a slow server: late answers no longer replace what is
+  shown.** The answer of an earlier search, of a filter of *Changes* or of a
+  view already left could paint over the current one, its error could wipe
+  the current view, and a revision tab loaded again right after a check-out
+  could fall back to "not checked out" or end in "Cannot read properties of
+  null". An older answer never replaces a newer one now.
+- **Desktop app: closing a tab in the background leaves the one in front
+  alone.** It was drawn again: a comment typed but not sent was gone, the 3D
+  view started over.
+- **Desktop app, *Files*:** a double click on *Show … more* no longer ends
+  the list early.
 
 <!-- 675 -->
 
