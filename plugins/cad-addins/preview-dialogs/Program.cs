@@ -67,6 +67,7 @@ namespace TeamCraft.Cad.Preview
                 Draw(folder, $"options-{t}", new OptionsDialog(new CadSession(), s));
                 Draw(folder, $"state-colors-{t}", Legend(s));
                 Draw(folder, $"properties-{t}", Properties(s));
+                CheckPreview.Draw(folder, t, s, Draw);
             }
             // very long names, long reasons and many rows
             const string Long = "demo-gearbox-output-shaft-bearing-carrier-left-hand-variant-with-spacer-";
@@ -105,6 +106,7 @@ namespace TeamCraft.Cad.Preview
                 Draw(folder, $"options-{z}", new OptionsDialog(new CadSession { SkipUnsafeSaves = false }, s));
                 Draw(folder, $"state-colors-{z}", Legend(s));
                 Draw(folder, $"properties-{z}", Properties(s));
+                CheckPreview.Draw(folder, $"{z}", s, Draw);
             }
         }
 

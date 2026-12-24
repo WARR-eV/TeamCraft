@@ -15,7 +15,7 @@ from another icon set. Shapes follow the desktop app (`ICONS` in
 | `action-new-item` | page with a plus | *New item from file* |
 | `action-refresh` | circular arrow | *Refresh* |
 | `action-panel` | window with a side bar | *TeamCraft panel* |
-| `action-check-assembly` | clipboard with a check mark | *Model* group: check the assembly |
+| `action-check-assembly` | list with a check mark | *Model* group: check the assembly |
 | `action-show-states` | list with coloured marks | *Model* group: show the states |
 | `action-update-properties` | page with a circular arrow | *Model* group: update the properties |
 | `state-mine` | disc with a check mark | checked out by you (`DocMark.Mine`) |

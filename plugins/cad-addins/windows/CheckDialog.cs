@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: MPL-2.0
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace TeamCraft.Cad.Windows
+{
+    /// <summary>
+    /// "Check assembly": reads the assembly in short slices, then shows the
+    /// problems and the parts list. It changes nothing; a double click asks to
+    /// open a file.
+    /// </summary>
+    public sealed class CheckDialog : DialogBase
+    {
+        // the CAD program answers again after each slice
+        private static readonly TimeSpan Slice = TimeSpan.FromMilliseconds(100);
+
+        private readonly Label status;
+        private readonly Button problemsTab;
+        private readonly Button partsTab;
+        private readonly Button copy;
+        private readonly Button open;
+        private readonly DataGridView problems;
+        private readonly DataGridView parts;
+        private CheckResult? result;
+
+        internal CheckDialog(string assembly, DialogStyle style, IWin32Window? owner)
+            : base(style, "TeamCraft – Check assembly")
+        {
+            var room = Room(owner);
+            var pad = Px(16);
+            var width = Math.Min(Px(880), room.Width - (2 * pad) - Px(16));
+            var bold = new Font(Font.FontFamily, Font.SizeInPoints * 1.3f, FontStyle.Bold);
+
+            var title = Line("Check " + assembly, width, bold);
+            title.Location = new Point(pad, pad);
+            Controls.Add(title);
+            status = new Label { Font = Font, ForeColor = Muted, UseMnemonic = false, AutoEllipsis = true, Text = "Reading the assembly…" };
+            status.SetBounds(pad, title.Bottom + Px(6), width, Math.Max(Px(20), Font.Height + Px(4)));
+            Controls.Add(status);
+
+            problemsTab = Push("&Problems", true);
+            partsTab = Push("Parts &list");
+            problemsTab.Margin = Padding.Empty;
+            partsTab.Margin = new Padding(Px(8), 0, 0, 0);
+            problemsTab.Enabled = partsTab.Enabled = false;
+            var tabs = new FlowLayoutPanel { Font = Font, AutoSize = true, WrapContents = false, Margin = Padding.Empty, Location = new Point(pad, status.Bottom + Px(8)), TabIndex = 0 };
+            tabs.Controls.AddRange(new Control[] { problemsTab, partsTab });
+            Controls.Add(tabs);
+            var top = tabs.Top + Math.Max(tabs.GetPreferredSize(Size.Empty).Height, Px(32)) + Px(8);
+
+            copy = Push("&Copy parts list");
+            open = Push("&Open file");
+            var close = Push("Close");
+            copy.Enabled = open.Enabled = false;
+            close.DialogResult = DialogResult.Cancel;
+            var row = ButtonRow(width, copy, open, close);
+            row.TabIndex = 2;
+
+            var caption = SystemInformation.CaptionHeight + Px(8);
+            var height = Math.Max(Px(120), Math.Min(Px(380), room.Height - caption - top - row.Height - pad - Px(12)));
+            problems = Grid("Problems", new[] { ("Severity", 70), ("File", 170), ("Problem", 300), ("What to do", 320) });
+            parts = Grid("Parts list", new[] { ("Component", 270), ("Qty", 50), ("Total", 55), ("Part Number", 150), ("TeamCraft", 115), ("State", 200) });
+            foreach (var grid in new[] { problems, parts })
+            {
+                grid.SetBounds(pad, top, width, height);
+                Controls.Add(grid);
+            }
+            parts.Visible = false;
+            row.Location = new Point(pad, top + height + Px(12));
+            Controls.Add(row);
+            ClientSize = new Size(width + (2 * pad), row.Bottom + pad);
+
+            problemsTab.Click += (_, _) => ShowTab(false);
+            partsTab.Click += (_, _) => ShowTab(true);
+            open.Click += (_, _) => Pick();
+            copy.Click += (_, _) => Copy();
+
+            StartPosition = owner == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
+            CancelButton = close;
+            ActiveControl = close;
+        }
+
+        /// <summary>The file the user asked to open; <c>null</c> for none.</summary>
+        public string? Wanted { get; private set; }
+
+        /// <summary>
+        /// Shows the dialog and reads meanwhile: <paramref name="step"/> reads a
+        /// little and returns <c>false</c> when all is read, <paramref name="progress"/>
+        /// counts, <paramref name="finish"/> judges. Closing it cancels. Returns
+        /// the file to open, or <c>null</c>.
+        /// </summary>
+        public static string? Run(IWin32Window? owner, string assembly, Func<bool> step, Func<int> progress, Func<CheckResult> finish)
+        {
+            using var dialog = new CheckDialog(assembly, DialogStyle.Current, owner);
+            using var timer = new Timer { Interval = 15 };
+            timer.Tick += (_, _) =>
+            {
+                try
+                {
+                    var time = Stopwatch.StartNew();
+                    while (step())
+                    {
+                        if (time.Elapsed >= Slice)
+                        {
+                            dialog.status.Text = $"Reading the assembly… {progress()} components so far";
+                            return;
+                        }
+                    }
+                    timer.Stop();
+                    dialog.status.Text = "Checking…";
+                    dialog.status.Update();
+                    dialog.Fill(finish());
+                }
+#pragma warning disable CA1031 // never into the CAD program
+                catch (Exception e)
+                {
+                    timer.Stop();
+                    Log.Error("check assembly", e);
+                    dialog.status.Text = "The check failed – see the log.";
+                }
+#pragma warning restore CA1031
+            };
+            dialog.Shown += (_, _) => timer.Start();
+            dialog.ShowDialog(owner);
+            timer.Stop();
+            return dialog.Wanted;
+        }
+
+        /// <summary>Shows what the check found.</summary>
+        internal void Fill(CheckResult found)
+        {
+            result = found;
+            var errors = 0;
+            var warnings = 0;
+            foreach (var p in found.Problems)
+            {
+                errors += p.Severity == CheckSeverity.Error ? 1 : 0;
+                warnings += p.Severity == CheckSeverity.Warning ? 1 : 0;
+                var i = problems.Rows.Add(p.Severity.ToString(), p.File, p.Text, p.Action);
+                problems.Rows[i].Tag = p.Path;
+                if (p.Severity == CheckSeverity.Error)
+                {
+                    problems.Rows[i].Cells[0].Style.ForeColor = Danger;
+                }
+            }
+            foreach (var r in found.Parts)
+            {
+                var i = parts.Rows.Add(new string(' ', 4 * (r.Level - 1)) + r.File, r.Quantity, r.Total, r.PartNumber, r.Item, r.State);
+                parts.Rows[i].Tag = r.Path;
+            }
+            var summary = found.Problems.Count == 0
+                ? "No problems found."
+                : $"{Count(errors, "error")}, {Count(warnings, "warning")}, {Count(found.Problems.Count - errors - warnings, "note")}.";
+            status.Text = found.Note.Length == 0 ? summary : summary + "  " + found.Note;
+            status.AccessibleName = status.Text;
+            problemsTab.Text = $"&Problems ({found.Problems.Count})";
+            problemsTab.AccessibleName = $"Problems ({found.Problems.Count})";
+            problemsTab.Enabled = partsTab.Enabled = true;
+            copy.Enabled = found.Parts.Count > 0;
+            ShowTab(false);
+        }
+
+        internal void ShowTab(bool list)
+        {
+            parts.Visible = list;
+            problems.Visible = !list;
+            foreach (var (tab, on) in new[] { (problemsTab, !list), (partsTab, list) })
+            {
+                tab.Font = new Font(Font, on ? FontStyle.Bold | FontStyle.Underline : FontStyle.Regular);
+                tab.AccessibleDescription = on ? "Selected" : "";
+            }
+            Current();
+        }
+
+        private static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
+
+        private DataGridView ActiveGrid => parts.Visible ? parts : problems;
+
+        private string? Selected => ActiveGrid.CurrentRow?.Tag is string path && path.Length > 0 ? path : null;
+
+        private void Current() => open.Enabled = result != null && Selected != null;
+
+        private void Pick()
+        {
+            if (Selected is string path)
+            {
+                Wanted = path;
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+        }
+
+        private void Copy()
+        {
+            if (result == null)
+            {
+                return;
+            }
+            try
+            {
+                Clipboard.SetText(result.Table());
+                status.Text = "Parts list copied – paste it into a spreadsheet.";
+            }
+            catch (ExternalException e)
+            {
+                Log.Error("copy parts list", e);
+                status.Text = "The clipboard is in use – try again.";
+            }
+        }
+
+        private DataGridView Grid(string name, (string Title, int Width)[] columns)
+        {
+            var back = BackColor;
+            var header = Dark ? Color.FromArgb(45, 45, 45) : SystemColors.Control;
+            var grid = new DataGridView
+            {
+                Font = Font,
+                AccessibleName = name,
+                ReadOnly = true,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false,
+                RowHeadersVisible = false,
+                MultiSelect = false,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                BorderStyle = BorderStyle.FixedSingle,
+                CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+                ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
+                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
+                ColumnHeadersHeight = Math.Max(Px(28), Font.Height + Px(10)),
+                EnableHeadersVisualStyles = false,
+                BackgroundColor = back,
+                GridColor = Edge,
+                ShowCellToolTips = true,
+                StandardTab = true,
+                TabIndex = 1,
+            };
+            grid.RowTemplate.Height = Math.Max(Px(24), Font.Height + Px(6));
+            grid.DefaultCellStyle.BackColor = back;
+            grid.DefaultCellStyle.ForeColor = ForeColor;
+            grid.ColumnHeadersDefaultCellStyle.BackColor = header;
+            grid.ColumnHeadersDefaultCellStyle.ForeColor = ForeColor;
+            grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = header;
+            grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = ForeColor;
+            foreach (var (title, width) in columns)
+            {
+                grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = title, Width = Px(width), SortMode = DataGridViewColumnSortMode.NotSortable });
+            }
+            DarkScroll(grid);
+            foreach (Control bar in grid.Controls)
+            {
+                DarkScroll(bar);
+            }
+            grid.CellDoubleClick += (_, e) =>
+            {
+                if (e.RowIndex >= 0)
+                {
+                    Pick();
+                }
+            };
+            grid.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.Handled = true;
+                    Pick();
+                }
+            };
+            grid.CurrentCellChanged += (_, _) => Current();
+            return grid;
+        }
+    }
+}

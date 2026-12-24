@@ -22,5 +22,7 @@
     <Compile Include="..\windows\ColorLegendDialog.cs" Link="windows\ColorLegendDialog.cs" />
     <Compile Include="..\core\PropertyUpdate.cs" Link="core\PropertyUpdate.cs" />
     <Compile Include="..\windows\PropertyUpdateDialog.cs" Link="windows\PropertyUpdateDialog.cs" />
+    <Compile Include="..\core\AssemblyModel.cs" Link="core\AssemblyModel.cs" />
+    <Compile Include="..\windows\CheckDialog.cs" Link="windows\CheckDialog.cs" />
   </ItemGroup>
 </Project>
