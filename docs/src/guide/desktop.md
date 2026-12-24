@@ -1112,9 +1112,8 @@ setting in the web UI.
   assemblies of older Inventor releases). The app remembers the choice for the
   item on this computer, so the next click on the button opens it the same way,
   and the drop-down shows it: *Open in… (Front)*. *As saved in the file*
-  forgets it, and a name the file no longer has is dropped. Model states are
-  chosen in the same window once the server reads their names from the file;
-  it does not yet, so the model state stays *[Primary]*.
+  forgets it, and a name the file no longer has is dropped. An assembly with
+  several model states offers them in the same window.
 
   The message after opening says *As chosen: …*, or in one line why the choice
   was not used: *that needs the TeamCraft add-in in a running Inventor* (it is

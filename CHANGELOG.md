@@ -23,6 +23,14 @@ see the notices in the README.
   adds it as `build`. Version numbers, update checks and releases are
   unchanged.
 
+- **Inventor model states** (#650, #654): the preview of an assembly shows the
+  model state it was saved in – suppressed components are left out, every
+  component has the state the assembly gives it – and the BOM from the CAD
+  file counts the same (0 for a part that is placed but suppressed).
+  `?model_state=` on the mesh routes shows another one; the design-views
+  answer lists them, so *Open in…* of the desktop app offers them.
+  For the counts of files already stored, run
+  `teamcraft rescan-references --format inventor-assembly` once.
 - **Inventor add-in: Show states in the model** colors the parts of an
   assembly by their TeamCraft state (checked out by you, by others, outdated,
   not in TeamCraft), with a legend. The document is not changed.

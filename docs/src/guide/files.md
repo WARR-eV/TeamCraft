@@ -97,8 +97,13 @@ assembly without the components that view hides, also inside sub-assemblies.
 design view the chosen one sets for it, otherwise everything. The BOM does not
 change – design views only change what is visible. Many assemblies of older
 Inventor releases show only the view active at the last save, without the
-list. **Model states** are not read yet: the preview can show components that
-are suppressed in the model state you work with.
+list.
+
+The preview of an Inventor assembly with several **model states** shows the one
+that was active when the file was saved: suppressed components are left out,
+and every component has the state the assembly gives it. The BOM counts the
+same. Other model states are asked for through the API (`?model_state=`,
+[API](../reference/api.md)); **Open in…** of the desktop app offers them too.
 
 *Add note* pins a note to a point of the model for a design review: click
 the point, write the note. Notes belong to the shown version of the file,

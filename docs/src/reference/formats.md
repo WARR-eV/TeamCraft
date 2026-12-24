@@ -189,8 +189,14 @@ flag and the place of the path in older releases, the public description
 [solidcraft-autodesk-import](https://github.com/patrickiel/solidcraft-autodesk-import)
 at commit `023f506` (CC-BY-4.0); details in
 [Research: Model states and design views](../research/inventor-model-states.md).
-Not covered: model states (with several of them the preview shows suppressed
-components too), weld beads, drawings and presentations.
+**Model states** (assemblies with two or more) are read from the table in
+`UFRxDoc` (`src/invstates.rs`): suppressed occurrences and the model state
+each occurrence gives its component, applied level by level; a part in a state
+with a member document (`/MemberDocs/<key>/`) is drawn from that document,
+another is drawn as last saved and counted. The BOM counts the state of the
+last save. A table that does not add up is not used. Not covered: features
+suppressed in a part without a member document, part numbers and iProperties
+per model state, weld beads, drawings and presentations.
 
 Creo parts (`.prt.N`, `src/mesh/creo/`) store no display tessellation. The
 3D preview is tessellated from the B-rep in the `VisibGeom` section: the

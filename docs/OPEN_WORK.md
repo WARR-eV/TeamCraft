@@ -1027,13 +1027,9 @@ needs an issue with a reason first (see *Direction*).
   the view each sub-assembly shows, `[Primary]`), applied on the way down in `services/assemblies.rs`;
   `GET /api/v1/files/{id}/design-views`, `?view=` on the mesh routes. Left: files whose records all have a title, views
   that only a member document has, and a check in Inventor of the order "outermost assembly first" (a conclusion).
-  **Model states: not read** (#650). The table in `UFRxDoc` holds per state its name, the model state each occurrence
-  places and the suppressed occurrences – equal to Inventor in a file with four states –, but the bytes between these
-  parts are not written down; the page lists the six things to look up in a file with two or more states. Then: a strict
-  reader, `model_states` and `active_model_state` in the answer (now empty and null; *Open in…* of the desktop app
-  offers the names as soon as they are there), suppressed components left out of BOM and preview, 0 instead of no
-  quantity for a part that is placed but suppressed, BOM, preview and graph per model state (#654). Until then the counts
-  and the preview of an assembly with several states can fit none of them.
+  **Model states: read** (#650, `src/invstates.rs`): preview, `?model_state=`, design-views answer, instance counts.
+  Left (#654): a switch in the 3D viewer, BOM, preview and graph per model state, part numbers per state, and a
+  rescan of the instance counts of files stored before.
   Public prior work (`docs/src/research/inventor-public-readers.md`): design views of releases 2012–2027 are
   described in public (extend the reader to older files from it); model states are not. A comparison of that
   description with #649 to #651 is on the page *Inventor previews from the exact solid*.

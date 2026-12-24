@@ -903,11 +903,13 @@ permission) list them:
   the view hides at the top level.
 * `active`: the view active at the last save, or `null` when the file names
   none of its views; the preview then shows the primary view.
-* `model_states`, `active_model_state`: the names of the model states,
-  `[Primary]` first, and the one active at the last save. **Not read yet**:
-  always `[]` and `null`
-  ([why](../research/inventor-model-states.md)). An empty list means *not
-  known*, not *one model state*.
+* `model_states`, `active_model_state`: the model states (`{ "name": … }`,
+  `[Primary]` first) of an assembly with several, and the one active at the
+  last save. `active_model_state` is `null` when two states suppress the same
+  and it cannot be told which was active. An empty list means *one state, or
+  not read* ([how](../research/inventor-model-states.md)). The mesh routes
+  take `?model_state=<name>`; without it they show the state of the last save,
+  a name that is not listed is refused (400).
 
 A file with no readable views (any other format, older Inventor assemblies)
 answers `active: null` and an empty `views`.
