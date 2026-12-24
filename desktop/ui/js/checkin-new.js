@@ -197,7 +197,7 @@ function askNewFiles(offer, opts) {
           resolve({ created: r.created, leftOut: left, text: [r.text, leftOutText(left)].filter(Boolean).join(" ") });
         });
       } }
-    ], { wide: true, onClose: function () { answer(null); } });
+    ], { wide: true, guardKeys: opts.guardKeys, onClose: function () { answer(null); } });
   });
 }
 

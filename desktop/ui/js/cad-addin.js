@@ -4,7 +4,8 @@
 // intent from another program, so nothing happens without the user: *show*
 // only shows the revision; *check out*, *check out many* and *get outdated*
 // ask first; *check in*, *check in all*, *get latest* and *new item* open the
-// usual dialog.
+// usual dialog. Each of these is opened with `guardKeys`: an Enter or Space
+// meant for the CAD program answers none of them (key-guard-rules.js).
 
 import { confirmDialog, dialog, errorText, h, state, toast } from "./core.js";
 import { newItemDialog } from "./dialogs.js";
@@ -16,6 +17,9 @@ import { canEdit, checkInAll, fetchWorklist, scanLocalChanges, scanNewFiles } fr
 import { whenLoaded } from "./solidcraft-bridge.js";
 import { checkinDialog, doCheckout, doCheckoutMany, getStructureDialog } from "./workspace.js";
 
+/** The option of dialog() for everything a request opens. */
+var GUARD = { guardKeys: true };
+
 /** One request: `{action, item, revision, project, file, program, items?}`. */
 export function onCadRequest(r) {
   if (!r || !r.action) return;
@@ -25,6 +29,9 @@ export function onCadRequest(r) {
     toast(program + " asked TeamCraft" + (name ? " about " + name : "") + " – sign in first, then try again.", "info");
     return;
   }
+  // the window comes to the front: nothing in it keeps the focus for a key
+  // the user is typing in the CAD program
+  if (document.activeElement) document.activeElement.blur();
   if (r.action === "check_out_many") askCheckOutMany(r, program);
   else if (r.action === "check_in_all") askCheckInAll(program);
   else if (r.action === "get_outdated") askGetOutdated(r, program);
@@ -38,29 +45,26 @@ function onRevisionRequest(r, program, name) {
   if (r.action === "show") return;
   whenLoaded("rev:" + r.item + ":" + r.revision, function (tab) {
     if (r.action === "check_out") {
-      confirmDialog("Check out from " + program, program + " asks TeamCraft to check out " + name + ". Check it out now?", "Check out")
+      confirmDialog("Check out from " + program, program + " asks TeamCraft to check out " + name + ". Check it out now?", "Check out", false, GUARD)
         .then(function (yes) { if (yes) doCheckout(tab); });
     } else if (r.action === "check_in") {
       toast(program + " saved " + (r.file ? r.file.split("/").pop() : name) + " – check it in here.");
-      checkinDialog(tab, false);
+      checkinDialog(tab, false, GUARD);
     } else if (r.action === "get_latest") {
-      getStructureDialog(tab.data.rev);
+      getStructureDialog(tab.data.rev, GUARD);
     }
   }, program);
 }
 
-/** A question with the list of what it is about; `act` runs on `ok` only. It
- *  appears while the user works in the CAD program, so *Cancel* has the
- *  focus: a key pressed for that program confirms nothing. */
+/** A question with the list of what it is about; `act` runs on `ok` only. */
 function askWithList(title, text, lines, ok, act) {
-  var question = dialog(title, h("div.stack", null, [
+  dialog(title, h("div.stack", null, [
     h("p", { text: text }),
     h("ul.small", null, lines.map(function (t) { return h("li", { text: t }); }))
   ]), [
     { label: "Cancel", onClick: function (d) { d.close(); } },
     { label: ok, primary: true, submit: true, onClick: function (d) { d.close(); act(); } }
-  ]);
-  question.form.querySelector(".dialog-actions button").focus();
+  ], GUARD);
 }
 
 /** One question for all parts; doCheckoutMany names the ones that failed. */
@@ -77,7 +81,7 @@ function askCheckOutMany(r, program) {
  *  dialog asks before anything is checked in. */
 function askCheckInAll(program) {
   fetchWorklist().then(function () {
-    if (state.worklist && state.worklist.checkouts.length) checkInAll();
+    if (state.worklist && state.worklist.checkouts.length) checkInAll(GUARD);
     else toast("Nothing to check in – you have no check-outs.", "info");
   }, function (err) { toast(errorText(err), "error", "Check in all from " + program); });
 }
@@ -115,9 +119,9 @@ function askNewItem(r, program) {
   look().then(function (found) { return found || look(); }).then(function (found) {
     if (found && found.suggestion) {
       var s = found.suggestion;
-      newItemDialog({ paths: s.files.map(function (f) { return f.path; }), name: s.name, type: s.type });
+      newItemDialog({ paths: s.files.map(function (f) { return f.path; }), name: s.name, type: s.type, guardKeys: true });
     } else if (found && found.file) {
-      newItemDialog({ paths: [found.file.path] });
+      newItemDialog({ paths: [found.file.path], guardKeys: true });
     } else if (found) {
       var owner = found.addition.owner;
       toast(name + " belongs to " + owner.item + "/" + owner.revision + " – use Add to item under New on this computer.", "info");

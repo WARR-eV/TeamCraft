@@ -275,7 +275,7 @@ export function releasedNotice(released, localChanges) {
 
 /** "Get": an item with everything it consists of – BOM under a revision
  * rule and the CAD files it references – into the working folder. */
-export function getStructureDialog(rev) {
+export function getStructureDialog(rev, guard) {
   var rule = h("select", null, [
     h("option", { value: "latest", text: "Latest revision of every part, also in work" }),
     h("option", { value: "released", text: "Latest released revision – parts without a release are listed" })
@@ -299,7 +299,7 @@ export function getStructureDialog(rev) {
           if (!isAbort(e)) toast(errorText(e), "error", "Getting " + ref + " with its structure", revisionInputs(rev, [["rule", rule.value]]));
         });
     } }
-  ]);
+  ], { guardKeys: guard && guard.guardKeys });
 }
 
 /**
@@ -774,13 +774,13 @@ function openInText(f) {
  * ended. Tasks of other revisions go on – except uploads, which run one at
  * a time (the upload lane, task-rules.js). A tab without data (it was just
  * reloaded) reads its revision first (#612). */
-export function checkinDialog(tab, park) {
-  tabRevision(tab, loadRevision).then(function (rev) { startCheckin(tab, park, rev); }, function (err) {
+export function checkinDialog(tab, park, guard) {
+  tabRevision(tab, loadRevision).then(function (rev) { startCheckin(tab, park, rev, guard); }, function (err) {
     toast(errorText(err), "error", "Checking in " + tab.number + "/" + tab.code);
   });
 }
 
-function startCheckin(tab, park, rev) {
+function startCheckin(tab, park, rev, guard) {
   // the upload lane: the dialog's Cancel stops the upload started last (desktop cancel_upload)
   holdScope({ title: (park ? "Park " : "Check in ") + rev.item_number + "/" + rev.code, key: taskKey("checkin", rev.item_number, rev.code),
     lane: "upload", scope: revScope(rev.item_number, rev.code) }).then(function (hold) {
@@ -793,7 +793,7 @@ function startCheckin(tab, park, rev) {
       return;
     }
     // a throw before the dialog's own error handling still frees the revision
-    try { checkinFlow(tab, park, now, hold); } catch (e) { hold.release("failed", errorText(e)); throw e; }
+    try { checkinFlow(tab, park, now, hold, guard); } catch (e) { hold.release("failed", errorText(e)); throw e; }
   }, function (err) {
     if (!isAbort(err)) toast(errorText(err), "error", "Checking in " + rev.item_number + "/" + rev.code, revisionInputs(rev));
   });
@@ -801,14 +801,14 @@ function startCheckin(tab, park, rev) {
 
 /** The check-in dialog of checkinDialog, with the revision held: every way
  *  out releases `hold` (once – release ignores a second call). */
-function checkinFlow(tab, park, rev, hold) {
+function checkinFlow(tab, park, rev, hold, guard) {
   Promise.all([call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }), cadPrograms(),
     formatKinds().catch(function () { return {}; })]).then(function (r) {
     // #561: new files (New on this computer) that the files to check in use
     // become items first, so *Update the BOM from the CAD file* finds them
     var sending = r[0].files.filter(function (f) { return f.state === "modified" || f.state === "new" || f.state === "moved_locally"; })
       .map(function (f) { return { rel: f.path, name: f.name }; });
-    return newFilesStep(sending, { then: "continue", usedOnly: true }).then(function (step) { return step ? r.concat([step]) : null; });
+    return newFilesStep(sending, { then: "continue", usedOnly: true, guardKeys: guard && guard.guardKeys }).then(function (step) { return step ? r.concat([step]) : null; });
   }).then(function (r) {
     if (!r) { hold.release("cancelled"); return; } // the new-files step was cancelled
     var ws = r[0], programs = r[1], kinds = r[2] || {}, step = r[3];
@@ -906,7 +906,7 @@ function checkinFlow(tab, park, rev, hold) {
     }
     // closed without a check-in (Cancel, Escape, a click beside it): the
     // revision is free again; after a check-in the release came first
-    var opts = { wide: true, inputs: checkinInputs, onClose: function () { hold.release("cancelled", "Closed"); } };
+    var opts = { wide: true, guardKeys: guard && guard.guardKeys, inputs: checkinInputs, onClose: function () { hold.release("cancelled", "Closed"); } };
     function stopped() { return { status: 499, message: "Cancelled." }; }
     dialog((park ? "Park " : "Check in ") + rev.item_number + "/" + rev.code, body, [
       { label: "Cancel", onClick: function (d) {
