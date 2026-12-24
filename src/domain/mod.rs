@@ -1039,6 +1039,8 @@ mod tests {
     fn like_patterns_are_escaped() {
         assert_eq!(like_pattern("valve"), "%valve%");
         assert_eq!(like_pattern("50%_x\\"), "%50\\%\\_x\\\\%");
+        // composed like the stored texts
+        assert_eq!(like_pattern("a\u{308}"), "%\u{e4}%");
     }
 
     #[test]
@@ -1052,12 +1054,16 @@ mod tests {
         assert_eq!(limit_text("Name", " äöü ", 3).unwrap(), "äöü");
         assert!(limit_text("Name", "äöüß", 3).is_err());
         assert_eq!(limit_text("Name", "", 3).unwrap(), "");
+        // composed (NFC) before it is counted; NUL cannot be stored
+        assert_eq!(limit_text("Name", "a\u{308}bc", 3).unwrap(), "\u{e4}bc");
+        assert!(limit_text("Name", "a\0", 3).is_err());
         assert!(require_text("Name", "  ", 3).is_err());
         assert_eq!(require_text("Name", "abc", 3).unwrap(), "abc");
         assert!(require_text("Name", "abcd", 3).is_err());
         assert_eq!(validate_non_negative("Mass", Some(0.0)).unwrap(), Some(0.0));
         assert_eq!(validate_non_negative("Mass", None).unwrap(), None);
-        for bad in [-0.001, f64::NAN, f64::INFINITY] {
+        assert!(validate_non_negative("Mass", Some(MAX_ITEM_VALUE)).is_ok());
+        for bad in [-0.001, f64::NAN, f64::INFINITY, 1e10, 1e308] {
             assert!(validate_non_negative("Mass", Some(bad)).is_err(), "{bad}");
         }
         assert_eq!(validate_quantity(0.5).unwrap(), 0.5);

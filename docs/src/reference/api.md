@@ -567,7 +567,8 @@ rule), `missing_references` (names not in the vault), `file_count` and
 
 The desktop *Structure* view of the navigator reads one level at a time:
 `GET /projects/{code}/structure?limit=&offset=` lists the top-level items of a
-group (no BOM line of the group uses them) and
+group (not archived, and no BOM line of an item of the group that is not
+archived uses them) and
 `GET …/revisions/{code}/structure?rule=latest|released&limit=` the BOM lines of
 one revision. Both answer `{nodes, total}`; a node has `item_number`,
 `item_type`, `name`, the revision the rule resolves to (`code`, `state`, both
@@ -699,7 +700,7 @@ dependent revision (`impact_groups`): each group has the dependent (`item_number
 `revision_code`,
 `revision_state`, `project_id`, `project_code`), `latest_at` and its
 `impacts`, ordered by source item number. Groups are ordered by their newest
-impact.
+impact. Impacts on items in the CAD archive are left out until the item is restored.
 
 `GET /worklist` also says whether the caller has ever stored a file version
 on this server (`has_checked_in`: a check-in or an upload) – the desktop app
@@ -764,6 +765,9 @@ item search return `attributes` (object by key) and `classification`.
 | `DELETE /items/{number}/supersession`           | `204`                                                                                                  |
 | `GET /items/{number}/replace?with=NUMBER`       | preview: `rows` (one per BOM line of the latest parent revisions, with `action`), `replaced`, `hidden` |
 | `POST /items/{number}/replace`                  | `{with}` – applies the rows with `action = replace` in one transaction; `409` if there are none        |
+
+Both `replace` routes leave archived assemblies out and answer `409` when
+`with` is archived.
 
 `action` is `replace`, `checked_out` (by somebody else), `no_permission`,
 `in_review`, `needs_revision` (released) or `cycle`. Linked items in groups
@@ -1023,7 +1027,7 @@ latest revision (`item_number`, `item_name`, `revision_id`, `revision_code`,
 the first path. `root_item_ids` are the items of the change it is reached
 from on that level (sorted; one row can merge several walks), `root_item_id`
 is the first of them. Items that are part of the change are not listed – the walk
-goes on through them (#525). Dependents in groups the caller cannot see are
+goes on through them (#525) – and neither are items in the CAD archive. Dependents in groups the caller cannot see are
 left out and counted in `x-hidden-count`.
 
 ### Suggested reviewers
@@ -1176,6 +1180,10 @@ curl -s -X POST -H "$H" -H "Content-Type: application/json" $API/webhooks -d '{
 
 Errors are JSON: `{"error": {"code": "conflict", "message": "…"}}` with the
 matching HTTP status (400, 401, 403, 404, 409, 413, 500).
+
+Texts are stored trimmed and composed (Unicode NFC), so an answer can differ in
+form from a text sent decomposed; search texts are composed as well. A text
+with a NUL character is refused with 400.
 
 JSON request bodies are at most 2 MB; the optional bodies the server reads
 itself – `cancel-checkout`, `worklist/checkin-all`, `file-status`,

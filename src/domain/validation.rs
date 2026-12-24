@@ -163,22 +163,38 @@ pub fn normalize_folder(raw: &str) -> Result<String, AppError> {
     Ok(folder)
 }
 
-/// Trims a text and checks it is at most `max` characters.
+/// Trims a text and checks it is at most `max` characters. The result is in
+/// Unicode NFC like file and folder names (`util::nfc`), so a search finds an
+/// umlaut whichever form it was typed in. A NUL character is refused:
+/// PostgreSQL cannot store it.
 pub fn limit_text(field: &str, value: &str, max: usize) -> Result<String, AppError> {
-    let v = value.trim();
+    let v = crate::util::nfc(value.trim());
+    if v.contains('\0') {
+        return Err(AppError::BadRequest(format!(
+            "{field} contains a character that cannot be stored (NUL)."
+        )));
+    }
     if v.chars().count() > max {
         return Err(AppError::BadRequest(format!(
             "{field} must be at most {max} characters."
         )));
     }
-    Ok(v.to_string())
+    Ok(v.into_owned())
 }
 
-/// Validates an optional non-negative number such as a mass or a cost.
+/// Largest mass (kg) or cost of one item: far above any real one, and small
+/// enough that a roll-up stays a number.
+pub const MAX_ITEM_VALUE: f64 = 1e9;
+
+/// Validates an optional non-negative number such as a mass or a cost, at
+/// most [`MAX_ITEM_VALUE`].
 pub fn validate_non_negative(field: &str, value: Option<f64>) -> Result<Option<f64>, AppError> {
     match value {
         Some(v) if !v.is_finite() || v < 0.0 => Err(AppError::BadRequest(format!(
             "{field} must be a non-negative number."
+        ))),
+        Some(v) if v > MAX_ITEM_VALUE => Err(AppError::BadRequest(format!(
+            "{field} must be at most {MAX_ITEM_VALUE}."
         ))),
         other => Ok(other),
     }
@@ -207,11 +223,12 @@ pub fn parse_decimal(field: &str, raw: Option<&str>) -> Result<Option<f64>, AppE
         .map_err(|_| AppError::BadRequest(format!("{field}: '{raw}' is not a number.")))
 }
 
-/// Escapes `%`, `_` and `\` so user input can be used inside a LIKE pattern.
+/// Escapes `%`, `_` and `\` so user input can be used inside a LIKE pattern,
+/// and composes it (NFC) like the stored texts ([`limit_text`]).
 pub fn like_pattern(query: &str) -> String {
     let mut out = String::with_capacity(query.len() + 2);
     out.push('%');
-    for c in query.trim().chars() {
+    for c in crate::util::nfc(query.trim()).chars() {
         if matches!(c, '%' | '_' | '\\') {
             out.push('\\');
         }

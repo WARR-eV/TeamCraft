@@ -743,7 +743,7 @@ async fn index() -> Json<Value> {
             "GET    /api/v1/favorites                                 my favorites (latest revision each)",
             "POST   /api/v1/items/{number}/favorite                   add to my favorites (DELETE: remove)",
             "GET    /api/v1/searches                                  my saved item searches",
-            "POST   /api/v1/searches                                  {name, q?, type?, project?, state?, system?}",
+            "POST   /api/v1/searches                                  {name, q?, type?, project?, state?, system?, class?, attr?, value?, result?, result_name?, archived?}",
             "DELETE /api/v1/searches/{id}",
             "POST   /api/v1/items/{number}/revisions/{code}/save-as   {number?, name?, project?, files?, bom?} – new item from this revision",
             "GET    /api/v1/items/{number}/revisions/{code}/bom/compare?with=A&depth=1|all&rule=   added / removed / changed BOM lines (all levels with depth=all)",
@@ -1179,7 +1179,7 @@ async fn branding_logo(
 async fn usage_report(
     State(st): State<AppState>,
     ApiUser(_me): ApiUser,
-    Json(report): Json<Value>,
+    ApiJson(report): ApiJson<Value>,
 ) -> AppResult<StatusCode> {
     let today = chrono::Utc::now().date_naive();
     let report = crate::services::usage::check_report(&report, today)?;

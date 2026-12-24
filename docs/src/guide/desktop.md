@@ -86,7 +86,8 @@ check-outs and reviews, and a **local working folder**:
   the result comes as a message;
 * the folder icon next to it (*Tools → Import CAD Folder…*) brings an existing CAD folder in:
   scan first (nothing is uploaded), then one item per part or assembly with
-  its drawings and exports; every file keeps its folder, so the working
+  its drawings and exports (an assembly and a part of the same name are two
+  items); every file keeps its folder, so the working
   folder later looks like the original tree. An interrupted import continues
   where it stopped – an item whose files did not arrive is completed, none is
   created twice; the app remembers per project group what it imported, so
@@ -175,14 +176,20 @@ check-outs and reviews, and a **local working folder**:
   the request with the small files. Nothing is stored then, the revision
   stays checked out to you and your local files are untouched. Once every
   byte is sent the server finishes the check-in on its own; the dialog says
-  so (*too late to cancel*). A new file that is a part or assembly while the
+  so (*too late to cancel*). A file you save again while the check-in runs keeps
+  that newer content as a local change: it is not part of the new version. A new
+  file that is a part or assembly while the
   revision has a model already (a new `Bracket.iam` next to the checked-out
   `Bracket.ipt` – the same name stem makes it a candidate) is usually an
   item of its own (#359): instead of a tick box it has a choice, **New item**
   by default – created in its folder before the check-in, with its BOM from
   the CAD file, and checked in – or *Add to ITEM/REV*, which warns that a
   second model file of an item is usually wrong, or *Leave it on this
-  computer* (#561). New parts and assemblies elsewhere in the working folder
+  computer* (#561). A file you **renamed or deleted** in the working folder is
+  named in the dialog (also in *Check in all*), with a new file next to it
+  that may be the renamed one: the server keeps its version, and changes
+  under the new name are not checked in – give the file its old name back
+  first. New parts and assemblies elsewhere in the working folder
   that the files you check in use are offered before the dialog opens (see
   [New parts in a checked-out assembly](#new-parts-in-a-checked-out-assembly));
 * **Update the BOM from the CAD file** (#407) – a box in *Check in…*,
@@ -210,7 +217,8 @@ check-outs and reviews, and a **local working folder**:
 * **New on this computer** (worklist, #359) lists the parts and assemblies in
   the working folder that belong to no item yet – typically the ones just
   created in the CAD program – one suggestion per model file with its
-  drawing and exports of the same name in the same folder, newest first, the
+  drawing and exports of the same name in the same folder (an assembly and a
+  part of the same name are two), newest first, the
   count is part of the worklist count on the rail. A click opens *New*
   prefilled; *Create items…* creates one item for each ticked suggestion in
   its folder, after a summary that names what is refused and why (a refused
@@ -514,6 +522,11 @@ check-outs and reviews, and a **local working folder**:
   restart. See
   [ACP agents](assistant.md#acp-agents-in-the-desktop-app).
 
+When the app starts and the server does not answer – no network yet, a server
+that restarts – you stay signed in: the app says so, asks again every few
+seconds (*Try again* does it at once) and opens by itself. *Sign in again* is
+there for a server that answers everybody but you.
+
 Sign-in runs through the browser (single sign-on or password, confirmed on a
 TeamCraft page) or with a personal access token. The app keeps the token in
 the system keychain (Windows Credential Manager, macOS Keychain, GNOME Keyring
@@ -642,6 +655,7 @@ CHG-000002*). The **one highlighted button is the most likely next step**:
 | checked out by you, no native CAD file to open                                                                             | *Check in…*          |
 | in work, not checked out, the newest file uploaded in this revision is yours and it can be released (no open change order) | *Release…*           |
 | in work, not checked out, otherwise                                                                                        | *Check out and open* |
+| in work, not checked out, no native CAD file to open                                                                       | *Check out*          |
 | in review, obsolete, or checked out by somebody else                                                                       | nothing              |
 | released                                                                                                                   | *Revise*             |
 
@@ -660,7 +674,8 @@ The revision toolbar fits in one row at 1440 px (#513):
 
 * revision tab: **Lock** (*Check in…* and *Cancel check-out* / *Force
   unlock* while checked out; *Check out parts…* on an assembly) · **Open**:
-  one split button – *Check out and open ▾* with *Check out without opening*,
+  one split button – *Check out and open ▾* (only *Check out* when the
+  revision has no native CAD file) with *Check out without opening*,
   *Check out parts…* (assembly) and the CAD program in its drop-down, or
   *Open in CAD ▾* for your own check-out, whose drop-down names the program
   that will open the file (*Opens with Inventor 2025*) and leads to the
@@ -797,8 +812,7 @@ group is kept on this computer.
   it) is **New item here**: the *New* dialog opens with the group and that
   folder filled in. The folder with an arrow on a file row is
   **Move to…** (see below);
-* *All items*: every item in one list, the name first (the first 500 by
-  number);
+* *All items*: every item in one list, the name first;
 * *Structure*: the assemblies with their parts.
 
 **Pictures in the rows** (#420). In all three views and in the search, a
@@ -903,9 +917,17 @@ Folder…*) load the groups and your
 memberships from the server again, so a group created or joined in the web UI
 shows without restarting the app.
 
-Keyboard: `Ctrl/Cmd+N` new item, `Ctrl/Cmd+F` search, `F5` refresh,
+Keyboard: `Ctrl/Cmd+N` new item, `Ctrl/Cmd+F` search, `F5` refresh (on
+Windows and Linux also `Ctrl+R`), `Ctrl/Cmd+,` settings,
 `Ctrl/Cmd+1/2/3/4/5` Files, Worklist, Changes, Agent, Projects, `Ctrl/Cmd+W` close the tab,
-`Ctrl/Cmd` + `+` / `-` / `0` (or `Ctrl` + mouse wheel) zoom.
+`Ctrl/Cmd` + `+` / `-` / `0` (or `Ctrl` + mouse wheel) zoom. While a dialog is
+open, the shortcuts of the menu do nothing on Windows, so nothing you typed is lost.
+
+`Tab` reaches every row that opens something – in *Files*, the worklist,
+*Changes*, *Projects*, the structure and the tables of a tab; `Enter` or
+`Space` opens it, Shift+F10 its menu. While a dialog is open, `Tab` stays in
+it. After `Esc` the focus is back where it was; after a button of the dialog
+the next `Tab` goes on from there.
 
 ## New parts in a checked-out assembly
 
@@ -1333,7 +1355,7 @@ local changes*, *name clash*). Cancelling leaves no partial file. **Add files.**
 ▾* of a revision) takes
 files from a file picker, checks the revision out first if you have not,
 and **copies** them into its working folder – the originals are never moved
-or changed. New files go into the revision's main folder (for a revision
+or changed, and the copy can be saved also when the original is read-only. New files go into the revision's main folder (for a revision
 without files yet: the item's folder) or a sub-folder of it. A file with the name of an existing file becomes its next version and
 asks first (unticked files are not added). The copies appear as *new*
 files in *Check in…* – also files with an unrelated name, which TeamCraft
@@ -1385,7 +1407,9 @@ meanwhile is downloaded completely again. The status bar and the
   clash** and not downloaded. Give one of them another folder on the
   revision page.
 * A file in the way that did not come from TeamCraft is reported the same
-  way.
+  way. In the Workspace tab it is *Modified*. The check-in dialog names it:
+  its version is unknown, so the check-in replaces the server version without
+  the check for conflicts.
 
 **Why not the browser?** A browser download saves single files into the
 Downloads folder: no folder structure, so the CAD program cannot find the
@@ -1670,7 +1694,9 @@ could not be loaded, the new-item file check, *No BOM lines found* in the BOM
 import preview, the error on the 3D view (also when the model cannot be read
 or the graphics memory runs out) and the problems of *Check in all*. These
 errors are also among the session's error messages a later report can add –
-each once, even when the list showing it is drawn again. Escape in the report
+each once, even when the list showing it is drawn again. Where a view, a
+list or a tab could not be loaded, **Try again** next to the error loads it once
+more. Escape in the report
 dialog closes only the report, not the dialog it was opened from. *Help →
 Report a Problem…* opens the same dialog without one. It shows the report before anything
 leaves the app: a title (what you did and the error), the action, its key

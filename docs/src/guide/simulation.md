@@ -123,7 +123,9 @@ First eigenfrequency,2.35e2,Hz,200,,modal
 Optional columns: `solver`, `solver_version`, `note`. Semicolons, tabs,
 decimal commas and German column names (`Kennwert`, `Wert`, `Einheit`,
 `Untergrenze`, `Obergrenze`, `Lastfall`) work too; `min`/`max` are accepted
-as limits. A value with the same name and load case is updated, new ones are
+as limits. In a CSV file `1.250` is 1250 when other numbers of the table have
+decimal commas (`0,35`), and `1,250` is 1250 when they have decimal points; if
+no other number tells, both are 1.25. A value with the same name and load case is updated, new ones are
 appended; *Replace all values* removes the values that are not in the file. *CSV* on the card exports the table in the
 same layout.
 

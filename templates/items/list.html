@@ -91,7 +91,7 @@
   {% else %}
   <span class="small muted">none yet</span>
   {% endfor %}
-  {% if filter.q or filter.type or filter.project or filter.state or filter.system or filter.class or filter.attr %}
+  {% if filter.q or filter.type or filter.project or filter.state or filter.system or filter.class or filter.attr or filter.result or filter.result_name or filter.archived != "exclude" %}
   <form class="inline" method="post" action="/searches">
     <input type="hidden" name="q" value="{{ filter.q }}">
     <input type="hidden" name="type" value="{{ filter.type }}">
@@ -101,6 +101,9 @@
     <input type="hidden" name="class" value="{{ filter.class }}">
     <input type="hidden" name="attr" value="{{ filter.attr }}">
     <input type="hidden" name="value" value="{{ filter.value }}">
+    <input type="hidden" name="result" value="{{ filter.result }}">
+    <input type="hidden" name="result_name" value="{{ filter.result_name }}">
+    <input type="hidden" name="archived" value="{{ filter.archived }}">
     <input type="text" name="name" maxlength="100" required placeholder="Name of this search" aria-label="Name of this search">
     <button class="small" type="submit">Save this search</button>
   </form>
