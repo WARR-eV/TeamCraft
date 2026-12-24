@@ -29,14 +29,19 @@ import { cutLevel, describeNode, normalizeMode, pathKey, quantityText, rootNodes
 import { thumbIco } from "./list-thumbs.js";
 import { emptyActionLabel, emptyGroupHint, noGroupsHint, noNewFilesHint, worklistHint } from "./empty-rules.js";
 import { t } from "/static/shared/js/i18n.js";
+import { newest } from "./late-rules.js";
 import { addArchiveSections, scanArchivedLocal } from "./archive.js";
 
 // ======================================================================
 // Navigator views
 // ======================================================================
 
+/** The loads of the navigator, numbered (late-rules.js newest). */
+var navLoads = {};
+
 export function selectView(view) {
   state.view = view;
+  var isNewest = newest(navLoads);
   assistantContextChanged();
   document.querySelectorAll(".rail button[data-view]").forEach(function (b) {
     b.classList.toggle("active", b.getAttribute("data-view") === view);
@@ -48,7 +53,8 @@ export function selectView(view) {
   clear(nav);
   nav.appendChild(h("p.loading", { text: "Loading" }));
   var render = { home: renderHome, projects: renderProjects, worklist: renderWorklist, changes: renderChanges, search: renderSearch, notifications: renderNotifications, agent: renderAgentView }[view] || renderHome;
-  Promise.resolve().then(render).catch(function (err) {
+  Promise.resolve().then(function () { return render(isNewest); }).catch(function (err) {
+    if (!isNewest()) return; // the view shown now has nothing to do with this error
     clear(nav);
     nav.appendChild(errorNotice("p.notice.error", errorText(err), "Showing " + view, [["view", view]]));
   });
@@ -1323,10 +1329,11 @@ export var CHANGE_FILTERS = [
   { id: "rejected", label: "Rejected" }, { id: "released", label: "Released" }, { id: "all", label: "All" }
 ];
 
-export function renderChanges() {
+export function renderChanges(isNewest) {
   var f = state.changesFilter;
   var query = "?limit=500" + ((f === "open" || f === "all") ? "" : "&status=" + enc(f));
   return api("GET", "/changes" + query).then(function (r) {
+    if (!isNewest()) return; // another view or filter meanwhile
     var list = Array.isArray(r) ? r : (r.changes || []);
     if (f === "open") list = list.filter(function (c) { return ["draft", "in_review", "rejected"].indexOf(c.status) !== -1; });
     var nav = $("navigator");
@@ -1341,7 +1348,7 @@ export function renderChanges() {
   });
 }
 
-export function renderSearch() {
+export function renderSearch(isNewest) {
   var nav = $("navigator");
   var q = state.query;
   if (!q) {
@@ -1352,6 +1359,7 @@ export function renderSearch() {
     return null;
   }
   return api("GET", "/items?q=" + enc(q) + "&limit=200").then(function (r) {
+    if (!isNewest()) return; // another view or a newer search meanwhile
     clear(nav);
     state.searchShown = r.items.slice(0, 25).map(function (it) { return it.number; });
     assistantContextChanged();

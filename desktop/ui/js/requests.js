@@ -10,6 +10,7 @@ import { dd, dt, openRevision } from "./revision.js";
 import { openChange } from "./change.js";
 import { baseName } from "./dialogs.js";
 import { requestInputs } from "./report-inputs.js";
+import { newest } from "./late-rules.js";
 
 // ======================================================================
 // Change requests (ECR)
@@ -98,7 +99,9 @@ export function openRequest(number) {
 
 export function loadRequest(tab) {
   if (tab.data) return Promise.resolve(tab.data);
+  var isNewest = newest(tab);
   return api("GET", "/change-requests/" + enc(tab.number)).then(function (r) {
+    if (!isNewest()) return tab.data;
     tab.data = r;
     tab.loadedAt = Date.now();
     tab.title = r.change_request.number + " " + r.change_request.title;

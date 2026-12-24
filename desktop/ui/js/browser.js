@@ -153,14 +153,20 @@ function loadFolder(p, path, ul, opts) {
 function drawLevel(p, path, ul, level, opts, emptyText) {
   var loaded = level.entries || [];
   var total = level.total || loaded.length;
+  var loading = false;
   function more() {
+    // a second click while the page is on its way would load it twice – and
+    // the page that brings nothing new ends the list
+    if (loading) return;
+    loading = true;
     fetchLevel(p, path, loaded.length).then(function (next) {
+      loading = false;
       var before = loaded.length;
       loaded = mergeEntries(loaded, next.entries);
       // nothing new came: the list shrank meanwhile, there is no more
       if (loaded.length === before) total = loaded.length;
       paint();
-    }, function (err) { toast(errorText(err), "error"); });
+    }, function (err) { loading = false; toast(errorText(err), "error"); });
   }
   function paint() {
     clear(ul);

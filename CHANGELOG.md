@@ -81,6 +81,20 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop app on a slow server: late answers no longer replace what is
+  shown.** The answer of an earlier search, of a filter of *Changes* or of a
+  view already left could paint over the current one, its error could wipe
+  the current view, and a revision tab loaded again right after a check-out
+  could fall back to "not checked out" or end in "Cannot read properties of
+  null". Only the newest load of a view or a tab shows now.
+- **Desktop app: closing a tab in the background leaves the one in front
+  alone.** It was drawn again: a comment typed but not sent was gone, the 3D
+  view started over.
+- **Desktop app, *Files*:** a double click on *Show … more* no longer ends
+  the list early.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

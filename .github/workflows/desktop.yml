@@ -127,6 +127,10 @@ jobs:
       # which changed, reload at once or a notice
       - name: Test the live revision tab rules
         run: node scripts/desktop-live-tabs.test.mjs
+      # answers that arrive late: only the newest load of a view or a tab
+      # shows its answer or its error
+      - name: Test the late answer rules
+        run: node scripts/desktop-late-rules.test.mjs
       # live updates (#603): what the server's feed changes in the app –
       # lock marks, tabs, worklist, bell, own check-outs released elsewhere
       - name: Test the live update rules
