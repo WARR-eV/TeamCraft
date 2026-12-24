@@ -431,10 +431,11 @@ export function actionToast(text, label, onAction, ms) {
   }, ms || 12000);
 }
 
-/** Calls a Rust command; a 401 sends the user back to the sign-in. */
+/** Calls a Rust command; a 401 sends the user back to the sign-in – once:
+ *  what still runs in the background must not reset a sign-in under way. */
 export function call(cmd, args) {
   return invoke(cmd, args || {}).catch(function (err) {
-    if (err && err.status === 401 && cmd !== "sign_in_token") {
+    if (err && err.status === 401 && cmd !== "sign_in_token" && state.session.signed_in) {
       state.session.signed_in = false;
       showConnect("signin", "Your sign-in has expired or was revoked – please sign in again.");
     }
