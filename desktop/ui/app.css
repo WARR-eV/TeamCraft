@@ -710,6 +710,7 @@ details.nav-empty + .nav-section > .row:first-child .section-title { margin-top:
 .more.split-more { margin-left: 0; display: inline-flex; }
 .split-trigger { min-width: 0; padding: 0 4px; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid var(--border); }
 .split-tool > .tool.primary + .split-more > .split-trigger { color: var(--on-primary); background: var(--primary); border-color: var(--primary); border-left-color: color-mix(in srgb, var(--on-primary) 35%, transparent); }
+.toolbar .split-tool > .tool.primary + .split-more > .split-trigger svg { color: inherit; }
 .split-more .menu { left: auto; right: 0; }
 .more-trigger[aria-expanded="true"] { background: var(--surface-2); border-color: transparent; }
 .more-trigger svg { width: 14px; height: 14px; }
@@ -806,6 +807,8 @@ details.nav-empty + .nav-section > .row:first-child .section-title { margin-top:
    left edge while the strip scrolls */
 .tab.home-tab { position: sticky; left: 0; z-index: 1; padding-right: 10px; background: var(--surface-2); }
 .tab.home-tab.active { background: var(--surface); }
+/* it sticks inside the padding of the strip: no scrolled tab shows left of it */
+.tab.home-tab::before { content: ""; position: absolute; top: -1px; bottom: 0; right: 100%; width: 9px; background: var(--surface-2); }
 /* Home (#513 T9): the worklist as one line of counts that open the Worklist,
    then what the navigator cannot show, side by side */
 .home-summary { margin: -8px 0 16px; font-size: 13px; color: var(--text-muted); }
@@ -1050,6 +1053,8 @@ canvas.viewer-measuring { cursor: crosshair; }
 .dialog {
   width: min(520px, 100%);
   max-height: calc(100vh - 48px); overflow: auto;
+  /* a field reached with Tab and an error stop above the buttons */
+  scroll-padding-bottom: 72px;
   padding: 20px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -1066,7 +1071,13 @@ canvas.viewer-measuring { cursor: crosshair; }
 .dialog.wide { width: min(760px, 100%); }
 .dialog h2 { margin-bottom: 12px; font-size: 15px; }
 .dialog h3:first-child { margin-top: 0; }
-.dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; flex-wrap: wrap; }
+/* the buttons stay in view while a dialog higher than the window scrolls */
+.dialog-actions {
+  position: sticky; bottom: -20px; z-index: 1;
+  display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;
+  margin: 8px -20px -20px; padding: 12px 20px 20px;
+  background: var(--surface); border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
 .dialog .error-text { color: var(--st-danger-fg); margin: 8px 0 0; }
 /* Check in all (checkin-all.js): one line per check-out – picture, name
    (shortened), *Describe change* – the ones without changes smaller and

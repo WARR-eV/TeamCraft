@@ -256,6 +256,7 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    person.js + person-rules.js = the page of a person (tab kind `person`, opened from the search, #608),
                    stl-export.js + desktop/src/stlexport.rs = *Export STL…* on it: a task that writes one STL file per part
                    into a folder chosen in the native dialog (scripts/desktop-person-rules.test.mjs),
+                   connect.js + connect-rules.js = connect and sign-in screen; signed in but no answer of the server: tries again,
                    live-tabs.js = open revision tabs follow the server (stamps of POST /revisions/stamps, timer in shell.js),
                    live-rules.js + desktop/src/live.rs = live updates (#603): the app holds the server's event stream, asks the
                    feed and sends `live`; lock marks, tabs, worklist, bell and the CAD add-ins follow (fallback: the feed every 10 s),
@@ -275,6 +276,8 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    *Trash requests to decide*, *My trash requests*, *Archived, still on this computer* (Delete locally),
                    the question about old local copies (startArchivedPrompt, archivedPromptStep, #652);
                    drop.js + drop-rules.js = files dropped from the file manager → *New* / *Add files…* (#418, dragDropEnabled);
+                   key-rules.js = the menu's shortcuts while the page has the focus (Windows: F5 must not reload the page;
+                   scripts/desktop-key-rules.test.mjs compares them with the accelerators in desktop/src/main.rs),
                    desktop/src/localserver.rs = *Try TeamCraft on this computer* (starts the bundled teamcraft-server local);
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);
                    desktop/src/cadlink.rs + cad-addin.js = the link to the CAD add-ins (per-user named pipe / Unix socket,

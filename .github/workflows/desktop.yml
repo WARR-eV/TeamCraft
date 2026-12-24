@@ -94,6 +94,10 @@ jobs:
       # the pure rules of the Files view of Home (orders, labels, pages)
       - name: Test the rules of the Files view
         run: node scripts/desktop-files-view.test.mjs
+      # the menu's shortcuts while the page has the focus: F5 refreshes and
+      # never reloads the page; every accelerator of the menu has its key
+      - name: Test the menu shortcut rules
+        run: node scripts/desktop-key-rules.test.mjs
       # the reviewers of the release dialog and when a draft can be submitted
       - name: Test the release rules
         run: node scripts/desktop-release-rules.test.mjs
@@ -101,6 +105,9 @@ jobs:
       # page, transfers that block the swap (#466, #468)
       - name: Test the update window rules
         run: node scripts/desktop-update-rules.test.mjs
+      # which screen follows a failed start: try again or sign in
+      - name: Test the connect screen rules
+        run: node scripts/desktop-connect-rules.test.mjs
       # the one highlighted button of the revision toolbar: Open in CAD on a
       # fresh check-out, Release… only once checked in (#536, #513 T2)
       - name: Test the next-step rule of the revision toolbar

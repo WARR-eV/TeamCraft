@@ -440,6 +440,23 @@ pub struct Entry {
 /// ([`State::store`], [`State::update`], [`State::forget`]).
 static STATE_LOCK: Mutex<()> = Mutex::new(());
 
+/// Repeats a file operation that another program blocks for a moment: a virus
+/// scanner or a sync client opens a file right after it was written, and on
+/// Windows nobody else can read or replace it then. Gives up after 0.15 s.
+/// "Not found" is an answer, not a block.
+fn unblocked<T>(mut op: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut wait = 5;
+    loop {
+        match op() {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound && wait <= 80 => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                wait *= 2;
+            }
+            done => return done,
+        }
+    }
+}
+
 /// `<workspace>/.teamcraft/state.json`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
@@ -457,15 +474,24 @@ impl State {
 
     /// Reads the state (empty if there is none; a damaged file is kept as
     /// `state.json.damaged` and the workspace starts over – the files on
-    /// disk are never touched because of it).
+    /// disk are never touched because of it). Also empty when it cannot be
+    /// read: whoever writes the state uses `State::read`.
     pub fn load(root: &Path) -> State {
+        State::read(root).unwrap_or_default()
+    }
+
+    /// [`State::load`], but a file that is there and cannot be read is an
+    /// error: writing an "empty" state back would lose the entries of the
+    /// whole workspace.
+    fn read(root: &Path) -> std::io::Result<State> {
         let path = State::path(root);
-        let mut state: State = match std::fs::read(&path) {
+        let mut state: State = match unblocked(|| std::fs::read(&path)) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
                 let _ = std::fs::rename(&path, path.with_extension("json.damaged"));
                 State::default()
             }),
-            Err(_) => State::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => State::default(),
+            Err(e) => return Err(e),
         };
         // keys written by older versions were not composed (NFC); of two
         // entries for one file, the one with the composed path is kept
@@ -482,7 +508,7 @@ impl State {
             }
             state.files = files;
         }
-        state
+        Ok(state)
     }
 
     /// Writes the state atomically (temporary file, then rename).
@@ -498,7 +524,7 @@ impl State {
         })
         .map_err(std::io::Error::other)?;
         std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, &path)
+        unblocked(|| std::fs::rename(&tmp, &path))
     }
 
     /// Writes `entries` into the state on disk. The state is read again
@@ -514,6 +540,26 @@ impl State {
         })
     }
 
+    /// Writes what a command changed in its copy of the state (`after`) since
+    /// it read `before` – but no entry that another command wrote or removed
+    /// in the meantime. For commands that look for a while and record what
+    /// they saw (a status, the files a Get found up to date): a check-in that
+    /// finished in between knows the newer version, and its entry must not
+    /// fall back to the old one – the next check-in would be refused as based
+    /// on an old version. What a command did itself (a download, an upload)
+    /// goes through [`State::store`].
+    pub fn store_unless_newer(root: &Path, before: &State, after: &State) -> std::io::Result<()> {
+        let changes = after.changes_since(before);
+        State::update(root, |state| {
+            for entry in changes {
+                let key = key_of(&entry.path);
+                if state.files.get(&key) == before.files.get(&key) {
+                    state.files.insert(key, entry);
+                }
+            }
+        })
+    }
+
     /// Reads the state on disk under the same lock as [`State::store`],
     /// lets `change` edit it and writes it back – for changes that also
     /// remove entries (a file moved to another folder, `follow.rs`).
@@ -521,7 +567,7 @@ impl State {
         let _guard = STATE_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut state = State::load(root);
+        let mut state = State::read(root)?;
         change(&mut state);
         state.save(root)
     }
@@ -537,7 +583,7 @@ impl State {
         let _guard = STATE_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut state = State::load(root);
+        let mut state = State::read(root)?;
         let before = state.files.len();
         for rel in rels {
             state.files.remove(&key_of(rel));
@@ -1016,6 +1062,11 @@ pub struct LocalChanges {
     /// treated as at risk by the callers (`atRisk` in `ui/js/shell.js`:
     /// nothing is released blindly).
     pub unreadable: Vec<(CheckoutRef, String)>,
+    /// Files this computer had that are not in the working folder any more –
+    /// deleted or renamed by hand: revision id and names, filled in by
+    /// `workspace_local_changes`. The check-in does not touch them and does
+    /// not know a renamed one, so *Check in all* names them.
+    pub gone: Vec<(String, Vec<String>)>,
 }
 
 /// Sorts check-outs by the states of their local files (`(name, state)` per
@@ -1307,6 +1358,64 @@ mod tests {
         assert!(dir.path().join(".teamcraft/state.json.damaged").is_file());
     }
 
+    /// Another program holds `state.json` open: on Windows nobody else can
+    /// read it then, elsewhere the file mode does the same.
+    #[test]
+    fn a_blocked_state_is_not_taken_for_an_empty_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let entry = |name: &str| server("PRT-000001", "A", name, "chassis", "s1").entry("s1", 1, 1);
+        State::store(root, [entry("a.prt"), entry("b.prt")]).unwrap();
+        #[cfg(windows)]
+        let block = || {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut open = std::fs::OpenOptions::new();
+            open.read(true).share_mode(0).open(State::path(root))
+        };
+        #[cfg(windows)]
+        let release = drop::<std::io::Result<std::fs::File>>;
+        #[cfg(unix)]
+        let mode = |mode: u32| {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(State::path(root), std::fs::Permissions::from_mode(mode))
+        };
+        #[cfg(unix)]
+        let (block, release) = (|| mode(0), |_| mode(0o600).unwrap());
+
+        let held = block();
+        assert!(held.is_ok());
+        if std::fs::read(State::path(root)).is_ok() {
+            return; // root reads everything
+        }
+        assert!(State::store(root, [entry("c.prt")]).is_err());
+        assert!(State::forget(root, &[entry("a.prt").path]).is_err());
+        release(held);
+        assert_eq!(State::load(root).files.len(), 2, "nothing is lost");
+        State::store(root, [entry("c.prt")]).unwrap();
+        assert_eq!(State::load(root).files.len(), 3);
+    }
+
+    #[test]
+    fn a_short_block_is_waited_for() {
+        use std::io::{Error, ErrorKind};
+        let mut tries = 0;
+        let done = unblocked(|| {
+            tries += 1;
+            match tries {
+                1 | 2 => Err(Error::from(ErrorKind::PermissionDenied)),
+                _ => Ok(tries),
+            }
+        });
+        assert_eq!(done.unwrap(), 3);
+        let mut tries = 0;
+        let missing = unblocked(|| -> std::io::Result<()> {
+            tries += 1;
+            Err(Error::from(ErrorKind::NotFound))
+        });
+        assert_eq!(missing.unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(tries, 1, "a missing file is not waited for");
+    }
+
     #[test]
     fn names_are_composed() {
         // what macOS hands out: decomposed (NFD); the server stores NFC
@@ -1393,6 +1502,41 @@ mod tests {
                 .version,
             3
         );
+    }
+
+    #[test]
+    fn a_late_status_does_not_bring_back_an_old_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = server("PRT-000001", "A", "a.prt", "chassis", "sa");
+        let mut old = file.entry("sa", 1, 1);
+        old.checked_out = true;
+        State::store(dir.path(), [old.clone()]).unwrap();
+        // The status read the state, then a check-in recorded version 2.
+        let before = State::load(dir.path());
+        let mut new = old.clone();
+        new.version = old.version + 1;
+        new.sha256 = "sa2".into();
+        new.checked_out = false;
+        State::store(dir.path(), [new.clone()]).unwrap();
+        // All the status saw is that the lock is gone.
+        let mut seen = old.clone();
+        seen.checked_out = false;
+        let mut after = before.clone();
+        after.insert(seen.clone());
+        State::store_unless_newer(dir.path(), &before, &after).unwrap();
+        assert_eq!(State::load(dir.path()).get(&old.path), Some(&new));
+        // An entry removed in the meantime stays removed.
+        State::forget(dir.path(), std::slice::from_ref(&old.path)).unwrap();
+        State::store_unless_newer(dir.path(), &before, &after).unwrap();
+        assert_eq!(State::load(dir.path()).get(&old.path), None);
+        // Nobody else wrote: the change and a new entry are stored.
+        State::store(dir.path(), [old.clone()]).unwrap();
+        let other = server("PRT-000002", "A", "b.prt", "chassis", "sb").entry("sb", 1, 1);
+        after.insert(other.clone());
+        State::store_unless_newer(dir.path(), &before, &after).unwrap();
+        let state = State::load(dir.path());
+        assert_eq!(state.get(&old.path), Some(&seen));
+        assert_eq!(state.get(&other.path), Some(&other));
     }
 
     #[test]

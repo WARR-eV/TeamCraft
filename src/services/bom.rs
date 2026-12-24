@@ -95,6 +95,29 @@ fn masked_for(actor: &Actor, mut l: BomLine) -> BomLine {
     l
 }
 
+/// An archived item is not built into anything new (409). The share lock
+/// waits for an archive under way, and holds one off until the caller
+/// commits, so its check of the item's users sees the new line. Lock the
+/// parent revisions first.
+pub(crate) async fn ensure_child_not_archived(
+    conn: &mut PgConnection,
+    child_id: Uuid,
+    child_number: &str,
+) -> AppResult<()> {
+    let archived = sqlx::query_scalar::<_, bool>(
+        "SELECT archived_at IS NOT NULL FROM items WHERE id = $1 FOR SHARE",
+    )
+    .bind(child_id)
+    .fetch_one(conn)
+    .await?;
+    if archived {
+        return Err(AppError::Conflict(format!(
+            "{child_number} is archived: restore it first (a manager of its project group can) or use another item."
+        )));
+    }
+    Ok(())
+}
+
 /// Would adding `child_item_id` below `parent_item_id` create a cycle?
 /// Checks the structure of *all* revisions of the child, which is
 /// conservative but guarantees that no revision rule can produce a loop.
@@ -181,6 +204,12 @@ pub async fn add(
     line(pool, actor, id).await
 }
 
+/// The next multiple of ten above `max`, the highest find number of a BOM;
+/// `None` when the column (`INTEGER`) has no room for it.
+fn next_find_number(max: i32) -> Option<i32> {
+    (max / 10).checked_add(1)?.checked_mul(10)
+}
+
 /// Adds a BOM line inside the caller's transaction; `parent` must be locked.
 /// Checks the lock, cycles and the find number; returns the line id.
 #[allow(clippy::too_many_arguments)]
@@ -196,20 +225,7 @@ pub(crate) async fn add_tx(
 ) -> AppResult<Uuid> {
     let tx = conn;
     revisions::ensure_editable(parent, actor)?;
-    // An archived item is not built into anything new. The share lock waits
-    // for an archive under way (and holds one off until this commits, so its
-    // check of the item's users sees the new line).
-    let archived = sqlx::query_scalar::<_, bool>(
-        "SELECT archived_at IS NOT NULL FROM items WHERE id = $1 FOR SHARE",
-    )
-    .bind(child_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if archived {
-        return Err(AppError::Conflict(format!(
-            "{child_number} is archived: restore it first (a manager of its project group can) or use another item."
-        )));
-    }
+    ensure_child_not_archived(tx, child_id, child_number).await?;
     if creates_cycle(tx, parent.item_id, child_id).await? {
         return Err(AppError::Conflict(format!(
             "Adding {} to {} would create a circular BOM structure.",
@@ -226,7 +242,11 @@ pub(crate) async fn add_tx(
             .bind(parent.id)
             .fetch_one(&mut *tx)
             .await?;
-            (max / 10 + 1) * 10
+            next_find_number(max).ok_or_else(|| {
+                AppError::Conflict(format!(
+                    "No find number is left after {max} in this BOM: enter one yourself."
+                ))
+            })?
         }
     };
     let id = Uuid::new_v4();
@@ -270,6 +290,23 @@ pub struct BomLineUpdate {
     pub notes: String,
 }
 
+impl BomLineUpdate {
+    fn validated(self) -> AppResult<BomLineUpdate> {
+        let quantity = domain::validate_quantity(self.quantity)?;
+        let notes = domain::limit_text("Notes", &self.notes, 500)?;
+        if self.find_number <= 0 {
+            return Err(AppError::BadRequest(
+                "Find numbers must be positive.".into(),
+            ));
+        }
+        Ok(BomLineUpdate {
+            quantity,
+            find_number: self.find_number,
+            notes,
+        })
+    }
+}
+
 /// Changes quantity, find number and notes of a BOM line.
 ///
 /// # Invariants
@@ -287,14 +324,42 @@ pub async fn update(
     line_id: Uuid,
     upd: BomLineUpdate,
 ) -> AppResult<BomLine> {
-    let quantity = domain::validate_quantity(upd.quantity)?;
-    let notes = domain::limit_text("Notes", &upd.notes, 500)?;
-    if upd.find_number <= 0 {
-        return Err(AppError::BadRequest(
-            "Find numbers must be positive.".into(),
-        ));
-    }
-    let existing = line_unmasked(pool, actor, line_id).await?;
+    let upd = upd.validated()?;
+    update_with(pool, actor, line_id, |_| upd).await
+}
+
+/// [`update`] with the new values made from the stored ones. `change` sees the
+/// line (as the actor may see it) after its parent was locked, so a request
+/// that names only some fields keeps what another request wrote to the others
+/// a moment before.
+///
+/// # Invariants
+///
+/// As [`update`].
+pub async fn update_with(
+    pool: &PgPool,
+    actor: &Actor,
+    line_id: Uuid,
+    change: impl FnOnce(BomLine) -> BomLineUpdate,
+) -> AppResult<BomLine> {
+    let parent_id = line_unmasked(pool, actor, line_id)
+        .await?
+        .parent_revision_id;
+    let mut tx = pool.begin().await?;
+    let parent = revisions::lock(&mut tx, parent_id).await?;
+    revisions::ensure_editable(&parent, actor)?;
+    // read again below the lock: a line never moves to another parent, but it
+    // may have changed or gone
+    let existing = sqlx::query_as::<_, BomLine>(sql!("{LINE_SELECT} WHERE bl.id = $1"))
+        .bind(line_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("BOM line not found."))?;
+    let BomLineUpdate {
+        quantity,
+        find_number,
+        notes,
+    } = change(masked_for(actor, existing.clone())).validated()?;
     // The notes of a line to a hidden child are not shown to the actor
     // (placeholder), so a form sends them back empty: they stay as stored.
     let notes = if actor.can_see_project(existing.child_project_id) {
@@ -302,23 +367,17 @@ pub async fn update(
     } else {
         existing.notes.clone()
     };
-    let mut tx = pool.begin().await?;
-    let parent = revisions::lock(&mut tx, existing.parent_revision_id).await?;
-    revisions::ensure_editable(&parent, actor)?;
     sqlx::query("UPDATE bom_lines SET quantity = $2, find_number = $3, notes = $4 WHERE id = $1")
         .bind(line_id)
         .bind(quantity)
-        .bind(upd.find_number)
+        .bind(find_number)
         .bind(&notes)
         .execute(&mut *tx)
         .await
         .map_err(|e| {
             AppError::unique_violation(
                 e,
-                format!(
-                    "Find number {} is already used in this BOM.",
-                    upd.find_number
-                ),
+                format!("Find number {find_number} is already used in this BOM."),
             )
         })?;
     touch(&mut tx, parent.id).await?;
@@ -335,7 +394,7 @@ pub async fn update(
             revisions::label(&parent),
             util::format_number(quantity, 4),
             existing.child_number,
-            upd.find_number
+            find_number
         ),
         json!({ "item_id": parent.item_id, "line_id": line_id }),
     )
@@ -944,7 +1003,8 @@ impl Builder<'_> {
 }
 
 /// Mass/cost of one unit: its own value plus the totals of its children.
-/// A leaf without a value, or any incomplete child, marks the result incomplete.
+/// A leaf without a value, any incomplete child or a sum too large for a
+/// number (JSON has no infinity) marks the result incomplete.
 fn rollup(
     own_mass: Option<f64>,
     own_cost: Option<f64>,
@@ -962,11 +1022,13 @@ fn rollup(
     } else {
         children.iter().all(|c| c.cost_complete)
     };
+    let mass = own_mass.unwrap_or(0.0) + child_mass;
+    let cost = own_cost.unwrap_or(0.0) + child_cost;
     (
-        own_mass.unwrap_or(0.0) + child_mass,
-        mass_ok,
-        own_cost.unwrap_or(0.0) + child_cost,
-        cost_ok,
+        mass,
+        mass_ok && mass.is_finite(),
+        cost,
+        cost_ok && cost.is_finite(),
     )
 }
 
@@ -1372,6 +1434,23 @@ mod tests {
         assert!(ok);
         assert!((cost - 9.0).abs() < 1e-9);
         assert!(cost_ok);
+    }
+
+    #[test]
+    fn a_sum_beyond_every_number_is_incomplete() {
+        let huge = || node(Some(f64::MAX), 1.0, vec![]);
+        let (mass, ok, _, cost_ok) = rollup(None, None, &[huge(), huge()]);
+        assert!(!mass.is_finite() && !ok);
+        assert!(cost_ok);
+    }
+
+    #[test]
+    fn the_next_find_number_is_a_multiple_of_ten_or_none() {
+        assert_eq!(next_find_number(0), Some(10));
+        assert_eq!(next_find_number(15), Some(20));
+        assert_eq!(next_find_number(2_147_483_630), Some(2_147_483_640));
+        assert_eq!(next_find_number(2_147_483_640), None);
+        assert_eq!(next_find_number(i32::MAX), None);
     }
 
     #[test]

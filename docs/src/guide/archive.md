@@ -11,8 +11,9 @@ An item goes to the archive as a whole, with all its revisions. It keeps its
 revisions, files, BOM, history and audit log, but:
 
 - the item list, the search, the suggestions of the search field and of
-  *Add line…*, the file browser (vault explorer, *Files* view) and the size of
-  a group *Get* leave it out;
+  *Add line…*, the file browser (vault explorer, *Files* view), the top level
+  of the *Structure* view and the size of a group *Get* leave it out. A part
+  that only archived assemblies use is then at the top level itself;
 - a *Get* of a whole project group no longer copies its files (desktop app);
 - its file names are free: a new item can have a file of the same name in the
   same folder, and an assembly that names the file finds that new item (in its
@@ -22,7 +23,11 @@ revisions, files, BOM, history and audit log, but:
   assembly that is archived itself;
 - nothing of it can be changed: no check-out, no new revision, no new BOM
   line that uses it, no new change order, no move to another group or folder
-  (the server answers 409 and says who can restore it).
+  (the server answers 409 and says who can restore it);
+- nobody is asked to check it: when a part it uses is released or becomes
+  obsolete, the check is not in the worklist and sends no notification. After
+  a *Restore* it is in the worklist. The impact analysis of a change order
+  leaves archived items out.
 
 The item page still opens (from a link, the audit log or an assembly that
 uses it) and shows a grey *archived* notice with who archived it, when and

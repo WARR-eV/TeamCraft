@@ -333,6 +333,16 @@ async fn withdraw_link_and_attachments() {
         .as_str()
         .unwrap()
         .to_string();
+    // only a deferred request is taken up again; a new one is triaged
+    let r = app
+        .api(
+            Method::POST,
+            &format!("/api/v1/change-requests/{ecr2}/reopen"),
+            &eng,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text());
     let r = app
         .api(
             Method::POST,
