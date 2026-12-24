@@ -102,6 +102,9 @@ namespace TeamCraft.Cad.Windows
         public abstract IReadOnlyList<string> Unsaved(string path);
 
         /// <inheritdoc/>
+        public abstract IReadOnlyList<string> NeverSaved(string path);
+
+        /// <inheritdoc/>
         public abstract bool SaveDocuments(IReadOnlyList<string> documents);
 
         /// <inheritdoc/>

@@ -58,6 +58,30 @@ namespace TeamCraft.InventorAddIn
 #pragma warning restore CA1031
         }
 
+        /// <summary>The display names of the never saved documents the file's documents use.</summary>
+        public override IReadOnlyList<string> NeverSaved(string path)
+        {
+            var names = new List<string>();
+            WindowsHost.Guard("never saved documents of " + path, () =>
+            {
+                if (!OpenFiles().TryGetValue(path, out var docs))
+                {
+                    return;
+                }
+                foreach (var doc in docs)
+                {
+                    foreach (Inv._Document used in doc.AllReferencedDocuments)
+                    {
+                        if (string.IsNullOrEmpty(used.FullFileName) && !names.Contains(used.DisplayName))
+                        {
+                            names.Add(used.DisplayName);
+                        }
+                    }
+                }
+            });
+            return names;
+        }
+
         /// <summary>
         /// Saves each file's changed documents without their dependents
         /// (<c>Save2(false)</c>, API help <em>Document.Save2</em>: "only this

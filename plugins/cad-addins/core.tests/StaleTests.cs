@@ -134,6 +134,22 @@ namespace TeamCraft.Cad.Tests
             Assert.Empty(session.OldInCad);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_never_saved_part_is_named_and_nothing_is_checked_in(bool all)
+        {
+            Open("chassis.iam", Mine);
+            host.Unfiled[P("chassis.iam")] = new[] { "Part7" };
+            host.Dirty.Add(P("chassis.iam"));
+            session.Activated(P("chassis.iam"));
+            desk.Take();
+            Assert.False(all ? session.CheckInAll() : session.CheckIn(P("chassis.iam")));
+            Assert.Empty(desk.Take());
+            Assert.Empty(host.Saved);
+            Assert.Contains("Part7", session.Notice!);
+        }
+
         private void AssertReloadOffered(string name)
         {
             host.Advance(CadSession.SaveQuiet);
