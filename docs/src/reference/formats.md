@@ -228,6 +228,14 @@ are OLE files and are read as before. Assemblies stored with an older
 TeamCraft keep the references found then until the next check-in – or run
 `teamcraft rescan-references` once (see [Operations](../admin/operations.md)).
 
+Inventor assemblies are scanned as raw bytes, and the names of their file
+descriptor table (stream `UFRxDoc`) are added: a name stored across two
+sectors of the compound file is torn apart for the scan alone. Assemblies
+stored before keep what was found then until the next check-in – or run
+`teamcraft rescan-references --format inventor-assembly` once. The same table
+is read from a drawing that holds one (not verified with a real `.idw`);
+parts are not scanned for references.
+
 **Instance counts.** For SOLIDWORKS 2015+ assemblies (component tree,
 instances with *exclude from BOM* not counted), NX assemblies (placed
 components, hidden layers left out) and STEP assemblies with external part

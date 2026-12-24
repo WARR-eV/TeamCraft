@@ -255,6 +255,25 @@ pub fn file_occurrence_counts<R: Read + Seek>(
     reader: R,
     max: u64,
 ) -> io::Result<Option<Vec<(String, u32)>>> {
+    Ok(descriptor_stream(reader, max)?.map(|data| occurrence_counts(&data)))
+}
+
+/// The names of the files in the descriptor table, in table order; empty
+/// when the file is not a compound file, has no descriptor stream or cannot
+/// be read. Reads at most `max` bytes of the stream.
+pub fn referenced_files<R: Read + Seek>(reader: R, max: u64) -> Vec<String> {
+    let data = descriptor_stream(reader, max).ok().flatten();
+    data.map_or_else(Vec::new, |data| {
+        descriptor_table(&data)
+            .into_iter()
+            .map(|d| d.name)
+            .collect()
+    })
+}
+
+/// At most `max` bytes of the descriptor stream; `None` when the file is not
+/// a compound file or has none.
+fn descriptor_stream<R: Read + Seek>(reader: R, max: u64) -> io::Result<Option<Vec<u8>>> {
     let Ok(mut cfb) = cfb::CompoundFile::open(reader) else {
         return Ok(None);
     };
@@ -263,7 +282,7 @@ pub fn file_occurrence_counts<R: Read + Seek>(
     };
     let mut data = Vec::new();
     stream.take(max).read_to_end(&mut data)?;
-    Ok(Some(occurrence_counts(&data)))
+    Ok(Some(data))
 }
 
 /// An Inventor-like compound file whose descriptor table lists `entries`

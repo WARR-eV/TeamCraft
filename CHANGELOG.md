@@ -132,6 +132,12 @@ see the notices in the README.
 
 ### Fixed
 
+- **Inventor assemblies: no referenced part is missed.** A file name that
+  Inventor had stored across two sectors of the assembly file was not found,
+  so the part was missing under *References* and in the BOM from the CAD file.
+  The names now also come from the assembly's file table. For files already
+  stored, run `teamcraft rescan-references --format inventor-assembly` once,
+  then *Create BOM from CAD references* on the affected assemblies.
 - **Archived items free their file names (#653):** an item in the CAD archive
   no longer counts where TeamCraft looks for a file by its name. The duplicate
   check of new files, the upload guard and *Move to…* let another item have
