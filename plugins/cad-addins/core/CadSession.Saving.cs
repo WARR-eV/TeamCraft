@@ -36,6 +36,7 @@ namespace TeamCraft.Cad
         private readonly HashSet<string> toldOnce;
         private readonly HashSet<string> toldOffline;
         private readonly HashSet<string> saveWhenMine;
+        private readonly HashSet<string> notSavedLate;
         private readonly List<string> mineNow = new List<string>();
         private SaveBatch? batch;
         private IDisposable? saveTimer;
@@ -81,6 +82,7 @@ namespace TeamCraft.Cad
             }
             docs.TryGetValue(path, out var doc);
             saveWhenMine.Remove(path);
+            notSavedLate.Remove(path);
             batch ??= new SaveBatch(paths);
             var (verdict, file) = Judge(doc, path);
             if (verdict == Verdict.Skip)
@@ -340,12 +342,19 @@ namespace TeamCraft.Cad
             saveWhenMineTimer = host.Schedule(SaveAfterCheckOut, () =>
             {
                 saveWhenMineTimer = null;
+                // confirmed in TeamCraft after this: say so, save nothing by itself
+                notSavedLate.UnionWith(saveWhenMine);
                 saveWhenMine.Clear();
             });
         }
 
         private void MaybeSaveNow(Doc doc)
         {
+            if (doc.State != null && doc.State.LockMe && !doc.State.WarnOnChange && !Downloading(doc.State) && notSavedLate.Remove(doc.Path))
+            {
+                Tell($"{FileName(doc.Path)} is checked out now, but not saved – save it to keep your changes.", doc.Path);
+                return;
+            }
             // the lock can come before the download: wait for the next state
             if (doc.State == null || !doc.State.LockMe || doc.State.WarnOnChange || Downloading(doc.State) || !saveWhenMine.Remove(doc.Path))
             {
