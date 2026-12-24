@@ -229,7 +229,10 @@ see the notices in the README.
 
 <!-- 706 -->
 
-<!-- 708 -->
+- **Desktop, *Add files…*:** the copy of a read-only file, e.g. of an item that
+  is not checked out, stayed read-only in the working folder and could not be
+  saved in the CAD program. A file name with umlauts picked on a Mac is
+  recognised as a new version of the file on the server.
 
 <!-- 710 -->
 
