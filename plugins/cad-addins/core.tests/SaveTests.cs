@@ -765,6 +765,17 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
+        public void Check_in_all_with_only_a_private_file_open_saves_nothing()
+        {
+            Connect();
+            Open("private.ipt", "outside the working folder");
+            host.Dirty.Add(P("private.ipt"));
+            Assert.True(session.CheckInAll());
+            Assert.Empty(host.Saved);
+            Assert.Equal("", (string)Assert.Single(Intents())["path"]!);
+        }
+
+        [Fact]
         public void Check_in_saves_only_what_is_the_users()
         {
             Connect();
