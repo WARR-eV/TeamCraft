@@ -112,9 +112,6 @@ see the notices in the README.
   not archived; without one, the file counts as not in TeamCraft. A part that
   is still in the BOM of an assembly, and the parts of an archived assembly,
   are found as before.
-- **Desktop app: *Try again* after a failed load:** when a view, a list or a
-  tab could not be loaded, the error offered only *Report…*. It now also has
-  *Try again*.
 - **Desktop app: *Add files… → Check in now* (#612)** opens the check-in
   dialog on the first click. It stopped with "Cannot read properties of null
   (reading 'rev')".
@@ -129,6 +126,70 @@ see the notices in the README.
   volume was added to the mass properties instead of taken off, and an STL
   export would have been printed solid. Every 3D preview is converted once
   more after the update.
+- **Desktop app: folders and searches with two dots work.** A folder such as
+  `v1..2` could be created but not opened, and a search for `a..b` or the
+  filter `value=10..20` ended in "Invalid API path". Only a whole `..`
+  segment of the path is refused now, also in its encoded form `%2e%2e`.
+
+<!-- 664 -->
+
+<!-- 668 -->
+
+<!-- 673 -->
+
+<!-- 674 -->
+
+<!-- 675 -->
+
+<!-- 677 -->
+
+<!-- 680 -->
+
+<!-- 682 -->
+
+<!-- 684 -->
+
+<!-- 686 -->
+
+<!-- 688 -->
+
+<!-- 692 -->
+
+<!-- 694 -->
+
+<!-- 696 -->
+
+<!-- 698 -->
+
+<!-- 700 -->
+
+<!-- 702 -->
+
+<!-- 704 -->
+
+<!-- 706 -->
+
+<!-- 708 -->
+
+<!-- 710 -->
+
+<!-- 712 -->
+
+- **Desktop app: *Try again* after a failed load:** when a view, a list or a
+  tab could not be loaded, the error offered only *Report…*. It now also has
+  *Try again*.
+
+<!-- 718 -->
+
+<!-- 720 -->
+
+<!-- 722 -->
+
+<!-- 724 -->
+
+<!-- 727 -->
+
+<!-- 729 -->
 
 ### Security
 
