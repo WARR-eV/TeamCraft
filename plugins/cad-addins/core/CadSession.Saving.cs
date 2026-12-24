@@ -28,6 +28,9 @@ namespace TeamCraft.Cad
         // comes in the panel only, not over a dialog that may still be open
         private const int MaxSaveRounds = 60;
 
+        // a save command may sit in Inventor's own dialog for as long as the user likes
+        private const int MaxCommandRounds = 1200;
+
         private const string OldInCadText = "The file changed on disk after it was opened here (a newer version) – load it again first.";
 
         private const string BehindText = "A newer version on the server is not here yet – get the latest first.";
@@ -42,6 +45,50 @@ namespace TeamCraft.Cad
         private IDisposable? saveTimer;
         private IDisposable? saveWhenMineTimer;
         private bool skipUnsafeSaves = true;
+        private string? saveCommand;
+        // the files the add-in saves itself after a cancelled save, and those Inventor reported written
+        private HashSet<string>? resaved;
+
+        /// <summary>Inventor's command that saves every changed document.</summary>
+        public const string SaveAllCommand = "AppSaveAllCmd";
+
+        /// <summary>Inventor's command that saves one document and what it uses.</summary>
+        public const string SaveOneCommand = "AppFileSaveCmd";
+
+        /// <summary>The CAD program began a command.</summary>
+        public void CommandStarted(string name)
+        {
+            if (name == SaveAllCommand || name == SaveOneCommand)
+            {
+                saveCommand = name;
+                if (batch != null)
+                {
+                    batch.Command = name;
+                }
+            }
+        }
+
+        /// <summary>The CAD program ended a command.</summary>
+        public void CommandEnded(string name)
+        {
+            if (name != saveCommand)
+            {
+                return;
+            }
+            saveCommand = null;
+            // Save All can end early without a word (Inventor's own Save Copy
+            // As for a read-only file, cancelled): look what is left in any case
+            if (name == SaveAllCommand)
+            {
+                batch ??= new SaveBatch(paths);
+                batch.Command = name;
+            }
+            if (batch != null)
+            {
+                batch.Rounds = 0;
+                WaitForSaveEnd();
+            }
+        }
 
         private enum Verdict
         {
@@ -74,16 +121,25 @@ namespace TeamCraft.Cad
         /// Never asks; the message comes once the save operation is over.
         /// The shell does not report a copy saved under another name here.
         /// </summary>
-        public bool BeforeSave(string path)
+        public bool BeforeSave(string path, string? top = null)
         {
             if (!Protocol.Usable(path))
             {
                 return true;
             }
             docs.TryGetValue(path, out var doc);
+            if (resaved != null)
+            {
+                // the add-in's own save, judged before: never a new round
+                return Judge(doc, path).Verdict != Verdict.Skip;
+            }
             saveWhenMine.Remove(path);
             notSavedLate.Remove(path);
-            batch ??= new SaveBatch(paths);
+            batch ??= new SaveBatch(paths) { Command = saveCommand };
+            if (!string.IsNullOrEmpty(top))
+            {
+                batch.Top = top;
+            }
             var (verdict, file) = Judge(doc, path);
             if (verdict == Verdict.Skip)
             {
@@ -103,6 +159,7 @@ namespace TeamCraft.Cad
                     batch.Unsafe[path] = file!;
                 }
             }
+            batch.Events++;
             batch.Rounds = 0;
             WaitForSaveEnd();
             return verdict != Verdict.Skip;
@@ -191,7 +248,7 @@ namespace TeamCraft.Cad
                 {
                     return;
                 }
-                if (batch.Running.Count > 0 && ++batch.Rounds < MaxSaveRounds)
+                if ((batch.Running.Count > 0 || saveCommand != null) && ++batch.Rounds < (saveCommand != null ? MaxCommandRounds : MaxSaveRounds))
                 {
                     WaitForSaveEnd();
                     return;
@@ -204,7 +261,7 @@ namespace TeamCraft.Cad
                 {
                     Stamp(f);
                 }
-                if (done.Left.Count > 0)
+                if (done.Left.Count > 0 || done.Command == SaveAllCommand)
                 {
                     TellLeftOut(done);
                 }
@@ -219,29 +276,83 @@ namespace TeamCraft.Cad
             });
         }
 
+        // A cancelled file ends Inventor's whole save: the files it did not get
+        // to are saved here, then one message says what became of all of them
         private void TellLeftOut(SaveBatch done)
         {
-            var files = Sorted(done.Left.Values);
-            var one = files.Count == 1;
-            var title = one ? $"{files[0].Name} was not saved" : $"{files.Count} files were not saved";
-            Tell(one ? $"{title}. {files[0].Reason}" : $"{title}: {string.Join(", ", files.Take(3).Select(f => f.Name))}{(files.Count > 3 ? "…" : "")}", files[0].Path);
-            Raise();
-            // files only the CAD program updated are told once; then the panel is enough
-            var news = files.Where(f => !muted.Contains(f.Path) && (f.ByUser || !toldOnce.Contains(f.Path))).ToList();
-            foreach (var f in files)
+            // ended for good: not one that never reported its end
+            var over = done.Running.Count == 0 && saveCommand == null;
+            var saved = new List<string>();
+            var offered = new List<string>();
+            var failed = new List<string>();
+            if (over)
             {
-                toldOnce.Add(f.Path);
+                var all = done.Command == SaveAllCommand;
+                // Save All names each file as its own top; a top that is another
+                // file than a cancelled one is a save of that assembly
+                var assembly = !all && done.Top != null && done.Top.EndsWith(".iam", StringComparison.OrdinalIgnoreCase)
+                    && (done.Command == SaveOneCommand || !done.Left.ContainsKey(done.Top));
+                // a save of one part takes nothing else along; a command we
+                // do not know is asked about
+                var candidates = all ? host.UnsavedAll()
+                    : assembly ? host.Unsaved(done.Top!)
+                    : done.Command == SaveOneCommand ? Array.Empty<string>()
+                    : host.UnsavedAll();
+                var allowed = Allowed(candidates.Where(p => !done.Left.ContainsKey(p)), done.Left, done.Unsafe);
+                // a Save All that reached no file may have been cancelled as a whole
+                if ((all && done.Events > 0) || assembly)
+                {
+                    (saved, failed) = SaveOurselves(allowed);
+                }
+                else
+                {
+                    offered = allowed;
+                }
             }
-            if (done.Running.Count > 0 || news.Count == 0)
+            foreach (var p in failed)
+            {
+                done.Left[p] = new WarnedFile(p, "It was not saved.", false, true);
+            }
+            var files = Sorted(done.Left.Values);
+            if (files.Count == 0 && offered.Count == 0)
+            {
+                if (saved.Count > 0)
+                {
+                    Tell($"Saved: {Names(saved)}.", saved[0]);
+                    Raise();
+                }
+                TellUnsafe(done);
+                return;
+            }
+            var onlyOffer = files.Count == 0;
+            if (onlyOffer)
+            {
+                files = offered.Select(p => new WarnedFile(p, "Not saved yet.", false, true)).ToList();
+            }
+            var one = files.Count == 1;
+            var title = onlyOffer
+                ? one ? $"{files[0].Name} is not saved yet" : $"{files.Count} files are not saved yet"
+                : one ? $"{files[0].Name} was not saved" : $"{files.Count} files were not saved";
+            var summary = one ? $"{title}. {files[0].Reason}" : $"{title}: {Names(files.Select(f => f.Path))}";
+            var savedText = saved.Count > 0 ? $"Saved: {Names(saved)}." : "";
+            var mine = files.Where(f => f.ByUser).ToList();
+            var offerText = offered.Count > 0 && !onlyOffer ? $"Not saved yet: {Names(offered)}." : "";
+            Tell(string.Join(" ", new[] { savedText, summary, offerText }.Where(t => t.Length > 0))
+                + (mine.Count == 0 ? " Only updated when opened, not changed by you." : ""), files[0].Path);
+            Raise();
+            var news = mine.Where(f => !muted.Contains(f.Path)).ToList();
+            if (done.Running.Count > 0 || (news.Count == 0 && offered.Count == 0))
             {
                 return;
             }
             string text;
-            if (files.All(f => !f.ByUser))
+            if (onlyOffer)
             {
-                text = one
-                    ? "You did not change it yourself, it was only updated when it was opened. There is nothing to do."
-                    : "You did not change them yourself, they were only updated when they were opened. There is nothing to do.";
+                text = "The save ended before it reached them.";
+            }
+            else if (mine.Count == 0)
+            {
+                text = "Nothing you changed was left out. The save ended early, so other files are still unsaved.";
             }
             else if (files.Any(f => f.CanCheckOut))
             {
@@ -251,13 +362,87 @@ namespace TeamCraft.Cad
             }
             else
             {
-                text = "It cannot be saved over the file now. Your changes are only in the open window – use Save Copy As to keep them.";
-                if (!one)
+                text = one
+                    ? "It cannot be saved over the file now. Your changes are only in the open window – use Save Copy As to keep them."
+                    : "They cannot be saved over the files now. Your changes are only in the open window – use Save Copy As to keep them.";
+            }
+            foreach (var more in new[] { savedText, offerText })
+            {
+                if (more.Length > 0)
                 {
-                    text = "They cannot be saved over the files now. Your changes are only in the open window – use Save Copy As to keep them.";
+                    text += "\n\n" + more;
                 }
             }
-            Answered(host.Warn(new Warning(WarningKind.NotSaved, files, title, text, false)), files, save: true);
+            var warning = new Warning(WarningKind.NotSaved, files, title, text, false) { Unsaved = offered };
+            var answer = host.Warn(warning);
+            if (answer.Choice == Choice.SaveOthers && !disposed)
+            {
+                var none = new Dictionary<string, WarnedFile>(paths);
+                var (now, not) = SaveOurselves(Allowed(offered, none, none));
+                Tell(not.Count == 0 && now.Count == offered.Count ? $"Saved: {Names(now)}." : $"Not everything was saved – save again.", files[0].Path);
+                Raise();
+                return;
+            }
+            Answered(answer, files, save: true);
+        }
+
+        // the ones a save may write now, by the same rules as Inventor's own
+        // save; the others join the left out ones with their reason
+        private List<string> Allowed(IEnumerable<string> candidates, IDictionary<string, WarnedFile> left, IDictionary<string, WarnedFile> unsafeOnes)
+        {
+            var allowed = new List<string>();
+            foreach (var p in candidates)
+            {
+                docs.TryGetValue(p, out var doc);
+                var (verdict, file) = Judge(doc, p);
+                // saving a read-only file opens Inventor's Save Copy As
+                if (verdict != Verdict.Skip && host.IsReadOnly(p))
+                {
+                    verdict = Verdict.Skip;
+                    file = new WarnedFile(p, "Read-only: not checked out by you.", false, doc == null || doc.Changed);
+                }
+                if (verdict != Verdict.Skip)
+                {
+                    if (verdict == Verdict.Tell)
+                    {
+                        unsafeOnes[p] = file!;
+                    }
+                    allowed.Add(p);
+                    continue;
+                }
+                left[p] = file!;
+                if (doc != null)
+                {
+                    doc.NotSaved = true;
+                }
+            }
+            return allowed;
+        }
+
+        private (List<string> Saved, List<string> Failed) SaveOurselves(List<string> files)
+        {
+            if (files.Count == 0)
+            {
+                return (files, new List<string>());
+            }
+            var written = resaved = new HashSet<string>(paths);
+            bool all;
+            try
+            {
+                all = host.SaveDocuments(files);
+            }
+            finally
+            {
+                resaved = null;
+            }
+            var saved = files.Where(p => all || written.Contains(p)).ToList();
+            return (saved, files.Except(saved, paths).ToList());
+        }
+
+        private static string Names(IEnumerable<string> files)
+        {
+            var names = files.Select(FileName).ToList();
+            return string.Join(", ", names.Take(3)) + (names.Count > 3 ? $" and {names.Count - 3} more" : "");
         }
 
         private void TellUnsafe(SaveBatch done)
@@ -438,6 +623,15 @@ namespace TeamCraft.Cad
 
             /// <summary>Files the CAD program reported as saved.</summary>
             public HashSet<string> Written { get; }
+
+            /// <summary>The save command that was running, if the CAD program told.</summary>
+            public string? Command { get; set; }
+
+            /// <summary>The document the user saved (<c>TopLevelSaveFileName</c>).</summary>
+            public string? Top { get; set; }
+
+            /// <summary>Files the CAD program offered to save.</summary>
+            public int Events { get; set; }
 
             /// <summary>Saves the CAD program began and has not ended.</summary>
             public HashSet<string> Running { get; }

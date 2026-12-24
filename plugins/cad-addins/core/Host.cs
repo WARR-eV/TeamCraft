@@ -42,6 +42,12 @@ namespace TeamCraft.Cad
         IReadOnlyList<string> Unsaved(string path);
 
         /// <summary>
+        /// Every open document with unsaved changes that is the user's to save
+        /// (no library parts), in the order to save them.
+        /// </summary>
+        IReadOnlyList<string> UnsavedAll();
+
+        /// <summary>
         /// The names of the documents that <paramref name="path"/> uses and
         /// that were never saved: without a file they are not in
         /// <see cref="Unsaved"/>.
@@ -131,6 +137,9 @@ namespace TeamCraft.Cad
 
         /// <summary>Start the TeamCraft desktop app.</summary>
         StartDesktop,
+
+        /// <summary>Save the files the warning names as still unsaved (<see cref="Warning.Unsaved"/>).</summary>
+        SaveOthers,
     }
 
     /// <summary>The user's answer to a <see cref="Warning"/>.</summary>
@@ -225,6 +234,9 @@ namespace TeamCraft.Cad
 
         /// <summary>Offer <see cref="Choice.CheckOut"/>.</summary>
         public bool OfferCheckOut => Files.Any(f => f.CanCheckOut);
+
+        /// <summary>Files a cancelled save may have been about to write; offer <see cref="Choice.SaveOthers"/> when there are any.</summary>
+        public IReadOnlyList<string> Unsaved { get; set; } = Array.Empty<string>();
 
         /// <summary>Offer <see cref="Choice.StartDesktop"/>.</summary>
         public bool OfferStart { get; }

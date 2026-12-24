@@ -72,6 +72,12 @@ namespace TeamCraft.Cad.Windows
                 start.Click += (_, _) => Finish(Choice.StartDesktop);
                 buttons.Add(start);
             }
+            if (w.Unsaved.Count > 0)
+            {
+                var others = Push(w.Unsaved.Count == 1 ? "Save the other file" : $"Save the other {w.Unsaved.Count} files", !w.OfferCheckOut && !w.OfferStart);
+                others.Click += (_, _) => Finish(Choice.SaveOthers);
+                buttons.Add(others);
+            }
             buttons.Add(cancel);
             var row = ButtonRow(width, buttons.ToArray());
 

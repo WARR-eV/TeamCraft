@@ -29,23 +29,37 @@ namespace TeamCraft.InventorAddIn
         /// opens one, so suppressed or unloaded parts stay unloaded. Content
         /// Center and library parts are left out: they are not the user's to save.
         /// </summary>
-        public override IReadOnlyList<string> Unsaved(string path)
+        public override IReadOnlyList<string> Unsaved(string path) => Changed(path);
+
+        /// <inheritdoc/>
+        public override IReadOnlyList<string> UnsavedAll() => Changed(null);
+
+        // changed files in save order: all of them, or those of a file and what it uses
+        private IReadOnlyList<string> Changed(string? path)
         {
             try
             {
                 var open = OpenFiles();
-                if (!open.TryGetValue(path, out var root))
+                HashSet<string>? scope = null;
+                if (path != null)
                 {
-                    return Array.Empty<string>();
+                    if (!open.TryGetValue(path, out var root))
+                    {
+                        return Array.Empty<string>();
+                    }
+                    scope = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { path };
                 }
                 var changed = open.Where(f => f.Value.Any(d => d.Dirty)).Select(f => f.Key).ToList();
                 if (changed.Count == 0)
                 {
                     return changed;
                 }
-                var scope = new HashSet<string>(root.SelectMany(Used), StringComparer.OrdinalIgnoreCase) { path };
+                if (scope != null)
+                {
+                    scope.UnionWith(open[path!].SelectMany(Used));
+                }
                 var library = LibraryFolders();
-                var mine = changed.Where(f => scope.Contains(f)
+                var mine = changed.Where(f => (scope == null || scope.Contains(f))
                     && (string.Equals(f, path, StringComparison.OrdinalIgnoreCase)
                         || !(SaveOrder.IsUnder(f, library) || open[f].Any(IsContent))));
                 // only the changed documents are asked for what they use
@@ -55,8 +69,8 @@ namespace TeamCraft.InventorAddIn
             catch (Exception e)
             {
                 // the file itself, so that a save still sees it
-                Log.Error("unsaved documents of " + path, e);
-                return Find(path)?.Dirty == true ? new[] { path } : Array.Empty<string>();
+                Log.Error("unsaved documents of " + (path ?? "all"), e);
+                return path != null && Find(path)?.Dirty == true ? new[] { path } : Array.Empty<string>();
             }
 #pragma warning restore CA1031
         }
