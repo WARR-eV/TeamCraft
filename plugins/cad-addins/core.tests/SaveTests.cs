@@ -726,6 +726,72 @@ namespace TeamCraft.Cad.Tests
             Assert.Equal("check_in_all", (string)Assert.Single(Intents())["action"]!);
         }
 
+        private const string Outside = "outside the working folder";
+        private const string New = "a new file in the working folder";
+
+        private void OwnAndPrivate(bool used)
+        {
+            Connect();
+            Open("chassis.iam", Mine);
+            Open("private.ipt", Outside);
+            Open("new.ipt", New);
+            host.Uses[P("chassis.iam")] = used ? new[] { P("new.ipt"), P("private.ipt") } : new[] { P("new.ipt") };
+            host.Dirty.AddRange(new[] { P("chassis.iam"), P("private.ipt"), P("new.ipt") });
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Check_in_never_saves_a_file_outside_the_working_folder(bool used)
+        {
+            OwnAndPrivate(used);
+            Assert.True(session.CheckInAll());
+            Assert.Equal(new[] { P("new.ipt"), P("chassis.iam") }, host.Saved);
+            host.Saved.Clear();
+            Assert.True(session.CheckIn(P("chassis.iam")));
+            Assert.Equal(new[] { P("new.ipt"), P("chassis.iam") }, host.Saved);
+        }
+
+        [Fact]
+        public void A_new_file_nothing_of_the_users_uses_is_not_saved_by_check_in_all()
+        {
+            Connect();
+            Open("chassis.iam", Mine);
+            Open("new.ipt", New);
+            session.Opened(P("other.iam"));
+            host.Uses[P("other.iam")] = new[] { P("new.ipt") };
+            host.Dirty.Add(P("new.ipt"));
+            Assert.True(session.CheckInAll());
+            Assert.Empty(host.Saved);
+        }
+
+        [Fact]
+        public void An_unsaved_document_of_unknown_state_still_stops_check_in_all()
+        {
+            Connect();
+            Open("chassis.iam", Mine);
+            session.Opened(P("unknown.ipt"));
+            host.Dirty.AddRange(new[] { P("chassis.iam"), P("unknown.ipt") });
+            desk.Take();
+            Assert.False(session.CheckInAll());
+            Assert.Empty(host.Saved);
+            Assert.Empty(Intents());
+        }
+
+        [Fact]
+        public void The_unsaved_dialog_does_not_tick_a_private_file()
+        {
+            OwnAndPrivate(used: true);
+            host.ReadOnly.Add(P("new.ipt"));
+            host.Choices.Enqueue(Choice.SaveOthers);
+            session.CommandStarted("AppSaveAllCmd");
+            session.CommandEnded("AppSaveAllCmd");
+            host.Advance(CadSession.SaveQuiet);
+            var w = Assert.Single(host.Warnings);
+            Assert.Equal(P("private.ipt"), Assert.Single(w.Unticked).Key);
+            Assert.Equal(new[] { P("chassis.iam") }, host.Saved);
+        }
+
         [Fact]
         public void A_new_item_needs_a_saved_file_that_is_not_in_teamcraft()
         {

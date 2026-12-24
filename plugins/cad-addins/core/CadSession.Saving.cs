@@ -374,6 +374,10 @@ namespace TeamCraft.Cad
                     {
                         unticked[p] = "Its save was stopped.";
                     }
+                    else if (docs.TryGetValue(p, out var d) && d.State != null && Private(d.State))
+                    {
+                        unticked[p] = "Outside your TeamCraft folder.";
+                    }
                     else if (notMine.ContainsKey(p))
                     {
                         unticked[p] = Link == LinkState.Connected ? "Not checked out by you." : "TeamCraft is not running.";
