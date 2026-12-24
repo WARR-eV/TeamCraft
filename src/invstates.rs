@@ -330,6 +330,35 @@ pub fn member_storage(path: &Path, state: &str) -> io::Result<Option<String>> {
     Ok(member_key(&doc, &keys, state).map(|key| format!("{MEMBERS}/{key}")))
 }
 
+/// Whether the display shape of the part at `path` is the one of a member
+/// document. Which state a part was saved in is not stored in it; an assembly
+/// that wants its `[Primary]` then gets the shape of that other state.
+///
+/// Assumption, not seen in real files: saving a part in a state leaves the
+/// same graphics in the main and in the member document. A state shaped like
+/// `[Primary]` also matches, so this is a reason to warn, not to conclude.
+pub fn saved_like_a_member(path: &Path) -> io::Result<bool> {
+    use crate::mesh::inventor::{MAX_SEGMENT, PART_GRAPHICS};
+    let file = io::BufReader::new(std::fs::File::open(path)?);
+    let Ok(mut ole) = cfb::CompoundFile::open(file) else {
+        return Ok(false);
+    };
+    let keys = member_keys(&ole);
+    if keys.is_empty() {
+        return Ok(false);
+    }
+    let Ok(Some(main)) = invpart::segment(&mut ole, PART_GRAPHICS, MAX_SEGMENT) else {
+        return Ok(false);
+    };
+    Ok(keys.iter().any(|key| {
+        let document = format!("{MEMBERS}/{key}");
+        matches!(
+            invpart::segment_in(&mut ole, &document, PART_GRAPHICS, MAX_SEGMENT),
+            Ok(Some(member)) if member.same_data(&main)
+        )
+    }))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

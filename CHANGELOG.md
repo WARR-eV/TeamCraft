@@ -30,8 +30,8 @@ see the notices in the README.
   `?model_state=` on the mesh routes shows another one; the design-views
   answer lists them, so *Open in…* of the desktop app offers them, and the
   3D viewer (browser and desktop app) has a list to switch between them. A part
-  is drawn in the shape of its model state; where that cannot be read, it is
-  drawn as last saved and the viewer says so.
+  is drawn in the shape of its model state; where that may not be what is
+  drawn, the viewer says so.
   For the counts of files already stored, run
   `teamcraft rescan-references --format inventor-assembly` once.
 - **Inventor add-in: Show states in the model** colors the parts of an

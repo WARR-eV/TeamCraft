@@ -220,7 +220,10 @@ parts).
 * A part's shape in a state other than `[Primary]` is in its member document.
   Which state a part itself was saved in cannot be told from its table (no
   entries), so a part saved in another state and placed as `[Primary]` is
-  drawn as saved.
+  drawn as saved. The preview warns when the main graphics segment equals a
+  member's (assumption: saving in a state leaves both alike; not seen in real
+  files. In the two parts with members that were compared, saved as
+  `[Primary]`, the main document equalled no member).
 
 ## Open
 

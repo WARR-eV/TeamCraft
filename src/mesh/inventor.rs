@@ -32,7 +32,7 @@ use crate::invpart::{self, Segment, POINT3F, VECTOR3F};
 /// The segment with the display tessellation of a part.
 pub(crate) const PART_GRAPHICS: &str = "PmGraphicsSegment";
 /// Largest graphics segment inflated (the biggest seen: about 8 MiB).
-const MAX_SEGMENT: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_SEGMENT: u64 = 256 * 1024 * 1024;
 /// Inventor lengths are centimetres.
 const TO_MM: f64 = 10.0;
 /// Face mesh (one per B-rep face).
@@ -372,6 +372,53 @@ mod tests {
 
     fn part(sections: Vec<(u8, Vec<u8>)>) -> Vec<u8> {
         file(&[(PART_GRAPHICS, &CLASSES, sections)], &[])
+    }
+
+    /// `data` with a member document holding the streams of `of`.
+    fn with_member(data: Vec<u8>, of: &[u8]) -> Vec<u8> {
+        use std::io::{Read, Write};
+        let mut source = cfb::CompoundFile::open(Cursor::new(of.to_vec())).unwrap();
+        let streams: Vec<std::path::PathBuf> = source
+            .read_storage("/RSeStorage")
+            .unwrap()
+            .map(|e| e.path().to_path_buf())
+            .collect();
+        let mut out = cfb::CompoundFile::open(Cursor::new(data)).unwrap();
+        out.create_storage_all("/MemberDocs/x1/RSeStorage").unwrap();
+        for path in streams {
+            let mut bytes = Vec::new();
+            source
+                .open_stream(&path)
+                .unwrap()
+                .read_to_end(&mut bytes)
+                .unwrap();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            out.create_stream(format!("/MemberDocs/x1/RSeStorage/{name}"))
+                .unwrap()
+                .write_all(&bytes)
+                .unwrap();
+        }
+        out.flush().unwrap();
+        out.into_inner().into_inner()
+    }
+
+    #[test]
+    fn a_part_shaped_like_a_member_document_is_doubtful() {
+        let path =
+            std::env::temp_dir().join(format!("tc-member-{}.ipt", uuid::Uuid::new_v4().simple()));
+        let doubtful = |data: Vec<u8>| {
+            std::fs::write(&path, data).unwrap();
+            crate::invstates::saved_like_a_member(&path).unwrap()
+        };
+        let solid = part(cube());
+        let surface = part(vec![body(false)]);
+        assert!(!doubtful(solid.clone()), "no member");
+        assert!(doubtful(with_member(solid.clone(), &solid)));
+        assert!(!doubtful(with_member(solid.clone(), &surface)));
+        let member = with_member(surface, &solid);
+        assert!(read_document(&member, "/MemberDocs/x1").is_ok());
+        assert!(read_document(&member, "/MemberDocs/none").is_err());
+        std::fs::remove_file(&path).ok();
     }
 
     fn edges_used_twice(mesh: &Mesh) -> bool {

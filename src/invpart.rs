@@ -101,6 +101,13 @@ pub struct Segment {
     data: Vec<u8>,
 }
 
+impl Segment {
+    /// Whether both segments hold the same bytes.
+    pub fn same_data(&self, other: &Segment) -> bool {
+        self.data == other.data
+    }
+}
+
 /// One section of a segment.
 #[derive(Clone, Copy, Debug)]
 pub struct Section<'a> {

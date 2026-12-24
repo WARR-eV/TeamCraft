@@ -58,7 +58,7 @@ use std::{
     collections::{HashMap, HashSet},
     io::Read,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
 };
 
 use sha2::{Digest, Sha256};
@@ -426,12 +426,44 @@ async fn checked_state(
     Ok((states.active() != Some(state)).then(|| state.to_string()))
 }
 
+/// [`invstates::saved_like_a_member`] of a stored part, remembered: the
+/// content of a hash never changes, and every request asks.
+async fn saved_like_a_member(st: &AppState, sha256: &str) -> AppResult<bool> {
+    static KNOWN: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Default::default);
+    let known = KNOWN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(sha256)
+        .copied();
+    if let Some(known) = known {
+        return Ok(known);
+    }
+    let path = st.vault.object_path(sha256)?;
+    let found = tokio::task::spawn_blocking(move || invstates::saved_like_a_member(&path))
+        .await
+        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the part failed: {e}")))?;
+    // an I/O error is asked again
+    let Ok(found) = found else {
+        return Ok(false);
+    };
+    let mut memo = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    memo.insert(sha256.to_string(), found);
+    Ok(found)
+}
+
 /// The mesh key of the part `sha256` in the model state `state`, and whether
-/// that shape can be read: a part without a document of the state is drawn
-/// as last saved.
-async fn part_key(st: &AppState, sha256: &str, state: &str) -> AppResult<(String, bool)> {
+/// that is surely the shape drawn. A part without a readable document of the
+/// state is drawn as last saved; so is `[Primary]` of an Inventor part
+/// (`inventor`), which may have been saved in another state.
+async fn part_key(
+    st: &AppState,
+    sha256: &str,
+    state: &str,
+    inventor: bool,
+) -> AppResult<(String, bool)> {
     if state.is_empty() || state == invstates::PRIMARY_STATE {
-        return Ok((sha256.to_string(), true));
+        let doubtful = inventor && saved_like_a_member(st, sha256).await?;
+        return Ok((sha256.to_string(), !doubtful));
     }
     let path = st.vault.object_path(sha256)?;
     let state = state.to_string();
@@ -576,7 +608,8 @@ pub async fn plan(
                 } else {
                     let wanted = (file.sha256.clone(), component_state.to_string());
                     if !keys_of.contains_key(&wanted) {
-                        let key = part_key(st, &wanted.0, &wanted.1).await?;
+                        let key =
+                            part_key(st, &wanted.0, &wanted.1, family == Family::Inventor).await?;
                         keys_of.insert(wanted.clone(), key);
                     }
                     if let Some((key, readable)) = keys_of.get(&wanted) {

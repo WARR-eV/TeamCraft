@@ -46,8 +46,9 @@ pub struct LeftOut {
     pub too_large: u32,
     /// Left out because their file could not be converted.
     pub failed: u32,
-    /// Drawn, but in the shape last saved: their shape in the chosen model
-    /// state cannot be read.
+    /// Drawn in the shape last saved, which may not be that of the model
+    /// state wanted: that shape cannot be read, or which state was saved
+    /// cannot be told.
     pub other_state: u32,
 }
 

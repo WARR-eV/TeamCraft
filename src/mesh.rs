@@ -32,7 +32,7 @@ mod f3d;
 mod gltf;
 mod helpers;
 mod instanced;
-mod inventor;
+pub(crate) mod inventor;
 mod jt;
 mod jt10;
 mod model;
