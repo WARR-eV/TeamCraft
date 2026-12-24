@@ -9,6 +9,7 @@ import { label } from "/static/shared/js/format.js";
 import { failureOf, recentErrorsAfter } from "./report-inputs.js";
 import { isAbort } from "./task-rules.js";
 import { oneAtATime } from "./submit-rules.js";
+import { keyGuard } from "./key-guard-rules.js";
 
 export var TAURI = window.__TAURI__;
 export var invoke = TAURI.core.invoke;
@@ -567,6 +568,8 @@ export function dialog(title, body, actions, opts) {
   function end(dismissed) {
     backdrop.remove();
     document.removeEventListener("keydown", onKey);
+    window.removeEventListener("keydown", onGuarded, true);
+    window.removeEventListener("keyup", onGuarded, true);
     if (closed) return;
     closed = true;
     holdBackground();
@@ -575,6 +578,13 @@ export function dialog(title, body, actions, opts) {
   }
   // Escape closes the dialog on top only, never one under it
   function onKey(e) { if (e.key === "Escape" && !opts.modal && root.lastElementChild === backdrop) dismiss(); }
+  // opts.guardKeys: another program asked for this dialog (key-guard-rules.js)
+  var guard = opts.guardKeys ? keyGuard(performance.now()) : null;
+  function onGuarded(e) {
+    if (root.lastElementChild !== backdrop || !guard(e.type, e.key, e.repeat, performance.now())) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
   /** Hides an error shown by fail() (a new attempt of the dialog's action started). */
   function clearError() { errorEl.replaceChildren(); errorEl.classList.add("hidden"); }
   function fail(err) {
@@ -594,19 +604,27 @@ export function dialog(title, body, actions, opts) {
   }
   var handle = { close: close, fail: fail, clear: clearError, form: form };
   document.addEventListener("keydown", onKey);
+  // before every handler of the page and of the dialog's fields
+  if (guard) {
+    window.addEventListener("keydown", onGuarded, true);
+    window.addEventListener("keyup", onGuarded, true);
+  }
   root.appendChild(backdrop);
   holdBackground();
-  var first = form.querySelector("input, select, textarea, button.primary");
+  // a dialog another program asked for starts on a field or on Cancel, never
+  // on the button that confirms
+  var first = form.querySelector(guard ? "input, select, textarea" : "input, select, textarea, button.primary") ||
+    (guard ? form.querySelector(".dialog-actions button:not(.primary)") : null);
   if (first) first.focus();
   return handle;
 }
 
-export function confirmDialog(title, text, okLabel, danger) {
+export function confirmDialog(title, text, okLabel, danger, opts) {
   return new Promise(function (resolve) {
     dialog(title, h("p", { text: text }), [
       { label: "Cancel", onClick: function (d) { d.close(); resolve(false); } },
       { label: okLabel || "OK", primary: !danger, danger: danger, submit: true, onClick: function (d) { resolve(true); d.close(); } }
-    ], { onClose: function () { resolve(false); } }); // Escape or a click beside it: Cancel
+    ], { guardKeys: opts && opts.guardKeys, onClose: function () { resolve(false); } }); // Escape or a click beside it: Cancel
   });
 }
 

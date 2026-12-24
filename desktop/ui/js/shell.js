@@ -896,7 +896,7 @@ export const CHECK_IN_ALL_TITLE = "Check in all your check-outs: the ones withou
  * Revisions with modified or new files are listed first, with the offer to
  * check them in with their files (issue #173, step 10); revisions with a
  * conflict always stay checked out – merge them one at a time. */
-export function checkInAll() {
+export function checkInAll(guard) {
   var checkouts = (state.worklist && state.worklist.checkouts) || [];
   // the check-outs are held from the click to the last release (tasks.js):
   // a Get or discard of one of them waits, the others go on
@@ -911,7 +911,7 @@ export function checkInAll() {
       return now.some(function (c) { return c.item_number === r.item_number && c.code === r.code; });
     });
     if (!still.length) return Promise.resolve("No check-outs left to check in");
-    return checkInAllFlow(still, hold);
+    return checkInAllFlow(still, hold, guard);
   }).catch(function (err) {
     // shown already: by run() and in the task list
     if (!isAbort(err)) console.error(err);
@@ -921,7 +921,7 @@ export function checkInAll() {
 /** The steps of checkInAll while its check-outs are held: resolves with the
  *  result line once the last one ended, rejects with an AbortError when
  *  the user cancelled. */
-function checkInAllFlow(checkouts, hold) {
+function checkInAllFlow(checkouts, hold, guard) {
   var compare = function () {
     hold.progress({ fraction: null, detail: "Comparing " + checkouts.length + " check-outs with the working folder …" });
     return run("Comparing " + checkouts.length + " check-outs with the workspace", function () {
@@ -931,11 +931,11 @@ function checkInAllFlow(checkouts, hold) {
   return compare().then(function (report) {
     // #561: the new files under *New on this computer* first – ticked when a
     // file being checked in uses them, so its BOM finds them
-    return newFilesStep(checkinFiles(report)).then(function (step) {
+    return newFilesStep(checkinFiles(report), guard).then(function (step) {
       if (!step) throw abortError("Cancelled");
       // the new items took their files: compare again, so no check-in sends them
       return (step.created.length ? compare() : Promise.resolve(report)).then(function (now) {
-        return formatKinds().catch(function () { return {}; }).then(function (kinds) { return confirmCheckInAll(checkouts, now, kinds, step, hold); });
+        return formatKinds().catch(function () { return {}; }).then(function (kinds) { return confirmCheckInAll(checkouts, now, kinds, step, hold, guard); });
       });
     });
   });
@@ -960,10 +960,10 @@ export function checkinFiles(report) {
  *  comments, then releases the others. `step` is the result of the new-files
  *  step (#561), named in the result. Resolves with the result line once the
  *  work ended; closed without *Check In*: an AbortError. */
-function confirmCheckInAll(checkouts, report, kinds, step, hold) {
+function confirmCheckInAll(checkouts, report, kinds, step, hold, guard) {
   hold.progress({ fraction: null, detail: "Waiting for your answer …", idle: true });
   var bom = report.changed.length ? bomChoiceBox(report.changed, kinds) : null;
-  return askCheckInAll(checkouts, report, bom).then(function (answer) {
+  return askCheckInAll(checkouts, report, bom, guard).then(function (answer) {
     if (!answer) throw abortError("Cancelled"); // nothing checked in
     if (!report.changed.length) return releaseClean(checkouts.length, report, null, step, hold);
     // the hold counts as a transfer from the first upload to the last release (#466)

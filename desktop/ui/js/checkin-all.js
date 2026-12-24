@@ -45,7 +45,7 @@ function fitHeight(field) {
  * revision id of every check-out checked in with its files – on *Check In*,
  * or null when the user cancels.
  */
-export function askCheckInAll(checkouts, report, bom) {
+export function askCheckInAll(checkouts, report, bom, guard) {
   var rows = checkinAllRows(checkouts, report);
   var fields = [];
   var changedLines = rows.changed.map(function (row) {
@@ -87,7 +87,7 @@ export function askCheckInAll(checkouts, report, bom) {
         answer({ comments: comments });
         dd.close();
       } }
-    ], { wide: true, onClose: function () { answer(null); } });
+    ], { wide: true, guardKeys: guard && guard.guardKeys, onClose: function () { answer(null); } });
     var form = d.form;
     form.classList.add("checkin-all");
 

@@ -345,7 +345,7 @@ export function openNewItemDialog(opts) {
         });
       }
     }
-  ], { wide: true, inputs: newItemInputs });
+  ], { wide: true, guardKeys: opts.guardKeys, inputs: newItemInputs });
   function afterCreate(rev) {
     openRevision(rev.item_number, rev.code);
     if (createdIn) delete state.expanded[createdIn];

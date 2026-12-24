@@ -15,6 +15,7 @@ const js = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../deskto
 const load = (name) => import("data:text/javascript;base64," + fs.readFileSync(path.join(js, name)).toString("base64"));
 const { cadProgramName, checkOutPicks, newFileTarget, watchedGets } = await load("cad-addin-rules.js");
 const { outdatedGets, planLocalChanges } = await load("local-changes.js");
+const { KEY_GUARD_MS, keyGuard } = await load("key-guard-rules.js");
 
 let passed = 0;
 function test(name, fn) {
@@ -66,6 +67,43 @@ test("a new item is the entry of New on this computer that has the file", () => 
   assert.equal(newFileTarget(nf, "ROVER/bought.stp").addition.owner.item, "PRT-1");
   assert.equal(newFileTarget(nf, "ROVER/sub/new-part.ipt"), null);
   assert.equal(newFileTarget(null, "ROVER/new-part.ipt"), null);
+});
+
+test("a dialog a request opened takes no Enter or Space in its first second", () => {
+  const blocks = keyGuard(5000);
+  for (const key of ["Enter", " "]) {
+    assert.equal(blocks("keydown", key, false, 5000), true);
+    assert.equal(blocks("keydown", key, false, 5000 + KEY_GUARD_MS - 1), true);
+    assert.equal(blocks("keyup", key, false, 5000 + KEY_GUARD_MS - 1), true);
+    assert.equal(blocks("keydown", key, false, 5000 + KEY_GUARD_MS), false);
+    assert.equal(blocks("keyup", key, false, 5001 + KEY_GUARD_MS), false);
+  }
+});
+
+test("a key held from before confirms nothing, however long it is held", () => {
+  const blocks = keyGuard(0);
+  // held when the dialog opened: only repeats and the release reach it
+  assert.equal(blocks("keydown", "Enter", true, 4000), true);
+  assert.equal(blocks("keyup", "Enter", false, 4100), true);
+  // pressed during the first second and held beyond it
+  assert.equal(blocks("keydown", " ", false, 10), true);
+  assert.equal(blocks("keydown", " ", true, 3000), true);
+  assert.equal(blocks("keyup", " ", false, 3100), true);
+  // then the keyboard works as always, held keys too
+  assert.equal(blocks("keydown", "Enter", false, 5000), false);
+  assert.equal(blocks("keydown", "Enter", true, 5500), false);
+  assert.equal(blocks("keyup", "Enter", false, 5600), false);
+  // a release without a press of its own does not click a button
+  assert.equal(blocks("keyup", " ", false, 6000), true);
+});
+
+test("other keys are never held back", () => {
+  const blocks = keyGuard(0);
+  for (const key of ["Tab", "Escape", "a", "ArrowDown"]) {
+    assert.equal(blocks("keydown", key, false, 0), false);
+    assert.equal(blocks("keydown", key, true, 0), false);
+    assert.equal(blocks("keyup", key, false, 0), false);
+  }
 });
 
 console.log(passed + " tests passed");
