@@ -6,6 +6,7 @@
 import { api, badge, confirmDialog, dialog, enc, errorText, field, h, invoke, run, toast } from "./core.js";
 import { fmtNum } from "/static/shared/js/format.js";
 import { reloadActive } from "./tabs.js";
+import { forgetLost } from "./picture-rules.js";
 
 /** Most suggestions the picker shows (the server caps them the same way). */
 export var PICKER_LIMIT = 10;
@@ -34,9 +35,12 @@ var pickerThumbUrls = {};
 export function pickerThumb(fileId) {
   if (!fileId) return h("span.picker-thumb.picker-thumb-none");
   var img = h("img.picker-thumb.hidden", { alt: "" });
-  var url = pickerThumbUrls[fileId] || (pickerThumbUrls[fileId] = invoke("file_bytes", { kind: "thumbnail", id: fileId })
-    .then(function (bytes) { return URL.createObjectURL(new Blob([bytes])); }));
-  url.then(function (u) { img.src = u; img.classList.remove("hidden"); }, function () { /* none */ });
+  if (!pickerThumbUrls[fileId]) {
+    pickerThumbUrls[fileId] = invoke("file_bytes", { kind: "thumbnail", id: fileId })
+      .then(function (bytes) { return URL.createObjectURL(new Blob([bytes])); });
+    forgetLost(pickerThumbUrls, fileId);
+  }
+  pickerThumbUrls[fileId].then(function (u) { img.src = u; img.classList.remove("hidden"); }, function () { /* none */ });
   return img;
 }
 
@@ -142,7 +146,7 @@ export function addLineDialog(rev) {
         payload.find_number = parseInt(f, 10);
       }
       if (notes.value.trim()) payload.notes = notes.value.trim();
-      api("POST", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/bom", payload).then(function (line) {
+      return api("POST", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/bom", payload).then(function (line) {
         d.close();
         toast("Added " + child + " × " + fmtNum(quantity, 6) + (line && line.find_number ? " as find no. " + line.find_number : ""));
         reloadActive();

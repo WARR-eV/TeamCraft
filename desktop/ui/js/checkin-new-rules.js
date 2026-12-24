@@ -117,6 +117,34 @@ export function creationOrder(chosen, uses) {
   return out;
 }
 
+/** The folder of a `/`-separated path and the extension of its file, lower case. */
+function folderOf(rel) { return String(rel || "").toLowerCase().split("/").slice(0, -1).join("/"); }
+function extensionOf(rel) { var m = /\.[^./]+$/.exec(String(rel || "").toLowerCase()); return m ? m[0] : ""; }
+
+/**
+ * The files of the revision this computer had that are not in the working
+ * folder any more – deleted or renamed by hand. `files` are those of
+ * `workspace_status` (a file that was never fetched has no `base_version`),
+ * `loose` those of `new_files_scan`: a new file with the same extension in
+ * the same folder may be the renamed one. Returns `[{name, maybe: [name]}]`.
+ */
+export function goneFiles(files, loose) {
+  return (files || []).filter(function (f) { return f.state === "missing" && f.base_version != null; }).map(function (f) {
+    return { name: f.name, maybe: (loose || []).filter(function (l) {
+      return folderOf(l.rel) === folderOf(f.path) && extensionOf(l.rel) === extensionOf(f.path);
+    }).map(function (l) { return l.name; }).slice(0, 3) };
+  });
+}
+
+/** The notice of the *Check in…* dialog about them; "" for none. */
+export function goneText(gone) {
+  if (!gone || !gone.length) return "";
+  return "Not in the working folder: " + gone.map(function (g) {
+    return g.name + (g.maybe.length ? " (renamed to " + g.maybe.join(" or ") + "?)" : "");
+  }).join(", ") + ". The server keeps its version of " + (gone.length === 1 ? "it" : "them") +
+    ". Changes in a renamed file are not checked in – give the file its old name back first.";
+}
+
 /** Where a suggestion is: `ROVER / Design/Brake`. */
 function placeText(s) { return s.project + (s.folder ? " / " + s.folder : ""); }
 

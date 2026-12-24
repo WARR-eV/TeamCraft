@@ -84,11 +84,14 @@ async fn revise_and_obsolete_many_items() {
     for body in [
         json!({ "action": "release", "items": [numbers[0]] }),
         json!({ "action": "revise", "items": [] }),
+        json!({ "action": "revise" }),
     ] {
         let r = app
             .api(Method::POST, "/api/v1/items/bulk", &max, Some(body))
             .await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
+        // every refusal is the documented JSON, a missing field as well
+        assert_eq!(r.json()["error"]["code"], "bad_request");
     }
     app.teardown().await;
 }

@@ -5222,6 +5222,25 @@ async fn favorites_searches_save_as_and_bom_compare() {
     );
     let html = app.get_page("/items", Some(&cookie)).await.text();
     assert!(html.contains("Released") && html.contains("/items?state=released"));
+    // the archive filter alone can be saved, and it is kept
+    assert!(!html.contains("Save this search"), "no filter is set");
+    let html = app
+        .get_page("/items?archived=only", Some(&cookie))
+        .await
+        .text();
+    assert!(html.contains("Save this search"));
+    let r = app
+        .post_form(
+            "/searches",
+            Some(&cookie),
+            origin,
+            &[("name", "Old stages"), ("q", "stage"), ("archived", "only")],
+        )
+        .await;
+    assert_eq!(
+        r.header("location").as_deref(),
+        Some("/items?q=stage&archived=only")
+    );
     app.teardown().await;
 }
 

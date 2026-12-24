@@ -222,17 +222,19 @@ pub(super) async fn update(
     ApiJson(body): ApiJson<UpdateRequest>,
 ) -> AppResult<Json<Value>> {
     let current = requests::get_by_number(&st.db, &me, &number).await?;
-    let input = RequestInput {
-        title: body.title.unwrap_or(current.title),
-        description: body.description.unwrap_or(current.description),
-        reason: reason_of(Some(body.reason.as_deref().unwrap_or(&current.reason)))?,
-        priority: priority_of(Some(body.priority.as_deref().unwrap_or(&current.priority)))?,
-        due_date: match body.due_date {
-            None => current.due_date,
-            Some(raw) => requests::parse_due_date(raw.as_deref())?,
-        },
-    };
-    let request = requests::update(&st.db, &me, current.id, input).await?;
+    let request = requests::update_with(&st.db, &me, current.id, |now| {
+        Ok(RequestInput {
+            title: body.title.unwrap_or_else(|| now.title.clone()),
+            description: body.description.unwrap_or_else(|| now.description.clone()),
+            reason: reason_of(Some(body.reason.as_deref().unwrap_or(&now.reason)))?,
+            priority: priority_of(Some(body.priority.as_deref().unwrap_or(&now.priority)))?,
+            due_date: match body.due_date {
+                None => now.due_date,
+                Some(raw) => requests::parse_due_date(raw.as_deref())?,
+            },
+        })
+    })
+    .await?;
     Ok(Json(request_json(&st, &me, request).await?))
 }
 

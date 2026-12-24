@@ -11,6 +11,7 @@ import { openRevision } from "./revision.js";
 import { cadFormats, detectFolderProgram } from "./cad-open.js";
 import { removeIfWaiting, withScope } from "./tasks.js";
 import { isAbort, revsScope, taskKey } from "./task-rules.js";
+import { importDone, importFolders, loggedNumber, loggedPending, planImport } from "./folder-import-rules.js";
 
 // ------------------------------------------- import of a CAD folder tree
 // (docs/src/research/cad-folder-import.md)
@@ -32,16 +33,6 @@ export function formatKinds() {
   return formatKindsPromise;
 }
 
-export var IMPORT_NUMBER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-/** Kinds that become an item of their own (grouped by base name). */
-export var GROUPED_KINDS = ["part", "assembly", "model", "drawing", "exchange", "mesh", "visualization", "electronics"];
-
-export function splitName(name) {
-  var dot = name.lastIndexOf(".");
-  return dot > 0 ? { stem: name.slice(0, dot), ext: name.slice(dot + 1).toLowerCase() } : { stem: name, ext: "" };
-}
-export function folderOf(rel) { return rel.split("/").slice(0, -1).join("/"); }
-
 /** Idempotency key of one source item of a folder import: stable for the
  * same group, folder and item key ("folder-import:" + SHA-256 as hex). */
 export function importKey(group, path, itemKey) {
@@ -50,67 +41,6 @@ export function importKey(group, path, itemKey) {
   return crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)).then(function (buf) {
     return "folder-import:" + Array.prototype.map.call(new Uint8Array(buf), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
   });
-}
-
-/** File name → folder in the project group for the upload of imported
- * files: the scanned folder and the subfolders below it, so the working
- * folder mirrors the original structure (<group>/Rover/Parts/Wheel.ipt). */
-export function importFolders(files, top) {
-  var out = {};
-  files.forEach(function (f) {
-    var sub = folderOf(f.rel);
-    out[f.name] = sub ? top + "/" + sub : top;
-  });
-  return out;
-}
-
-/** What the import will create: one item per part/assembly file with the
- * drawings and exports of the same base name; the rest in one document item. */
-export function planImport(scan, kinds, opts) {
-  var byName = {}, duplicates = [];
-  scan.files.forEach(function (f) {
-    // Creo: only the newest iteration, under its logical name (bracket.prt.7 → bracket.prt)
-    var logical = f.name, iteration = 0;
-    var m = /^(.+\.([a-z0-9]+))\.(\d+)$/i.exec(f.name);
-    if (m && kinds[m[2].toLowerCase()]) { logical = m[1]; iteration = Number(m[3]); }
-    var key = logical.toLowerCase(), seen = byName[key];
-    if (!seen) { byName[key] = { file: f, logical: logical, iteration: iteration }; return; }
-    if (folderOf(seen.file.rel) === folderOf(f.rel)) {
-      if (iteration > seen.iteration) byName[key] = { file: f, logical: logical, iteration: iteration };
-    } else {
-      duplicates.push(f.rel + " – same name as " + seen.file.rel);
-    }
-  });
-  var entries = Object.keys(byName).map(function (k) { return byName[k]; })
-    .sort(function (a, b) { return a.file.rel.localeCompare(b.file.rel); });
-  var groups = {}, order = [], extras = [];
-  entries.forEach(function (e) {
-    var n = splitName(e.logical), kind = kinds[n.ext];
-    if (GROUPED_KINDS.indexOf(kind) < 0) return;
-    var key = n.stem.toLowerCase();
-    if (!groups[key]) { groups[key] = { name: n.stem, files: [], kinds: [] }; order.push(key); }
-    groups[key].files.push(e.file);
-    groups[key].kinds.push(kind);
-  });
-  entries.forEach(function (e) {
-    var n = splitName(e.logical);
-    if (GROUPED_KINDS.indexOf(kinds[n.ext]) >= 0) return;
-    var g = groups[n.stem.toLowerCase()];
-    if (g) g.files.push(e.file); else extras.push(e.file);
-  });
-  var items = order.map(function (key) {
-    var g = groups[key];
-    return {
-      key: key, name: g.name, files: g.files,
-      type: g.kinds.indexOf("assembly") >= 0 ? "assembly"
-        : g.kinds.some(function (k) { return k !== "drawing"; }) ? "part" : "document",
-      number: opts.numbersFromNames && IMPORT_NUMBER.test(g.name) ? g.name.toUpperCase() : null
-    };
-  });
-  if (extras.length && opts.extras) {
-    items.push({ key: "\u0000project-files", name: "Project files – " + scan.folder_name, type: "document", files: extras, number: null });
-  }
-  return { items: items, duplicates: duplicates, extras: extras.length, ignored: scan.ignored, files: scan.files.length };
 }
 
 /** Items already imported from a folder into a project group (to continue an
@@ -136,13 +66,6 @@ export function saveImportLog(project, folder, log) {
   try { window.localStorage.setItem(importLogKey(project, folder), JSON.stringify(log)); }
   catch (e) { /* the import still works, it just cannot be continued */ }
 }
-/** An entry of the import log: the item number (done) or
- * `{ number, pending: true }` – created, but its files did not arrive yet;
- * the next run checks it out again and completes it instead of skipping it. */
-export function loggedNumber(entry) { return typeof entry === "string" ? entry : entry && entry.number; }
-export function loggedPending(entry) { return !!(entry && typeof entry === "object" && entry.pending); }
-export function importDone(log, key) { return !!log[key] && !loggedPending(log[key]); }
-
 /** Earlier versions kept one log per folder, without the project group. Such
  * a log is moved to the group of the items it lists (asked for its first
  * item), so an interrupted import still continues instead of creating the
@@ -363,7 +286,7 @@ export function openImportFolderDialog() {
   function showPlan() {
     plan = planImport(scanned, kinds, options());
     var log = importLog(project.value, scannedPath);
-    var open = plan.items.filter(function (it) { return !importDone(log, it.key); });
+    var open = plan.items.filter(function (it) { return !importDone(log, it); });
     var unfinished = open.filter(function (it) { return loggedPending(log[it.key]); }).length;
     report.textContent = "";
     append(report, [
@@ -406,7 +329,7 @@ export function openImportFolderDialog() {
     if (running) return;
     if (!plan) { d.fail("Scan the folder first."); return; }
     var path = scannedPath, group = project.value, log = importLog(group, path);
-    var todo = plan.items.filter(function (it) { return !importDone(log, it.key); });
+    var todo = plan.items.filter(function (it) { return !importDone(log, it); });
     var created = [], failed = [], files = 0, checkedIn = 0;
     running = true; stop = false;
     importTaskKey = taskKey("import-folder", group, path);

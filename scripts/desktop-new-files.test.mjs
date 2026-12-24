@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/new-files.js");
 const {
-  additionPrompt, ageText, batchSummary, companionNote, companionReasonText, folderGroups, folderText, newFolderText, planNewFolders, isNewModelOfItsOwn, kindOf, nameParts, newItemFindings, newItemKeyText,
+  additionPrompt, ageText, batchSummary, companionNote, companionReasonText, folderGroups, folderText, newFolderText, planNewFolders, isNewModelOfItsOwn, kindOf, nameParts, newItemFindings, newItemKeyText, newItemOnceText,
   newItemPlacement, newItemSummary, planNewFiles, workspacePath
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
@@ -118,6 +118,12 @@ test("the idempotency key text follows group, folder, name (case-blind) and cont
   assert.notEqual(a, newItemKeyText("GRAKSLER", "Design", "Bracket.ipt", "cd"));
   assert.notEqual(a, newItemKeyText("GRAKSLER", "Other", "Bracket.ipt", "ab"));
   assert.notEqual(newItemKeyText("A", "b", "c", "d"), newItemKeyText("A", "", "b\u0000c", "d"));
+  // without files: the same dialog with the same fields is the same item
+  const body = { name: "Bracket", project: "ROVER", folder: "" };
+  const once = newItemOnceText("1-2", body);
+  assert.equal(once, newItemOnceText("1-2", { ...body }));
+  assert.notEqual(once, newItemOnceText("1-2", { ...body, name: "Bracket 2" }));
+  assert.notEqual(once, newItemOnceText("3-4", body));
 });
 
 test("the summary says where, how many files and that it stays checked out", () => {
@@ -149,6 +155,24 @@ test("worklist suggestions: one item per model with its drawing and export, newe
   assert.deepEqual(plan.other.map((f) => f.rel), ["GRAKSLER/Lonely.idw", "GRAKSLER/notes.pdf"],
     "a drawing without its model and other files are not suggested");
   assert.equal(plan.suggestions.some((s) => s.project === "CRATER"), false, "only groups one may create items in");
+});
+
+test("a new assembly and a new part of the same name are two suggestions", () => {
+  const plan = planNewFiles([
+    { rel: "G/Motor.iam", project: "G", folder: "", name: "Motor.iam", modified_ms: 5 },
+    { rel: "G/Motor.ipt", project: "G", folder: "", name: "Motor.ipt", modified_ms: 9 },
+    { rel: "G/Motor.idw", project: "G", folder: "", name: "Motor.idw", modified_ms: 7 },
+    { rel: "G/Buy/Motor_1.step", project: "G", folder: "Buy", name: "Motor_1.step", modified_ms: 1,
+      companion_of: "G/Motor.ipt", reason: "saved_from" }
+  ], kinds);
+  assert.deepEqual(plan.suggestions.map((s) => [s.type, s.name, s.modified_ms, s.files.map((f) => f.name)]), [
+    ["part", "Motor", 9, ["Motor.ipt", "Motor_1.step"]],
+    ["assembly", "Motor", 7, ["Motor.iam", "Motor.idw"]]
+  ]);
+  assert.notEqual(plan.suggestions[0].key, plan.suggestions[1].key);
+  assert.match(companionNote(plan.suggestions[0]), /Motor_1\.step/);
+  assert.equal(companionNote(plan.suggestions[1]), "");
+  assert.deepEqual(plan.other, []);
 });
 
 test("the batch summary counts per group and folder and names the refused", () => {

@@ -12,12 +12,13 @@ import { reviewerProblem } from "./release-rules.js";
 import { requestChangeDialog } from "./requests.js";
 import { refreshStructure } from "./navigator.js";
 import { fileFamily, openWithCad } from "./cad-open.js";
-import { checkoutSummary, downloadParts, downloadSummary, incompleteGet, notOpenedText } from "./get-rules.js";
+import { checkoutSummary, downloadParts, downloadSummary, incompleteGet, notOpenedText, unknownCopies, unknownCopiesText } from "./get-rules.js";
 import { dropWaiting, holdScope, queueTask, removeIfWaiting, taskStateOf, whenTasksIdle, withScope } from "./tasks.js";
 import { ALL_SCOPE, isAbort, revScope, revsScope, taskKey } from "./task-rules.js";
 import { formatKinds } from "./folder-import.js";
 import { isNewModelOfItsOwn, kindOf, workspacePath } from "./new-files.js";
 import { createForCheckin, newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
+import { goneFiles, goneText } from "./checkin-new-rules.js";
 import { creationOrder, ownItemSuggestion, ownItemTexts } from "./checkin-new-rules.js";
 import { offerBomUpdate, checkinBomText } from "./checkin-bom.js";
 import { revisionInputs } from "./report-inputs.js";
@@ -211,6 +212,7 @@ export function revWorkspace(tab, el) {
           var stateBadge = badge(f.state, SYNC_LABEL[f.state] || label(f.state));
           if (f.state === "clash") stateBadge.title = "Another file is at this place: " + f.clash_with + " – it is never overwritten.";
           if (f.state === "moved") stateBadge.title = "Moved or renamed on the server since you got it – your copy is at " + f.moved_from + ". “Get files” moves it here; your changes stay.";
+          if (unknownCopies([f]).length) stateBadge.title = "Differs from the server; not copied here by TeamCraft, so its version is unknown.";
           if (f.state === "moved_locally") stateBadge.title = "You moved it here from " + f.moved_locally_from + " – the check-in moves it on the server too.";
           if (lockedByOther && isOnDisk(f)) stateBadge = h("span", null, [stateBadge, " ", badge("lock", "Locked by " + rev.checked_out_by_name)]);
           if (f.open_in) {
@@ -834,6 +836,7 @@ function checkinFlow(tab, park, rev, hold) {
       }
       return b;
     });
+    var strangers = unknownCopiesText(unknownCopies(candidates));
     var itemsMade = null; // the result of *New item* for such files (createForCheckin)
     var comment = h("input", { type: "text", maxlength: "2000", placeholder: "What changed, e.g. wall thickness 2 → 2.5 mm" });
     var progressLine = h("p.small.muted.hidden", { role: "status" });
@@ -860,8 +863,11 @@ function checkinFlow(tab, park, rev, hold) {
     var withBom = h("input", { type: "checkbox", checked: true });
     var bomNote = offerBomUpdate(ws, rev, kinds) ? h("label.check", null, [withBom,
       "Update the BOM from the CAD file – adds the parts the assembly uses and corrects counted quantities, never removes a line (not when parking)"]) : null;
+    // renamed or deleted by hand: the check-in would end without a word of them
+    var gone = goneText(goneFiles(ws.files, state.newFiles && state.newFiles.scan ? state.newFiles.scan.files : []));
     var body = h("div.stack", null, [
       h("p.small.muted", null, ["From ", h("span.mono", { text: ws.dir })]),
+      gone ? h("p.notice.warn", { role: "status", text: gone }) : null,
       candidates.length ? h("div.stack", null, boxes.map(function (b) {
         if (!b.ownItem) return h("label.check", null, [b.input, b.name, " ", badge(b.state, SYNC_LABEL[b.state])]);
         return h("div.stack.own-item", null, [
@@ -871,6 +877,7 @@ function checkinFlow(tab, park, rev, hold) {
         ]);
       })) : h("p.empty", { text: "No modified or new files – checking in only ends your check-out; the revision stays in work." }),
       step && step.text ? h("p.small.muted", { text: step.text }) : null,
+      strangers ? h("p.notice.warn", { text: strangers }) : null,
       candidates.some(function (f) { return f.open_in; }) ? h("p.notice", { text: "Still open: " +
         candidates.filter(function (f) { return f.open_in; }).map(openInText).join("; ") +
         ". Unsaved changes there are not checked in – save first, or check in anyway." }) : null,
@@ -1124,7 +1131,7 @@ export function editDialog(tab) {
         try {
           body = { name: name.value, material: material.value, description: desc.value, mass_kg: num(mass), unit_cost: num(cost) };
         } catch (e) { d.fail(e.message); return; }
-        api("PATCH", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code), body).then(function () {
+        return api("PATCH", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code), body).then(function () {
           d.close(); toast("Saved " + rev.item_number + "/" + rev.code); reloadActive();
         }, function (err) { d.fail(err); });
       }
@@ -1196,7 +1203,7 @@ export function releaseDialog(tab) {
         var reviewers = problem.reviewers;
         var number = null, submitting = false;
         setStatus("Creating the change …");
-        api("POST", "/changes", { title: title.value, description: desc.value, priority: priority.value }).then(function (c) {
+        return api("POST", "/changes", { title: title.value, description: desc.value, priority: priority.value }).then(function (c) {
           number = c.number;
           return api("POST", "/changes/" + enc(number) + "/items", { item: rev.item_number, revision: rev.code });
         }).then(function () {
@@ -1228,7 +1235,7 @@ export function releaseDialog(tab) {
           }
           // a revision, dependency or reviewer was refused: take the half-made
           // draft back, so no orphan blocks the revisions (#291)
-          api("POST", "/changes/" + enc(number) + "/cancel").then(function () {
+          return api("POST", "/changes/" + enc(number) + "/cancel").then(function () {
             setStatus("");
             d.fail(errorText(err) + " – nothing was released; the draft " + number + " was cancelled.");
           }, function () {

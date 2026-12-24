@@ -130,7 +130,7 @@ export function acknowledgeAllDialog(g) {
     { label: "Cancel", onClick: function (d) { d.close(); } },
     {
       label: "Acknowledge " + n, primary: true, submit: true, onClick: function (d) {
-        api("POST", "/items/" + enc(g.item_number) + "/revisions/" + enc(g.revision_code) + "/impacts/acknowledge",
+        return api("POST", "/items/" + enc(g.item_number) + "/revisions/" + enc(g.revision_code) + "/impacts/acknowledge",
           { note: note.value, impacts: g.impacts.map(function (i) { return i.id; }) }).then(function (r) {
           d.close();
           toast(g.item_number + "/" + g.revision_code + " checked: " + r.acknowledged.length + " acknowledged" +
@@ -153,7 +153,7 @@ export function acknowledgeDialog(i) {
     { label: "Cancel", onClick: function (d) { d.close(); } },
     {
       label: "Acknowledge", primary: true, submit: true, onClick: function (d) {
-        api("POST", "/impacts/" + i.id + "/acknowledge", { note: note.value }).then(function () {
+        return api("POST", "/impacts/" + i.id + "/acknowledge", { note: note.value }).then(function () {
           d.close(); toast(i.item_number + " checked against " + i.source_number + "/" + i.source_code);
           refreshWorklistCount().catch(function () {});
           reloadActive();
@@ -174,7 +174,7 @@ export function addReferenceDialog(tab) {
     { label: "Cancel", onClick: function (d) { d.close(); } },
     {
       label: "Add", primary: true, submit: true, onClick: function (d) {
-        api("POST", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/references",
+        return api("POST", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/references",
           { item: item.value, kind: kind.value, note: note.value }).then(function (r) {
           d.close(); toast("Added: " + kindLabel(r.kind) + " " + r.to_number); reloadActive();
         }, function (err) { d.fail(err); });

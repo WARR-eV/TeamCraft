@@ -144,7 +144,8 @@ is after the details, the reviewers, the affected revisions, the release
 readiness and the impact analysis; a notice at the top says the review is
 pending and links down to it (*Open review* on the dashboard goes straight
 there). The desktop app has the same form under the comment of its change
-tab, *Approve change* and *Reject* also in the toolbar. A change request is
+tab, *Approve change* and *Reject* also in the toolbar; a comment typed there
+stays while you look at other tabs. A change request is
 decided the same way: its *Decision* card follows the details, the affected
 items and the discussion.
 
