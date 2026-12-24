@@ -4392,8 +4392,11 @@ fn inventor_assembly_in_views(
         );
         streams.extend([("/RSeStorage/Mdv", meta), ("/RSeStorage/Bdv", stream)]);
     }
-    // UFRxDoc: header, file table, occurrence records
+    // UFRxDoc: header (it starts with the number of the layout: 15 since
+    // Inventor 2024, 12 before), file table, occurrence records
+    let layout: u16 = if views.is_some() { 15 } else { 12 };
     let mut doc = vec![0x55; 0x50];
+    doc[..2].copy_from_slice(&layout.to_le_bytes());
     doc.extend((files.len() as u32).to_le_bytes());
     doc.extend(text16(""));
     doc.extend(0u32.to_le_bytes());
