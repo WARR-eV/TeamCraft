@@ -162,6 +162,10 @@ pub struct Plan {
     /// Occurrences whose shape in the chosen model state cannot be read;
     /// they are drawn in the shape last saved.
     pub other_state: usize,
+    /// Sub-assemblies that are empty in what is shown of them, while that may
+    /// not be the model state wanted: nothing of theirs is left to count in
+    /// `other_state`.
+    pub empty_unsure: usize,
     /// Hex key of everything used (for the cache).
     pub key: String,
     /// The preview format of the parts.
@@ -526,6 +530,7 @@ pub async fn plan(
         parts: Vec::new(),
         missing: Vec::new(),
         other_state: 0,
+        empty_unsure: 0,
         key: String::new(),
         part_format: family.part_format(),
     };
@@ -630,6 +635,10 @@ pub async fn plan(
                         plan.parts.push((key.clone(), placement.clone()));
                     }
                 }
+            }
+            if !own && children.is_empty() && (unsure || !exact) {
+                hasher.update(b"\0other-state");
+                plan.empty_unsure += 1;
             }
             if !children.is_empty() {
                 if path.len() < MAX_DEPTH {
@@ -944,12 +953,13 @@ fn compose(
             }
         }
     }
-    if too_large + failed + plan.other_state > 0 {
+    let other_state = plan.other_state + plan.empty_unsure;
+    if too_large + failed + other_state > 0 {
         scene.left_out = Some(LeftOut {
-            total: plan.parts.len() as u32,
+            total: (plan.parts.len() + plan.empty_unsure) as u32,
             too_large: too_large as u32,
             failed: failed as u32,
-            other_state: plan.other_state as u32,
+            other_state: other_state as u32,
         });
     }
     if scene.instances.is_empty() {
@@ -1010,6 +1020,7 @@ mod tests {
                 .collect(),
             missing: Vec::new(),
             other_state: 0,
+            empty_unsure: 0,
             key: String::new(),
             part_format: PreviewFormat::InvPart,
         };
@@ -1066,6 +1077,42 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_sub_assembly_of_an_unsure_state_is_said() {
+        let dir = std::env::temp_dir().join(format!("tc-empty-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("screw");
+        std::fs::write(&file, part(2).encode()).unwrap();
+        let plan = Plan {
+            parts: vec![("screw".into(), nxasm::identity())],
+            missing: Vec::new(),
+            other_state: 0,
+            empty_unsure: 1,
+            key: String::new(),
+            part_format: PreviewFormat::InvPart,
+        };
+        let files = HashMap::from([("screw".to_string(), file)]);
+        let built = compose(
+            &plan,
+            &files,
+            &dir.join("assembly.tcm"),
+            &dir.join("partial.tcm"),
+            Limits::WRITTEN_OUT,
+        )
+        .unwrap();
+        let mesh = Mesh::decode(&std::fs::read(built.unwrap()).unwrap()).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(
+            mesh.left_out,
+            Some(LeftOut {
+                total: 2,
+                too_large: 0,
+                failed: 0,
+                other_state: 1
+            })
+        );
+    }
+
+    #[test]
     fn a_preview_without_parts_has_its_own_key() {
         let plan = Plan {
             parts: ["a", "b"]
@@ -1073,6 +1120,7 @@ mod tests {
                 .to_vec(),
             missing: Vec::new(),
             other_state: 0,
+            empty_unsure: 0,
             key: "0123abcd".into(),
             part_format: PreviewFormat::InvPart,
         };
@@ -1097,6 +1145,7 @@ mod tests {
             parts: vec![("screw".into(), nxasm::identity()), ("screw".into(), moved)],
             missing: Vec::new(),
             other_state: 0,
+            empty_unsure: 0,
             key: String::new(),
             part_format: PreviewFormat::InvPart,
         };
@@ -1127,6 +1176,7 @@ mod tests {
                 .to_vec(),
             missing: Vec::new(),
             other_state: 0,
+            empty_unsure: 0,
             key: String::new(),
             part_format: PreviewFormat::InvPart,
         };
