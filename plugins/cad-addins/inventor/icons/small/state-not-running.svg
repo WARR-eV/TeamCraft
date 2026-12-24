@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <path d="M2 3h12v11H2z" fill="none" stroke="#4a5464" stroke-width="2" stroke-linecap="butt" stroke-linejoin="miter"/>
+  <rect x="1" y="2" width="14" height="3" rx="0" fill="#4a5464"/>
+  <path d="M5 7l6 5M11 7l-6 5" fill="none" stroke="#b42318" stroke-width="1.8" stroke-linecap="butt" stroke-linejoin="round"/>
+</svg>
