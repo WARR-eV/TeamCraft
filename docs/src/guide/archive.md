@@ -14,6 +14,12 @@ revisions, files, BOM, history and audit log, but:
   *Add line…*, the file browser (vault explorer, *Files* view) and the size of
   a group *Get* leave it out;
 - a *Get* of a whole project group no longer copies its files (desktop app);
+- its file names are free: a new item can have a file of the same name in the
+  same folder, and an assembly that names the file finds that new item (in its
+  references, *BOM from CAD references*, its 3D preview and *Get*). As long as
+  no other item has the file, it counts as not in TeamCraft. The archived item
+  is still found where the BOM of the assembly has a line with it, and by an
+  assembly that is archived itself;
 - nothing of it can be changed: no check-out, no new revision, no new BOM
   line that uses it, no new change order, no move to another group or folder
   (the server answers 409 and says who can restore it).
@@ -96,7 +102,9 @@ Released items can be archived; their released revisions stay released.
 A manager of the group (or an administrator) restores an item: **Restore
 from the archive** on its page (web) or in its notice (desktop). It is listed,
 found and copied by *Get* again, and can be changed as before. The audit log
-keeps who archived it and when.
+keeps who archived it and when. If a new item took one of its file names
+meanwhile, both items have a file of that name. CAD programs find referenced
+files by name, so archive the item you do not need.
 
 ## Local copies of archived items (desktop app)
 

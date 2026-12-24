@@ -648,9 +648,10 @@ normalised `folder`, the `filename` as sent (in NFC) and:
 `same_name` and `same_content` hold at most 20 entries each (`item_number`,
 `code`, `folder`, `filename`), by folder, file name and item number. Only
 **current** files count: the files of the latest revision of every item, as
-in the file browser. Folders and names are compared case-insensitively and in
-Unicode NFC – the folder normalised like the `folder` of an upload, the name
-as an upload would store it. The route only reads: viewers may call it (with
+in the file browser – items in the CAD archive do not count. Folders and names
+are compared case-insensitively and in Unicode NFC – the folder normalised like
+the `folder` of an upload, the name as an upload would store it. The route only
+reads: viewers may call it (with
 a token that may send a `POST`; a `read_only` token may not), and a group the
 caller cannot read answers 404 like an unknown code. A bad folder, a file name
 that is empty, contains `/`, `\` or control characters or is longer than 200

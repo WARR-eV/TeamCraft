@@ -567,6 +567,14 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   into their own filter (`items::matching` over `ItemFilter::only`, `explorer::matching`; tests:
   `a_list_page_asks_which_changed_items_fall_into_it`, `tests/read_permissions.rs`). **Left:** tried in a real browser
   with two users; the latency measured behind nginx
+- [x] Archived items free their file names (#653): one rule for every lookup by file name
+  (`references::stands_for_name`: file check and upload guard, moves, references, BOM from CAD references, assembly
+  preview, working set, readiness); a BOM line keeps its archived part, an archived assembly the parts archived with
+  it. Tests: `archived_items_free_the_names_of_their_files`, `archived_items_hold_no_place`,
+  `archived_items_are_no_match_for_a_file_name`. **Left:** the duplicate check does not say that a name exists "only in
+  the archive"
+- [x] Desktop: *Add files… → Check in now* crashed on the tab it had just reloaded (#612) – `tabRevision` in
+  `lock-rules.js` reads the revision when the tab holds none; test in `scripts/desktop-lock-rules.test.mjs`
 - [x] Desktop *Local changes*: *Get latest for N outdated files* – one click replaces every outdated, unchanged copy
   in the working folder, shown only while there are any. The per-row *Get latest* (`workspace_download`) with an
   optional `only` list (`workspace::only_files`), one task per revision (task list), rules `outdatedGets` /

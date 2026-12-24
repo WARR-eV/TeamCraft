@@ -134,7 +134,11 @@ pub async fn resolve(
             if names.is_empty() {
                 break;
             }
-            let holders = holders_of(pool, actor, &names, root.project_id).await?;
+            let kept = Archived {
+                all: root.item_archived_at.is_some(),
+                in_set: items_done.iter().copied().collect(),
+            };
+            let holders = holders_of(pool, actor, &names, root.project_id, &kept).await?;
             queries += 1;
             let found: HashSet<&str> = holders.iter().map(|(_, k)| k.as_str()).collect();
             for name in &names {
@@ -260,14 +264,24 @@ async fn referenced_names(pool: &PgPool, revision_ids: &[Uuid]) -> AppResult<Vec
     .await?)
 }
 
+/// The items of the CAD archive that still stand for their file names in a
+/// working set (#653, the rule of `references::stands_for_name`): those the
+/// BOM brought into the set, and all of them for the set of an archived item.
+struct Archived {
+    all: bool,
+    in_set: Vec<Uuid>,
+}
+
 /// The items whose revisions hold a file of one of these names, as
 /// `(item id, lower-case name)`. If a name is found in the given project
-/// group, items of other groups with the same file name are ignored.
+/// group, items of other groups with the same file name are ignored. Items in
+/// the CAD archive count only as far as `archived` says.
 async fn holders_of(
     pool: &PgPool,
     actor: &Actor,
     names: &[String],
     project_id: Option<Uuid>,
+    archived: &Archived,
 ) -> AppResult<Vec<(Uuid, String)>> {
     #[derive(sqlx::FromRow)]
     struct Row {
@@ -281,13 +295,16 @@ async fn holders_of(
          FROM files f
          JOIN revisions r ON r.id = f.revision_id
          JOIN items i ON i.id = r.item_id
-         WHERE lower(f.filename) = ANY($1) AND {}
+         WHERE lower(f.filename) = ANY($1)
+           AND (i.archived_at IS NULL OR $4 OR i.id = ANY($5)) AND {}
          ORDER BY 2, 1",
         access::item_visible("i", 3)
     ))
     .bind(names)
     .bind(project_id)
     .bind(&actor.hidden_projects)
+    .bind(archived.all)
+    .bind(&archived.in_set)
     .fetch_all(pool)
     .await?;
     let in_project: HashSet<String> = rows
