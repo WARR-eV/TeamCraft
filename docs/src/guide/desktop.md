@@ -175,7 +175,9 @@ check-outs and reviews, and a **local working folder**:
   the request with the small files. Nothing is stored then, the revision
   stays checked out to you and your local files are untouched. Once every
   byte is sent the server finishes the check-in on its own; the dialog says
-  so (*too late to cancel*). A new file that is a part or assembly while the
+  so (*too late to cancel*). A file you save again while the check-in runs keeps
+  that newer content as a local change: it is not part of the new version. A new
+  file that is a part or assembly while the
   revision has a model already (a new `Bracket.iam` next to the checked-out
   `Bracket.ipt` – the same name stem makes it a candidate) is usually an
   item of its own (#359): instead of a tick box it has a choice, **New item**

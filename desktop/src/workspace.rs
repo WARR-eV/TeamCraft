@@ -1639,6 +1639,28 @@ pub async fn record_uploaded(
     Ok(recorded)
 }
 
+/// The state entry of a file that was just checked in or parked as
+/// `version`; `sha`, `size` and `modified_ms` are those of the local file
+/// *now*. When it was saved again while the upload ran, the base is what the
+/// server stored, not the newer content – else that content would count as
+/// checked in, become read-only, and the next Get would replace it.
+fn uploaded_entry(
+    server: &ServerFile,
+    version: i64,
+    sha: &str,
+    size: u64,
+    modified_ms: u64,
+) -> Entry {
+    let saved_again = server.version == version && !sha.eq_ignore_ascii_case(&server.sha256);
+    let mut entry = if saved_again {
+        server.entry(&server.sha256, 0, 0)
+    } else {
+        server.entry(sha, size, modified_ms)
+    };
+    entry.version = version;
+    entry
+}
+
 async fn send_local(
     api: &Api,
     root: &Path,
@@ -1857,16 +1879,18 @@ async fn send_local(
             })
             .and_then(|s| s["version"].as_i64())
             .unwrap_or(server.version);
+        // size and time before the content: a save in between is hashed again
+        let meta = std::fs::metadata(path).ok();
         if let Ok(sha) = sha256_of(path).await {
-            let meta = std::fs::metadata(path).ok();
-            let mut entry = server.entry(&sha, meta.as_ref().map(|m| m.len()).unwrap_or(0), 0);
-            entry.version = version;
+            let size = meta.as_ref().map_or(0, |m| m.len());
+            let at_its_place = layout::rel_of(root, path)
+                .is_some_and(|r| layout::key_of(&r) == layout::key_of(&server.rel()));
+            let modified = meta
+                .as_ref()
+                .filter(|_| at_its_place)
+                .map_or(0, modified_ms);
+            let mut entry = uploaded_entry(server, version, &sha, size, modified);
             entry.checked_out = keep_lock;
-            if layout::rel_of(root, path)
-                .is_some_and(|r| layout::key_of(&r) == layout::key_of(&entry.path))
-            {
-                entry.modified_ms = meta.as_ref().map(modified_ms).unwrap_or(0);
-            }
             state.insert(entry);
         }
     }
@@ -2293,6 +2317,39 @@ fn append_log(path: &Path, lines: &[String]) -> Result<(), ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_saved_again_during_the_check_in_stays_a_local_change() {
+        let server = ServerFile {
+            project: Some("ROVER".into()),
+            item: "PRT-000001".into(),
+            revision: "A".into(),
+            file_id: "f".into(),
+            filename: "bracket.prt".into(),
+            folder: "chassis".into(),
+            version: 3,
+            sha256: "bb".into(),
+            size: 10,
+            locked_by_me: false,
+        };
+        let same = uploaded_entry(&server, 3, "BB", 10, 5);
+        assert_eq!((same.version, same.size, same.modified_ms), (3, 10, 5));
+        assert_eq!(same.sha256, "BB");
+        // saved again: version 3 is the base, the newer content is a change
+        let newer = uploaded_entry(&server, 3, "cc", 12, 6);
+        assert_eq!((newer.version, newer.size, newer.modified_ms), (3, 0, 0));
+        assert_eq!(newer.sha256, "bb");
+        let mut state = State::default();
+        state.insert(newer);
+        let local = HashMap::from([(layout::key_of(&server.rel()), "cc".to_string())]);
+        let gone = std::collections::HashSet::new();
+        let steps = layout::plan_get(std::slice::from_ref(&server), &state, &local, &gone);
+        assert_eq!(steps[0].action, GetAction::KeepModified, "never replaced");
+        // somebody else's version 4 came in between: ours is the base
+        let mut later = server.clone();
+        (later.version, later.sha256) = (4, "dd".into());
+        assert_eq!(uploaded_entry(&later, 3, "bb", 10, 5).sha256, "bb");
+    }
 
     #[test]
     fn not_found_revisions_are_inaccessible() {
