@@ -1007,6 +1007,8 @@ mod tests {
         );
         assert!(html.contains("class=\"topbar\"") && html.contains("class=\"error-page\""));
         assert!(!html.contains("login-logo") && html.contains("data-back"));
+        // says nothing about the object: missing and hidden read alike (#513 T20)
+        assert!(html.contains("a project group you are not a member of"));
         // *Copy details* (#381): status, message, page, time and version
         let html = render(
             &env,

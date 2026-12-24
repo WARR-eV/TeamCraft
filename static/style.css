@@ -175,7 +175,7 @@ kbd {
 .nav a.active, .nav-admin:has(a.active) > summary { color: var(--text); background: var(--surface-2); box-shadow: inset 0 -2px 0 var(--focus); }
 
 .quicksearch { position: relative; margin-left: auto; }
-.quicksearch input[type=search] { width: 280px; padding-right: 32px; }
+.quicksearch input[type=search] { width: 280px; padding-right: 32px; text-overflow: ellipsis; }
 .quicksearch kbd { position: absolute; top: 7px; right: 8px; pointer-events: none; }
 .quicksearch:focus-within kbd, :root[data-slash="off"] .quicksearch kbd { display: none; }
 
@@ -1011,12 +1011,12 @@ details.payload pre {
    =========================================================================== */
 
 .login { max-width: 360px; margin: 10vh auto 0; }
-.login h2 { font-family: var(--display); font-size: 18px; line-height: 24px; }
+.login h1, .login h2 { font-family: var(--display); font-size: 18px; line-height: 24px; }
 .login button[type=submit], .login .sso { width: 100%; height: 36px; }
 .card.narrow { max-width: 38rem; margin: 6vh auto 0; }
 /* a client error of a signed-in user: one card under the app's top bar (#524) */
 .error-page { max-width: 38rem; margin: 6vh auto 0; }
-.error-page h2 { font-family: var(--display); font-size: 18px; line-height: 24px; }
+.error-page h1 { font-family: var(--display); font-size: 18px; line-height: 24px; }
 /* No display rule here: skins.css shows exactly one of .on-light / .on-dark, and a rule of
    equal or higher specificity would show both. Inline images are centred by margin. */
 .login-logo { width: min(240px, 80%); margin: 0 0 var(--space-5) max(10%, calc(50% - 120px)); vertical-align: top; }

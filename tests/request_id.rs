@@ -69,6 +69,10 @@ async fn only_server_errors_offer_a_bug_report() {
     assert!(html.contains("class=\"topbar\""), "app shell: {html}");
     assert!(html.contains("class=\"error-page\"") && html.contains("data-back"));
     assert!(!html.contains("Details for a bug report"), "{html}");
+    assert!(
+        html.contains("a project group you are not a member of"),
+        "{html}"
+    );
     // signed out: the sign-in page first, as before
     let page = app.get_page(&missing, None).await;
     assert_eq!(page.status, StatusCode::SEE_OTHER, "sign in first");
