@@ -87,6 +87,8 @@ Every answer contains only what the token's user may read (see
   as `nx` or `solidworks`, `""` = all alike; set on the account page). File
   lists are never filtered by it – each file's `format_info.family` names
   its family (`null` for neutral formats), and clients group by it.
+  `language` is the language of the web UI chosen on the account: `system`
+  (the browser's `Accept-Language`), `en` or `de`.
   `capabilities` says what the server offers: `assistant` (Ask TeamCraft
   is configured), `mcp` and `local_agents` (both `false` when the
   administrator set `TEAMCRAFT_LOCAL_AGENTS=off`: `POST /api/v1/mcp` then

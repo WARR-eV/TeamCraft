@@ -105,7 +105,7 @@ measure of quality. The CI numbers in the tables above are still from
 | Language of the web UI           | `account_language` (2; unit tests in `web/messages`)                                                                                                                                                                                               |
 | Command line                     | `cli` (4)                                                                                                                                                     |
 | Desktop app and server versions  | `desktop_compat` (4, the version handshake rules, no database)                                                                                                |
-| Architecture rules               | `architecture_guards` (11, reads the sources, no database)                                                                                                     |
+| Architecture rules               | `architecture_guards` (13, reads the sources, no database)                                                                                                     |
 | Scale check                      | `scale.rs` (0 active, one `#[ignore]` test; `scale/seed.sql`)                                                                                                 |
 | Shared helpers and data          | `common/mod.rs` (test database per test), `fixtures/` (NIST CAD files, v0.1.0 seed)                                                                           |
 
