@@ -8,10 +8,10 @@ import { refreshWorklistCount, watchTool } from "./shell.js";
 import { openTab, reloadActive, renderTabs, table } from "./tabs.js";
 import { dd, dt, openRevision } from "./revision.js";
 import { openChange } from "./change.js";
-import { baseName } from "./dialogs.js";
-import { requestInputs } from "./report-inputs.js";
 import { dropDrafts, keepDraft } from "./drafts.js";
+import { baseName } from "./dialogs.js";
 import { forgetLost } from "./picture-rules.js";
+import { requestInputs } from "./report-inputs.js";
 import { notOlder } from "./late-rules.js";
 
 // ======================================================================

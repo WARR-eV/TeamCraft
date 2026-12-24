@@ -130,7 +130,6 @@ see the notices in the README.
   `v1..2` could be created but not opened, and a search for `a..b` or the
   filter `value=10..20` ended in "Invalid API path". Only a whole `..`
   segment of the path is refused now, also in its encoded form `%2e%2e`.
-
 - **Desktop app on Windows: the menu's keyboard shortcuts work, and `F5` no
   longer throws the open work away.** With the focus in the page, `Ctrl+N`,
   `Ctrl+F`, `Ctrl+,` and `Ctrl+1` to `Ctrl+5` did nothing, and `F5` or
@@ -138,18 +137,15 @@ see the notices in the README.
   half-filled dialog without a question. The page now handles these keys
   itself; `F5` and `Ctrl+R` refresh the view and the open tab. While a dialog
   is open they do nothing.
-
 - **REST API: two `PATCH` requests at once both stay.** Requests that changed
   different fields of the same revision, BOM line, change request or
   simulation result at the same moment were both answered with 200, but one
   change was lost: each wrote back all fields as they were when it came in.
   The fields a request does not name are now read after the row is locked.
-
 - **Desktop app: the notification settings can be saved.** Saving them ended
   in "Unsupported method PUT", and *Import CAD folder…* could not set the
   default CAD program of the group: the app's command for API calls did not
   know `PUT`.
-
 - **Desktop app on a slow server: late answers no longer replace what is
   shown.** The answer of an earlier search, of a filter of *Changes* or of a
   view already left could paint over the current one, its error could wipe
@@ -161,7 +157,6 @@ see the notices in the README.
   view started over.
 - **Desktop app, *Files*:** a double click on *Show … more* no longer ends
   the list early.
-
 - **Desktop app: a second click on a slow server no longer creates things
   twice.** *Raise request*, *Add comment*, *Create change*, *Add line*,
   *New project group* and other dialogs sent a request per click until the
@@ -173,7 +168,6 @@ see the notices in the README.
 - **Desktop app: an error after the dialog was closed is shown.** Closing a
   dialog with *Escape* while it was saving hid a refusal (409); it appears as
   a message now.
-
 - **A NUL character in a text is refused with 400** and names the field. It
   ended in "Internal server error" and reported an incident, in searches as
   well.
@@ -182,7 +176,6 @@ see the notices in the README.
   and search texts are composed too: "Zähne" typed on a Mac or pasted from a
   file name there finds the item from Windows and the other way round. Texts
   stored decomposed before keep their form until they are saved again.
-
 - **REST API, wrong input gets a proper answer:**
   - a BOM line without a find number after the line 2147483647 answers 409
     instead of "Internal server error";
@@ -192,7 +185,6 @@ see the notices in the README.
     documented JSON error (400) instead of plain text (422);
   - mass and cost of an item are at most 1,000,000,000. A larger sum in a BOM
     was `null` and still marked complete; it is marked incomplete now.
-
 - **Desktop app on a slow server, feedback:**
   - a double click on *New* opens one *New item* dialog, and the status bar
     says what it waits for;
@@ -202,19 +194,16 @@ see the notices in the README.
     show *Loading …* instead of an empty area;
   - a preview image or attachment that was lost to a network error is asked
     for again; it stayed away until the app was restarted.
-
 - **Desktop app on Windows: a file another program keeps to itself is named.**
   *Workspace*, *Check in…* and the check-in stopped with "The process cannot
   access the file because it is being used by another process" and left open
   which one; the message names the file and says to close it there.
-
 - **Desktop app with the keyboard:** `Tab` left an open dialog for the window
   behind it, where `Enter` opened *Settings* over the dialog. It stays in the
   dialog now, and after the dialog it goes on from where one was before.
   The rows of the worklist, *Changes*, *Projects*, the structure, the archive
   and the tables of a tab could only be opened with the mouse; `Tab` reaches
   them, `Enter` or `Space` opens them.
-
 - **Desktop app, sign-in screen:**
   - started without a network, or while the server restarted, the app asked to
     sign in again although the sign-in was still good, and stayed there. It
@@ -222,96 +211,78 @@ see the notices in the README.
   - after an expired sign-in, requests in the background reset the screen: an
     address typed under *change* and the *cancel* of a running browser sign-in
     disappeared.
-
 - **Desktop check-in, renamed files:** after a file of a check-out was renamed
   in the file manager, *Check in…* said *No modified or new files* and ended
   the check-out; the changes stayed on the computer unnoticed. *Check in…*
   and *Check in all* name files that are gone from the working folder and the
   new file next to them that may be the renamed one.
-
 - **Desktop toolbar, items without a CAD file:** *Check out and open* was
   greyed out and the only way to check out was the drop-down next to it, whose
   arrow could not be seen on the blue button. *Check out* is the button itself
   now, and the arrow has the color of the button's text.
 - **Desktop tab strip:** a scrolled tab no longer shows through left of *Home*.
-
 - **Desktop, false conflict after your own check-in:** a status or a *Get* that
   ran while a check-in finished could write the old version of the file back
   into the state of the working folder. A later check-in was then refused:
   *your change is based on v2, the server has v3 by* yourself. They no longer
   replace an entry that changed since they read it.
-
 - **BOM import from CSV:** a semicolon file with commas in a name could be
   taken for a comma file (*No header row found*). TeamCraft's own CSV export
   lost the part numbers when it was imported again, so new items were planned
   instead of the existing ones. Masses such as `5,2E-05`, as Excel writes them,
   were left empty.
-
 - **Desktop, dialogs on a small screen:** the buttons of a long dialog (*New
   item*, *Settings*) were below the edge of the window. They stay in view while
   the dialog scrolls, and an error is scrolled into view.
-
 - **Desktop, a file saved again while its check-in runs:** the newer content
   counted as checked in, became read-only, and the next Get replaced it. It
   now stays on this computer as a local change, based on the version that was
   just checked in.
-
 - **Desktop, *All items* of a group with more than 500 items:** the list had
   only the first 500 by number, so the newest parts were missing. It now has
   every item. A search with more than 200 results says that it shows the first
   200.
-
 - **Desktop, *Import a CAD folder* and *New on this computer*:** an assembly and
   a part of the same name (`Motor.iam`, `Motor.ipt`) became one item, so the
   part was missing in the assembly's BOM. They are two items now. A folder
   imported before is not imported again.
-
 - **Desktop, *Add files…*:** the copy of a read-only file, e.g. of an item that
   is not checked out, stayed read-only in the working folder and could not be
   saved in the CAD program. A file name with umlauts picked on a Mac is
   recognised as a new version of the file on the server.
-
 - **Desktop, changes and change requests:** a review comment, decision comment
   or discussion comment that was typed but not sent was gone after a look at
   another tab, *Refresh* or an attachment. It stays until it is sent or the tab
   is closed.
-
 - **Archived items ask for no checks:** when a part was released or became
   obsolete, an assembly in the CAD archive that uses it was listed under the
   dependents to check, although nobody can change it. These checks are now
   left out of the worklist, the notifications and the impact analysis of a
   change order. After a *Restore* the check is in the worklist.
-
 - **Desktop app: *Try again* after a failed load:** when a view, a list or a
   tab could not be loaded, the error offered only *Report…*. It now also has
   *Try again*.
-
 - **Desktop app: files TeamCraft did not copy here** (copied in by hand, or in
   the way when a file moved on the server) were offered for the check-in like
   own changes, without a word that they replace a version nobody compared
   them with. The check-in dialog now names them.
-
 - **Archived items in the *Structure* view:** the navigator of the desktop app
   still listed items of the CAD archive at the top level of a project group.
   They are now left out, as in *Files* and *All items*. A part that only
   archived assemblies use is listed at the top level.
-
 - ***Replace in assemblies* and the CAD archive:** the replacement could put an
   archived item into an assembly, and it changed the BOM of archived
   assemblies. An archived item is now refused, as for a new BOM line, and
   archived assemblies are left out.
-
 - **Thousands separators in imported simulation results:** `1.250` in a CSV
   table with decimal commas was read as 1.25, so a value above its limit could pass.
   It is now 1250; the same goes for `1,250` in a table with decimal points.
   A table with only two columns (`name;value`) and decimal commas is read at
   all: the comma counted as the separator before.
-
 - **Saved searches keep every filter:** *Save this search* dropped the filters
   *Archive* and *Result* of the item list, so the saved search listed other
   items. With only these filters set there was no button.
   `POST /api/v1/searches` takes them too.
-
 - **Desktop app: the state of the working folder survives a blocked file.** When
   another program (a virus scanner, a sync client) held `.teamcraft/state.json`
   open for a moment, the app took it for empty and wrote it back that way: the

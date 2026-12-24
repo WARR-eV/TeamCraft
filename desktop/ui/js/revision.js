@@ -22,8 +22,8 @@ import { revisionNextStep } from "./next-step.js";
 import { LOOP_TIP_KEY, loopTip, loopTipAfter } from "./onboarding-rules.js";
 import { t } from "/static/shared/js/i18n.js";
 import { archiveNotice, fetchArchive, trashTool } from "./archive.js";
-import { archivedBlock } from "./archive-rules.js";
 import { forgetLost } from "./picture-rules.js";
+import { archivedBlock } from "./archive-rules.js";
 import { notOlder } from "./late-rules.js";
 
 function storedLoopTip() {
