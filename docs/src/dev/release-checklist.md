@@ -136,6 +136,10 @@ mismatch. A regular release raises the middle number and sets the last one to
   no new file became a file of another item.
 - [ ] Note what was found in the soak in the changelog or in the release
   notes.
+- [ ] If the installers carry the CAD add-in
+  ([The CAD add-in in the installers](#the-cad-add-in-in-the-installers)):
+  `plugins/cad-addins` is unchanged since it was built, or a new build is
+  pinned.
 
 ## 4. Tag
 
@@ -469,6 +473,65 @@ update first.
 - No code signing yet. Installers are not signed (see
   [below](#how-releases-are-built)); the release notes say so.
 - No backport branch unless the support policy requires one.
+
+## The CAD add-in in the installers
+
+The Inventor add-in is built against the Inventor API assembly of an installed
+Inventor. CI has none and must not get one, so a person builds it and the
+release workflow only takes that build over, checked. Without an entry in
+`packaging/cad-addin-pin.json` (the state now) the installers are built
+**without** the add-in; the log of the step *CAD add-in (Windows x64)* says so,
+and *Settings → CAD add-ins* in such an app says it too.
+
+**The pin file stays empty** until Autodesk has confirmed in writing that the
+built add-in may be passed on, or the project has developer access whose terms
+allow it. The [Autodesk General Terms](https://www.autodesk.com/company/terms-of-use/en/general-terms)
+(section 8.3, checked on 2026-12-24 in their version of 2026-11-11) give the
+APIs and SDKs that come with a product for applications for one's own internal
+use and point to a separate developer licence (Autodesk Platform Services
+Terms) for other purposes; education offerings are further limited to learning,
+teaching and research. Publishing an add-in built this way is therefore not
+clearly allowed. This is how the project reads the terms for now, not legal
+advice: read the current terms before changing anything here.
+
+**The way without passing anything on** stays open to everyone who has
+Inventor: build and install the add-in on your own computer with
+`plugins/cad-addins/inventor/install.ps1` (guide
+[Inventor add-in](../guide/inventor-addin.md#build-it-from-the-source)).
+
+Also: the add-in is **not signed** – Inventor 2027 blocks it until the user
+unticks *Block* in its Add-In Manager – and the built files can hold folder
+paths of the computer that built them.
+
+The steps below are prepared for the day the confirmation is there. On a
+Windows computer with Inventor 2025 or later, the .NET 8 SDK and Git:
+
+1. Check out the commit of `main` to build from, with nothing changed under
+   `plugins/cad-addins`.
+2. `powershell -ExecutionPolicy Bypass -File plugins\cad-addins\inventor\pack-release.ps1`
+   It builds, checks that exactly the add-in's eight files came out and none of
+   Autodesk, and prints the zip, its SHA-256, the version, the commit, the git
+   tree of `plugins/cad-addins` and the two steps below, filled in.
+3. Upload the zip as the asset of a release of its own (`gh release create
+   cad-addin-<version>-<tree> …`; a tag that starts with `v` would start a
+   TeamCraft release).
+4. Enter `url`, `sha256`, `version` and `tree` in `packaging/cad-addin-pin.json`
+   through a pull request. The change under `packaging/` makes that pull request
+   build everything with `release.yml`: check there that the step says the
+   add-in was put into the installers.
+
+From then on every run of `release.yml` downloads the zip (only from this
+repository's release assets), and **fails** when the SHA-256, the file list or
+the version does not match, or when `plugins/cad-addins` is no longer the tree
+the add-in was built from. Any change there – also of its documentation – needs
+a new build and a new entry, or `"addin": null`; until then no Windows x64
+installers are built and a tag gets no GitHub Release. So build the add-in
+after the last such change and before the version bump's candidate build. The
+add-in goes into the Windows x64 `.msi` and `-setup.exe`, not into the portable
+zip and not into the ARM64 installers (Inventor is an x64 program).
+
+To try an entry before it is published:
+`node scripts/cad-addin-pin.mjs --out <empty folder> --zip <the zip>`.
 
 ## How releases are built
 

@@ -78,6 +78,10 @@ DESKTOP_UI+='|^desktop/src/report\.rs$'
 # accelerators in this file
 DESKTOP_UI+='|^desktop/src/main\.rs$'
 
+# scripts/cad-addin-pin.test.mjs reads the pinned entry and compares the
+# add-in's file lists
+DESKTOP_UI+='|^packaging/cad-addin-pin\.json$|^plugins/cad-addins/inventor/[^/]*\.ps1$|^desktop/src/cadaddin\.rs$'
+
 # codeql – codeql.yml, one analysis per language.
 CODEQL_ACTIONS='^\.github/(workflows|actions|codeql)/'
 CODEQL_JS='\.(js|mjs|cjs|ts|html|htm)$|^\.github/codeql/|^\.github/workflows/codeql\.yml$'
@@ -246,7 +250,10 @@ self_test() {
     # the rest has its own workflow (cad-addins.yml)
     check plugins/cad-addins/protocol/vectors.json server=false desktop_rust=true desktop_ui=false 'codeql=[]'
     check plugins/cad-addins/protocol/README.md server=false desktop_rust=false
-    check plugins/cad-addins/inventor/install.ps1 server=false desktop_rust=true desktop_ui=false
+    check plugins/cad-addins/inventor/install.ps1 server=false desktop_rust=true desktop_ui=true
+    check plugins/cad-addins/inventor/pack-release.ps1 desktop_rust=false desktop_ui=true
+    check packaging/cad-addin-pin.json server=false desktop_rust=false desktop_ui=true
+    check desktop/src/cadaddin.rs desktop_rust=true desktop_ui=true
     check plugins/cad-addins/core/CadSession.cs server=false desktop_rust=false desktop_ui=false 'codeql=[]' docs_site=false
     check clippy.toml server=true desktop_rust=true
     check scripts/desktop-tab-order.test.mjs server=false desktop_ui=true 'codeql=["javascript-typescript"]'
