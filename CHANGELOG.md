@@ -418,7 +418,9 @@ are the same as in 0.3.0 – read the 0.3.0 notes below for what changed since
   jobs of the tag's run, without a new tag.
 - Desktop policies on Windows: umlauts and other non-ASCII characters in
   `OrganizationName`, `WorkspaceRoot` and the other texts from the registry
-  were garbled, so the app showed a wrong name or used a wrong folder.
+  were garbled, so the app showed a wrong name or used a wrong folder. The
+  registry is now read directly; policies that cannot be read are written to
+  `policy-error.log` in the app's configuration folder.
 - Desktop policy templates: the German Group Policy text said that the update
   check runs daily (it runs hourly), and `TeamCraft.admx` named Microsoft's
   `Windows.admx` without using it, which an Intune import would ask for first.

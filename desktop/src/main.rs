@@ -212,6 +212,7 @@ fn main() {
             // managed deployment policies (#378): read once; a fixed server
             // is the one the app starts with (the connect screen is skipped)
             let policies = policy::load();
+            policy::log_failure(&config_dir);
             let mut settings = settings::Settings::load(&config_dir);
             // Getting started is kept per connection (#422): the app-wide
             // value of older versions belongs to the connection active now

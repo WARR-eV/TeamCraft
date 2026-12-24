@@ -19,9 +19,11 @@
 //!
 //! * **Windows:** registry values under `Software\Policies\TeamCraft` –
 //!   `HKEY_LOCAL_MACHINE` wins over `HKEY_CURRENT_USER`, value by value
-//!   (`REG_DWORD` for the switches, `REG_SZ` for the texts), read with
-//!   `reg query` in code page 65001, so that names and folders with umlauts
-//!   or other non-ASCII characters arrive as written.
+//!   (`REG_DWORD` for the switches, `REG_SZ` for the texts), read with the
+//!   registry API, so that names and folders with umlauts or other non-ASCII
+//!   characters arrive as written. A key that is not there means no
+//!   policies; a key or value that cannot be read is logged
+//!   ([`log_failure`]).
 //! * **macOS:** a configuration profile for the preference domain
 //!   [`MAC_DOMAIN`] – the computer's managed preferences win over the user's
 //!   (`/Library/Managed Preferences/[<user>/]<domain>.plist`, read with
@@ -36,6 +38,14 @@ use std::sync::OnceLock;
 
 use serde::Serialize;
 use serde_json::Value;
+#[cfg(windows)]
+use windows_sys::Win32::{
+    Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS},
+    System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
+        KEY_QUERY_VALUE,
+    },
+};
 
 /// The Linux (and fallback) policy file.
 #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
@@ -46,6 +56,8 @@ pub const MAC_DOMAIN: &str = "io.github.rudalabs.teamcraft";
 /// The registry key below `HKLM` and `HKCU`.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub const REGISTRY_KEY: &str = r"Software\Policies\TeamCraft";
+/// The file in the config directory that says why policies could not be read.
+pub const FAILURE_LOG: &str = "policy-error.log";
 /// Longest organisation name shown.
 pub const MAX_ORGANIZATION: usize = 64;
 
@@ -278,74 +290,139 @@ fn json_raw(value: &Value) -> Option<Raw> {
     }
 }
 
-/// The values of a `reg query <key>` answer: `REG_DWORD` as numbers,
-/// `REG_SZ`/`REG_EXPAND_SZ` as text, everything else left out.
+/// The registry types of the values the app takes, as Windows numbers them.
+const REG_SZ: u32 = 1;
+const REG_EXPAND_SZ: u32 = 2;
+const REG_DWORD: u32 = 4;
+const REG_QWORD: u32 = 11;
+
+/// A registry value as the API returns it: numbers, and texts as UTF-16 up to
+/// the first NUL (`REG_EXPAND_SZ` as written, not expanded). Other types are
+/// left out.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn parse_reg_query(output: &str) -> Vec<(String, Raw)> {
-    let mut out = Vec::new();
-    for line in output.lines() {
-        // "    Name    REG_TYPE    data" – the name may hold single spaces
-        let Some(line) = line.strip_prefix("    ") else {
-            continue;
+fn registry_raw(kind: u32, data: &[u8]) -> Option<Raw> {
+    match kind {
+        REG_DWORD => <[u8; 4]>::try_from(data)
+            .ok()
+            .map(|b| Raw::Number(i64::from(u32::from_le_bytes(b)))),
+        REG_QWORD => <[u8; 8]>::try_from(data)
+            .ok()
+            .and_then(|b| i64::try_from(u64::from_le_bytes(b)).ok())
+            .map(Raw::Number),
+        REG_SZ | REG_EXPAND_SZ => {
+            let units: Vec<u16> = data
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .take_while(|&unit| unit != 0)
+                .collect();
+            Some(Raw::Text(String::from_utf16_lossy(&units)))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(Some(0)).collect()
+}
+
+#[cfg(windows)]
+fn os_error(code: u32) -> std::io::Error {
+    std::io::Error::from_raw_os_error(code as i32)
+}
+
+/// The value `name` of an open key; `None` when it is not there.
+#[cfg(windows)]
+fn registry_value(key: HKEY, name: &str) -> std::io::Result<Option<Raw>> {
+    let name = wide(name);
+    let mut data = vec![0u8; 512];
+    loop {
+        let mut kind = 0;
+        let mut len = u32::try_from(data.len()).unwrap_or(u32::MAX);
+        // SAFETY: `key` is open, `name` ends in a NUL and `data` holds `len`
+        // bytes.
+        let code = unsafe {
+            RegQueryValueExW(
+                key,
+                name.as_ptr(),
+                std::ptr::null(),
+                &mut kind,
+                data.as_mut_ptr(),
+                &mut len,
+            )
         };
-        let mut parts = line.splitn(3, "    ");
-        let (Some(name), Some(kind), data) = (parts.next(), parts.next(), parts.next()) else {
-            continue;
-        };
-        let data = data.unwrap_or("").trim_end_matches('\r');
-        let raw = match kind.trim() {
-            "REG_DWORD" | "REG_QWORD" => data
-                .trim()
-                .strip_prefix("0x")
-                .and_then(|hex| i64::from_str_radix(hex, 16).ok())
-                .map(Raw::Number),
-            "REG_SZ" | "REG_EXPAND_SZ" => Some(Raw::Text(data.to_string())),
-            _ => None,
-        };
-        if let Some(raw) = raw {
-            out.push((name.trim().to_string(), raw));
+        match code {
+            ERROR_SUCCESS => return Ok(registry_raw(kind, &data[..len as usize])),
+            ERROR_FILE_NOT_FOUND => return Ok(None),
+            ERROR_MORE_DATA => data.resize(len as usize, 0),
+            _ => return Err(os_error(code)),
         }
     }
-    out
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
-fn from_pairs(pairs: Vec<(String, Raw)>) -> Policies {
-    Policies::from_lookup(|name| {
-        pairs
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, raw)| raw.clone())
-    })
-}
-
-/// The policies below one registry key; none when the key is not there.
-/// `reg.exe` writes in the console's code page (850 on a German Windows),
-/// which is not UTF-8: the hidden console is switched to UTF-8 first. Both
-/// programs are named with their path, as `cmd` would look for a bare name in
-/// the current folder first.
+/// The policies below one registry key, and what could not be read. A key
+/// that is not there means no policies. The registry view is the process's
+/// own.
 #[cfg(windows)]
-fn registry(key: &str) -> Policies {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let script = format!(
-        r"%SystemRoot%\System32\chcp.com 65001 >nul & %SystemRoot%\System32\reg.exe query {key}"
-    );
-    std::process::Command::new("cmd")
-        .args(["/d", "/c", &script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| from_pairs(parse_reg_query(&String::from_utf8_lossy(&o.stdout))))
-        .unwrap_or_default()
+fn registry(hive: HKEY, path: &str) -> (Policies, Vec<String>) {
+    let mut key: HKEY = std::ptr::null_mut();
+    let wide_path = wide(path);
+    // SAFETY: `wide_path` ends in a NUL and `key` takes one handle.
+    let code = unsafe { RegOpenKeyExW(hive, wide_path.as_ptr(), 0, KEY_QUERY_VALUE, &mut key) };
+    match code {
+        ERROR_SUCCESS => {}
+        ERROR_FILE_NOT_FOUND => return (Policies::default(), Vec::new()),
+        _ => return (Policies::default(), vec![os_error(code).to_string()]),
+    }
+    let failures = std::cell::RefCell::new(Vec::new());
+    let policies = Policies::from_lookup(|name| {
+        registry_value(key, name).unwrap_or_else(|e| {
+            failures.borrow_mut().push(format!("{name}: {e}"));
+            None
+        })
+    });
+    // SAFETY: opened above and not used any more.
+    unsafe { RegCloseKey(key) };
+    (policies, failures.into_inner())
+}
+
+/// What could not be read, for [`log_failure`].
+static FAILURE: OnceLock<String> = OnceLock::new();
+
+/// Writes what [`load`] could not read to [`FAILURE_LOG`] in `dir` (the
+/// release build has no console); without a failure an older file goes.
+pub fn log_failure(dir: &Path) {
+    let path = dir.join(FAILURE_LOG);
+    let Some(failure) = FAILURE.get() else {
+        let _ = std::fs::remove_file(path);
+        return;
+    };
+    let text = format!("Desktop policies could not be read:\n{failure}\n");
+    if let Err(e) = std::fs::write(&path, text) {
+        eprintln!("{} not written: {e}", path.display());
+    }
 }
 
 /// Reads the policies of this computer and user (see the module docs).
 pub fn read() -> Policies {
     #[cfg(windows)]
     {
-        registry(&format!(r"HKLM\{REGISTRY_KEY}")).or(registry(&format!(r"HKCU\{REGISTRY_KEY}")))
+        let mut failures = Vec::new();
+        let mut read_hive = |label: &str, hive: HKEY| {
+            let (policies, failed) = registry(hive, REGISTRY_KEY);
+            for f in failed {
+                failures.push(format!(r"{label}\{REGISTRY_KEY}: {f}"));
+            }
+            policies
+        };
+        let policies =
+            read_hive("HKLM", HKEY_LOCAL_MACHINE).or(read_hive("HKCU", HKEY_CURRENT_USER));
+        if !failures.is_empty() {
+            let failure = failures.join("\n");
+            eprintln!("desktop policies could not be read:\n{failure}");
+            let _ = FAILURE.set(failure);
+        }
+        policies
     }
     #[cfg(target_os = "macos")]
     {
@@ -463,27 +540,49 @@ mod tests {
         assert!(root("").is_none());
     }
 
+    /// A text as the registry stores it: UTF-16 with a closing NUL.
+    fn utf16(text: &str) -> Vec<u8> {
+        text.encode_utf16()
+            .chain(Some(0))
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    }
+
+    /// The policies of one registry value.
+    fn from_registry(value: &str, kind: u32, data: &[u8]) -> Policies {
+        Policies::from_lookup(|name| (name == value).then(|| registry_raw(kind, data)).flatten())
+    }
+
     #[test]
-    fn the_registry_answer_is_read() {
-        let out = "\r\nHKEY_LOCAL_MACHINE\\Software\\Policies\\TeamCraft\r\n    ServerUrl    REG_SZ    https://plm.example.org\r\n    CheckForUpdates    REG_DWORD    0x0\r\n    OrganizationName    REG_SZ    Example Lab e.V.\r\n    UsageStatistics    REG_BINARY    01\r\n    CrashReportPrompt    REG_SZ    0\r\n\r\n";
-        let pairs = parse_reg_query(out);
-        assert_eq!(pairs.len(), 4, "{pairs:?}");
-        let p = from_pairs(pairs);
-        assert_eq!(p.server_url.as_deref(), Some("https://plm.example.org"));
-        assert_eq!(p.check_for_updates, Some(false));
-        assert_eq!(p.organization_name.as_deref(), Some("Example Lab e.V."));
-        assert_eq!(p.usage_statistics, None, "REG_BINARY is the wrong type");
+    fn registry_values_are_decoded() {
+        for kind in [REG_SZ, REG_EXPAND_SZ] {
+            assert_eq!(
+                registry_raw(kind, &utf16("Prüflabor Ω")),
+                Some(Raw::Text("Prüflabor Ω".into()))
+            );
+        }
+        assert_eq!(registry_raw(REG_SZ, &[]), Some(Raw::Text(String::new())));
         assert_eq!(
-            p.crash_report_prompt, None,
-            "a switch as REG_SZ is the wrong type"
+            registry_raw(REG_DWORD, &1u32.to_le_bytes()),
+            Some(Raw::Number(1))
         );
+        assert_eq!(
+            registry_raw(REG_QWORD, &0u64.to_le_bytes()),
+            Some(Raw::Number(0))
+        );
+        assert_eq!(registry_raw(REG_DWORD, &[1]), None, "too short");
+        // REG_BINARY and REG_MULTI_SZ are not taken
+        for kind in [3, 7] {
+            assert_eq!(registry_raw(kind, &utf16("x")), None, "{kind}");
+        }
     }
 
     /// Writes a key of its own below `HKCU` and reads it as [`read`] does.
     #[cfg(windows)]
     #[test]
-    fn non_ascii_values_survive_the_registry_query() {
-        let key = format!(r"HKCU\Software\TeamCraftPolicyTest{}", std::process::id());
+    fn the_registry_is_read() {
+        let path = format!(r"Software\TeamCraftPolicyTest{}", std::process::id());
+        let key = format!(r"HKCU\{path}");
         let reg = |args: &[&str]| {
             let status = std::process::Command::new("reg")
                 .args(args)
@@ -491,17 +590,24 @@ mod tests {
                 .expect("reg");
             assert!(status.success(), "reg {args:?}");
         };
-        for (name, value) in [
-            ("OrganizationName", "Prüflabor Ω e.V."),
-            ("WorkspaceRoot", r"D:\Prüfstände"),
+        for (name, kind, value) in [
+            ("OrganizationName", "REG_SZ", "Prüflabor Ω e.V."),
+            ("WorkspaceRoot", "REG_EXPAND_SZ", r"D:\Prüfstände"),
+            ("CheckForUpdates", "REG_DWORD", "0"),
+            ("ServerUrl", "REG_MULTI_SZ", "https://plm.example.org"),
         ] {
-            reg(&["add", &key, "/v", name, "/t", "REG_SZ", "/d", value, "/f"]);
+            reg(&["add", &key, "/v", name, "/t", kind, "/d", value, "/f"]);
         }
-        let p = registry(&key);
+        let (p, failed) = registry(HKEY_CURRENT_USER, &path);
         reg(&["delete", &key, "/f"]);
+        assert_eq!(failed, Vec::<String>::new());
         assert_eq!(p.organization_name.as_deref(), Some("Prüflabor Ω e.V."));
         assert_eq!(p.workspace_root, Some(PathBuf::from(r"D:\Prüfstände")));
-        assert_eq!(registry(&key), Policies::default(), "no key, no policies");
+        assert_eq!(p.check_for_updates, Some(false));
+        assert_eq!(p.server_url, None, "REG_MULTI_SZ is the wrong type");
+        let (gone, failed) = registry(HKEY_CURRENT_USER, &path);
+        assert_eq!(gone, Policies::default(), "no key, no policies");
+        assert!(failed.is_empty(), "{failed:?}");
     }
 
     /// The example file for Linux shows every policy with a value the app
@@ -621,13 +727,10 @@ mod tests {
         }
 
         // the registry: a REG_DWORD switch, not REG_SZ
-        let out = "\r\nHKEY_LOCAL_MACHINE\\Software\\Policies\\TeamCraft\r\n    ShowDonateTag    REG_DWORD    0x0\r\n\r\n";
-        assert_eq!(
-            from_pairs(parse_reg_query(out)).show_donate_tag,
-            Some(false)
-        );
-        let text = "\r\n    ShowDonateTag    REG_SZ    0\r\n";
-        assert_eq!(from_pairs(parse_reg_query(text)).show_donate_tag, None);
+        let dword = from_registry("ShowDonateTag", REG_DWORD, &0u32.to_le_bytes());
+        let string = from_registry("ShowDonateTag", REG_SZ, &utf16("0"));
+        assert_eq!(dword.show_donate_tag, Some(false));
+        assert_eq!(string.show_donate_tag, None);
 
         // the computer wins over the user, value by value
         let machine = Policies::from_json(r#"{"ShowDonateTag": 0}"#);
@@ -661,10 +764,10 @@ mod tests {
         }
 
         // the registry: a REG_DWORD switch, not REG_SZ
-        let out = "\r\nHKEY_LOCAL_MACHINE\\Software\\Policies\\TeamCraft\r\n    CadAddins    REG_DWORD    0x0\r\n\r\n";
-        assert!(!from_pairs(parse_reg_query(out)).cad_link());
-        let text = "\r\n    CadAddins    REG_SZ    0\r\n";
-        assert!(from_pairs(parse_reg_query(text)).cad_link());
+        let dword = from_registry("CadAddins", REG_DWORD, &0u32.to_le_bytes());
+        let string = from_registry("CadAddins", REG_SZ, &utf16("0"));
+        assert!(!dword.cad_link());
+        assert!(string.cad_link());
 
         // the computer wins over the user
         let machine = Policies::from_json(r#"{"CadAddins": 0}"#);
