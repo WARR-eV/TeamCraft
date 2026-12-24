@@ -62,7 +62,7 @@ namespace TeamCraft.Cad.Windows
 
             var caption = SystemInformation.CaptionHeight + Px(8);
             var height = Math.Max(Px(120), Math.Min(Px(380), room.Height - caption - top - row.Height - pad - Px(12)));
-            problems = Grid("Problems", new[] { ("Severity", 70), ("File", 170), ("Problem", 300), ("What to do", 320) });
+            problems = Grid("Problems", new[] { ("Severity", 70), ("File", 170), ("Problem", 290), ("What to do", 300) });
             parts = Grid("Parts list", new[] { ("Component", 270), ("Qty", 50), ("Total", 55), ("Part Number", 150), ("TeamCraft", 115), ("State", 200) });
             foreach (var grid in new[] { problems, parts })
             {
@@ -250,6 +250,10 @@ namespace TeamCraft.Cad.Windows
             {
                 grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = title, Width = Px(width), SortMode = DataGridViewColumnSortMode.NotSortable });
             }
+            // the last column takes what is left
+            var last = grid.Columns[grid.Columns.Count - 1];
+            last.MinimumWidth = Px(150);
+            last.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
             DarkScroll(grid);
             foreach (Control bar in grid.Controls)
             {
