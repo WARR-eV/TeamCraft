@@ -1053,6 +1053,8 @@ canvas.viewer-measuring { cursor: crosshair; }
 .dialog {
   width: min(520px, 100%);
   max-height: calc(100vh - 48px); overflow: auto;
+  /* a field reached with Tab and an error stop above the buttons */
+  scroll-padding-bottom: 72px;
   padding: 20px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -1069,7 +1071,13 @@ canvas.viewer-measuring { cursor: crosshair; }
 .dialog.wide { width: min(760px, 100%); }
 .dialog h2 { margin-bottom: 12px; font-size: 15px; }
 .dialog h3:first-child { margin-top: 0; }
-.dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; flex-wrap: wrap; }
+/* the buttons stay in view while a dialog higher than the window scrolls */
+.dialog-actions {
+  position: sticky; bottom: -20px; z-index: 1;
+  display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;
+  margin: 8px -20px -20px; padding: 12px 20px 20px;
+  background: var(--surface); border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
 .dialog .error-text { color: var(--st-danger-fg); margin: 8px 0 0; }
 /* Check in all (checkin-all.js): one line per check-out – picture, name
    (shortened), *Describe change* – the ones without changes smaller and
