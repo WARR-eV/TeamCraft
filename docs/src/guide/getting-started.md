@@ -110,6 +110,11 @@ the dark look of earlier versions. The distribution skins (Arch, CachyOS,
 EndeavourOS, KDE, Kubuntu, openSUSE, Ubuntu) are dark. The choice is personal
 and also styles the login page in that browser.
 
+**Language:** the web UI follows your browser's language (English or German);
+*Account → Language* fixes one of the two for your account. So far the header,
+the messages after an action and a few hints are translated; the desktop app
+has its own choice under *Settings → Language*.
+
 **Preferred CAD program:** if your parts exist in several CAD formats, *Account → Preferred CAD program* shows the files
 of your program (and all
 neutral formats such as STEP) first and collapses the native files of other

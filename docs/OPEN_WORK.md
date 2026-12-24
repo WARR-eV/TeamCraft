@@ -1142,10 +1142,11 @@ needs an issue with a reason first (see *Direction*).
   related objects)
 - [ ] Keyboard-first operation, screen-reader checks, skip links and complete table headers. Translated UI (#379):
   catalogs in `shared/i18n/` (English, German), `t()` in templates (`src/i18n.rs`) and JS (`shared/js/i18n.js`),
-  web language from `Accept-Language`, desktop *Settings → Language*, guard tests – done for the web header and the
-  desktop *Settings* dialog; numbers and dates per language (#477: `src/i18n.rs`, `shared/js/locale.js`). Left:
-  every other template and desktop view, server messages and flash texts, a language field on the account (web),
-  API error messages by `Accept-Language`
+  web language saved on the account (#476) or from `Accept-Language`, desktop *Settings → Language*, guard tests –
+  done for the web header, the web flash messages and the desktop *Settings* dialog; numbers and dates per language
+  (#477: `src/i18n.rs`, `shared/js/locale.js`). Left: every other template and desktop view (of the account page only
+  the *Language* card is translated), the error messages of the services and web handlers (they also show as red
+  flash messages) and the reasons inside the summaries, API error messages by `Accept-Language`
 - [ ] Native mobile app
 - [ ] Finer notification rules per event and channel, digests for all notifications, Microsoft Teams and Slack
   delivery

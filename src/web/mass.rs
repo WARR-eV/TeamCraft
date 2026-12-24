@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{finish, render, WebCtx};
 use crate::ids::RevisionId;
 use crate::{
@@ -271,7 +272,7 @@ pub async fn update(
         Err(e) => Err(e),
     };
     finish(&st, result, &back, |_| {
-        (back.clone(), "Saved the mass settings.".to_string())
+        (back.clone(), tr(ctx.lang, "flash.mass.settings_saved", &[]))
     })
 }
 
@@ -298,7 +299,7 @@ pub async fn choose_geometry(
         },
     };
     finish(&st, result, &back, |_| {
-        (back.clone(), "Saved the geometry file.".to_string())
+        (back.clone(), tr(ctx.lang, "flash.mass.geometry_saved", &[]))
     })
 }
 
@@ -348,7 +349,10 @@ pub async fn create_material(
         Err(e) => Err(e),
     };
     finish(&st, result, "/materials", |m| {
-        ("/materials".into(), format!("Added material {}.", m.name))
+        (
+            "/materials".into(),
+            tr(ctx.lang, "flash.material.added", &[("name", &m.name)]),
+        )
     })
 }
 
@@ -364,7 +368,10 @@ pub async fn update_material(
         Err(e) => Err(e),
     };
     finish(&st, result, "/materials", |m| {
-        ("/materials".into(), format!("Saved material {}.", m.name))
+        (
+            "/materials".into(),
+            tr(ctx.lang, "flash.material.saved", &[("name", &m.name)]),
+        )
     })
 }
 
@@ -376,6 +383,9 @@ pub async fn delete_material(
 ) -> AppResult<Response> {
     let result = mass::delete_material(&st.db, &ctx.me, id).await;
     finish(&st, result, "/materials", |m| {
-        ("/materials".into(), format!("Removed material {}.", m.name))
+        (
+            "/materials".into(),
+            tr(ctx.lang, "flash.material.removed", &[("name", &m.name)]),
+        )
     })
 }

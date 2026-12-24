@@ -9,6 +9,7 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{finish, parse_opt_uuid, WebCtx};
 use crate::{
     domain::{DeviationKind, Disposition},
@@ -63,7 +64,11 @@ pub async fn set_record(
     finish(&st, result, &back, |r| {
         (
             back.clone(),
-            format!("Built to {}/{}", r.design_number, r.design_code),
+            tr(
+                ctx.lang,
+                "flash.asbuilt.built_to",
+                &[("number", &r.design_number), ("code", &r.design_code)],
+            ),
         )
     })
 }
@@ -113,7 +118,14 @@ pub async fn add_deviation(
         Err(e) => Err(e),
     };
     finish(&st, result, &back, |d| {
-        (back.clone(), format!("Added the deviation {}", d.feature))
+        (
+            back.clone(),
+            tr(
+                ctx.lang,
+                "flash.asbuilt.deviation_added",
+                &[("feature", &d.feature)],
+            ),
+        )
     })
 }
 
@@ -130,7 +142,14 @@ pub async fn update_deviation(
         Err(e) => Err(e),
     };
     finish(&st, result, &back, |d| {
-        (back.clone(), format!("Saved the deviation {}", d.feature))
+        (
+            back.clone(),
+            tr(
+                ctx.lang,
+                "flash.asbuilt.deviation_saved",
+                &[("feature", &d.feature)],
+            ),
+        )
     })
 }
 
@@ -147,7 +166,11 @@ pub async fn confirm_concession(
     finish(&st, result, &back, |d| {
         (
             back.clone(),
-            format!("Confirmed \"use as is\" for {}", d.feature),
+            tr(
+                ctx.lang,
+                "flash.asbuilt.use_as_is",
+                &[("feature", &d.feature)],
+            ),
         )
     })
 }
@@ -162,7 +185,14 @@ pub async fn delete_deviation(
     let back = util::safe_redirect_target(form.back.as_deref());
     let result = as_built::remove_deviation(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |d| {
-        (back.clone(), format!("Removed the deviation {}", d.feature))
+        (
+            back.clone(),
+            tr(
+                ctx.lang,
+                "flash.asbuilt.deviation_removed",
+                &[("feature", &d.feature)],
+            ),
+        )
     })
 }
 
@@ -215,7 +245,11 @@ pub async fn record_unit(
     finish(&st, result, &back, |rev| {
         (
             format!("/revisions/{}#as-built", rev.id),
-            format!("Recorded {} – {}", rev.item_number, rev.name),
+            tr(
+                ctx.lang,
+                "flash.asbuilt.recorded",
+                &[("number", &rev.item_number), ("name", &rev.name)],
+            ),
         )
     })
 }

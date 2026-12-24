@@ -1527,6 +1527,7 @@ mod tests {
             role,
             skin: "teamcraft".into(),
             preferred_cad: String::new(),
+            language: String::new(),
             projects: vec![],
             hidden_projects: vec![],
         }

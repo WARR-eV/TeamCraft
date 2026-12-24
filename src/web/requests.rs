@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{
     finish, is_user_error, pagination, parse_opt_uuid, redirect_flash, render,
     revisions::multipart_error, Flash, WebCtx, PER_PAGE,
@@ -233,9 +234,10 @@ pub async fn create(
         Ok(r) => Ok(redirect_flash(
             &st,
             &format!("/requests/{}", r.id),
-            Flash::success(format!(
-                "Raised change request {} – the CAD editors of the affected project groups are notified",
-                r.number
+            Flash::success(tr(
+                ctx.lang,
+                "flash.request.raised",
+                &[("number", &r.number)],
             )),
         )),
         Err(e) if is_user_error(&e) => render_new(&st, &ctx, &form, Some(e.public_message())).await,
@@ -326,7 +328,10 @@ pub async fn update(
         Err(e) => Err(e),
     };
     finish(&st, result, &back, |r| {
-        (back.clone(), format!("Saved {}", r.number))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.saved", &[("name", &r.number)]),
+        )
     })
 }
 
@@ -345,7 +350,10 @@ pub async fn comment(
     let back = back_to(id);
     let result = requests::comment(&st.db, &ctx.me, id, &form.body).await;
     finish(&st, result, &back, |_| {
-        (format!("{back}#discussion"), "Comment added".into())
+        (
+            format!("{back}#discussion"),
+            tr(ctx.lang, "flash.request.comment", &[]),
+        )
     })
 }
 
@@ -357,7 +365,10 @@ pub async fn triage(
     let back = back_to(id);
     let result = requests::start_triage(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |r| {
-        (back.clone(), format!("{} is in triage", r.number))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.request.triage", &[("number", &r.number)]),
+        )
     })
 }
 
@@ -379,8 +390,16 @@ pub async fn assign(
         (
             back.clone(),
             match r.assignee_name {
-                Some(name) => format!("{} is assigned to {name}", r.number),
-                None => format!("{} is not assigned to anybody", r.number),
+                Some(name) => tr(
+                    ctx.lang,
+                    "flash.request.assigned",
+                    &[("number", &r.number), ("name", &name)],
+                ),
+                None => tr(
+                    ctx.lang,
+                    "flash.request.unassigned",
+                    &[("number", &r.number)],
+                ),
             },
         )
     })
@@ -409,11 +428,18 @@ pub async fn decide(
     };
     finish(&st, result, &back, |r| {
         let message = match requests::status_of(&r) {
-            RequestStatus::Accepted => format!(
-                "{} is accepted – create its change order or link an open one",
-                r.number
-            ),
-            s => format!("{} is {}", r.number, s.label().to_lowercase()),
+            RequestStatus::Accepted => {
+                tr(ctx.lang, "flash.request.accepted", &[("number", &r.number)])
+            }
+            s => {
+                let id = format!("flash.request.status.{}", s.as_str());
+                let status = tr(ctx.lang, &id, &[]);
+                tr(
+                    ctx.lang,
+                    "flash.request.status",
+                    &[("number", &r.number), ("status", &status)],
+                )
+            }
         };
         (back.clone(), message)
     })
@@ -427,7 +453,14 @@ pub async fn reopen(
     let back = back_to(id);
     let result = requests::reopen(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |r| {
-        (back.clone(), format!("{} is in triage again", r.number))
+        (
+            back.clone(),
+            tr(
+                ctx.lang,
+                "flash.request.triage_again",
+                &[("number", &r.number)],
+            ),
+        )
     })
 }
 
@@ -439,7 +472,14 @@ pub async fn withdraw(
     let back = back_to(id);
     let result = requests::withdraw(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |r| {
-        (back.clone(), format!("{} was withdrawn", r.number))
+        (
+            back.clone(),
+            tr(
+                ctx.lang,
+                "flash.request.withdrawn",
+                &[("number", &r.number)],
+            ),
+        )
     })
 }
 
@@ -459,15 +499,27 @@ pub async fn create_change(
     match requests::create_change(&st.db, &ctx.me, id, Some(&form.title), None).await {
         Ok(created) => {
             let to = format!("/changes/{}", created.change.id);
-            let mut message = format!("Created {}", created.change.number);
+            let mut message = tr(
+                ctx.lang,
+                "flash.request.created",
+                &[("number", &created.change.number)],
+            );
             if !created.added.is_empty() {
-                message.push_str(&format!(" with {}", created.added.join(", ")));
+                message.push_str(&tr(
+                    ctx.lang,
+                    "flash.request.created_with",
+                    &[("names", &created.added.join(", "))],
+                ));
             }
             if created.skipped.is_empty() {
-                message.push_str(" – add reviewers and submit it");
+                message.push_str(&tr(ctx.lang, "flash.request.add_reviewers", &[]));
                 Ok(redirect_flash(&st, &to, Flash::success(message)))
             } else {
-                message.push_str(&format!(". Not added: {}", created.skipped.join("; ")));
+                message.push_str(&tr(
+                    ctx.lang,
+                    "flash.request.not_added",
+                    &[("names", &created.skipped.join("; "))],
+                ));
                 Ok(redirect_flash(&st, &to, Flash::info(message)))
             }
         }
@@ -506,7 +558,10 @@ pub async fn link_change(
     }
     .await;
     finish(&st, result, &back, |c| {
-        (back.clone(), format!("Linked {}", c.number))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.request.linked", &[("number", &c.number)]),
+        )
     })
 }
 
@@ -541,7 +596,10 @@ pub async fn add_item(
     }
     .await;
     finish(&st, result, &back, |label| {
-        (back.clone(), format!("Added {label}"))
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.added", &[("name", &label)]),
+        )
     })
 }
 
@@ -553,7 +611,10 @@ pub async fn remove_item(
     let back = back_to(id);
     let result = requests::remove_item(&st.db, &ctx.me, id, item_id).await;
     finish(&st, result, &back, |_| {
-        (back.clone(), "Removed the item".into())
+        (
+            back.clone(),
+            tr(ctx.lang, "flash.request.item_removed", &[]),
+        )
     })
 }
 
@@ -598,7 +659,7 @@ pub async fn attach(
     finish(&st, result, &back, |a| {
         (
             format!("{back}#attachments"),
-            format!("Attached {}", a.filename),
+            tr(ctx.lang, "flash.request.attached", &[("name", &a.filename)]),
         )
     })
 }
@@ -677,7 +738,7 @@ pub async fn delete_attachment(
     finish(&st, result, &back, |a| {
         (
             format!("{back}#attachments"),
-            format!("Removed {}", a.filename),
+            tr(ctx.lang, "flash.removed", &[("name", &a.filename)]),
         )
     })
 }

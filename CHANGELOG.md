@@ -29,6 +29,13 @@ see the notices in the README.
   API, CSV exports and stored texts (history, messages) keep the point and
   their format. Desktop quantities in the structure view and the graph now
   use the same number format as the tables.
+- **Language of the web UI on your account (#476, #379):** *My account →
+  Language* chooses English, German or *As the browser* (the default). A
+  saved language goes before the browser's `Accept-Language`. The messages
+  after an action in the web UI (*Saved …*, *Checked in …*, the summaries of
+  *Check in all*, offboarding and season handover) are now English and
+  German. Error messages and most pages are still English only. `GET
+  /api/v1/me` gains `language`. Migration 0083 adds `users.language`.
 - **Design views of Inventor assemblies in the 3D viewer:** an Inventor
   assembly with design views (*View representations*) gets a *Design view*
   list in the toolbar of the 3D viewer – in the browser and in the desktop

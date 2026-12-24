@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{
     finish, is_user_error, redirect_flash, render, revisions::multipart_error, Flash, WebCtx,
 };
@@ -144,7 +145,7 @@ pub async fn upload(
     finish(&st, result, &back, |id| {
         (
             format!("/import/{id}"),
-            "Check the preview, then start the import.".into(),
+            tr(ctx.lang, "flash.import.check_preview", &[]),
         )
     })
 }
@@ -219,12 +220,15 @@ pub async fn run(
 ) -> AppResult<Response> {
     let result = imports::run_staged(&st.db, &st.vault, &ctx.me, id).await;
     finish(&st, result, &format!("/import/{id}"), |r| {
-        let message = format!(
-            "Imported {} BOM lines into {}: {} new items, {} existing items used.",
-            r.lines,
-            r.root,
-            r.created.len(),
-            r.existing_items
+        let message = tr(
+            ctx.lang,
+            "flash.import.done",
+            &[
+                ("lines", &r.lines),
+                ("root", &r.root),
+                ("created", &r.created.len()),
+                ("existing", &r.existing_items),
+            ],
         );
         (format!("/revisions/{}#bom", r.root_revision_id), message)
     })
@@ -244,6 +248,6 @@ pub async fn discard(
     Ok(redirect_flash(
         &st,
         &to,
-        Flash::success("Import discarded."),
+        Flash::success(tr(ctx.lang, "flash.import.discarded", &[])),
     ))
 }

@@ -51,6 +51,9 @@ pub struct Actor {
     /// Preferred CAD program (a format family, see `cadformat::families`);
     /// `""` = show all files alike.
     pub preferred_cad: String,
+    /// Language of the web UI (`en`, `de`; see `i18n::LANGUAGES`);
+    /// `system` = the browser's `Accept-Language`.
+    pub language: String,
     /// Project groups the user is a member of.
     pub projects: Vec<Uuid>,
     /// Restricted project groups the user is NOT a member of; always empty
@@ -96,6 +99,7 @@ impl Actor {
             role: Role::Viewer,
             skin: String::new(),
             preferred_cad: String::new(),
+            language: String::new(),
             projects: project_id.into_iter().collect(),
             hidden_projects: restricted
                 .iter()
@@ -115,6 +119,7 @@ impl Actor {
             role,
             skin: "teamcraft".into(),
             preferred_cad: String::new(),
+            language: String::new(),
             projects,
             hidden_projects,
         }
@@ -129,6 +134,7 @@ impl Actor {
             role: Role::Admin,
             skin: String::new(),
             preferred_cad: String::new(),
+            language: String::new(),
             projects: Vec::new(),
             hidden_projects: Vec::new(),
         }
@@ -927,6 +933,7 @@ mod tests {
             role: Role::Editor,
             skin: "teamcraft".into(),
             preferred_cad: String::new(),
+            language: String::new(),
             projects: vec![rocket],
             hidden_projects: vec![],
         };

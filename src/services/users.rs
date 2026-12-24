@@ -25,7 +25,7 @@ use crate::{
 /// (see [`access::hidden_of_user`]; archived groups count too).
 fn actor_columns() -> String {
     format!(
-        "u.id, u.username, u.display_name, u.role, u.skin, u.preferred_cad,
+        "u.id, u.username, u.display_name, u.role, u.skin, u.preferred_cad, u.language,
     COALESCE((SELECT array_agg(pm.project_id) FROM project_members pm WHERE pm.user_id = u.id),
              '{{}}'::uuid[]) AS projects,
     {} AS hidden_projects",
@@ -41,6 +41,7 @@ struct ActorRow {
     role: String,
     skin: String,
     preferred_cad: String,
+    language: String,
     projects: Vec<Uuid>,
     hidden_projects: Vec<Uuid>,
 }
@@ -58,6 +59,12 @@ impl From<ActorRow> for Actor {
                 row.preferred_cad
             } else {
                 String::new()
+            },
+            // a language no longer shipped follows the browser again
+            language: if crate::i18n::LANGUAGES.contains(&row.language.as_str()) {
+                row.language
+            } else {
+                "system".to_string()
             },
             // a member hidden by the conditions on membership of a group is
             // treated as a non-member of it (also for editing)
@@ -225,6 +232,22 @@ pub async fn set_preferred_cad(pool: &PgPool, actor: &Actor, family: &str) -> Ap
     sqlx::query("UPDATE users SET preferred_cad = $2 WHERE id = $1")
         .bind(actor.id)
         .bind(family)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Stores the language of the web UI of the signed-in user: one of
+/// `i18n::LANGUAGES` or `system` = the browser's `Accept-Language`.
+pub async fn set_language(pool: &PgPool, actor: &Actor, language: &str) -> AppResult<()> {
+    if language != "system" && !crate::i18n::LANGUAGES.contains(&language) {
+        return Err(AppError::BadRequest(format!(
+            "Unknown language '{language}'."
+        )));
+    }
+    sqlx::query("UPDATE users SET language = $2 WHERE id = $1")
+        .bind(actor.id)
+        .bind(language)
         .execute(pool)
         .await?;
     Ok(())

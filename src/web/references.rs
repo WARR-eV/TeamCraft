@@ -8,6 +8,7 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{finish, WebCtx};
 use crate::{
     domain::ReferenceKind,
@@ -51,14 +52,20 @@ pub async fn add(
     }
     .await;
     finish(&st, result, &back, |r| {
-        (
-            back.clone(),
-            format!(
-                "Added: {} {}",
-                ReferenceKind::parse(&r.kind).map_or("", |k| k.label()),
-                r.to_number
-            ),
-        )
+        (back.clone(), {
+            let kind = ReferenceKind::parse(&r.kind).map_or_else(String::new, |k| {
+                tr(
+                    ctx.lang,
+                    &format!("flash.reference.kind.{}", k.as_str()),
+                    &[],
+                )
+            });
+            tr(
+                ctx.lang,
+                "flash.reference.added",
+                &[("kind", &kind), ("number", &r.to_number)],
+            )
+        })
     })
 }
 
@@ -73,7 +80,11 @@ pub async fn delete(
     finish(&st, result, &back, |r| {
         (
             back.clone(),
-            format!("Removed the reference to {}", r.to_number),
+            tr(
+                ctx.lang,
+                "flash.reference.removed",
+                &[("number", &r.to_number)],
+            ),
         )
     })
 }
@@ -96,9 +107,14 @@ pub async fn acknowledge(
     finish(&st, result, &back, |i| {
         (
             back.clone(),
-            format!(
-                "{} checked against {}/{}",
-                i.item_number, i.source_number, i.source_code
+            tr(
+                ctx.lang,
+                "flash.impact.checked_against",
+                &[
+                    ("number", &i.item_number),
+                    ("source", &i.source_number),
+                    ("code", &i.source_code),
+                ],
             ),
         )
     })
@@ -129,14 +145,21 @@ pub async fn acknowledge_all(
     .await;
     finish(&st, result, &back, |a| {
         let n = a.acknowledged.len();
-        let mut message = format!(
-            "{}/{} checked: {n} impact{} acknowledged",
-            a.item_number,
-            a.revision_code,
-            if n == 1 { "" } else { "s" }
+        let mut message = tr(
+            ctx.lang,
+            "flash.impact.acknowledged",
+            &[
+                ("number", &a.item_number),
+                ("code", &a.revision_code),
+                ("count", &n),
+            ],
         );
         if a.skipped > 0 {
-            message.push_str(&format!(" ({} resolved in the meantime)", a.skipped));
+            message.push_str(&tr(
+                ctx.lang,
+                "flash.impact.resolved",
+                &[("count", &a.skipped)],
+            ));
         }
         (back.clone(), message)
     })

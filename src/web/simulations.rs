@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{finish, parse_opt_uuid, render, WebCtx};
 use crate::ids::RevisionId;
 use crate::{
@@ -76,7 +77,15 @@ pub async fn add_basis(
         };
         (
             back.clone(),
-            format!("Based on {}/{}{file}", b.basis_number, b.basis_code),
+            tr(
+                ctx.lang,
+                "flash.simulation.based_on",
+                &[
+                    ("number", &b.basis_number),
+                    ("code", &b.basis_code),
+                    ("file", &file),
+                ],
+            ),
         )
     })
 }
@@ -93,7 +102,11 @@ pub async fn delete_basis(
     finish(&st, result, &back, |b| {
         (
             back.clone(),
-            format!("Removed the basis {}/{}", b.basis_number, b.basis_code),
+            tr(
+                ctx.lang,
+                "flash.simulation.basis_removed",
+                &[("number", &b.basis_number), ("code", &b.basis_code)],
+            ),
         )
     })
 }
@@ -153,7 +166,14 @@ pub async fn add_result(
         Err(e) => Err(e),
     };
     finish(&st, result, &back, |r| {
-        (back.clone(), format!("Added the result {}", r.name))
+        (
+            back.clone(),
+            tr(
+                ctx.lang,
+                "flash.simulation.result_added",
+                &[("name", &r.name)],
+            ),
+        )
     })
 }
 
@@ -170,7 +190,14 @@ pub async fn update_result(
         Err(e) => Err(e),
     };
     finish(&st, result, &back, |r| {
-        (back.clone(), format!("Saved the result {}", r.name))
+        (
+            back.clone(),
+            tr(
+                ctx.lang,
+                "flash.simulation.result_saved",
+                &[("name", &r.name)],
+            ),
+        )
     })
 }
 
@@ -184,7 +211,14 @@ pub async fn delete_result(
     let back = util::safe_redirect_target(form.back.as_deref());
     let result = simulations::remove_result(&st.db, &ctx.me, id).await;
     finish(&st, result, &back, |r| {
-        (back.clone(), format!("Removed the result {}", r.name))
+        (
+            back.clone(),
+            tr(
+                ctx.lang,
+                "flash.simulation.result_removed",
+                &[("name", &r.name)],
+            ),
+        )
     })
 }
 
@@ -212,9 +246,14 @@ pub async fn import_results(
     finish(&st, result, &back, |s| {
         (
             back.clone(),
-            format!(
-                "Imported result values: {} added, {} updated, {} removed",
-                s.added, s.updated, s.removed
+            tr(
+                ctx.lang,
+                "flash.simulation.imported",
+                &[
+                    ("added", &s.added),
+                    ("updated", &s.updated),
+                    ("removed", &s.removed),
+                ],
             ),
         )
     })
@@ -309,7 +348,11 @@ pub async fn accept_proposal(
     finish(&st, result, &back, |p| {
         (
             back.clone(),
-            format!("Accepted the proposed value {}", p.name),
+            tr(
+                ctx.lang,
+                "flash.simulation.proposal_accepted",
+                &[("name", &p.name)],
+            ),
         )
     })
 }
@@ -326,7 +369,11 @@ pub async fn reject_proposal(
     finish(&st, result, &back, |p| {
         (
             back.clone(),
-            format!("Rejected the proposed value {}", p.name),
+            tr(
+                ctx.lang,
+                "flash.simulation.proposal_rejected",
+                &[("name", &p.name)],
+            ),
         )
     })
 }
@@ -375,9 +422,8 @@ pub async fn fill_with_ai(
     .await;
     finish(&st, result, &back, |(run, created)| {
         let head = match created {
-            0 => "The assistant proposed no new values.".to_string(),
-            1 => "The assistant proposed 1 value (a draft below).".to_string(),
-            n => format!("The assistant proposed {n} values (drafts below)."),
+            0 => tr(ctx.lang, "flash.simulation.proposed_none", &[]),
+            n => tr(ctx.lang, "flash.simulation.proposed", &[("count", &n)]),
         };
         (
             format!("/revisions/{id}#result-proposals"),

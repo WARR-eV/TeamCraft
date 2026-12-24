@@ -11,6 +11,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 
+use super::messages::{accept_language, page_language, tr};
 use super::{
     read_flash, redirect, redirect_flash, render_public, skin_cookie, skin_from_cookie, Flash,
 };
@@ -311,12 +312,18 @@ pub async fn login_submit(
 }
 
 pub async fn logout(State(st): State<AppState>, headers: HeaderMap) -> AppResult<Response> {
+    let mut lang = accept_language(&headers);
     if let Some(token) =
         auth::cookie_value(&headers, auth::SESSION_COOKIE).filter(|t| !t.is_empty())
     {
+        // the account's language, read while the session still exists
+        if let Some(me) = users::actor_for_session(&st.db, &token).await? {
+            lang = page_language(&me, &headers);
+        }
         users::delete_session(&st.db, &token).await?;
     }
-    let mut response = redirect_flash(&st, "/login", Flash::info("You have been signed out."));
+    let message = tr(lang, "flash.auth.signed_out", &[]);
+    let mut response = redirect_flash(&st, "/login", Flash::info(message));
     if let Ok(v) = HeaderValue::from_str(&auth::clear_session_cookie(&st.config)) {
         response.headers_mut().append(header::SET_COOKIE, v);
     }
@@ -470,14 +477,13 @@ pub async fn oidc_callback(
                 "You signed in as another user than the one of this browser session.".into(),
             ));
         }
-        return Ok(redirect_flash(
-            &st,
-            return_to,
-            Flash::success(format!(
-                "Signed in again – confirm your decision within {} minutes.",
-                users::REAUTH_WINDOW_MINUTES
-            )),
-        ));
+        let me = users::actor(&st.db, user.id).await?;
+        let message = tr(
+            page_language(&me, &headers),
+            "flash.auth.signed_in_again",
+            &[("minutes", &users::REAUTH_WINDOW_MINUTES)],
+        );
+        return Ok(redirect_flash(&st, return_to, Flash::success(message)));
     }
     let result = async {
         let (identity, return_to, _) = finished?;

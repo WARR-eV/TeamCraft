@@ -10,6 +10,7 @@ fn actor(role: Role, projects: Vec<Uuid>) -> Actor {
         role,
         skin: String::new(),
         preferred_cad: String::new(),
+        language: String::new(),
         projects,
         hidden_projects: Vec::new(),
     }

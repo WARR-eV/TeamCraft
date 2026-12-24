@@ -28,6 +28,7 @@ mod interchange;
 mod items;
 mod live_updates;
 mod mass;
+mod messages;
 mod notifications;
 mod personal;
 mod references;
@@ -518,6 +519,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/account/tokens/{id}/revoke", post(account::revoke_token))
         .route("/account/skin", post(account::set_skin))
         .route("/account/preferred-cad", post(account::set_preferred_cad))
+        .route("/account/language", post(account::set_language))
         // sign-in of the desktop app
         .route(
             "/desktop/authorize",
@@ -615,7 +617,8 @@ pub struct WebCtx {
     /// Path and query of this request: the `back` target of the forms in the
     /// header (appearance), so they return here without JavaScript too.
     pub here: String,
-    /// The page language (#379): from `Accept-Language`, English by default.
+    /// The page language (#379): the one saved on the account, else from
+    /// `Accept-Language`, English by default.
     pub lang: &'static str,
     /// Live updates (#603): the feed cursor of a `GET` page, taken here –
     /// before the handler reads the page's data – so `static/live.js` asks
@@ -640,6 +643,7 @@ impl FromRequestParts<AppState> for WebCtx {
         let unread = crate::services::notifications::unread_count(&state.db, &me).await?;
         let branding = crate::services::branding::current(&state.db).await?;
         Ok(WebCtx {
+            lang: messages::page_language(&me, &parts.headers),
             me,
             flash: read_flash(&parts.headers),
             unread,
@@ -649,11 +653,6 @@ impl FromRequestParts<AppState> for WebCtx {
                 .path_and_query()
                 .map(|p| p.as_str().to_string())
                 .unwrap_or_else(|| "/".to_string()),
-            lang: parts
-                .headers
-                .get(axum::http::header::ACCEPT_LANGUAGE)
-                .and_then(|v| v.to_str().ok())
-                .map_or("en", crate::i18n::negotiate),
             live_cursor,
         })
     }
@@ -707,6 +706,7 @@ fn me_json(me: &Actor) -> Value {
         "role": me.role,
         "skin": me.skin,
         "preferred_cad": me.preferred_cad,
+        "language": me.language,
         "is_admin": me.is_admin(),
         "can_edit": me.can_edit(),
     })

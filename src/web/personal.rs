@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::messages::tr;
 use super::{finish, parse_opt_uuid, render, xlsx_response, WebCtx};
 use crate::ids::RevisionId;
 use crate::{
@@ -49,9 +50,9 @@ pub async fn set_favorite(
         (
             back.clone(),
             if on {
-                "Added to your favorites (Vault → ★ Favorites)".to_string()
+                tr(ctx.lang, "flash.favorite.added", &[])
             } else {
-                "Removed from your favorites".to_string()
+                tr(ctx.lang, "flash.favorite.removed", &[])
             },
         )
     })
@@ -110,7 +111,7 @@ pub async fn save_search(
     finish(&st, result, &back, |s| {
         (
             format!("/items?{}", s.query),
-            format!("Saved the search “{}”", s.name),
+            tr(ctx.lang, "flash.search.saved", &[("name", &s.name)]),
         )
     })
 }
@@ -122,7 +123,10 @@ pub async fn delete_search(
 ) -> AppResult<Response> {
     let result = personal::delete_search(&st.db, &ctx.me, id).await;
     finish(&st, result, "/items", |_| {
-        ("/items".to_string(), "Deleted the saved search".to_string())
+        (
+            "/items".to_string(),
+            tr(ctx.lang, "flash.search.deleted", &[]),
+        )
     })
 }
 
@@ -180,9 +184,10 @@ pub async fn save_as_submit(
     finish(&st, result, &back, |rev| {
         (
             format!("/revisions/{}", rev.id),
-            format!(
-                "Created {}/{} – checked out to you",
-                rev.item_number, rev.code
+            tr(
+                ctx.lang,
+                "flash.revision.created_checked_out",
+                &[("number", &rev.item_number), ("code", &rev.code)],
             ),
         )
     })
