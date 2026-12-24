@@ -7,26 +7,26 @@
 <div class="page-head">
   <div>
     {{ m.vault_views("folders") }}
-    <p class="crumbs"><a href="/vault">Vault</a>{% for f in folders %}{% if f.id == folder %}<span>{{ f.code }}</span>{% endif %}{% endfor %}</p>
+    <p class="crumbs"><a href="/vault{% if archived_on %}?archived=include{% endif %}">Vault</a>{% for f in folders %}{% if f.id == folder %}<span>{{ f.code }}</span>{% endif %}{% endfor %}</p>
     <h1>{% if folder == "mine" %}My check-outs{% elif folder == "favorites" %}Favorites{% elif folder == "locked" %}All check-outs{% elif folder == "none" %}Items without project group{% elif folder == "search" %}Search{% else %}{% for f in folders %}{% if f.id == folder %}{{ f.name }}{% endif %}{% endfor %}{% endif %}</h1>
   </div>
 </div>
 
 <div class="explorer">
   <nav class="card explorer-tree" aria-label="Folders">
-    <a class="{% if folder == 'mine' %}active{% endif %}" href="/vault?folder=mine"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>My check-outs</a>
-    <a class="{% if folder == 'favorites' %}active{% endif %}" href="/vault?folder=favorites">{{ m.star() }}Favorites</a>
-    <a class="{% if folder == 'locked' %}active{% endif %}" href="/vault?folder=locked">All check-outs</a>
+    <a class="{% if folder == 'mine' %}active{% endif %}" href="/vault?folder=mine{{ archived_query }}"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>My check-outs</a>
+    <a class="{% if folder == 'favorites' %}active{% endif %}" href="/vault?folder=favorites{{ archived_query }}">{{ m.star() }}Favorites</a>
+    <a class="{% if folder == 'locked' %}active{% endif %}" href="/vault?folder=locked{{ archived_query }}">All check-outs</a>
     <p class="tree-head">Project groups</p>
     {% for f in folders %}
-    <a class="{% if f.id == folder %}active{% endif %}" href="/vault?folder={{ f.id }}" title="{{ f.name }}{% if f.locked %} · {{ f.locked }} checked out{% endif %}">
+    <a class="{% if f.id == folder %}active{% endif %}" href="/vault?folder={{ f.id }}{{ archived_query }}" title="{{ f.name }}{% if f.locked %} · {{ f.locked }} checked out{% endif %}">
       <span class="id">{{ f.code }}</span> <span class="count">{{ f.items }}</span>
       {%- if f.locked %}<span class="lock-count"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>{{ f.locked }}<span class="visually-hidden"> checked out</span></span>{% endif %}
     </a>
     {% else %}
     <p class="empty small">{% if me.can_edit %}{{ t("empty.no_groups.editor") }} <a href="/projects#new-project">{{ t("empty.action.create_group") }}</a>{% else %}{{ t("empty.no_groups.viewer") }}{% endif %}</p>
     {% endfor %}
-    <a class="{% if folder == 'none' %}active{% endif %}" href="/vault?folder=none">Without group</a>
+    <a class="{% if folder == 'none' %}active{% endif %}" href="/vault?folder=none{{ archived_query }}">Without group</a>
   </nav>
 
   <section class="card explorer-list" aria-label="Items">
@@ -34,8 +34,11 @@
       <h2>Items <span class="count">{{ entries|length }}</span></h2>
       <form class="inline" method="get" action="/vault" role="search">
         {% if folder != "search" %}<input type="hidden" name="folder" value="{{ folder }}">{% endif %}
+        {% if archived_on %}<input type="hidden" name="archived" value="include">{% endif %}
         <input type="search" name="q" value="{{ q }}" placeholder="Filter by number or name" aria-label="Filter" aria-keyshortcuts="/" data-filter>
         <button class="small" type="submit">Filter</button>
+        {#- archived items (#652): only for who restores them, off on every new visit -#}
+        {% if archived_may %}<a class="button small" href="{{ archived_switch }}" title="{% if archived_on %}Leave the archived items out again{% else %}Also list the archived items, read-only – for managers of the group and administrators{% endif %}">{% if archived_on %}Hide archived items{% else %}Show archived items{% endif %}</a>{% endif %}
       </form>
     </div>
     {% if entries %}
@@ -44,9 +47,9 @@
       <thead><tr><th scope="col" class="thumb-col"><span class="visually-hidden">Preview</span></th><th scope="col">Item</th><th scope="col">Rev</th><th scope="col">Name</th><th scope="col">State</th><th scope="col">Lock</th><th scope="col" class="num">Files</th></tr></thead>
       <tbody>
       {% for e in entries %}
-        <tr data-tc-row="{{ e.number }}" class="{% if selected and selected.rev.id == e.revision_id %}selected{% endif %}">
+        <tr data-tc-row="{{ e.number }}" class="{% if selected and selected.rev.id == e.revision_id %}selected{% endif %}{% if e.archived_at %} archived{% endif %}">
           <td class="thumb-col">{% if e.thumbnail_file_id %}<img class="list-thumb" src="/files/{{ e.thumbnail_file_id }}/thumbnail?v={{ e.thumbnail_sha256 }}" alt="" loading="lazy" decoding="async" width="40" height="40" data-hide-broken>{% endif %}</td>
-          <td class="nowrap"><a class="mono" href="{{ '/vault?folder=' ~ folder ~ ('&q=' ~ q if q else '') ~ '&rev=' ~ e.revision_id }}"{% if selected and selected.rev.id == e.revision_id %} aria-current="true"{% endif %}>{{ e.number }}</a></td>
+          <td class="nowrap"><a class="mono" href="{{ '/vault?folder=' ~ folder ~ ('&q=' ~ q if q else '') ~ (archived_query if archived_on else '') ~ '&rev=' ~ e.revision_id }}"{% if selected and selected.rev.id == e.revision_id %} aria-current="true"{% endif %}>{{ e.number }}</a>{% if e.archived_at %} <span class="badge badge-archived" title="In the archive: read-only until a manager of the group restores it">archived</span>{% endif %}</td>
           <td>{{ m.revbox(e.code) }}</td>
           <td class="ellipsis" title="{{ e.name }}">{{ e.name }}{% if folder in ["mine", "locked", "search"] and e.project_code %} <span class="muted small">{{ e.project_code }}</span>{% endif %}</td>
           <td class="nowrap">{{ m.badge(e.state) }}</td>
@@ -82,6 +85,17 @@
     {% set can = selected.can %}
     <h2><a class="mono" href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a></h2>
     <p>{{ rev.name }}</p>
+    {% if rev.item_archived_at %}
+    <div class="notice archived" role="note">
+      <p><span class="badge badge-archived">archived</span> <strong>{{ rev.item_number }} is in the archive</strong> since {{ m.time(rev.item_archived_at) }}. Nothing of it can be changed until it is restored.</p>
+      {% if can.restore %}
+      <form class="archive-decision" method="post" action="/items/{{ rev.item_id }}/restore">
+        <input type="hidden" name="back" value="{{ here }}">
+        <button class="small" type="submit" title="Take {{ rev.item_number }} out of the archive: it is listed and copied by Get again">Restore from the archive</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
     <dl class="titleblock">
       <div><dt>Type</dt><dd>{{ rev.item_type|label }}</dd></div>
       <div><dt>Project</dt><dd>{{ rev.project_code or "—" }}</dd></div>

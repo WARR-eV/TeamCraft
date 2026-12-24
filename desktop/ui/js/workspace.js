@@ -6,7 +6,7 @@ import { $, api, badge, beginTransfer, call, clear, confirmDialog, dialog, enc, 
 import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { canEdit, canEditProject, isCancelled, refreshWorklistCount, rescanLocalChanges, uploadLine } from "./shell.js";
 import { reloadActive, renderActive, table } from "./tabs.js";
-import { PROGRAM_LABEL, cadPrograms, dd, exportProgram, exportStep, noteLoopStep, openRevision, previewFormat, revisionAbilities } from "./revision.js";
+import { PROGRAM_LABEL, cadPrograms, dd, exportProgram, exportStep, loadRevision, noteLoopStep, openRevision, previewFormat, revisionAbilities } from "./revision.js";
 import { openChange } from "./change.js";
 import { reviewerProblem } from "./release-rules.js";
 import { requestChangeDialog } from "./requests.js";
@@ -25,6 +25,7 @@ import { planStepExports } from "./export-rules.js";
 import { t } from "/static/shared/js/i18n.js";
 import { markLock } from "./browser.js";
 import { locksChanged } from "./lock-overview.js";
+import { tabRevision } from "./lock-rules.js";
 
 // ---------------------------------------------------------------- 3D viewer
 
@@ -70,7 +71,7 @@ export function revViewer(tab, el) {
   // the server names them; an older server or a file without views: none)
   var viewSel = previewFormat(current) === "inventor-assembly" ? h("select.small", {
     hidden: true, "aria-label": "Design view of the assembly",
-    title: "Design view (Inventor): which components are shown. Sub-assemblies show their own active view.",
+    title: "Design view (Inventor): which components are shown. Sub-assemblies show the view the chosen one sets for them.",
     on: { change: function () { tab.viewerView = viewSel.value || null; renderActive(); } }
   }) : null;
   if (tab.viewerViewOf !== current.id + "/" + (tab.viewerVersion || "")) tab.viewerView = null;
@@ -769,9 +770,15 @@ function openInText(f) {
  * before it are done – so it lists the files as they are then –, and a Get
  * or discard of the revision asked for meanwhile waits until the check-in
  * ended. Tasks of other revisions go on – except uploads, which run one at
- * a time (the upload lane, task-rules.js). */
+ * a time (the upload lane, task-rules.js). A tab without data (it was just
+ * reloaded) reads its revision first (#612). */
 export function checkinDialog(tab, park) {
-  var rev = tab.data.rev;
+  tabRevision(tab, loadRevision).then(function (rev) { startCheckin(tab, park, rev); }, function (err) {
+    toast(errorText(err), "error", "Checking in " + tab.number + "/" + tab.code);
+  });
+}
+
+function startCheckin(tab, park, rev) {
   // the upload lane: the dialog's Cancel stops the upload started last (desktop cancel_upload)
   holdScope({ title: (park ? "Park " : "Check in ") + rev.item_number + "/" + rev.code, key: taskKey("checkin", rev.item_number, rev.code),
     lane: "upload", scope: revScope(rev.item_number, rev.code) }).then(function (hold) {
@@ -1379,7 +1386,13 @@ export function addFilesDialog(tab, presetPaths) {
           refreshWorklistCount();
           if (r.cancelled) { reloadActive(); return; }
           if (r.skipped.length) toast("Not replaced: " + r.skipped.join(", "), "info");
-          if (thenCheckIn && r.copied.length) { reloadActive(); checkinDialog(tab); } else { tab.sub = "workspace"; reloadActive(); }
+          if (thenCheckIn && r.copied.length) {
+            // the tab read its revision before the check-out: read it again,
+            // also when another tab is in front by now (#612)
+            tab.data = null;
+            reloadActive();
+            checkinDialog(tab);
+          } else { tab.sub = "workspace"; reloadActive(); }
         }, function (e) {
           if (isAbort(e)) { reloadActive(); return; }
           // the check-out may have taken the lock before the copy failed

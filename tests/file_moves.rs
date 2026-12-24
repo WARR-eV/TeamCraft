@@ -318,6 +318,33 @@ async fn two_files_of_one_name_cannot_move_to_one_place_but_may_swap() {
     assert_eq!(folder_of(&app, &max, &b).await, "Left");
 }
 
+/// The place of a file of an archived item is free (#653).
+#[tokio::test]
+async fn archived_items_hold_no_place() {
+    let app = app_or_skip!();
+    let (_, max) = app.user_in("max", Role::Editor, &["ROVER"]).await;
+    let (_, root) = app.user("root", Role::Admin).await;
+    let (old, _) = item_with_file(&app, &max, "part", "Magnet.ipt", "Design/Brake").await;
+    let (_, file) = item_with_file(&app, &max, "part", "Magnet.ipt", "Design").await;
+    let files = json!([{ "file": file, "folder": "Design/Brake" }]);
+    let r = mv(&app, &max, files.clone(), true).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(statuses(&r.json()), vec!["refused"]);
+
+    let r = app
+        .api(
+            Method::POST,
+            &format!("/api/v1/items/{old}/trash"),
+            &root,
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let r = mv(&app, &max, files, false).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(folder_of(&app, &max, &file).await, "Design/Brake");
+}
+
 #[tokio::test]
 async fn bad_requests_and_people_without_rights_are_refused() {
     let app = app_or_skip!();

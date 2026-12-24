@@ -21,6 +21,10 @@
 //! Nothing runs on an intent alone – the user interface asks (check out),
 //! opens its own dialog (check in, get latest) or only shows (show), like
 //! the SolidCraft bridge (src/scbridge.rs).
+//!
+//! The other way round this app asks for one thing: `open` – open an
+//! assembly of the working folder in a chosen model state and design view
+//! (#656, [`open_chosen`]), only of an add-in whose `hello` names it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -33,8 +37,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{
     AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt,
 };
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{mpsc, oneshot, Notify};
 
+use crate::cadlaunch;
 use crate::layout::{self, Entry};
 use crate::workspace::Status;
 
@@ -63,6 +68,19 @@ pub const EVENTS: [&str; 6] = [
     "renamed",
     "closed",
 ];
+/// What an add-in names in its `hello` when it opens an assembly in a
+/// model state and a design view.
+pub const CAN_OPEN: &str = "open";
+/// Capabilities read from one `hello`.
+const MAX_CAPABILITIES: usize = 16;
+/// Longest name of a model state or design view (bytes).
+pub const MAX_NAME: usize = 512;
+/// How an `open` ended: as chosen, without the choice, not at all.
+pub const OPEN_RESULTS: [&str; 3] = ["as_asked", "plain", "failed"];
+/// Longest wait for the answer to an `open`. The add-in answers before the
+/// CAD program loads the file, so no answer means that the program is busy –
+/// and takes the request as soon as it is free.
+const OPEN_WAIT: Duration = Duration::from_secs(8);
 /// Every watched file is looked at again this often.
 const FULL_REFRESH: Duration = Duration::from_secs(60);
 /// Longest wait for the server per revision.
@@ -88,6 +106,9 @@ pub enum Incoming {
         cad: String,
         cad_version: String,
         addin_version: String,
+        /// What it can do for this app ([`CAN_OPEN`]); older add-ins name
+        /// nothing.
+        capabilities: Vec<String>,
     },
     Watch {
         add: Vec<String>,
@@ -102,6 +123,21 @@ pub enum Incoming {
         id: u64,
         action: String,
         path: String,
+    },
+    /// The answer to an `open`, before the CAD program loads the file.
+    OpenAck {
+        id: u64,
+        ok: bool,
+        text: String,
+        /// The CAD program's main window.
+        window: Option<i64>,
+    },
+    /// The CAD program is done with the file of an `open`
+    /// ([`OPEN_RESULTS`]).
+    OpenDone {
+        id: u64,
+        result: String,
+        text: String,
     },
     Ping,
     /// A type from a newer add-in: ignored.
@@ -188,6 +224,15 @@ pub fn parse(line: &str) -> Result<Incoming, Refused> {
                 cad: short(&v["cad"], 32),
                 cad_version: short(&v["cad_version"], 32),
                 addin_version: short(&v["addin_version"], 32),
+                capabilities: v["capabilities"]
+                    .as_array()
+                    .map(|list| {
+                        list.iter()
+                            .take(MAX_CAPABILITIES)
+                            .map(|c| short(c, 32))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             })
         }
         "watch" => Ok(Incoming::Watch {
@@ -219,6 +264,24 @@ pub fn parse(line: &str) -> Result<Incoming, Refused> {
                 id,
                 action: action.into(),
                 path: path_of(&v["path"])?,
+            })
+        }
+        "open_ack" => Ok(Incoming::OpenAck {
+            id: v["id"].as_u64().ok_or_else(|| refused("no id"))?,
+            ok: v["ok"].as_bool().unwrap_or(false),
+            text: short(&v["text"], 400),
+            window: v["window"].as_i64(),
+        }),
+        "open_done" => {
+            let id = v["id"].as_u64().ok_or_else(|| refused("no id"))?;
+            let result = v["result"].as_str().unwrap_or("");
+            if !OPEN_RESULTS.contains(&result) {
+                return Err(refused(format!("unknown result {result:?}")));
+            }
+            Ok(Incoming::OpenDone {
+                id,
+                result: result.into(),
+                text: short(&v["text"], 400),
             })
         }
         "ping" => Ok(Incoming::Ping),
@@ -482,6 +545,76 @@ pub fn error(text: &str, fatal: bool) -> Value {
     json!({ "t": "error", "text": text, "fatal": fatal })
 }
 
+/// The model state and design view an Inventor assembly is opened in
+/// (#656), from the user interface.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct OpenChoice {
+    pub model_state: Option<String>,
+    pub design_view: Option<String>,
+    /// The user picked it, now or for this item before. Otherwise it is what
+    /// the file itself has active, and nothing is said when it is not used.
+    pub picked: bool,
+}
+
+impl OpenChoice {
+    /// Nothing chosen: the CAD program decides as always.
+    pub fn is_empty(&self) -> bool {
+        self.model_state.is_none() && self.design_view.is_none()
+    }
+
+    /// Whether an add-in takes the names ([`usable_name`]).
+    pub fn usable(&self) -> bool {
+        self.model_state.as_deref().is_none_or(usable_name)
+            && self.design_view.as_deref().is_none_or(usable_name)
+    }
+
+    /// `model state X and design view Y`.
+    pub fn words(&self) -> String {
+        let state = self.model_state.iter().map(|n| format!("model state {n}"));
+        let view = self.design_view.iter().map(|n| format!("design view {n}"));
+        state.chain(view).collect::<Vec<_>>().join(" and ")
+    }
+}
+
+/// A name of a model state or design view that may go to an add-in: not
+/// empty, at most [`MAX_NAME`] bytes, no control characters, and no `<` or
+/// `>` – they would change the full document name (`chassis.iam<Name>`).
+/// The add-in checks the same (`OpenRules.cs`).
+pub fn usable_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_NAME
+        && !name.chars().any(|c| c.is_control() || c == '<' || c == '>')
+}
+
+/// An assembly to open and the add-ins that may open it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpenWish {
+    /// The CAD program (`inventor`).
+    pub program: String,
+    /// Its version when the project group asks for one; empty = any.
+    pub version: String,
+    pub path: String,
+    /// The working folder: the add-in opens nothing outside.
+    pub folder: String,
+    /// The Inventor project file the assembly belongs to.
+    pub project: Option<String>,
+    pub choice: OpenChoice,
+}
+
+/// Asks an add-in to open an assembly.
+pub fn open_message(id: u64, want: &OpenWish) -> Value {
+    json!({
+        "t": "open",
+        "id": id,
+        "path": want.path,
+        "folder": want.folder,
+        "project": want.project,
+        "model_state": want.choice.model_state,
+        "design_view": want.choice.design_view,
+    })
+}
+
 /// What the add-in says after this app took an intent.
 pub fn taken_text(action: &str) -> &'static str {
     match action {
@@ -657,15 +790,56 @@ pub fn offline_facts(entry: &Entry) -> Facts {
 struct Client {
     tx: mpsc::Sender<String>,
     program: String,
+    /// The CAD program's version, as it names it (`2026.2`).
+    version: String,
+    /// Takes an `open` ([`CAN_OPEN`]).
+    can_open: bool,
     greeted: bool,
     watched: BTreeSet<String>,
     /// The last `state` line sent per path: only changes are sent again.
     sent: HashMap<String, String>,
 }
 
+/// An `open` an add-in was asked for and has not finished.
+struct Opening {
+    client: u64,
+    /// The file name, for messages.
+    file: String,
+    /// Who waits for the answer ([`Hub::open`]), until it came.
+    answer: Option<oneshot::Sender<OpenAnswer>>,
+}
+
+/// The first answer to an `open`.
+#[derive(Clone, Debug, PartialEq)]
+struct OpenAnswer {
+    ok: bool,
+    text: String,
+    window: Option<i64>,
+}
+
+/// What came of asking an add-in to open a file.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Asked {
+    /// No connected add-in can.
+    NoAddin,
+    /// The add-in opens it, in a CAD program of this version with this main
+    /// window. It may have a remark for the user, else it is empty.
+    Taken {
+        version: String,
+        window: Option<i64>,
+        remark: String,
+    },
+    /// The CAD program is busy; it opens the file once it is free.
+    Busy { version: String },
+    /// The add-in does not open it: why.
+    Refused(String),
+}
+
 #[derive(Default)]
 struct Inner {
     next_id: u64,
+    next_open: u64,
+    openings: HashMap<u64, Opening>,
     clients: BTreeMap<u64, Client>,
     dirty: BTreeSet<String>,
     dirty_revisions: BTreeSet<(String, String)>,
@@ -694,9 +868,37 @@ pub enum Step {
         action: String,
         path: String,
     },
+    /// Tell the user how opening a file ended when it is not as chosen.
+    OpenEnded {
+        text: String,
+        failed: bool,
+    },
     /// Send this and end the connection.
     Close(Value),
     Nothing,
+}
+
+/// The leading number of a version (`2026` of `2026.2`).
+fn major(version: &str) -> &str {
+    let end = version
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(version.len());
+    &version[..end]
+}
+
+/// The add-in that is asked to open `want`: of its CAD program, in the
+/// version the group asks for (the leading number), one that can. One that
+/// has the file open goes first, then the one that connected last.
+fn opener(clients: &BTreeMap<u64, Client>, want: &OpenWish) -> Option<u64> {
+    clients
+        .iter()
+        .filter(|(_, c)| c.greeted && c.can_open && c.program == want.program)
+        .filter(|(_, c)| want.version.is_empty() || major(&c.version) == major(&want.version))
+        .max_by_key(|(id, c)| {
+            let open = c.watched.iter().any(|p| p.eq_ignore_ascii_case(&want.path));
+            (open, **id)
+        })
+        .map(|(id, _)| *id)
 }
 
 impl Hub {
@@ -717,6 +919,8 @@ impl Hub {
             Client {
                 tx,
                 program: String::new(),
+                version: String::new(),
+                can_open: false,
                 greeted: false,
                 watched: BTreeSet::new(),
                 sent: HashMap::new(),
@@ -726,7 +930,53 @@ impl Hub {
     }
 
     pub fn disconnect(&self, id: u64) {
-        self.lock().clients.remove(&id);
+        let mut inner = self.lock();
+        inner.clients.remove(&id);
+        // who waits for its answer learns that none comes
+        inner.openings.retain(|_, o| o.client != id);
+    }
+
+    /// Asks an add-in to open an assembly in a model state and a design view
+    /// and waits for its answer, at most `wait` – not for the file to load.
+    pub async fn open(&self, want: &OpenWish, wait: Duration) -> Asked {
+        let (version, answer) = {
+            let mut guard = self.lock();
+            let inner = &mut *guard;
+            let Some(client) = opener(&inner.clients, want) else {
+                return Asked::NoAddin;
+            };
+            inner.next_open += 1;
+            let id = inner.next_open;
+            let line = open_message(id, want).to_string();
+            if line.len() >= MAX_LINE {
+                return Asked::Refused("the path is too long.".into());
+            }
+            let c = &inner.clients[&client];
+            if c.tx.try_send(line).is_err() {
+                // not reading any more
+                return Asked::NoAddin;
+            }
+            let (tx, rx) = oneshot::channel();
+            let opening = Opening {
+                client,
+                file: file_name(&want.path).to_string(),
+                answer: Some(tx),
+            };
+            let version = c.version.clone();
+            inner.openings.insert(id, opening);
+            (version, rx)
+        };
+        match tokio::time::timeout(wait, answer).await {
+            Ok(Ok(a)) if a.ok => Asked::Taken {
+                version,
+                window: a.window,
+                remark: a.text,
+            },
+            Ok(Ok(a)) => Asked::Refused(a.text),
+            // the CAD program or its add-in went away
+            Ok(Err(_)) => Asked::NoAddin,
+            Err(_) => Asked::Busy { version },
+        }
     }
 
     pub fn program(&self, id: u64) -> String {
@@ -802,10 +1052,17 @@ impl Hub {
             return Step::Close(error("Say hello first.", true));
         }
         match msg {
-            Incoming::Hello { cad, .. } => {
+            Incoming::Hello {
+                cad,
+                cad_version,
+                capabilities,
+                ..
+            } => {
                 // a new hello starts the watch list from scratch
                 client.greeted = true;
                 client.program = cad;
+                client.version = cad_version;
+                client.can_open = capabilities.iter().any(|c| c == CAN_OPEN);
                 client.watched.clear();
                 client.sent.clear();
                 Step::Welcome
@@ -846,6 +1103,58 @@ impl Hub {
                 Step::Nothing
             }
             Incoming::Intent { id, action, path } => Step::Intent { id, action, path },
+            Incoming::OpenAck {
+                id: open,
+                ok,
+                text,
+                window,
+            } => {
+                let opening = inner.openings.get_mut(&open).filter(|o| o.client == id);
+                let Some(opening) = opening else {
+                    return Step::Nothing;
+                };
+                let file = opening.file.clone();
+                let answer = OpenAnswer {
+                    ok,
+                    text: text.clone(),
+                    window,
+                };
+                let heard = opening
+                    .answer
+                    .take()
+                    .is_some_and(|tx| tx.send(answer).is_ok());
+                if ok {
+                    return Step::Nothing;
+                }
+                inner.openings.remove(&open);
+                if heard {
+                    Step::Nothing
+                } else {
+                    // refused after the wait was over: nobody opens it now
+                    Step::OpenEnded {
+                        text: format!("{file} was not opened: {text}"),
+                        failed: true,
+                    }
+                }
+            }
+            Incoming::OpenDone {
+                id: open,
+                result,
+                text,
+            } => {
+                if inner.openings.get(&open).is_none_or(|o| o.client != id) {
+                    return Step::Nothing;
+                }
+                inner.openings.remove(&open);
+                if result == "as_asked" {
+                    Step::Nothing
+                } else {
+                    Step::OpenEnded {
+                        text,
+                        failed: result == "failed",
+                    }
+                }
+            }
             Incoming::Ping => Step::Reply(json!({ "t": "pong" })),
             Incoming::Other(_) => Step::Nothing,
         }
@@ -941,6 +1250,9 @@ pub trait Desk: Clone + Send + Sync + 'static {
         path: &str,
         program: &str,
     ) -> impl std::future::Future<Output = Value> + Send;
+    /// A file this app asked the add-in to open is open, but not as chosen –
+    /// or not at all (`failed`): tells the user.
+    fn open_ended(&self, text: &str, failed: bool);
 }
 
 /// One add-in, until it goes or breaks the protocol.
@@ -981,6 +1293,10 @@ where
         let reply = match hub.step(id, &line) {
             Step::Nothing => continue,
             Step::Reply(v) => v,
+            Step::OpenEnded { text, failed } => {
+                desk.open_ended(&text, failed);
+                continue;
+            }
             Step::Welcome => desk.welcome().await,
             Step::Intent {
                 id: n,
@@ -1057,6 +1373,130 @@ impl Desk for App {
                 intent_ack(id, true, text)
             }
             Err(why) => intent_ack(id, false, &why),
+        }
+    }
+
+    fn open_ended(&self, text: &str, failed: bool) {
+        let _ = self
+            .0
+            .emit("cad-open-ended", json!({ "text": text, "failed": failed }));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Opening an assembly in a chosen model state and design view (#656)
+// ---------------------------------------------------------------------------
+
+/// What [`open_chosen`] did.
+#[derive(Debug, PartialEq)]
+pub enum Chosen {
+    /// The add-in of a running Inventor opens the file. `other`: the version
+    /// that does when it is not the planned one ("Inventor 2025").
+    Taken { other: String, note: String },
+    /// Open the file as always, and say this (empty = nothing).
+    Without(String),
+}
+
+/// A path as the CAD program spells it: one kind of separator on Windows;
+/// `None` when it is not text or longer than an add-in takes.
+fn path_text(p: &Path) -> Option<String> {
+    let s = p.to_str()?;
+    let s = if cfg!(windows) {
+        s.replace('/', "\\")
+    } else {
+        s.to_string()
+    };
+    (s.len() <= MAX_PATH).then_some(s)
+}
+
+/// Opens the assembly `path` of the working folder `root` in the chosen
+/// model state and design view, through the add-in in a running Inventor –
+/// in the version of `program` unless `any_version` will do. Nothing else
+/// can pass the choice on, so without such an add-in the caller opens the
+/// file as always; the user is told when the choice was their own.
+pub async fn open_chosen(
+    hub: &Hub,
+    program: &cadlaunch::Installed,
+    any_version: bool,
+    path: &Path,
+    root: &Path,
+    choice: &OpenChoice,
+) -> Chosen {
+    if program.family != "inventor" || choice.is_empty() {
+        return Chosen::Without(String::new());
+    }
+    let words = choice.words();
+    let without = |why: &str| {
+        Chosen::Without(if choice.picked {
+            format!("Not in {words}: {why}")
+        } else {
+            String::new()
+        })
+    };
+    if !choice.usable() {
+        return without("that name cannot be passed on to Inventor.");
+    }
+    let (Some(file), Some(folder)) = (path_text(path), path_text(root)) else {
+        return without("the path is too long.");
+    };
+    let (p, r) = (path.to_path_buf(), root.to_path_buf());
+    let project = tokio::task::spawn_blocking(move || cadlaunch::project_file(&p, &r))
+        .await
+        .ok()
+        .flatten();
+    let want = OpenWish {
+        program: program.family.clone(),
+        version: if any_version {
+            String::new()
+        } else {
+            program.version.clone()
+        },
+        path: file,
+        folder,
+        project: project.as_deref().and_then(path_text),
+        choice: choice.clone(),
+    };
+    // another version than the planned one (the group asks for none)
+    let other = |version: &str| {
+        let running = major(version);
+        if running.is_empty() || running == major(&program.version) {
+            String::new()
+        } else {
+            format!("{} {running}", cadlaunch::short_name(&program.family))
+        }
+    };
+    match hub.open(&want, OPEN_WAIT).await {
+        Asked::NoAddin => without("that needs the TeamCraft add-in in a running Inventor."),
+        Asked::Refused(why) => without(&why),
+        Asked::Busy { version } => Chosen::Taken {
+            other: other(&version),
+            note: "Inventor is busy – it opens the file as soon as it is free.".into(),
+        },
+        Asked::Taken {
+            version,
+            window,
+            remark,
+        } => {
+            if let Some(window) = window {
+                let program = program.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    cadlaunch::raise_window(&program, window);
+                })
+                .await;
+            }
+            // the add-in's remark: the assembly was open already, so it may
+            // show another model state or design view
+            let note = if !choice.picked {
+                String::new()
+            } else if remark.is_empty() {
+                format!("As chosen: {words}.")
+            } else {
+                remark
+            };
+            Chosen::Taken {
+                other: other(&version),
+                note,
+            }
         }
     }
 }
@@ -1494,6 +1934,8 @@ mod tests {
                 Incoming::Watch { .. } => "watch",
                 Incoming::Event { .. } => "event",
                 Incoming::Intent { .. } => "intent",
+                Incoming::OpenAck { .. } => "open_ack",
+                Incoming::OpenDone { .. } => "open_done",
                 Incoming::Ping => "ping",
                 Incoming::Other(_) => "other",
             };
@@ -1507,6 +1949,42 @@ mod tests {
                 ..
             }
         ));
+        let hello = parse(&vectors()["add_in_sends"][0]["line"].to_string()).unwrap();
+        assert!(
+            matches!(&hello, Incoming::Hello { capabilities, .. } if *capabilities == [CAN_OPEN]),
+            "{hello:?}"
+        );
+        // an older add-in names nothing it can do
+        let older = parse(r#"{"t":"hello","schema":"teamcraft.cad","version":1}"#).unwrap();
+        assert!(matches!(older, Incoming::Hello { capabilities, .. } if capabilities.is_empty()));
+    }
+
+    #[test]
+    fn the_names_of_an_open_are_the_pinned_ones() {
+        let names = vectors()["open_names"].clone();
+        for n in names["taken"].as_array().unwrap() {
+            assert!(usable_name(n.as_str().unwrap()), "{n}");
+        }
+        for n in names["refused"].as_array().unwrap() {
+            assert!(!usable_name(n.as_str().unwrap()), "{n}");
+        }
+        assert!(usable_name(&"a".repeat(MAX_NAME)));
+        assert!(!usable_name(&"a".repeat(MAX_NAME + 1)));
+        let choice = |state: Option<&str>, view: Option<&str>| OpenChoice {
+            model_state: state.map(str::to_string),
+            design_view: view.map(str::to_string),
+            picked: true,
+        };
+        assert!(choice(None, None).is_empty() && choice(None, None).usable());
+        assert!(!choice(None, Some("Front")).is_empty());
+        assert!(choice(Some("Light"), Some("Front")).usable());
+        assert!(!choice(Some("Light"), Some("<Front>")).usable());
+        assert!(!choice(Some(""), None).usable());
+        assert_eq!(choice(Some("Light"), None).words(), "model state Light");
+        assert_eq!(
+            choice(Some("Light"), Some("Front")).words(),
+            "model state Light and design view Front"
+        );
     }
 
     #[test]
@@ -1585,6 +2063,22 @@ mod tests {
         let refused = parse(r#"{"t":"hello","schema":"teamcraft.cad","version":2}"#).unwrap_err();
         assert_eq!(error(&refused.text, refused.fatal), sends[4]["line"]);
         assert_eq!(json!({"t": "pong"}), sends[5]["line"]);
+        let mut want = OpenWish {
+            program: "inventor".into(),
+            path: "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\chassis.iam".into(),
+            folder: "C:\\Users\\sam\\Documents\\TeamCraft".into(),
+            project: Some("C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\Rover.ipj".into()),
+            choice: OpenChoice {
+                model_state: Some("Lightweight".into()),
+                design_view: Some("Without covers".into()),
+                picked: true,
+            },
+            ..OpenWish::default()
+        };
+        assert_eq!(open_message(3, &want), sends[6]["line"]);
+        want.project = None;
+        want.choice.model_state = None;
+        assert_eq!(open_message(4, &want), sends[7]["line"]);
     }
 
     #[tokio::test]
@@ -1953,8 +2447,292 @@ mod tests {
         assert!(matches!(hub.step(id, line), Step::Reply(_)));
     }
 
-    #[derive(Clone)]
-    struct FakeDesk;
+    /// An add-in of Inventor `version` says hello.
+    fn greet(hub: &Hub, id: u64, version: &str, capabilities: &[&str]) {
+        let hello = json!({
+            "t": "hello", "schema": SCHEMA, "version": VERSION, "cad": "inventor",
+            "cad_version": version, "addin_version": "0.1.0", "capabilities": capabilities,
+        });
+        assert_eq!(hub.step(id, &hello.to_string()), Step::Welcome);
+    }
+
+    /// An assembly in the model state Lightweight, in Inventor `version`
+    /// (empty = any).
+    fn wish(version: &str) -> OpenWish {
+        OpenWish {
+            program: "inventor".into(),
+            version: version.into(),
+            path: "/w/ROVER/chassis.iam".into(),
+            folder: "/w".into(),
+            project: None,
+            choice: OpenChoice {
+                model_state: Some("Lightweight".into()),
+                design_view: None,
+                picked: true,
+            },
+        }
+    }
+
+    /// Longer than any answer of a test takes.
+    const SOON: Duration = Duration::from_secs(20);
+
+    #[tokio::test]
+    async fn an_add_in_answers_before_it_opens_the_assembly() {
+        let hub = Arc::new(Hub::default());
+        let (tx, mut rx) = mpsc::channel(16);
+        let id = hub.connect(tx).unwrap();
+        greet(&hub, id, "2026.2", &[CAN_OPEN]);
+        let (tx, _other_rx) = mpsc::channel(16);
+        let other = hub.connect(tx).unwrap();
+        greet(&hub, other, "2026.2", &[]);
+        let asking = hub.clone();
+        let asked = tokio::spawn(async move { asking.open(&wish(""), SOON).await });
+        let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+        assert_eq!(line["t"], "open");
+        assert_eq!(line["path"], "/w/ROVER/chassis.iam");
+        assert_eq!(line["model_state"], "Lightweight");
+        let n = &line["id"];
+        // another add-in cannot answer for it
+        let no = json!({"t": "open_ack", "id": n, "ok": false, "text": "no"}).to_string();
+        assert_eq!(hub.step(other, &no), Step::Nothing);
+        let ack = json!({"t": "open_ack", "id": n, "ok": true, "text": "", "window": 4711});
+        assert_eq!(hub.step(id, &ack.to_string()), Step::Nothing);
+        assert_eq!(
+            asked.await.unwrap(),
+            Asked::Taken {
+                version: "2026.2".into(),
+                window: Some(4711),
+                remark: String::new()
+            }
+        );
+        // loaded, but not as chosen: the user hears it, once
+        let done = json!({"t": "open_done", "id": n, "result": "plain", "text": "plainly"});
+        assert_eq!(hub.step(other, &done.to_string()), Step::Nothing);
+        assert_eq!(
+            hub.step(id, &done.to_string()),
+            Step::OpenEnded {
+                text: "plainly".into(),
+                failed: false
+            }
+        );
+        assert_eq!(hub.step(id, &done.to_string()), Step::Nothing);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_a_busy_program_and_a_gone_add_in_are_told_apart() {
+        let hub = Arc::new(Hub::default());
+        let (tx, mut rx) = mpsc::channel(16);
+        let id = hub.connect(tx).unwrap();
+        greet(&hub, id, "2026.2", &[CAN_OPEN]);
+        let ask = |hub: &Arc<Hub>| {
+            let hub = hub.clone();
+            tokio::spawn(async move { hub.open(&wish(""), SOON).await })
+        };
+        let refusal = |line: String| {
+            let line: Value = serde_json::from_str(&line).unwrap();
+            json!({"t": "open_ack", "id": line["id"], "ok": false, "text": "another project"})
+                .to_string()
+        };
+        let asked = ask(&hub);
+        let no = refusal(rx.recv().await.unwrap());
+        assert_eq!(hub.step(id, &no), Step::Nothing);
+        assert_eq!(
+            asked.await.unwrap(),
+            Asked::Refused("another project".into())
+        );
+        // no answer in time: the request waits in the busy program …
+        assert_eq!(
+            hub.open(&wish(""), Duration::from_millis(5)).await,
+            Asked::Busy {
+                version: "2026.2".into()
+            }
+        );
+        // … and when it is refused later, nobody but the user can hear it
+        let no = refusal(rx.recv().await.unwrap());
+        assert_eq!(
+            hub.step(id, &no),
+            Step::OpenEnded {
+                text: "chassis.iam was not opened: another project".into(),
+                failed: true
+            }
+        );
+        assert_eq!(hub.step(id, &no), Step::Nothing, "told once");
+        // the CAD program ends instead of answering
+        let asked = ask(&hub);
+        rx.recv().await.unwrap();
+        hub.disconnect(id);
+        assert_eq!(asked.await.unwrap(), Asked::NoAddin);
+        assert!(hub.lock().openings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_an_add_in_that_can_in_the_right_version_is_asked() {
+        let hub = Hub::default();
+        let now = Duration::from_millis(5);
+        assert_eq!(hub.open(&wish(""), now).await, Asked::NoAddin);
+        let (tx, _rx1) = mpsc::channel(16);
+        let older = hub.connect(tx).unwrap();
+        assert_eq!(hub.open(&wish(""), now).await, Asked::NoAddin, "no hello");
+        greet(&hub, older, "2026.2", &[]);
+        assert_eq!(hub.open(&wish(""), now).await, Asked::NoAddin, "too old");
+        let (tx, _rx2) = mpsc::channel(16);
+        let v2025 = hub.connect(tx).unwrap();
+        greet(&hub, v2025, "2025.3", &[CAN_OPEN]);
+        let (tx, _rx3) = mpsc::channel(16);
+        let v2027 = hub.connect(tx).unwrap();
+        greet(&hub, v2027, "2027", &["something newer", CAN_OPEN]);
+        // nobody answers here: who was asked is the one that is busy
+        let version = |asked: Asked| match asked {
+            Asked::Busy { version } => version,
+            other => panic!("{other:?}"),
+        };
+        // the version the project group asks for
+        assert_eq!(version(hub.open(&wish("2025"), now).await), "2025.3");
+        assert_eq!(version(hub.open(&wish("2027"), now).await), "2027");
+        assert_eq!(hub.open(&wish("2026"), now).await, Asked::NoAddin);
+        // any will do: the one started last, or the one that has it open
+        assert_eq!(version(hub.open(&wish(""), now).await), "2027");
+        let watch = r#"{"t":"watch","add":["/w/ROVER/Chassis.iam"],"remove":[]}"#;
+        assert_eq!(hub.step(v2025, watch), Step::Nothing);
+        assert_eq!(version(hub.open(&wish(""), now).await), "2025.3");
+        // another CAD program's add-in is never asked
+        let nx = OpenWish {
+            program: "nx".into(),
+            ..wish("")
+        };
+        assert_eq!(hub.open(&nx, now).await, Asked::NoAddin);
+        assert_eq!(major("2026.2"), "2026");
+        assert_eq!(major("2026"), "2026");
+        assert_eq!(major(""), "");
+    }
+
+    #[tokio::test]
+    async fn the_choice_goes_to_the_add_in_or_the_file_opens_as_always() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("Rover.ipj"), b"").unwrap();
+        let path = root.join("chassis.iam");
+        let inventor = cadlaunch::Installed {
+            family: "inventor".into(),
+            version: "2026".into(),
+            label: "Inventor 2026".into(),
+            path: PathBuf::from("/p/Inventor.exe"),
+        };
+        let mut choice = OpenChoice {
+            model_state: Some("Lightweight".into()),
+            design_view: Some("Without covers".into()),
+            picked: true,
+        };
+        let hub = Arc::new(Hub::default());
+        // no add-in: one line, and only for the user's own choice
+        assert_eq!(
+            open_chosen(&hub, &inventor, true, &path, root, &choice).await,
+            Chosen::Without("Not in model state Lightweight and design view Without covers: that needs the TeamCraft add-in in a running Inventor.".into())
+        );
+        choice.picked = false;
+        let silent = Chosen::Without(String::new());
+        assert_eq!(
+            open_chosen(&hub, &inventor, true, &path, root, &choice).await,
+            silent
+        );
+        choice.picked = true;
+        // nothing chosen, another program: as always
+        let nothing = OpenChoice::default();
+        assert_eq!(
+            open_chosen(&hub, &inventor, true, &path, root, &nothing).await,
+            silent
+        );
+        let solidworks = cadlaunch::Installed {
+            family: "solidworks".into(),
+            ..inventor.clone()
+        };
+        assert_eq!(
+            open_chosen(&hub, &solidworks, true, &path, root, &choice).await,
+            silent
+        );
+        // an add-in of another version, which the group allows
+        let (tx, mut rx) = mpsc::channel(16);
+        let id = hub.connect(tx).unwrap();
+        greet(&hub, id, "2025.1", &[CAN_OPEN]);
+        let addin = hub.clone();
+        let answered = tokio::spawn(async move {
+            let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+            let ack = json!({"t": "open_ack", "id": line["id"], "ok": true, "text": ""});
+            addin.step(id, &ack.to_string());
+            (line, rx)
+        });
+        assert_eq!(
+            open_chosen(&hub, &inventor, true, &path, root, &choice).await,
+            Chosen::Taken {
+                other: "Inventor 2025".into(),
+                note: "As chosen: model state Lightweight and design view Without covers.".into()
+            }
+        );
+        let (line, mut rx) = answered.await.unwrap();
+        assert_eq!(line["path"], path_text(&path).unwrap());
+        assert_eq!(line["folder"], path_text(root).unwrap());
+        let project = path_text(&root.join("Rover.ipj")).unwrap();
+        assert_eq!(line["project"], project);
+        // open there already: the add-in's remark, not "as chosen"
+        let addin = hub.clone();
+        let answered = tokio::spawn(async move {
+            let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+            let ack = json!({"t": "open_ack", "id": line["id"], "ok": true, "text": "Open."});
+            addin.step(id, &ack.to_string());
+            rx
+        });
+        assert!(matches!(
+            open_chosen(&hub, &inventor, true, &path, root, &choice).await,
+            Chosen::Taken { note, .. } if note == "Open."
+        ));
+        let _rx = answered.await.unwrap();
+        // the group asks for 2026: an Inventor 2025 is not asked
+        assert!(matches!(
+            open_chosen(&hub, &inventor, false, &path, root, &choice).await,
+            Chosen::Without(why) if why.contains("needs the TeamCraft add-in")
+        ));
+        // a name that would change the document name never leaves this app
+        choice.model_state = Some("Light<weight>".into());
+        assert!(matches!(
+            open_chosen(&hub, &inventor, true, &path, root, &choice).await,
+            Chosen::Without(why) if why.contains("cannot be passed on")
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_user_hears_when_a_file_opened_without_the_choice() {
+        let hub = Arc::new(Hub::default());
+        let desk = FakeDesk::default();
+        let (ours, theirs) = tokio::io::duplex(64 * 1024);
+        let task = tokio::spawn(connection(hub.clone(), desk.clone(), theirs));
+        let (read, mut write) = tokio::io::split(ours);
+        let mut lines = tokio::io::BufReader::new(read).lines();
+        let hello = vectors()["add_in_sends"][0]["line"].to_string();
+        write
+            .write_all(format!("{hello}\n").as_bytes())
+            .await
+            .unwrap();
+        assert!(lines.next_line().await.unwrap().is_some(), "welcome");
+        let asking = hub.clone();
+        let asked = tokio::spawn(async move { asking.open(&wish("2026"), SOON).await });
+        let open: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(open["t"], "open");
+        let ack = json!({"t": "open_ack", "id": open["id"], "ok": true, "text": ""});
+        let done = json!({"t": "open_done", "id": open["id"], "result": "failed", "text": "gone"});
+        write
+            .write_all(format!("{ack}\n{done}\n").as_bytes())
+            .await
+            .unwrap();
+        assert!(matches!(asked.await.unwrap(), Asked::Taken { .. }));
+        // the add-in goes: every line before that was read
+        drop((write, lines));
+        task.await.unwrap();
+        assert_eq!(*desk.0.lock().unwrap(), vec![("gone".to_string(), true)]);
+    }
+
+    /// Remembers what it told the user.
+    #[derive(Clone, Default)]
+    struct FakeDesk(Arc<Mutex<Vec<(String, bool)>>>);
 
     impl Desk for FakeDesk {
         async fn welcome(&self) -> Value {
@@ -1963,13 +2741,16 @@ mod tests {
         async fn intent(&self, id: u64, action: &str, _path: &str, program: &str) -> Value {
             intent_ack(id, true, &format!("{action} from {program}"))
         }
+        fn open_ended(&self, text: &str, failed: bool) {
+            self.0.lock().unwrap().push((text.to_string(), failed));
+        }
     }
 
     #[tokio::test]
     async fn a_connection_speaks_the_protocol_end_to_end() {
         let hub = Arc::new(Hub::default());
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
-        let task = tokio::spawn(connection(hub.clone(), FakeDesk, theirs));
+        let task = tokio::spawn(connection(hub.clone(), FakeDesk::default(), theirs));
         let (read, mut write) = tokio::io::split(ours);
         let mut lines = tokio::io::BufReader::new(read).lines();
         write

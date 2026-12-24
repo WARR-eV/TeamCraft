@@ -185,12 +185,20 @@ jobs:
       # project files, what is missing or competes, what each user sets
       - name: Test the rules of the CAD setup view
         run: node scripts/desktop-cad-setup-rules.test.mjs
+      # the model state and design view an Inventor assembly opens in (#656):
+      # when there is a choice, what one click opens, what is remembered
+      - name: Test the model state and design view rules
+        run: node scripts/desktop-cad-open-rules.test.mjs
       # files dropped on the window (#418): New, Add files… or a refusal
       - name: Test the drop routing
         run: node scripts/desktop-drop-route.test.mjs
       # the live suggestions under the search field (#583): rows, keys, texts
       - name: Test the search suggestion rules
         run: node scripts/desktop-quick-search.test.mjs
+      # the page of a person (#608): the files to export as STL, the
+      # deviation, the file names, the estimate, the result
+      - name: Test the person page rules
+        run: node scripts/desktop-person-rules.test.mjs
       # Move to…: the request, the preview texts, the button that only moves
       # what the preview showed, Undo, the local copies that follow
       - name: Test the move rules

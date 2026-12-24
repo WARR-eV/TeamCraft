@@ -40,6 +40,7 @@ mod scbridge;
 mod scprops;
 mod settings;
 mod signin;
+mod stlexport;
 mod update;
 mod usage;
 mod workspace;
@@ -388,6 +389,9 @@ fn main() {
             newfiles::new_files_unignore,
             newfiles::new_files_ignored,
             newrefs::new_files_used_by,
+            stlexport::stl_export_folder,
+            stlexport::stl_export_file,
+            stlexport::stl_export_cancel,
         ])
         .build(tauri::generate_context!())
         .expect("error while building TeamCraft Desktop")
