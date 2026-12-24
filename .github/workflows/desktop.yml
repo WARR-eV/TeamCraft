@@ -94,6 +94,10 @@ jobs:
       # the pure rules of the Files view of Home (orders, labels, pages)
       - name: Test the rules of the Files view
         run: node scripts/desktop-files-view.test.mjs
+      # the menu's shortcuts while the page has the focus: F5 refreshes and
+      # never reloads the page; every accelerator of the menu has its key
+      - name: Test the menu shortcut rules
+        run: node scripts/desktop-key-rules.test.mjs
       # the reviewers of the release dialog and when a draft can be submitted
       - name: Test the release rules
         run: node scripts/desktop-release-rules.test.mjs

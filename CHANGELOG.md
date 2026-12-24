@@ -131,7 +131,13 @@ see the notices in the README.
   filter `value=10..20` ended in "Invalid API path". Only a whole `..`
   segment of the path is refused now, also in its encoded form `%2e%2e`.
 
-<!-- 664 -->
+- **Desktop app on Windows: the menu's keyboard shortcuts work, and `F5` no
+  longer throws the open work away.** With the focus in the page, `Ctrl+N`,
+  `Ctrl+F`, `Ctrl+,` and `Ctrl+1` to `Ctrl+5` did nothing, and `F5` or
+  `Ctrl+R` reloaded the whole user interface: every open tab was gone, and a
+  half-filled dialog without a question. The page now handles these keys
+  itself; `F5` and `Ctrl+R` refresh the view and the open tab. While a dialog
+  is open they do nothing.
 
 - **REST API: two `PATCH` requests at once both stay.** Requests that changed
   different fields of the same revision, BOM line, change request or
