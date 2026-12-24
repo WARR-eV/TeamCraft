@@ -81,7 +81,7 @@ namespace TeamCraft.InventorAddIn
         private Inv.AssemblyDocument? Assembly()
         {
             var active = app.ActiveDocument as Inv.AssemblyDocument;
-            return active != null && ReferenceEquals(app.ActiveEditDocument, app.ActiveDocument) ? active : null;
+            return active != null && (app.ActiveEditDocument as Inv._Document)?.FullDocumentName == active.FullDocumentName ? active : null;
         }
 
         // several documents (model states) can share one file
