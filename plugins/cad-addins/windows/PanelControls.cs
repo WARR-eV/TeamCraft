@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
+using System.Runtime.ExceptionServices;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -7,6 +9,32 @@ using System.Windows.Forms;
 
 namespace TeamCraft.Cad.Windows
 {
+    /// <summary>
+    /// No error while painting may open a window inside the CAD program: it is
+    /// logged once, not at every paint.
+    /// </summary>
+    internal static class PaintGuard
+    {
+        private static readonly HashSet<string> Logged = new HashSet<string>();
+
+        public static void Run(string what, Action paint)
+        {
+            try
+            {
+                paint();
+            }
+#pragma warning disable CA1031 // nothing may escape into the CAD program's message loop
+            catch (Exception e)
+            {
+                if (Logged.Add(what))
+                {
+                    WindowsHost.Guard(what, () => ExceptionDispatchInfo.Capture(e).Throw());
+                }
+            }
+#pragma warning restore CA1031
+        }
+    }
+
     /// <summary>A flat button painted in the panel's theme.</summary>
     internal sealed class PanelButton : Button
     {
@@ -34,7 +62,9 @@ namespace TeamCraft.Cad.Windows
 
         private static Color Blend(Color a, Color b) => Color.FromArgb((a.R + b.R) / 2, (a.G + b.G) / 2, (a.B + b.B) / 2);
 
-        protected override void OnPaint(PaintEventArgs e)
+        protected override void OnPaint(PaintEventArgs e) => PaintGuard.Run("panel button painting", () => Draw(e));
+
+        private void Draw(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -97,7 +127,9 @@ namespace TeamCraft.Cad.Windows
         public int WantedWidth =>
             TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPrefix).Width + (int)(16 * Factor);
 
-        protected override void OnPaint(PaintEventArgs e)
+        protected override void OnPaint(PaintEventArgs e) => PaintGuard.Run("panel tab painting", () => Draw(e));
+
+        private void Draw(PaintEventArgs e)
         {
             var g = e.Graphics;
             var back = Parent?.BackColor ?? Theme.Back;

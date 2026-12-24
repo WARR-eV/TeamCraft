@@ -35,7 +35,8 @@ namespace TeamCraft.InventorAddIn
         private readonly List<Inv.RibbonTab> tabs = new List<Inv.RibbonTab>();
         private readonly Inv.DockableWindow? window;
         private readonly StatusPanel panel;
-        private readonly RibbonPanelSource panelSource;
+        // Inventor is closing: it takes its ribbon and windows down itself
+        private bool quitting;
         private double dpi = 96;
         // session.Changed comes often; the ribbon is brought up to date once, shortly after
         private readonly Forms.Timer refresh = new Forms.Timer { Interval = 100 };
@@ -76,8 +77,8 @@ namespace TeamCraft.InventorAddIn
                 () => OnActive(p => actions.NewItem(p)), () => Offered(RibbonActions.NewItemFromFile, () => FileState("new_item", b => b.NewItem)));
 
             var checkOutMany = Add(defs, clientId, "Check out several", "TeamCraft.CheckOutMany", query, "action-check-out",
-                "Check out the open files at once. TeamCraft lists them and asks you to confirm.",
-                () => actions.CheckOutSeveral(), () => Offered(RibbonActions.CheckOutMany, () => actions.AnyToCheckOut ? null : "No open file can be checked out."));
+                "Check out several open files: pick them from a list, then confirm in TeamCraft.",
+                () => actions.CheckOutSeveral(new Owner(new IntPtr(app.MainFrameHWND))), () => Offered(RibbonActions.CheckOutMany, () => actions.AnyToCheckOut ? null : "No open file can be checked out."));
             var checkInAll = Add(defs, clientId, "Check in all", "TeamCraft.CheckInAll", query, "action-check-in",
                 "Open \"Check in all\" in the TeamCraft window.",
                 () => actions.CheckInAll(), () => Offered(RibbonActions.CheckInAllOpen, () => actions.AnyMine ? null : "You have no open file checked out."));
@@ -101,8 +102,7 @@ namespace TeamCraft.InventorAddIn
                 WindowsHost.Guard("ribbon " + name, () => AddTab(app.UserInterfaceManager.Ribbons[name], clientId, groups));
             }
 
-            panelSource = new RibbonPanelSource(session);
-            panel = new StatusPanel(panelSource) { Dark = theme == "dark" };
+            panel = new StatusPanel(session) { Dark = theme == "dark" };
             window = Window(clientId, firstTime);
             refresh.Tick += (_, _) =>
             {
@@ -114,6 +114,8 @@ namespace TeamCraft.InventorAddIn
             {
                 var events = app.ApplicationEvents;
                 events.OnApplicationOptionChange += OptionChanged;
+                // API help: ApplicationEvents.OnQuit – Inventor is being shut down
+                events.OnQuit += Quitting;
                 options = events;
             });
             session.Changed += Changed;
@@ -162,6 +164,12 @@ namespace TeamCraft.InventorAddIn
             var folder = "light";
             WindowsHost.Guard("theme", () => folder = IconPictures.Folder(app.ThemeManager.ActiveTheme.Name));
             return folder;
+        }
+
+        private void Quitting(Inv.EventTimingEnum when, Inv.NameValueMap context, out Inv.HandlingCodeEnum handling)
+        {
+            handling = Inv.HandlingCodeEnum.kEventNotHandled;
+            quitting = true;
         }
 
         private void OptionChanged(Inv.EventTimingEnum when, Inv.NameValueMap context, out Inv.HandlingCodeEnum handling)
@@ -345,11 +353,18 @@ namespace TeamCraft.InventorAddIn
                 if (options != null)
                 {
                     options.OnApplicationOptionChange -= OptionChanged;
+                    options.OnQuit -= Quitting;
                 }
             });
+            // only when the add-in alone is unloaded (Add-In Manager): while
+            // Inventor closes, deleting its window and buttons fails
+            if (quitting)
+            {
+                panel.Dispose();
+                return;
+            }
             WindowsHost.Guard("remove window", () => window?.Delete());
             panel.Dispose();
-            panelSource.Dispose();
             foreach (var tab in tabs)
             {
                 WindowsHost.Guard("remove tab", () =>
