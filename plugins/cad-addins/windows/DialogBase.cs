@@ -109,7 +109,7 @@ namespace TeamCraft.Cad.Windows
         /// <summary>A label that wraps at <paramref name="width"/> and is as high as its text.</summary>
         protected Label Line(string text, int width, Font? font = null, Color? color = null)
         {
-            var label = new Label { Text = text, UseMnemonic = false, AutoSize = true, MaximumSize = new Size(width, 0), Margin = Padding.Empty, Font = font ?? Font };
+            var label = new Label { Text = text, UseMnemonic = false, UseCompatibleTextRendering = false, AutoSize = true, MaximumSize = new Size(width, 0), Margin = Padding.Empty, Font = font ?? Font };
             if (color != null)
             {
                 label.ForeColor = color.Value;
@@ -124,6 +124,7 @@ namespace TeamCraft.Cad.Windows
             var b = new Button
             {
                 Text = text,
+                UseCompatibleTextRendering = false,
                 AccessibleName = text.Replace("&", ""),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -164,6 +165,50 @@ namespace TeamCraft.Cad.Windows
             }
             row.Height = row.GetPreferredSize(new Size(width, 0)).Height;
             return row;
+        }
+
+        /// <inheritdoc/>
+        protected override void OnControlAdded(ControlEventArgs e)
+        {
+            base.OnControlAdded(e);
+            if (e.Control != null)
+            {
+                DrawLikeMeasured(e.Control);
+            }
+        }
+
+        // Inside the CAD program nobody turns compatible text rendering off:
+        // controls would draw with GDI+, wider than TextRenderer (GDI)
+        // measures, and lose the end of their text. Every control of a dialog,
+        // also one added later, draws with GDI.
+        private static void DrawLikeMeasured(Control control)
+        {
+            switch (control)
+            {
+                case Label label:
+                    label.UseCompatibleTextRendering = false;
+                    break;
+                case ButtonBase button:
+                    button.UseCompatibleTextRendering = false;
+                    break;
+                case CheckedListBox list:
+                    list.UseCompatibleTextRendering = false;
+                    break;
+                case GroupBox group:
+                    group.UseCompatibleTextRendering = false;
+                    break;
+            }
+            foreach (Control child in control.Controls)
+            {
+                DrawLikeMeasured(child);
+            }
+            control.ControlAdded += (_, e) =>
+            {
+                if (e.Control != null)
+                {
+                    DrawLikeMeasured(e.Control);
+                }
+            };
         }
 
         /// <inheritdoc/>

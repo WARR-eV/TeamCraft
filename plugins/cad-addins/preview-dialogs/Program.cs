@@ -25,7 +25,9 @@ namespace TeamCraft.Cad.Preview
             var folder = args.Length > 0 ? args[0] : "png";
             Directory.CreateDirectory(folder);
             Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
+            // as inside Inventor, where nobody sets it: controls draw with GDI+
+            // unless they say otherwise
+            Application.SetCompatibleTextRenderingDefault(true);
 
             var one = Warn(WarningKind.Change, "bracket.ipt is not checked out", "Not checked out.", false,
                 File("bracket.ipt", "Not checked out.", true, true));
@@ -64,6 +66,33 @@ namespace TeamCraft.Cad.Preview
                 Draw(folder, $"pick-153-{t}", new PickFilesDialog(Enumerable.Range(1, 153).Select(i => Root + $"frame-segment-{i:000}.ipt").ToArray(), s, null));
                 Draw(folder, $"options-{t}", new OptionsDialog(new CadSession(), s));
             }
+            // very long names, long reasons and many rows
+            const string Long = "demo-gearbox-output-shaft-bearing-carrier-left-hand-variant-with-spacer-";
+            var longOne = Warn(WarningKind.Change, Long + "01.ipt is not checked out", "Checked out by Alexandra Example-Longsurname since Monday morning, ask before you change it.", false,
+                File(Long + "01.ipt", "Checked out by Alexandra Example-Longsurname since Monday morning.", true, true));
+            var longMany = Warn(WarningKind.NotSaved, "40 files were not saved", SaveText, false,
+                Enumerable.Range(1, 40).Select(i => File(i % 2 == 0 ? Long + $"{i:00}.ipt" : $"p{i}.ipt",
+                    i % 3 == 0 ? "A newer version is on the server, get it before you change this file again." : "Not checked out.", i % 3 != 0, true)).ToArray());
+            var longReload = Enumerable.Range(1, 30).Select(i => new ReloadFile(Root + (i % 2 == 0 ? Long + $"{i:00}.ipt" : $"p{i}.ipt"), i % 3 == 0)).ToArray();
+            foreach (var zoom in new[] { 1f, 1.5f })
+            {
+                foreach (var dark in new[] { false, true })
+                {
+                    var s = new DialogStyle(dark, zoom, Laptop);
+                    var z = $"{(dark ? "dark" : "light")}-{(int)(zoom * 100)}";
+                    Draw(folder, $"long-warn-1-{z}", new WarnDialog(longOne, s, null));
+                    Draw(folder, $"long-warn-40-{z}", new WarnDialog(longMany, s, null));
+                    Draw(folder, $"long-reload-{z}", new ReloadDialog(longReload, s, null));
+                    Draw(folder, $"long-pick-{z}", new PickFilesDialog(longReload.Select((f, i) => Root + (i % 2 == 0 ? Long + $"{i:00}.ipt" : $"p{i}.ipt")).ToArray(), s, null));
+                }
+                // the other dialogs at the same two sizes
+                var plain = new DialogStyle(false, zoom, Laptop);
+                var p = (int)(zoom * 100);
+                Draw(folder, $"long-options-{p}", new OptionsDialog(new CadSession(), plain));
+                Draw(folder, $"long-warn-savedunchecked-{p}", new WarnDialog(unchecked_, plain, null));
+                Draw(folder, $"long-warn-change-{p}", new WarnDialog(one, plain, null));
+            }
+            Console.WriteLine($"CUT TOTAL {cutTotal}");
             foreach (var zoom in new[] { 1.5f, 2f })
             {
                 var s = new DialogStyle(false, zoom, Laptop);
@@ -80,6 +109,28 @@ namespace TeamCraft.Cad.Preview
         private static Warning Warn(WarningKind kind, string title, string text, bool offerStart, params WarnedFile[] files) =>
             new Warning(kind, files, title, text, offerStart);
 
+        private static int cutTotal;
+
+        // a text that needs more room than its control has is cut; names that
+        // end in an ellipsis on purpose (their tooltip has all of it) are not counted
+        private static void FindCut(string name, Control control)
+        {
+            var wraps = control is Label { AutoEllipsis: false } || control is ButtonBase { } b && b is not CheckBox { AutoEllipsis: true };
+            if (wraps && control.Visible && control.Text.Length > 0)
+            {
+                var needed = control.GetPreferredSize(new Size(control.Width, 0));
+                if (needed.Height > control.Height + 1 || (control is ButtonBase && needed.Width > control.Width + 1))
+                {
+                    cutTotal++;
+                    Console.WriteLine($"CUT {name}: {control.GetType().Name} {control.Width}x{control.Height} needs {needed.Width}x{needed.Height}: {control.Text}");
+                }
+            }
+            foreach (Control child in control.Controls)
+            {
+                FindCut(name, child);
+            }
+        }
+
         private static void Draw(string folder, string name, Form form)
         {
             using (form)
@@ -92,6 +143,7 @@ namespace TeamCraft.Cad.Preview
                 form.Size = size;
                 form.Show();
                 Application.DoEvents();
+                FindCut(name, form);
                 using var bitmap = new Bitmap(form.Width, form.Height);
                 form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, form.Size));
                 bitmap.Save(Path.Combine(folder, name + ".png"), ImageFormat.Png);
