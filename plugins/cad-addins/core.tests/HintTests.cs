@@ -99,6 +99,17 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
+        public void A_cancelled_new_item_leaves_the_hint_only_for_a_while()
+        {
+            Open("a new file in the working folder", "new.ipt");
+            Assert.True(session.NewItem(P("new.ipt")));
+            Ack();
+            Assert.Equal(Confirm, session.Notice);
+            host.Advance(CadSession.HintTime);
+            Assert.Null(session.Notice);
+        }
+
+        [Fact]
         public void A_refusal_stays_after_that_time()
         {
             Open("not checked out", "a.ipt");

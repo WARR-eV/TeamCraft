@@ -765,6 +765,7 @@ namespace TeamCraft.Cad
                 case "check_out":
                 case "check_in":
                 case "get_outdated":
+                case "new_item":
                     break;
                 default:
                     return;
@@ -790,6 +791,8 @@ namespace TeamCraft.Cad
                 case "check_out":
                 case "check_out_many":
                     return All(s => s.LockMe);
+                case "new_item":
+                    return All(s => s.Managed);
                 default:
                     // the check-outs of files that are not open are unknown here
                     return asked.Paths.Count > 0 && All(s => !s.LockMe);
