@@ -142,7 +142,7 @@ not saved. The add-in opens a chosen **model state** the same way; the desktop
 app offers them once the server reads their names from the file, which it does
 not do yet.
 
-For that Inventor has to be running, with the panel saying *signed in as …*,
+For that Inventor has to be running, with the panel saying *Connected*,
 and work with the project file of your working folder. If Inventor cannot open
 the assembly as chosen – the name was changed or deleted on this computer, for
 example –, the add-in opens it without the choice, and the panel and TeamCraft
@@ -162,8 +162,9 @@ says which one to update.
 
 When your organization **turned the add-ins off** (the desktop policy
 `CadAddins`, [Deploying the desktop app](../admin/desktop-deployment.md)),
-the panel says *Your organization turned off the TeamCraft add-ins …* and
-offers no *Start TeamCraft*: the desktop app runs, but does not talk to
+the panel says *Not connected to TeamCraft* – pointing at that line shows
+*Your organization turned off the TeamCraft add-ins …* – and offers no *Start
+TeamCraft*: the desktop app runs, but does not talk to
 CAD programs. Check files out and in in the TeamCraft window; a read-only
 file still warns before you change it.
 
