@@ -67,9 +67,9 @@ namespace TeamCraft.InventorAddIn
         }
 
         /// <summary>
-        /// Looks into the assembly's references. One that is not in memory is
-        /// opened without a window and closed again without saving. When that
-        /// fails, Inventor's own check at placing remains.
+        /// Looks into the references of an assembly Inventor has in memory. One
+        /// that is not loaded is not opened for this – that could block for long
+        /// and run dialogs or rules –: Inventor's own check at placing remains.
         /// </summary>
         public bool Contains(string file, string assembly)
         {
@@ -81,22 +81,7 @@ namespace TeamCraft.InventorAddIn
             WindowsHost.Guard("references of " + file, () =>
             {
                 var doc = Find(file);
-                var opened = doc == null;
-                if (opened)
-                {
-                    doc = (Inv._Document)app.Documents.Open(file, false);
-                }
-                try
-                {
-                    found = Used(doc!).Any(used => PlaceRules.SamePath(used, assembly));
-                }
-                finally
-                {
-                    if (opened)
-                    {
-                        doc!.Close(true);
-                    }
-                }
+                found = doc != null && Used(doc).Any(used => PlaceRules.SamePath(used, assembly));
             });
             return found;
         }

@@ -313,7 +313,7 @@
     {"name": "get outdated taken", "line": {"t": "intent_ack", "id": 11, "ok": true, "text": "Confirm getting the latest files in the TeamCraft window."}},
     {"name": "new item taken", "line": {"t": "intent_ack", "id": 12, "ok": true, "text": "Fill in the new item in the TeamCraft window."}},
     {"name": "new item refused", "line": {"t": "intent_ack", "id": 13, "ok": false, "text": "bracket.ipt is in TeamCraft already."}},
-    {"name": "place a part", "line": {"t": "place", "id": 5, "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt", "folder": "C:\\Users\\sam\\Documents\\TeamCraft"}}
+    {"name": "place a part", "line": {"t": "place", "id": 5, "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt", "folder": "C:\\Users\\sam\\Documents\\TeamCraft", "into": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\chassis.iam"}}
   ],
   "open_names": {
     "about": "Names of a model state or design view in an open: the ones both sides pass on, and the ones they refuse (empty, control characters, < and > – they would change the full document name; more than 512 bytes, tested in code)",

@@ -154,6 +154,7 @@ namespace TeamCraft.Cad.Tests
             Assert.Equal(5, place.Id);
             Assert.EndsWith("\\ROVER\\bracket.ipt", place.Path);
             Assert.EndsWith("\\TeamCraft", place.Folder);
+            Assert.EndsWith("\\ROVER\\chassis.iam", place.Into);
             // an older desktop app names no capabilities
             Assert.Empty(Assert.IsType<Welcome>(Protocol.Parse("{\"t\":\"welcome\",\"version\":1}")).Capabilities);
         }

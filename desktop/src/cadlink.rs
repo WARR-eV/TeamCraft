@@ -723,8 +723,8 @@ pub fn open_message(id: u64, want: &OpenWish) -> Value {
 }
 
 /// Asks an add-in to place a file into the assembly being edited.
-pub fn place_message(id: u64, path: &str, folder: &str) -> Value {
-    json!({ "t": "place", "id": id, "path": path, "folder": folder })
+pub fn place_message(id: u64, path: &str, folder: &str, into: &str) -> Value {
+    json!({ "t": "place", "id": id, "path": path, "folder": folder, "into": into })
 }
 
 /// The file name ends like a part or an assembly.
@@ -1099,6 +1099,8 @@ pub enum Asked {
 pub struct PlaceTarget {
     /// The assembly's file name.
     pub name: String,
+    /// Its path as the add-in spells it: `into` of the `place`.
+    pub path: String,
     /// The CAD program (`inventor`).
     pub program: String,
     /// The add-in's connection.
@@ -1192,11 +1194,16 @@ fn opener(clients: &BTreeMap<u64, Client>, want: &OpenWish) -> Option<u64> {
         .map(|(id, _)| *id)
 }
 
-/// The add-in a `place` goes to ([`Hub::place_target`]).
-fn place_client(clients: &BTreeMap<u64, Client>) -> Option<(u64, &Client)> {
+/// The add-in a `place` goes to: the one that named its assembly last, of
+/// those that edit `into` when one is given.
+fn place_client<'a>(
+    clients: &'a BTreeMap<u64, Client>,
+    into: Option<&str>,
+) -> Option<(u64, &'a Client)> {
     clients
         .iter()
         .filter(|(_, c)| c.greeted && c.can_place && c.assembly.is_some())
+        .filter(|(_, c)| into.is_none() || c.assembly.as_deref() == into)
         .max_by_key(|(_, c)| c.assembly_at)
         .map(|(id, c)| (*id, c))
 }
@@ -1286,25 +1293,35 @@ impl Hub {
     /// The add-in and the assembly a `place` goes to: of those that can, the
     /// one that named its assembly last.
     pub fn place_target(&self) -> Option<PlaceTarget> {
-        place_client(&self.lock().clients).map(|(id, c)| PlaceTarget {
+        place_client(&self.lock().clients, None).map(|(id, c)| PlaceTarget {
             name: file_name(c.assembly.as_deref().unwrap_or("")).to_string(),
+            path: c.assembly.clone().unwrap_or_default(),
             program: c.program.clone(),
             connection: id,
         })
     }
 
-    /// Asks the add-in of [`Hub::place_target`] to place the file `path` of
-    /// the working folder `folder` and waits for its answer, at most `wait`.
-    pub async fn place(&self, path: &str, folder: &str, wait: Duration) -> Placed {
+    /// Asks the add-in that edits the assembly `into` (the one the user saw,
+    /// [`PlaceTarget::path`]) to place the file `path` of the working folder
+    /// `folder` there, and waits for its answer, at most `wait`.
+    pub async fn place(&self, path: &str, folder: &str, into: &str, wait: Duration) -> Placed {
         let answer = {
             let mut guard = self.lock();
             let inner = &mut *guard;
-            let Some((client, c)) = place_client(&inner.clients) else {
-                return Placed::NoTarget;
+            let Some((client, c)) = place_client(&inner.clients, Some(into)) else {
+                return match place_client(&inner.clients, None) {
+                    Some((_, other)) => Placed::Refused(format!(
+                        "{} was meant for {}, but {} is active in Inventor now. Nothing was placed.",
+                        file_name(path),
+                        file_name(into),
+                        file_name(other.assembly.as_deref().unwrap_or(""))
+                    )),
+                    None => Placed::NoTarget,
+                };
             };
             inner.next_open += 1;
             let id = inner.next_open;
-            let line = place_message(id, path, folder).to_string();
+            let line = place_message(id, path, folder, into).to_string();
             if line.len() >= MAX_LINE {
                 return Placed::Refused("The path is too long.".into());
             }
@@ -1872,6 +1889,7 @@ pub async fn cad_place(
     item: String,
     code: String,
     file: String,
+    into: String,
 ) -> Result<String, crate::api::ApiError> {
     use crate::api::ApiError;
     if !placeable(&file) {
@@ -1891,12 +1909,14 @@ pub async fn cad_place(
     let (Some(path), Some(folder)) = (path_text(&path), path_text(&root)) else {
         return Err(ApiError::local("The path is too long."));
     };
-    match state.cad_link.place(&path, &folder, OPEN_WAIT).await {
+    match state.cad_link.place(&path, &folder, &into, OPEN_WAIT).await {
         Placed::NoTarget => Err(ApiError::local(
             "No assembly is active in an Inventor with the TeamCraft add-in.",
         )),
         Placed::Refused(why) => Err(ApiError::local(why)),
-        Placed::Busy => Ok("Inventor is busy – it places the file as soon as it is free.".into()),
+        Placed::Busy => {
+            Ok("Inventor is busy – it places the file if it gets free within 20 seconds.".into())
+        }
         Placed::Taken { window } => {
             if let Some(window) = window {
                 // the user clicks the spot there
@@ -2638,7 +2658,8 @@ mod tests {
             place_message(
                 5,
                 "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
-                "C:\\Users\\sam\\Documents\\TeamCraft"
+                "C:\\Users\\sam\\Documents\\TeamCraft",
+                "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\chassis.iam"
             ),
             sends[13]["line"]
         );
@@ -3506,7 +3527,10 @@ mod tests {
         // an add-in that cannot place offers no target
         assert_eq!(hub.step(older, &active("/w/old.iam")), Step::PlacesChanged);
         assert_eq!(hub.place_target(), None);
-        assert_eq!(hub.place("/w/a.ipt", "/w", now).await, Placed::NoTarget);
+        assert_eq!(
+            hub.place("/w/a.ipt", "/w", "/w/old.iam", now).await,
+            Placed::NoTarget
+        );
         // a part is no assembly
         assert_eq!(hub.step(id, &active("/w/a.ipt")), Step::Nothing);
         assert_eq!(hub.step(id, &active("/w/top.iam")), Step::PlacesChanged);
@@ -3515,10 +3539,16 @@ mod tests {
             hub.place_target().map(|t| (t.name, t.connection)),
             Some(("top.iam".to_string(), id))
         );
+        // the user saw another assembly than the one that is active now
+        assert!(matches!(
+            hub.place("/w/a.ipt", "/w", "/w/arm.iam", now).await,
+            Placed::Refused(why) if why.contains("arm.iam") && why.contains("top.iam")
+        ));
         let asking = hub.clone();
-        let asked = tokio::spawn(async move { asking.place("/w/a.ipt", "/w", SOON).await });
+        let asked =
+            tokio::spawn(async move { asking.place("/w/a.ipt", "/w", "/w/top.iam", SOON).await });
         let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
-        assert_eq!(line, place_message(1, "/w/a.ipt", "/w"));
+        assert_eq!(line, place_message(1, "/w/a.ipt", "/w", "/w/top.iam"));
         // neither another add-in nor an answer to an `open` counts
         let ack = json!({"t": "place_ack", "id": 1, "ok": true, "text": "", "window": 7});
         assert_eq!(hub.step(older, &ack.to_string()), Step::Nothing);

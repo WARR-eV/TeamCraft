@@ -92,7 +92,7 @@ export function onCadPlaceEnded(p) {
 /** *Place in Inventor* of a revision: hidden unless an add-in has an active
  *  assembly and the revision has a part or an assembly (placeFile). */
 export function placeButton(rev, files) {
-  var button = tool("Place in Inventor", "launch", function () { place(rev, placeFile(placeTarget, files)); });
+  var button = tool("Place in Inventor", "launch", function () { place(rev, placeFile(placeTarget, files), placeTarget); });
   var sync = function () {
     var file = placeFile(placeTarget, files);
     button.classList.toggle("hidden", !file);
@@ -107,8 +107,10 @@ export function placeButton(rev, files) {
 
 /** Gets what is missing or outdated – the same Get as *Get…*, which keeps
  *  changed files –, then asks the add-in to place the file. */
-function place(rev, file) {
-  if (!file) return;
+function place(rev, file, target) {
+  // the assembly the button named: the Get may take long, and the file goes
+  // there or nowhere
+  if (!file || !target) return;
   var ref = rev.item_number + "/" + rev.code;
   var rule = rev.state === "released" ? "released" : "latest";
   folderTask("Get " + ref + " to place it", "workspace_get", { item: rev.item_number, code: rev.code, rule: rule },
@@ -118,7 +120,7 @@ function place(rev, file) {
       var why = incompleteGet(r);
       if (!why && (r.clashes || []).length) why = "another file is in the place of one of its files";
       if (why) { toast(file + " was not placed: " + why + ". Get the files again, then place it.", "info"); return; }
-      return call("cad_place", { project: rev.project_code, item: rev.item_number, code: rev.code, file: file })
+      return call("cad_place", { project: rev.project_code, item: rev.item_number, code: rev.code, file: file, into: target.path })
         .then(function (text) { toast(text, "info", "Place in Inventor"); });
     })
     .catch(function (e) { if (!isAbort(e)) toast(errorText(e), "error", "Placing " + file); });

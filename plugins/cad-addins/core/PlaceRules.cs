@@ -11,11 +11,12 @@ namespace TeamCraft.Cad
     public sealed class PlaceRequest : Incoming
     {
         /// <summary>Reads a <c>place</c>.</summary>
-        public PlaceRequest(long id, string path, string folder)
+        public PlaceRequest(long id, string path, string folder, string into)
         {
             Id = id;
             Path = path;
             Folder = folder;
+            Into = into;
         }
 
         /// <summary>The request's id, repeated in the answers.</summary>
@@ -26,6 +27,9 @@ namespace TeamCraft.Cad
 
         /// <summary>The desktop app's working folder.</summary>
         public string Folder { get; }
+
+        /// <summary>The assembly the user chose to place into, as <c>active</c> named it.</summary>
+        public string Into { get; }
     }
 
     /// <summary>How <see cref="IPlaceHost.Insert"/> ended.</summary>
@@ -70,13 +74,22 @@ namespace TeamCraft.Cad
         /// <summary>The files that can be placed.</summary>
         private static readonly string[] Extensions = { ".ipt", ".iam" };
 
+        /// <summary>A request that could not be carried out within this time is dropped.</summary>
+        public static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(20);
+
+        /// <summary>What the user hears about a dropped request.</summary>
+        public static string Expired(string file) =>
+            $"{CadSession.FileName(file)} was not placed: Inventor was busy for more than {(int)Lifetime.TotalSeconds} seconds. Click Place in Inventor again.";
+
         /// <summary>
         /// Why the add-in does not take <paramref name="place"/>, as a sentence
         /// the desktop app can show; <c>null</c> when it takes it.
         /// <paramref name="assembly"/> is the assembly being edited,
-        /// <paramref name="state"/> its TeamCraft state.
+        /// <paramref name="state"/> its TeamCraft state,
+        /// <paramref name="oldInCad"/> whether its file was replaced since the
+        /// CAD program loaded it.
         /// </summary>
-        public static string? Refusal(PlaceRequest place, string? assembly, DocState? state, bool busy)
+        public static string? Refusal(PlaceRequest place, string? assembly, DocState? state, bool oldInCad, bool busy)
         {
             if (!OpenRules.InsideFolder(place.Path, place.Folder))
             {
@@ -92,6 +105,12 @@ namespace TeamCraft.Cad
                 return "No saved assembly is active in Inventor.";
             }
             var into = CadSession.FileName(assembly);
+            // the user chose an assembly in the desktop app: no other one takes the file
+            if (!Protocol.Usable(place.Into) || !SamePath(place.Into, assembly))
+            {
+                var chosen = Protocol.Usable(place.Into) ? CadSession.FileName(place.Into) : "another assembly";
+                return $"{name} was meant for {chosen}, but {into} is active in Inventor now. Nothing was placed.";
+            }
             if (SamePath(place.Path, assembly))
             {
                 return $"{name} cannot be placed into itself.";
@@ -107,9 +126,20 @@ namespace TeamCraft.Cad
             if (!state.Managed)
             {
                 // a new assembly of the working folder is the user's own
-                return state.Unmanaged == "new" ? null : $"{into} is not in your TeamCraft working folder.";
+                if (state.Unmanaged != "new")
+                {
+                    return $"{into} is not in your TeamCraft working folder.";
+                }
             }
-            return state.LockMe && state.EditOk ? null : $"Check out {into} first, then place {name}.";
+            else if (!state.LockMe || !state.EditOk)
+            {
+                return $"Check out {into} first, then place {name}.";
+            }
+            if (Advice.Behind(state))
+            {
+                return $"Get latest first: the file of {into} is not the one on the server.";
+            }
+            return oldInCad ? $"Reload {into} first: Inventor still shows the version from before." : null;
         }
 
         /// <summary>The refusal for a file that uses the assembly itself.</summary>

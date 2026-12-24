@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
+using System.Diagnostics;
 
 namespace TeamCraft.Cad
 {
@@ -14,14 +15,17 @@ namespace TeamCraft.Cad
         private readonly ICadTransport inner;
         private readonly ICadHost host;
         private readonly IPlaceHost place;
+        private readonly Func<TimeSpan> clock;
         private CadSession? session;
         private bool placing;
         private bool told;
         private string? last;
 
-        /// <summary>Wraps <paramref name="inner"/>.</summary>
-        public PlaceChannel(ICadTransport inner, ICadHost host, IPlaceHost place)
+        /// <summary>Wraps <paramref name="inner"/>; <paramref name="clock"/> is a steadily growing time.</summary>
+        public PlaceChannel(ICadTransport inner, ICadHost host, IPlaceHost place, Func<TimeSpan>? clock = null)
         {
+            var watch = Stopwatch.StartNew();
+            this.clock = clock ?? (() => watch.Elapsed);
             this.inner = inner;
             this.host = host;
             this.place = place;
@@ -67,14 +71,16 @@ namespace TeamCraft.Cad
         private string? Refusal(PlaceRequest request, out string? assembly)
         {
             assembly = place.ActiveAssembly;
-            var state = assembly == null ? null : session?.Find(assembly)?.State;
-            return PlaceRules.Refusal(request, assembly, state, place.Busy);
+            var doc = assembly == null ? null : session?.Find(assembly);
+            return PlaceRules.Refusal(request, assembly, doc?.State, doc?.OldInCad ?? false, place.Busy);
         }
 
         // answers first: loading a large assembly takes longer than the desktop app waits
-        private void Take(PlaceRequest request)
+        private void Take(PlaceRequest request, TimeSpan received)
         {
-            var refusal = placing ? "Another file is still being placed." : Refusal(request, out _);
+            var refusal = Late(received) ? PlaceRules.Expired(request.Path)
+                : placing ? "Another file is still being placed."
+                : Refusal(request, out _);
             if (refusal != null)
             {
                 inner.Send(Protocol.PlaceAck(request.Id, false, refusal, 0));
@@ -86,7 +92,7 @@ namespace TeamCraft.Cad
             {
                 try
                 {
-                    Do(request);
+                    Do(request, received);
                 }
                 finally
                 {
@@ -95,8 +101,15 @@ namespace TeamCraft.Cad
             });
         }
 
-        private void Do(PlaceRequest request)
+        private bool Late(TimeSpan received) => clock() - received > PlaceRules.Lifetime;
+
+        private void Do(PlaceRequest request, TimeSpan received)
         {
+            if (Late(received))
+            {
+                inner.Send(Protocol.PlaceDone(request.Id, "failed", PlaceRules.Expired(request.Path)));
+                return;
+            }
             var name = CadSession.FileName(request.Path);
             var result = "failed";
             string text;
@@ -127,7 +140,7 @@ namespace TeamCraft.Cad
                         text = $"{name} was not placed.";
                         break;
                     default:
-                        text = $"Inventor could not place {name}.";
+                        text = $"Inventor did not place {name} into {into}. An assembly cannot contain itself; otherwise try Place in Inventor itself.";
                         break;
                 }
             }
@@ -155,7 +168,9 @@ namespace TeamCraft.Cad
                 link.Received(line);
                 if (Protocol.Parse(line) is PlaceRequest request)
                 {
-                    channel.host.Post(() => channel.Take(request));
+                    // the time counts from here: the user-interface thread may be busy for long
+                    var received = channel.clock();
+                    channel.host.Post(() => channel.Take(request, received));
                 }
             }
         }

@@ -18,10 +18,11 @@ namespace TeamCraft.Cad.Tests
         private readonly FakeTransport desk = new FakeTransport();
         private readonly FakeCad cad = new FakeCad();
         private readonly CadSession session;
+        private TimeSpan late;
 
         public PlaceTests()
         {
-            var channel = new PlaceChannel(desk, host, cad);
+            var channel = new PlaceChannel(desk, host, cad, () => host.Now + late);
             session = new CadSession(host, channel, "inventor", "2026.2", "0.1.0");
             channel.Attach(session);
             session.Start();
@@ -41,7 +42,7 @@ namespace TeamCraft.Cad.Tests
         }
 
         // the assembly is active and has this state
-        private void Editing(bool mine = true, string? unmanaged = null)
+        private void Editing(bool mine = true, string? unmanaged = null, string? file = null)
         {
             session.Activated(Chassis);
             cad.ActiveAssembly = Chassis;
@@ -54,6 +55,7 @@ namespace TeamCraft.Cad.Tests
             {
                 state["item"] = "PRT-000001";
                 state["revision"] = "A";
+                state["file"] = file;
                 state["lock"] = mine ? new JsonObject { ["me"] = true, ["by"] = "Sam Example" } : null;
                 state["edit"] = new JsonObject { ["ok"] = mine, ["check_out"] = !mine };
             }
@@ -61,10 +63,10 @@ namespace TeamCraft.Cad.Tests
             host.Pump();
         }
 
-        private List<JsonObject> Ask(string path = Bracket)
+        private List<JsonObject> Ask(string path = Bracket, string into = Chassis)
         {
             desk.Take();
-            desk.Receive(new JsonObject { ["t"] = "place", ["id"] = 5, ["path"] = path, ["folder"] = Folder });
+            desk.Receive(new JsonObject { ["t"] = "place", ["id"] = 5, ["path"] = path, ["folder"] = Folder, ["into"] = into });
             host.Pump();
             return desk.Take().Where(l => ((string)l["t"]!).StartsWith("place", StringComparison.Ordinal)).ToList();
         }
@@ -161,6 +163,55 @@ namespace TeamCraft.Cad.Tests
             Assert.Equal("failed", (string)Ask()[1]["result"]!);
             cad.Result = Inserted.AtOrigin;
             Assert.Equal("placed", (string)Ask()[1]["result"]!);
+        }
+
+        [Fact]
+        public void Another_assembly_than_the_chosen_one_takes_nothing()
+        {
+            Welcome(places: true);
+            Editing();
+            var sent = Ask(into: Folder + "\\ROVER\\arm.iam");
+            Assert.Equal(
+                "bracket.ipt was meant for arm.iam, but chassis.iam is active in Inventor now. Nothing was placed.",
+                (string)Assert.Single(sent)["text"]!);
+            Assert.Contains("meant for another assembly", (string)Ask(into: "")[0]["text"]!);
+            Assert.Empty(cad.Placed);
+        }
+
+        [Theory]
+        [InlineData("outdated")]
+        [InlineData("conflict")]
+        [InlineData("missing")]
+        public void An_assembly_behind_the_server_is_got_first(string file)
+        {
+            Welcome(places: true);
+            Editing(file: file);
+            Assert.Contains("Get latest first", Refused());
+        }
+
+        [Fact]
+        public void An_assembly_replaced_on_disk_is_reloaded_first()
+        {
+            Welcome(places: true);
+            host.ReloadAccepted = false;
+            Editing(file: "outdated");
+            Editing(file: "up_to_date");
+            Assert.StartsWith("Reload chassis.iam first", Refused());
+        }
+
+        [Fact]
+        public void A_request_expires_when_the_cad_program_is_busy_too_long()
+        {
+            Welcome(places: true);
+            Editing();
+            desk.Take();
+            desk.Receive(new JsonObject { ["t"] = "place", ["id"] = 5, ["path"] = Bracket, ["folder"] = Folder, ["into"] = Chassis });
+            late = TimeSpan.FromSeconds(21);
+            host.Pump();
+            var ack = Assert.Single(desk.Take(), l => (string)l["t"]! == "place_ack");
+            Assert.False((bool)ack["ok"]!);
+            Assert.Contains("Click Place in Inventor again", (string)ack["text"]!);
+            Assert.Empty(cad.Placed);
         }
 
         private sealed class FakeCad : IPlaceHost

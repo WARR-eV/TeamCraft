@@ -61,7 +61,7 @@ can match them as strings.
 | `state` | see below | the state of one watched path; sent after `watch`, after events, after the desktop app changed something, and every 60 s for all watched paths |
 | `intent_ack` | `id`, `ok`, `text` | the intent was taken (`ok`, `text` says where to go on: *Confirm the check-out in the TeamCraft window.*) or refused (`text` says why) |
 | `open` | `id` (number), `path`, `folder`, and each of these or `null`: `project`, `model_state`, `design_view` | open this assembly in this model state and design view; sent only to an add-in whose `hello` names `open` |
-| `place` | `id` (number), `path`, `folder` | put this part or assembly into the assembly being edited; sent only to an add-in whose `hello` names `place` and that has named an assembly in `active` |
+| `place` | `id` (number), `path`, `folder`, `into` | put this part or assembly into the assembly being edited; sent only to an add-in whose `hello` names `place` and that has named an assembly in `active` |
 | `error` | `text`, `fatal` | a line was refused; `fatal` ends the connection (wrong schema or version, too many add-ins or watched files) |
 | `pong` | – | |
 
@@ -188,7 +188,8 @@ choice and says so (`plain`), in its panel too.
 ### `place`
 
 ```json
-{"t":"place","id":5,"path":"C:\\…\\TeamCraft\\ROVER\\bracket.ipt","folder":"C:\\…\\TeamCraft"}
+{"t":"place","id":5,"path":"C:\\…\\TeamCraft\\ROVER\\bracket.ipt","folder":"C:\\…\\TeamCraft",
+ "into":"C:\\…\\TeamCraft\\ROVER\\chassis.iam"}
 ```
 
 The user clicked *Place in Inventor* in the desktop app, which first got the
@@ -197,10 +198,18 @@ request only when (`PlaceRules.cs`):
 
 - `path` is an `.ipt` or `.iam` file below `folder`, by the rules of
   [`open`](#open);
-- a saved assembly is being edited, and it is not the file itself, nor used
-  by the file (an assembly cannot contain itself);
+- the assembly being edited is `into`, the one the user chose in the app (as
+  `active` named it) – another one takes nothing, and the answer names both;
+- it is not the file itself, nor used by the file (an assembly cannot contain
+  itself). The add-in looks only into a file the CAD program has loaded
+  already; for any other the CAD program's own check holds;
 - that assembly is checked out by the user, or new in the working folder;
+- its file is not behind the server (*Get latest first*) and not replaced
+  since the CAD program loaded it (*Reload it first*);
 - no command runs and no dialog is open.
+
+A request the add-in cannot carry out within 20 seconds of receiving it (the
+CAD program's thread is busy) is dropped, with that reason.
 
 The add-in starts the CAD program's own place command, so the user clicks the
 spot. Where that is not possible it asks, then places at the origin as one

@@ -400,7 +400,8 @@ namespace TeamCraft.Cad
                         return new PlaceRequest(
                             Json.Int(root, "id") ?? -1,
                             Json.Str(root, "path") ?? "",
-                            Json.Str(root, "folder") ?? "");
+                            Json.Str(root, "folder") ?? "",
+                            Json.Str(root, "into") ?? "");
                     case "error":
                         return new ErrorMessage(Json.Str(root, "text") ?? "", Json.Bool(root, "fatal"));
                     case "pong":
