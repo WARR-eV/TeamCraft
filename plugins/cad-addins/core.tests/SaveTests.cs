@@ -425,6 +425,18 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
+        public void A_save_that_never_ends_is_not_called_saved()
+        {
+            Connect();
+            session.SkipUnsafeSaves = false;
+            Open("free.ipt", Free);
+            Assert.True(session.BeforeSave(P("free.ipt")));
+            host.Advance(TimeSpan.FromMinutes(2));
+            session.Activated(P("free.ipt"));
+            Assert.DoesNotContain("Saved", session.Notice ?? "");
+        }
+
+        [Fact]
         public void A_save_right_after_save_all_does_not_drop_its_end()
         {
             ThreeMineOneFree();

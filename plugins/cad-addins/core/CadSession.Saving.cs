@@ -574,19 +574,23 @@ namespace TeamCraft.Cad
             return string.Join(", ", names.Take(3)) + (names.Count > 3 ? $" and {names.Count - 3} more" : "");
         }
 
+        // only those whose save was reported: of the others nobody knows
+        private static List<string> SavedOf(SaveBatch done) => done.Unsafe.Keys.Where(p => !done.Running.Contains(p)).ToList();
+
         private string SavedAnyway(SaveBatch done) => Link == LinkState.Connected
-            ? $"Saved, but not checked out by you: {Names(done.Unsafe.Keys)}."
-            : $"Saved without a check, TeamCraft is not running: {Names(done.Unsafe.Keys)}.";
+            ? $"Saved, but not checked out by you: {Names(SavedOf(done))}."
+            : $"Saved without a check, TeamCraft is not running: {Names(SavedOf(done))}.";
 
         // where no dialog carries it: a line in the panel, after what is there
         private void TellSavedAnyway(SaveBatch done, string? notice, string? about)
         {
-            if (done.Unsafe.Count == 0)
+            var saved = SavedOf(done);
+            if (saved.Count == 0)
             {
                 return;
             }
             var line = string.IsNullOrEmpty(notice) ? SavedAnyway(done) : notice + " " + SavedAnyway(done);
-            Tell(line, about ?? done.Unsafe.Keys.First());
+            Tell(line, about ?? saved[0]);
             Raise();
         }
 
