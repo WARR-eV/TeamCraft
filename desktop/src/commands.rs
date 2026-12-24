@@ -2124,6 +2124,7 @@ mod tests {
         "agent_stop",
         "assistant_cancel",
         "cad_export_cancel",
+        "cad_place_target",
         "cancel_package",
         "cancel_sign_in",
         "cancel_upload",
