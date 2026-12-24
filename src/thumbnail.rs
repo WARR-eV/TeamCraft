@@ -530,11 +530,19 @@ pub fn rendered(format_id: &str) -> bool {
     )
 }
 
-/// A PNG thumbnail drawn from a cached preview mesh (`TCMESH01`).
+/// A PNG thumbnail drawn from a cached preview mesh (`TCMESH01`, or the
+/// `TCMESH02` of an assembly).
 pub fn render_mesh(mesh_bytes: &[u8]) -> Option<Thumbnail> {
-    let mesh = crate::mesh::Mesh::decode(mesh_bytes).ok()?;
-    mesh.check().ok()?;
-    crate::mesh::render::png(&mesh, RENDERED_SIZE).map(|bytes| Thumbnail {
+    let png = if crate::mesh::Instanced::is(mesh_bytes) {
+        let scene = crate::mesh::Instanced::decode(mesh_bytes).ok()?;
+        scene.check().ok()?;
+        crate::mesh::render::png_instanced(&scene, RENDERED_SIZE)
+    } else {
+        let mesh = crate::mesh::Mesh::decode(mesh_bytes).ok()?;
+        mesh.check().ok()?;
+        crate::mesh::render::png(&mesh, RENDERED_SIZE)
+    };
+    png.map(|bytes| Thumbnail {
         content_type: "image/png",
         bytes,
     })

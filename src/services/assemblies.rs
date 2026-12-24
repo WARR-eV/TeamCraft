@@ -34,8 +34,10 @@
 //!    The composition runs through `Previews::render`: once, however many
 //!    viewers and thumbnails ask for the assembly at the same time.
 //!
-//! When all parts together have more than `mesh::MAX_TRIANGLES` triangles,
-//! the smallest are placed first, so that one huge scan does not push out many
+//! The viewer gets every part once with its placements
+//! ([`Instanced`], `?instances=1`), older clients one mesh with every
+//! occurrence written out. When the parts do not fit ([`Limits`]), the
+//! smallest are placed first, so that one huge scan does not push out many
 //! small parts. The mesh says how many parts are left out ([`LeftOut`]).
 //!
 //! The result depends on which component versions were found, so it is
@@ -49,7 +51,7 @@
 //!   project-group filter as file references); nothing is written to the
 //!   database.
 //! * **Bounds:** at most [`MAX_DEPTH`] levels, [`MAX_PLACED`] placed parts
-//!   and `mesh::MAX_TRIANGLES` triangles; an assembly that contains itself
+//!   and the triangle [`Limits`]; an assembly that contains itself
 //!   is not entered again.
 
 use std::{
@@ -67,7 +69,7 @@ use crate::{
     auth::Actor,
     error::{AppError, AppResult},
     invplace::{Override, ViewRules},
-    mesh::{LeftOut, Mesh, MAX_TRIANGLES},
+    mesh::{Instance, Instanced, LeftOut, Mesh, MAX_DRAWN_TRIANGLES, MAX_TRIANGLES},
     nxasm::{self, Kind},
     preview::{PreviewFormat, MAX_PARALLEL},
     services::{access, references},
@@ -524,11 +526,16 @@ pub async fn mesh(
     view: Option<&str>,
     instanced: bool,
 ) -> AppResult<Option<PathBuf>> {
-    let _ = instanced;
     let Some(plan) = plan(st, actor, revision_id, sha256, format, view).await? else {
         return Ok(None);
     };
-    let path = st.previews.assembly_path(sha256, &plan.key)?;
+    // the two forms are kept side by side
+    let (base, limits) = if instanced {
+        (derived_key(&plan.key, ["instances"]), Limits::INSTANCED)
+    } else {
+        (plan.key.clone(), Limits::WRITTEN_OUT)
+    };
+    let path = st.previews.assembly_path(sha256, &base)?;
     if tokio::fs::metadata(&path).await.is_ok() {
         return Ok(Some(path));
     }
@@ -536,7 +543,7 @@ pub async fn mesh(
     // a preview without some parts is kept under its own name: once they can
     // be converted (a higher size limit, a full disk emptied), the next view
     // composes the whole one
-    let path = match key_without(&plan, &meshes) {
+    let path = match key_without(&base, &plan, &meshes) {
         Some(key) => st.previews.assembly_path(sha256, &key)?,
         None => path,
     };
@@ -545,33 +552,35 @@ pub async fn mesh(
     let built = st
         .previews
         .render(&path.to_string_lossy(), move || {
-            compose(&plan, &meshes, &target, MAX_TRIANGLES)
+            compose(&plan, &meshes, &target, limits)
         })
         .await?
         .map_err(|e| AppError::Other(anyhow::anyhow!("cannot store the assembly preview: {e}")))?;
     Ok(built.then_some(path))
 }
 
+/// A cache key made from another one and what sets the variant apart.
+fn derived_key<'a>(base: &str, what: impl IntoIterator<Item = &'a str>) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(base.as_bytes());
+    for what in what {
+        hasher.update(b"\0");
+        hasher.update(what.as_bytes());
+    }
+    let digest = hasher.finalize();
+    digest.iter().take(12).map(|b| format!("{b:02x}")).collect()
+}
+
 /// The cache key of a composition that lacks parts without a mesh; `None`
 /// when every part has one.
-fn key_without(plan: &Plan, meshes: &HashMap<String, PathBuf>) -> Option<String> {
+fn key_without(base: &str, plan: &Plan, meshes: &HashMap<String, PathBuf>) -> Option<String> {
     let lacking: std::collections::BTreeSet<&str> = plan
         .parts
         .iter()
         .map(|(part, _)| part.as_str())
         .filter(|part| !meshes.contains_key(*part))
         .collect();
-    if lacking.is_empty() {
-        return None;
-    }
-    let mut hasher = Sha256::new();
-    hasher.update(plan.key.as_bytes());
-    for part in lacking {
-        hasher.update(b"\0without:");
-        hasher.update(part.as_bytes());
-    }
-    let digest = hasher.finalize();
-    Some(digest.iter().take(12).map(|b| format!("{b:02x}")).collect())
+    (!lacking.is_empty()).then(|| derived_key(base, lacking))
 }
 
 /// The preview mesh of every distinct part, through the normal (isolated,
@@ -616,11 +625,35 @@ async fn part_meshes(st: &AppState, plan: &Plan) -> AppResult<HashMap<String, Pa
     Ok(meshes)
 }
 
-/// Which placed parts go into a preview of at most `limit` triangles: the
-/// smallest first, so that as many as possible are shown. `parts`: (content
-/// hash, triangles; `None` without a mesh) in the order of the plan. Equal
-/// sizes are taken by content hash, equal parts in the order of the plan.
-fn select(parts: &[(&str, Option<usize>)], limit: usize) -> Vec<bool> {
+/// How large a composed preview may be.
+#[derive(Clone, Copy, Debug)]
+struct Limits {
+    /// Triangles of the distinct parts: they take the memory.
+    distinct: usize,
+    /// Triangles drawn, every occurrence counted.
+    drawn: usize,
+    /// Every part once with its placements (`TCMESH02`).
+    instanced: bool,
+}
+
+impl Limits {
+    const INSTANCED: Limits = Limits {
+        distinct: MAX_TRIANGLES,
+        drawn: MAX_DRAWN_TRIANGLES,
+        instanced: true,
+    };
+    const WRITTEN_OUT: Limits = Limits {
+        distinct: MAX_TRIANGLES,
+        drawn: MAX_TRIANGLES,
+        instanced: false,
+    };
+}
+
+/// Which placed parts go into a preview within `limits`: the smallest first,
+/// so that as many as possible are shown. `parts`: (content hash, triangles;
+/// `None` without a mesh) in the order of the plan. Equal sizes are taken by
+/// content hash, equal parts in the order of the plan.
+fn select(parts: &[(&str, Option<usize>)], limits: Limits) -> Vec<bool> {
     let mut order: Vec<(usize, &str, usize)> = parts
         .iter()
         .enumerate()
@@ -628,10 +661,19 @@ fn select(parts: &[(&str, Option<usize>)], limit: usize) -> Vec<bool> {
         .collect();
     order.sort_unstable();
     let mut chosen = vec![false; parts.len()];
-    let mut used = 0usize;
-    for (triangles, _, at) in order {
-        used = used.saturating_add(triangles);
-        if used > limit {
+    let mut taken: HashSet<&str> = HashSet::new();
+    let (mut distinct, mut drawn) = (0usize, 0usize);
+    for (triangles, part, at) in order {
+        if limits.instanced {
+            if taken.insert(part) {
+                distinct = distinct.saturating_add(triangles);
+            }
+        } else {
+            // written out, every occurrence takes its own memory
+            distinct = distinct.saturating_add(triangles);
+        }
+        drawn = drawn.saturating_add(triangles);
+        if distinct > limits.distinct || drawn > limits.drawn {
             break;
         }
         if let Some(chosen) = chosen.get_mut(at) {
@@ -650,15 +692,15 @@ fn triangles_of(path: &std::path::Path) -> Option<usize> {
     Mesh::triangles_in_header(&head)
 }
 
-/// Places the part meshes and writes the assembly mesh, of at most `limit`
-/// triangles, to `target`; `false` when no part could be placed. Run through
+/// Places the part meshes and writes the assembly mesh, within `limits`, to
+/// `target`; `false` when no part could be placed. Run through
 /// `Previews::render`: a request that waited for another one's composition
 /// finds `target`.
 fn compose(
     plan: &Plan,
     meshes: &HashMap<String, PathBuf>,
     target: &std::path::Path,
-    limit: usize,
+    limits: Limits,
 ) -> std::io::Result<bool> {
     if target.exists() {
         return Ok(true);
@@ -675,59 +717,66 @@ fn compose(
             (part.as_str(), size)
         })
         .collect();
-    let chosen = select(&parts, limit);
+    let chosen = select(&parts, limits);
     let mut failed = parts.iter().filter(|(_, size)| size.is_none()).count();
     let too_large = parts
         .iter()
         .zip(&chosen)
         .filter(|((_, size), chosen)| size.is_some() && !**chosen)
         .count();
-    let placed: Vec<(usize, &(String, nxasm::Component))> = plan
+    let placed = plan
         .parts
         .iter()
         .zip(&chosen)
-        .enumerate()
-        .filter(|(_, (_, chosen))| **chosen)
-        .map(|(at, (part, _))| (at, part))
-        .collect();
-    // where every part is placed for the last time: its mesh is given up
-    // there, so only the parts still to be placed are held in memory
-    let last: HashMap<&str, usize> = placed
-        .iter()
-        .map(|&(at, (part, _))| (part.as_str(), at))
-        .collect();
-    let mut decoded: HashMap<&str, Option<Mesh>> = HashMap::new();
-    let mut out = Mesh::default();
-    for (at, (part, placement)) in placed {
-        let mesh = decoded.entry(part.as_str()).or_insert_with(|| {
-            meshes
+        .filter(|(_, chosen)| **chosen)
+        .map(|(part, _)| part);
+    // every part is loaded once; `None`: its file is damaged
+    let mut slots: HashMap<&str, Option<u32>> = HashMap::new();
+    let mut scene = Instanced::default();
+    for (part, placement) in placed {
+        let slot = *slots.entry(part.as_str()).or_insert_with(|| {
+            let mesh = meshes
                 .get(part)
                 .and_then(|p| std::fs::read(p).ok())
-                .and_then(|b| Mesh::decode(&b).ok())
+                .and_then(|b| Mesh::decode(&b).ok())?;
+            scene.parts.push(mesh);
+            Some(scene.parts.len() as u32 - 1)
         });
-        match mesh.as_ref() {
-            // placed straight into the assembly, without a copy of the part
-            Some(mesh) => out.append_placed(mesh, |p| placement.place(p)),
+        match slot {
+            Some(slot) => scene.instances.push(Instance {
+                part: slot,
+                rotation: placement.rotation,
+                translation: placement.translation,
+            }),
             None => failed += 1,
-        }
-        if last.get(part.as_str()) == Some(&at) {
-            decoded.remove(part.as_str());
         }
     }
     if too_large + failed > 0 {
-        out.left_out = Some(LeftOut {
+        scene.left_out = Some(LeftOut {
             total: plan.parts.len() as u32,
             too_large: too_large as u32,
             failed: failed as u32,
         });
     }
-    if out.positions.is_empty() || out.check().is_err() {
+    if scene.instances.is_empty() {
         return Ok(false);
     }
+    let bytes = if limits.instanced {
+        if scene.check().is_err() {
+            return Ok(false);
+        }
+        scene.encode()
+    } else {
+        let mesh = scene.flatten();
+        if mesh.positions.is_empty() || mesh.check().is_err() {
+            return Ok(false);
+        }
+        mesh.encode()
+    };
     let dir = target.parent().unwrap_or(target);
     std::fs::create_dir_all(dir)?;
     let tmp = target.with_extension(format!("{}.tmp", Uuid::new_v4().simple()));
-    std::fs::write(&tmp, out.encode())?;
+    std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, target)?;
     Ok(true)
 }
@@ -769,7 +818,12 @@ mod tests {
             part_format: PreviewFormat::InvPart,
         };
         let target = dir.join("assembly.tcm");
-        let built = compose(&plan, &files, &target, limit).unwrap();
+        let limits = Limits {
+            distinct: limit,
+            drawn: limit,
+            instanced: false,
+        };
+        let built = compose(&plan, &files, &target, limits).unwrap();
         let mesh = built.then(|| Mesh::decode(&std::fs::read(&target).unwrap()).unwrap());
         std::fs::remove_dir_all(&dir).ok();
         mesh
@@ -825,18 +879,58 @@ mod tests {
         };
         let mesh = |name: &str| (name.to_string(), PathBuf::from(name));
         let all = HashMap::from([mesh("a"), mesh("b")]);
-        assert_eq!(key_without(&plan, &all), None);
-        let one = key_without(&plan, &HashMap::from([mesh("a")])).unwrap();
-        let other = key_without(&plan, &HashMap::from([mesh("b")])).unwrap();
+        assert_eq!(key_without(&plan.key, &plan, &all), None);
+        let one = key_without(&plan.key, &plan, &HashMap::from([mesh("a")])).unwrap();
+        let other = key_without(&plan.key, &plan, &HashMap::from([mesh("b")])).unwrap();
         assert_eq!(one.len(), 24);
         assert_ne!(one, other);
     }
 
     #[test]
+    fn instances_written_out_are_the_composed_mesh() {
+        let dir = std::env::temp_dir().join(format!("tc-instances-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("screw");
+        std::fs::write(&file, part(2).encode()).unwrap();
+        let mut moved = nxasm::identity();
+        moved.translation = [10.0, 0.0, 0.0];
+        let plan = Plan {
+            parts: vec![("screw".into(), nxasm::identity()), ("screw".into(), moved)],
+            missing: Vec::new(),
+            key: String::new(),
+            part_format: PreviewFormat::InvPart,
+        };
+        let files = HashMap::from([("screw".to_string(), file)]);
+        let build = |limits, name| {
+            let target = dir.join(name);
+            assert!(compose(&plan, &files, &target, limits).unwrap());
+            std::fs::read(target).unwrap()
+        };
+        let flat = Mesh::decode(&build(Limits::WRITTEN_OUT, "flat.tcm")).unwrap();
+        let scene = Instanced::decode(&build(Limits::INSTANCED, "instanced.tcm")).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!((scene.parts.len(), scene.instances.len()), (1, 2));
+        let written = scene.flatten();
+        assert_eq!(written.positions, flat.positions);
+        assert_eq!(written.indices, flat.indices);
+    }
+
+    #[test]
     fn equal_sizes_are_chosen_by_content() {
+        let limits = |distinct, drawn| Limits {
+            distinct,
+            drawn,
+            instanced: true,
+        };
         assert_eq!(
-            select(&[("b", Some(3)), ("a", Some(3)), ("c", None)], 3),
+            select(
+                &[("b", Some(3)), ("a", Some(3)), ("c", None)],
+                limits(3, 30)
+            ),
             [false, true, false]
         );
+        // further occurrences of a part cost drawn triangles only
+        let parts = [("a", Some(3)), ("a", Some(3)), ("a", Some(3))];
+        assert_eq!(select(&parts, limits(3, 6)), [true, true, false]);
     }
 }

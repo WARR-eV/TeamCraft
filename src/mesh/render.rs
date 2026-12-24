@@ -9,7 +9,7 @@
 
 use std::io::Write;
 
-use super::Mesh;
+use super::{Instanced, Mesh};
 
 /// Supersampling factor (anti-aliasing).
 const SS: usize = 2;
@@ -20,7 +20,43 @@ pub fn png(mesh: &Mesh, size: u32) -> Option<Vec<u8>> {
     if mesh.is_point_cloud() || size == 0 {
         return None;
     }
-    let rgba = draw(mesh, size as usize)?;
+    let rgba = draw(
+        mesh.bounds(),
+        |piece| {
+            piece(Piece {
+                points: points(mesh, |p| p),
+                indices: &mesh.indices,
+                colors: &mesh.colors,
+                mirrored: false,
+            })
+        },
+        size as usize,
+    )?;
+    Some(encode_png(size, size, &rgba))
+}
+
+/// [`png`] of an assembly, drawn occurrence by occurrence without writing
+/// them out.
+pub fn png_instanced(scene: &Instanced, size: u32) -> Option<Vec<u8>> {
+    if size == 0 {
+        return None;
+    }
+    let rgba = draw(
+        scene.bounds(),
+        |piece| {
+            for instance in &scene.instances {
+                if let Some(part) = scene.parts.get(instance.part as usize) {
+                    piece(Piece {
+                        points: points(part, |p| instance.place(p)),
+                        indices: &part.indices,
+                        colors: &part.colors,
+                        mirrored: instance.mirrored(),
+                    })
+                }
+            }
+        },
+        size as usize,
+    )?;
     Some(encode_png(size, size, &rgba))
 }
 
@@ -51,18 +87,29 @@ fn unit(a: V) -> V {
     }
 }
 
-/// RGBA pixels of the view (row major), or `None` without a visible area.
-fn draw(mesh: &Mesh, size: usize) -> Option<Vec<u8>> {
-    let w = size * SS;
-    let points: Vec<V> = mesh
-        .positions
+/// Triangles to draw: points in model coordinates, three indices per
+/// triangle, colours (three bytes per point, or none).
+struct Piece<'a> {
+    points: Vec<V>,
+    indices: &'a [u32],
+    colors: &'a [u8],
+    mirrored: bool,
+}
+
+fn points(mesh: &Mesh, place: impl Fn(V) -> V) -> Vec<V> {
+    mesh.positions
         .chunks_exact(3)
         .map(|p| match *p {
-            [x, y, z] => [f64::from(x), f64::from(y), f64::from(z)],
+            [x, y, z] => place([f64::from(x), f64::from(y), f64::from(z)]),
             _ => [0.0; 3],
         })
-        .collect();
-    let b = mesh.bounds();
+        .collect()
+}
+
+/// RGBA pixels of the view (row major), or `None` without a visible area.
+/// `each` hands over the pieces of the model, the same ones on every call.
+fn draw(b: [f32; 6], each: impl Fn(&mut dyn FnMut(Piece)), size: usize) -> Option<Vec<u8>> {
+    let w = size * SS;
     let centre = [
         (f64::from(b[0]) + f64::from(b[3])) / 2.0,
         (f64::from(b[1]) + f64::from(b[4])) / 2.0,
@@ -78,68 +125,77 @@ fn draw(mesh: &Mesh, size: usize) -> Option<Vec<u8>> {
         0.75 * view[2] + 0.45 * up[2] - 0.35 * right[2],
     ]);
     // screen coordinates (x, y in pixels, z towards the camera)
-    let projected: Vec<V> = points
-        .iter()
-        .map(|&p| {
-            let q = sub(p, centre);
-            [dot(q, right), dot(q, up), dot(q, view)]
-        })
-        .collect();
+    let project = |p: V| {
+        let q = sub(p, centre);
+        [dot(q, right), dot(q, up), dot(q, view)]
+    };
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-    for p in &projected {
-        for ((l, h), &v) in lo.iter_mut().zip(hi.iter_mut()).zip(p) {
-            *l = l.min(v);
-            *h = h.max(v);
+    each(&mut |piece: Piece| {
+        for &p in &piece.points {
+            for ((l, h), v) in lo.iter_mut().zip(hi.iter_mut()).zip(project(p)) {
+                *l = l.min(v);
+                *h = h.max(v);
+            }
         }
-    }
+    });
     let half = ((hi[0] - lo[0]).max(hi[1] - lo[1]) / 2.0) * 1.08;
     if !(half.is_finite() && half > 0.0) {
         return None;
     }
     let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
     let scale = w as f64 / (2.0 * half);
-    let screen: Vec<V> = projected
-        .iter()
-        .map(|p| {
-            [
-                (p[0] - mid[0]) * scale + w as f64 / 2.0,
-                w as f64 / 2.0 - (p[1] - mid[1]) * scale,
-                p[2],
-            ]
-        })
-        .collect();
 
     let mut depth = vec![f64::NEG_INFINITY; w * w];
     let mut colour = vec![[0u8; 3]; w * w];
-    let has_colours = mesh.colors.len() == mesh.positions.len();
-    for t in mesh.indices.chunks_exact(3) {
-        let [ia, ib, ic] = match *t {
-            [a, b, c] => [a as usize, b as usize, c as usize],
-            _ => continue,
-        };
-        let (Some(&a), Some(&b), Some(&c)) = (screen.get(ia), screen.get(ib), screen.get(ic))
-        else {
-            continue;
-        };
-        let (Some(&pa), Some(&pb), Some(&pc)) = (points.get(ia), points.get(ib), points.get(ic))
-        else {
-            continue;
-        };
-        let normal = unit(cross(sub(pb, pa), sub(pc, pa)));
-        let shade = if dot(normal, view) >= 0.0 {
-            0.22 + 0.78 * dot(normal, light).clamp(0.0, 1.0)
-        } else {
-            0.12 // inside seen through an open mesh
-        };
-        let base = if has_colours {
-            let c = |i: usize, k: usize| f64::from(*mesh.colors.get(i * 3 + k).unwrap_or(&0));
-            [0, 1, 2].map(|k| (c(ia, k) + c(ib, k) + c(ic, k)) / 3.0)
-        } else {
-            [150.0, 170.0, 192.0]
-        };
-        let rgb = base.map(|v| (v * shade * 1.35).clamp(0.0, 255.0) as u8);
-        fill(&mut depth, &mut colour, w, [a, b, c], rgb);
-    }
+    each(&mut |piece: Piece| {
+        let screen: Vec<V> = piece
+            .points
+            .iter()
+            .map(|&p| {
+                let p = project(p);
+                [
+                    (p[0] - mid[0]) * scale + w as f64 / 2.0,
+                    w as f64 / 2.0 - (p[1] - mid[1]) * scale,
+                    p[2],
+                ]
+            })
+            .collect();
+        let has_colours = piece.colors.len() == piece.points.len() * 3;
+        for t in piece.indices.chunks_exact(3) {
+            let [ia, ib, ic] = match *t {
+                [a, b, c] => [a as usize, b as usize, c as usize],
+                _ => continue,
+            };
+            let (Some(&a), Some(&b), Some(&c)) = (screen.get(ia), screen.get(ib), screen.get(ic))
+            else {
+                continue;
+            };
+            let (Some(&pa), Some(&pb), Some(&pc)) = (
+                piece.points.get(ia),
+                piece.points.get(ib),
+                piece.points.get(ic),
+            ) else {
+                continue;
+            };
+            let mut normal = unit(cross(sub(pb, pa), sub(pc, pa)));
+            if piece.mirrored {
+                normal = normal.map(|v| -v);
+            }
+            let shade = if dot(normal, view) >= 0.0 {
+                0.22 + 0.78 * dot(normal, light).clamp(0.0, 1.0)
+            } else {
+                0.12 // inside seen through an open mesh
+            };
+            let base = if has_colours {
+                let c = |i: usize, k: usize| f64::from(*piece.colors.get(i * 3 + k).unwrap_or(&0));
+                [0, 1, 2].map(|k| (c(ia, k) + c(ib, k) + c(ic, k)) / 3.0)
+            } else {
+                [150.0, 170.0, 192.0]
+            };
+            let rgb = base.map(|v| (v * shade * 1.35).clamp(0.0, 255.0) as u8);
+            fill(&mut depth, &mut colour, w, [a, b, c], rgb);
+        }
+    });
     if depth.iter().all(|d| d.is_infinite()) {
         return None;
     }

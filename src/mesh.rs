@@ -31,6 +31,7 @@ mod earcut;
 mod f3d;
 mod gltf;
 mod helpers;
+mod instanced;
 mod inventor;
 mod jt;
 mod jt10;
@@ -55,6 +56,7 @@ mod three_mf;
 
 pub(crate) use e57::seal_pages as seal_e57_pages;
 pub(crate) use helpers::*;
+pub use instanced::{Instance, Instanced, MAX_DRAWN_TRIANGLES};
 pub use model::{color_map, Field, LeftOut, Mesh, MAX_FIELDS, MAX_POINTS, MAX_TRIANGLES};
 pub use step::{read_part as read_step_part, MAX_STEP_BYTES};
 pub use stl::write as write_stl;

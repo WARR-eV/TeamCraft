@@ -1344,7 +1344,7 @@ async fn rendered_thumbnail(
         &sha256,
         &file.format,
         None,
-        false,
+        true,
     )
     .await?
     else {
