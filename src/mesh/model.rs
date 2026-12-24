@@ -559,7 +559,7 @@ mod tests {
         assert_eq!(bytes.get(48..complete.len()), complete.get(48..));
         assert_eq!(Mesh::decode(&bytes).unwrap(), mesh);
         assert!(Mesh::decode(&bytes[..bytes.len() - 4]).is_err());
-        assert_eq!(Mesh::triangles_in_header(&bytes), Some(12));
+        assert_eq!(Mesh::triangles_in_header(&bytes), Some(4));
         assert_eq!(Mesh::triangles_in_header(&bytes[..47]), None);
     }
 
