@@ -689,7 +689,7 @@ dependent revision (`impact_groups`): each group has the dependent (`item_number
 `revision_code`,
 `revision_state`, `project_id`, `project_code`), `latest_at` and its
 `impacts`, ordered by source item number. Groups are ordered by their newest
-impact.
+impact. Impacts on items in the CAD archive are left out until the item is restored.
 
 `GET /worklist` also says whether the caller has ever stored a file version
 on this server (`has_checked_in`: a check-in or an upload) – the desktop app
@@ -930,7 +930,7 @@ latest revision (`item_number`, `item_name`, `revision_id`, `revision_code`,
 the first path. `root_item_ids` are the items of the change it is reached
 from on that level (sorted; one row can merge several walks), `root_item_id`
 is the first of them. Items that are part of the change are not listed – the walk
-goes on through them (#525). Dependents in groups the caller cannot see are
+goes on through them (#525) – and neither are items in the CAD archive. Dependents in groups the caller cannot see are
 left out and counted in `x-hidden-count`.
 
 ### Suggested reviewers

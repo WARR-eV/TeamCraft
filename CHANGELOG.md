@@ -49,6 +49,11 @@ see the notices in the README.
   not archived; without one, the file counts as not in TeamCraft. A part that
   is still in the BOM of an assembly, and the parts of an archived assembly,
   are found as before.
+- **Archived items ask for no checks:** when a part was released or became
+  obsolete, an assembly in the CAD archive that uses it was listed under the
+  dependents to check, although nobody can change it. These checks are now
+  left out of the worklist, the notifications and the impact analysis of a
+  change order. After a *Restore* the check is in the worklist.
 - **Desktop app: *Add files… → Check in now* (#612)** opens the check-in
   dialog on the first click. It stopped with "Cannot read properties of null
   (reading 'rev')".
