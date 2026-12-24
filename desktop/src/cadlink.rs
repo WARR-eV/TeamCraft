@@ -1590,10 +1590,14 @@ impl Hub {
                 if heard {
                     Step::Nothing
                 } else {
-                    Step::PlaceEnded {
-                        text: format!("{file} was not placed: {text}"),
-                        failed: true,
-                    }
+                    // some reasons of the add-in begin that way themselves
+                    let start = format!("{file} was not placed");
+                    let text = if text.starts_with(&start) {
+                        text
+                    } else {
+                        format!("{start}: {text}")
+                    };
+                    Step::PlaceEnded { text, failed: true }
                 }
             }
             Incoming::PlaceDone {
@@ -3573,6 +3577,29 @@ mod tests {
         assert_eq!(hub.place_target(), None);
         assert!(placeable("C:\\w\\A.IPT") && placeable("/w/b.iam"));
         assert!(!placeable("/w/b.idw") && !placeable("/w/ipt"));
+    }
+
+    #[tokio::test]
+    async fn a_late_refusal_of_a_place_names_the_file_once() {
+        let hub = Arc::new(Hub::default());
+        let (tx, mut rx) = mpsc::channel(16);
+        let id = hub.connect(tx).unwrap();
+        greet(&hub, id, "2026.2", &[CAN_PLACE]);
+        hub.step(id, r#"{"t":"active","path":"/w/top.iam"}"#);
+        for (n, reason) in [(1, "busy."), (2, "a.ipt was not placed: busy.")] {
+            let wait = Duration::from_millis(5);
+            let placed = hub.place("/w/a.ipt", "/w", "/w/top.iam", wait).await;
+            assert_eq!(placed, Placed::Busy);
+            rx.recv().await.unwrap();
+            let no = json!({"t": "place_ack", "id": n, "ok": false, "text": reason});
+            assert_eq!(
+                hub.step(id, &no.to_string()),
+                Step::PlaceEnded {
+                    text: "a.ipt was not placed: busy.".into(),
+                    failed: true
+                }
+            );
+        }
     }
 
     #[tokio::test]

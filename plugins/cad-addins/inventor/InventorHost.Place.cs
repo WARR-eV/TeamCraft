@@ -14,6 +14,8 @@ namespace TeamCraft.InventorAddIn
     {
         private const string PlaceCommand = "AssemblyPlaceComponentCmd";
 
+        private IDisposable? forget;
+
         /// <inheritdoc/>
         public string? ActiveAssembly
         {
@@ -102,6 +104,7 @@ namespace TeamCraft.InventorAddIn
                     app.CommandManager.ClearPrivateEvents();
                     app.CommandManager.PostPrivateEvent(Inv.PrivateEventTypeEnum.kFileNameEvent, file);
                     command.Execute2(false);
+                    ForgetFileName();
                     return Inserted.Picking;
                 }
                 Log.Write($"place: {PlaceCommand} is disabled");
@@ -114,6 +117,15 @@ namespace TeamCraft.InventorAddIn
             }
 #pragma warning restore CA1031
             return InsertAtOrigin(file, assembly);
+        }
+
+        // A file name the command did not take would stay queued, and the next
+        // command with a file dialog could take it. The command reads it as it
+        // starts; a timer runs only after that posted start.
+        private void ForgetFileName()
+        {
+            forget?.Dispose();
+            forget = Schedule(TimeSpan.FromSeconds(2), () => app.CommandManager.ClearPrivateEvents());
         }
 
         private Inserted InsertAtOrigin(string file, string assembly)
