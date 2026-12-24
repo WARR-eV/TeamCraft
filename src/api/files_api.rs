@@ -222,21 +222,23 @@ pub(super) async fn delete_file(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The design views of an Inventor assembly as JSON: the active one and
-/// every view with the number of components it hides. A file without
-/// design views TeamCraft reads (another format, an Inventor assembly
-/// before the Inventor 2027 form) answers `{"active": null, "views": []}`.
+/// The design views of an Inventor assembly as JSON: the active one (null
+/// when the file names none of its views) and every view, the primary one
+/// first, with the number of top-level components it hides. A file without
+/// design views TeamCraft reads (another format, an older Inventor assembly)
+/// has none. The model states are not read yet: no name is known, never a
+/// guess (`docs/src/research/inventor-model-states.md`).
 pub(crate) fn design_views_json(views: Option<crate::invplace::DesignViews>) -> Value {
-    match views {
-        Some(v) => json!({
-            "active": v.active,
-            "views": v.views.iter().map(|view| json!({
-                "name": view.name,
-                "hidden": view.hidden.len(),
-            })).collect::<Vec<_>>(),
-        }),
-        None => json!({ "active": null, "views": [] }),
-    }
+    let views = views.unwrap_or_default();
+    json!({
+        "active": views.active,
+        "views": views.views.iter().map(|view| json!({
+            "name": view.name,
+            "hidden": view.hidden_components(),
+        })).collect::<Vec<_>>(),
+        "model_states": [],
+        "active_model_state": null,
+    })
 }
 
 /// `GET /files/{id}/design-views`: the design views of the current version

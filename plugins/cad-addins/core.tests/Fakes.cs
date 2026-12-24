@@ -60,6 +60,26 @@ namespace TeamCraft.Cad.Tests
 
         public void OfferReload(string path) => Reloads.Add(path);
 
+        public string? ActiveProject { get; set; }
+
+        public long MainWindow { get; set; }
+
+        /// <summary>What was opened, each as <c>path|model state|design view</c>.</summary>
+        public List<string> OpenedDocuments { get; } = new List<string>();
+
+        /// <summary>Whether the next opens work (they do when empty).</summary>
+        public Queue<bool> OpenSucceeds { get; } = new Queue<bool>();
+
+        /// <summary>Runs while a file loads: a CAD program handles messages meanwhile.</summary>
+        public Action? WhileOpening { get; set; }
+
+        public bool OpenDocument(string path, string? modelState, string? designView)
+        {
+            OpenedDocuments.Add($"{path}|{modelState}|{designView}");
+            WhileOpening?.Invoke();
+            return OpenSucceeds.Count == 0 || OpenSucceeds.Dequeue();
+        }
+
         public string? ReadDesktopInfo() => DesktopInfo;
 
         public bool StartDesktop(string exe)

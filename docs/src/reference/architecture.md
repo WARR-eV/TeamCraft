@@ -59,7 +59,10 @@
   [similar part search](../guide/similar-parts.md) (`shape.rs`), stored once
   per content hash in `shape_signatures`, and the mass integrals of the
   [mass properties](../guide/mass-properties.md) (`massprops.rs`), cached
-  per content hash next to the preview mesh.
+  per content hash next to the preview mesh. With `--stl` it writes a single
+  part as binary STL (`mesh/stl.rs`, `services/stl_export.rs`): STEP parts with
+  the chord deviation of the request, all others with the triangles of their
+  preview.
 
 ## Source layout
 

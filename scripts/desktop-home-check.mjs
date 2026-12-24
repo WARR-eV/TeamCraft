@@ -34,6 +34,8 @@
 //   * an empty group says so and offers its next steps (#423);
 //   * New item starts with the active group and the folder last opened; the
 //     + of a folder row (New item here) fills in that folder;
+//   * a file added and an item archived elsewhere show without Refresh (#603):
+//     an open folder stays open, the focused row keeps the focus;
 //   * the All items and Structure modes are still there;
 //   * the Getting started card (#422) shows on Home only after the wizard
 //     was dismissed: a section with a heading, a status word per step,
@@ -119,6 +121,8 @@ function fakeBackend() {
     "ROVER:wheels": { folders: [], entries: [file("Wheel.ipt", "PRT-0000200"), file("Rim.ipt", "PRT-0000201"), file("Tyre.ipt", "PRT-0000202")] },
     "ROCKET:": { folders: [], entries: [] }
   };
+  window.__levels = levels;
+  window.__listeners = {};
   window.__calls = [];
   function api(method, pathAndQuery, body) {
     window.__calls.push(method + " " + pathAndQuery);
@@ -187,7 +191,7 @@ function fakeBackend() {
   }
   window.__TAURI__ = {
     core: { invoke, convertFileSrc: (p) => p },
-    event: { listen: async () => () => {} },
+    event: { listen: async (name, fn) => { (window.__listeners[name] = window.__listeners[name] || []).push(fn); return () => {}; } },
     window: { getCurrentWindow: () => ({ onFocusChanged: async () => () => {}, setTitle: async () => {} }) },
     webview: { getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }) },
     dialog: {}, opener: {}, shell: {}
@@ -377,6 +381,26 @@ async function check(browserType, name) {
   await page.waitForFunction((sel) => !document.querySelector(sel).childNodes.length, bar);
   await home("ROVER");
   same("the top without a favourite", (await rows(page, top)).slice(0, 2), ["[folder] Chassis 521", "[folder] wheels 3"]);
+
+  // live updates (#603): what somebody else adds or archives shows without
+  // Refresh; the folder stays open, the focused row keeps the focus
+  await page.locator("#navigator .node.folder", { hasText: "wheels" }).click();
+  const open = "#navigator .node.folder[aria-expanded='true'] + ul > li";
+  await page.waitForSelector("#navigator .node.file[data-file='f-Tyre.ipt']");
+  await page.locator("#navigator .node.file[data-file='f-Tyre.ipt']").focus();
+  await page.evaluate(() => {
+    const wheels = window.__levels["ROVER:wheels"];
+    wheels.entries = wheels.entries.filter((e) => e.filename !== "Rim.ipt")
+      .concat([Object.assign({}, wheels.entries[0], { file_id: "f-Hub.ipt", filename: "Hub.ipt", name: "Hub", item_number: "PRT-0000203" })]);
+    const did = (number, kind, action) => ({ kind, id: number, actions: [action], item_number: number, project_code: "ROVER",
+      revision_code: kind === "revision" ? "A" : null, number: null, checked_out_by: null, checked_out_by_name: null });
+    window.__listeners.live.forEach((fn) => fn({ payload: { reset: false,
+      subjects: [did("PRT-0000203", "revision", "file.upload"), did("PRT-0000201", "item", "item.archive")] } }));
+  });
+  await page.waitForSelector("#navigator .node.file[data-file='f-Hub.ipt']", { timeout: 5000 });
+  same("the open folder after a live update", await rows(page, open), ["Hub.ipt | PRT-0000203/A", "Tyre.ipt | PRT-0000202/A", "Wheel.ipt | PRT-0000200/A"]);
+  same("the focus after a live update", await page.evaluate(() => document.activeElement.getAttribute("data-file")), "f-Tyre.ipt");
+  await page.locator("#navigator .node.folder", { hasText: "wheels" }).click();
 
   // the Projects page marks the active group; a server without the file
   // browser gets the items of the group instead (All items, by name)

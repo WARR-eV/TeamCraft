@@ -1099,6 +1099,9 @@ canvas.viewer-measuring { cursor: crosshair; }
    is left and ends in an ellipsis (max-width 0 + width 100% lets the table
    shrink it); the other columns keep their content width */
 .explorer-list td.ellipsis { width: 100%; max-width: 0; }
+/* archived items, listed on request (#652): the whole row recedes */
+.explorer-list tr.archived td, .explorer-list tr.archived td a { color: var(--text-muted); }
+.explorer-list tr.archived .list-thumb { opacity: 0.6; }
 .explorer-detail { position: sticky; top: calc(var(--topbar-h) + 16px); }
 .explorer-detail h2 { margin: 0 0 4px; }
 .explorer-detail .titleblock { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
