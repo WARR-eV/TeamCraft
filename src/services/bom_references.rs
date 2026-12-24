@@ -141,7 +141,8 @@ pub struct PlannedChild {
 /// A BOM line the CAD files count as 0: its part is there but placed nowhere,
 /// suppressed or excluded from the BOM, or – for a line made from the CAD
 /// file – no longer referenced. Lines added by hand for parts without a CAD
-/// file are never listed.
+/// file are never listed, and none at all unless every count of the structure
+/// files is known.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ObsoleteLine {
     pub item_id: Uuid,
@@ -159,6 +160,22 @@ struct LineRow {
     item_name: String,
     quantity: f64,
     notes: String,
+}
+
+/// Whether every structure file told all its references and how often it
+/// places each. Only then can a line be said to count 0: a file that could
+/// not be read completely may place the part under a name not seen.
+fn all_counted(sources: &[SourceFile<'_>]) -> bool {
+    sources.iter().filter(|s| is_structure(s)).all(|s| {
+        let references = &s.file.references;
+        !references.is_empty()
+            // with as many as are kept there may be more
+            && references.len() < crate::cadrefs::MAX_REFERENCES
+            && references.iter().all(|r| {
+                s.counts
+                    .is_some_and(|c| c.contains_key(&r.name.to_lowercase()))
+            })
+    })
 }
 
 /// The lines whose CAD quantity is 0. `referenced`: every item a counted or
@@ -560,7 +577,7 @@ async fn compare_on(
         .unmatched
         .retain(|u| !hidden_keys.contains(u.name.to_lowercase().as_str()));
     let hidden_items: HashSet<Uuid> = hidden.iter().map(|(_, id)| *id).collect();
-    let to_remove = if structure {
+    let to_remove = if structure && all_counted(&sources) {
         let lines = sqlx::query_as::<_, LineRow>(sql!(
             "SELECT i.id AS item_id, i.number AS item_number, i.name AS item_name,
                     bl.quantity, bl.notes
@@ -1350,6 +1367,32 @@ mod tests {
         let numbers: Vec<&str> = found.iter().map(|l| l.item_number.as_str()).collect();
         assert_eq!(numbers, ["PRT-2", "PRT-3", "PRT-4"]);
         assert_eq!(found[0].bom_quantity_text, "3");
+    }
+
+    #[test]
+    fn no_line_counts_nothing_unless_every_count_is_known() {
+        let asm = file(
+            "A.iam",
+            FormatKind::Assembly,
+            vec![("bolt.ipt", vec![]), ("nut.ipt", vec![])],
+        );
+        let complete = |file, counts: Option<&HashMap<String, u32>>| {
+            all_counted(&[SourceFile {
+                file,
+                format: "inventor-assembly",
+                counts,
+            }])
+        };
+        let all: HashMap<String, u32> =
+            [("bolt.ipt".to_string(), 2), ("nut.ipt".to_string(), 0)].into();
+        assert!(complete(&asm, Some(&all)));
+        // the table was not read to its end: one count is missing
+        let some: HashMap<String, u32> = [("bolt.ipt".to_string(), 2)].into();
+        assert!(!complete(&asm, Some(&some)));
+        assert!(!complete(&asm, None));
+        // an assembly of which nothing was read
+        let empty = file("A.iam", FormatKind::Assembly, vec![]);
+        assert!(!complete(&empty, Some(&all)));
     }
 
     #[test]

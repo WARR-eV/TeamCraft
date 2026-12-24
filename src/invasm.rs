@@ -135,12 +135,24 @@ impl Descriptor {
     }
 }
 
-/// Flag of a descriptor: an iPart/iAssembly member, whose member name and
-/// factory id follow the flags.
-const MEMBER: usize = 0x20;
-/// Flag of a descriptor: the file is referenced but placed nowhere (seen:
-/// the factory of a member); the number in its count field is no occurrence.
-const NOT_PLACED: usize = 0x10;
+/// What the flag word of a file record says, read the same way by both
+/// readers of the file table (`invplace` too). Other bits, also higher ones,
+/// say nothing about these two.
+pub(crate) struct RecordFlags {
+    /// An iPart/iAssembly member: its member name and factory id follow the
+    /// flags.
+    pub member: bool,
+    /// The file is referenced but placed nowhere (seen: the factory of a
+    /// member); the number in its count field is no occurrence.
+    pub not_placed: bool,
+}
+
+pub(crate) fn record_flags(flags: u32) -> RecordFlags {
+    RecordFlags {
+        member: flags & 0x20 != 0,
+        not_placed: flags & 0x10 != 0,
+    }
+}
 
 /// One file descriptor at `i`.
 fn descriptor_at(data: &[u8], i: usize) -> Option<Descriptor> {
@@ -165,11 +177,12 @@ fn descriptor_at(data: &[u8], i: usize) -> Option<Descriptor> {
     let mut count = u16_at(data, id_at + 4)?;
     let mut end = id_at + 6;
     // the flags lie in the gap before the next descriptor
-    let flags = u32_at(data, id_at + 12).filter(|&f| f < 0x100).unwrap_or(0);
-    if flags & NOT_PLACED != 0 {
+    let flags = u32_at(data, id_at + 12).and_then(|f| u32::try_from(f).ok());
+    let flags = record_flags(flags.unwrap_or(0));
+    if flags.not_placed {
         count = 0;
     }
-    if flags & MEMBER != 0 {
+    if flags.member {
         let (_, after_member) = text_at(data, id_at + 16, 0, MAX_PATH)?;
         // so that the gap after this end leads to the next descriptor
         end = after_member + 4 - TABLE_GAP;
@@ -178,7 +191,7 @@ fn descriptor_at(data: &[u8], i: usize) -> Option<Descriptor> {
         name: name.to_string(),
         display,
         count: u32::from(count),
-        not_placed: flags & NOT_PLACED != 0,
+        not_placed: flags.not_placed,
         end,
     })
 }
@@ -383,6 +396,17 @@ mod tests {
                 ("Lid.ipt", 1)
             ]
         );
+    }
+
+    #[test]
+    fn higher_bits_do_not_change_what_the_flags_say() {
+        let data = flagged(&[
+            (r"C:\a\Spacer-08.ipt", 4, 0x0121),
+            (r"C:\a\Spacer.ipt", 1, 0x8000_0010),
+            (r"C:\a\Lid.ipt", 1, 0x0101),
+        ]);
+        let counts: Vec<u32> = occurrence_counts(&data).iter().map(|(_, c)| *c).collect();
+        assert_eq!(counts, [4, 0, 1]);
     }
 
     fn text(s: &str) -> Vec<u8> {

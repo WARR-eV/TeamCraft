@@ -57,7 +57,7 @@ use crate::cadformat::{self, FormatKind};
 /// Bytes scanned per file.
 pub const MAX_SCAN: u64 = 32 * 1024 * 1024;
 /// References kept per file.
-const MAX_REFERENCES: usize = 500;
+pub(crate) const MAX_REFERENCES: usize = 500;
 /// Longest file name accepted.
 const MAX_NAME: usize = 160;
 

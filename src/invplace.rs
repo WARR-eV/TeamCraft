@@ -985,7 +985,7 @@ fn file_record(d: &[u8], at: usize) -> Option<(FileRef, usize)> {
     let id = u32_at(d, at)?;
     let flags = u32_at(d, at + 12)?;
     let mut end = at + 16;
-    if flags & 0x20 != 0 {
+    if crate::invasm::record_flags(flags).member {
         // an iPart / iAssembly member: its name and the factory's file id
         let (_, e) = text(d, end, MAX_TEXT)?;
         end = e + 4;
