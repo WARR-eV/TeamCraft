@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+using System.Linq;
 using TeamCraft.Cad;
 
 namespace TeamCraft.InventorAddIn
@@ -22,6 +23,9 @@ namespace TeamCraft.InventorAddIn
         public bool Offers(string capability) => session.Offers(capability);
 
         public bool AnyToCheckOut => session.CanCheckOut.Count > 0;
+
+        /// <summary>An open file is checked out by the user.</summary>
+        public bool AnyMine => session.Documents.Any(d => session.ButtonsFor(d.Path).CheckIn);
 
         public bool AnyOutdated => session.OutdatedCount > 0;
 

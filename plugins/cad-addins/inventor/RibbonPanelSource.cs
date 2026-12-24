@@ -40,7 +40,8 @@ namespace TeamCraft.InventorAddIn
                 .Select(d => PanelDoc.From(d.Path, d.State, session.ButtonsFor(d.Path), d.Changed, d.NotSaved, d.OldInCad))
                 .ToList(),
             CanNewItem = session.Offers(RibbonActions.NewItemFromFile),
-            CanCheckInAll = session.Offers(RibbonActions.CheckInAllOpen),
+            CanCheckInAll = session.Offers(RibbonActions.CheckInAllOpen)
+                && session.Documents.Any(d => session.ButtonsFor(d.Path).CheckIn),
             CheckOutPaths = session.Offers(RibbonActions.CheckOutMany) ? session.CanCheckOut : Array.Empty<string>(),
             OutdatedCount = session.Offers(RibbonActions.GetOutdatedOpen) ? session.OutdatedCount : 0,
         };
