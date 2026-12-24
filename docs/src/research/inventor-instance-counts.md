@@ -29,11 +29,20 @@ with one *file descriptor* per referenced file:
 | `u32 m`, `m` × UTF-16 | workspace or library name (e.g. *Content Center Files*)                 |
 | `u16`                 | flags (1 workspace, 3 library)                                          |
 | `u32 k`, `k` × UTF-16 | display name, may be empty                                              |
-| 6 bytes               | always 0                                                                |
+| `u32 k`, `k` × 6 bytes | `k` = 0 in the files measured                                          |
+| `u32`                 | a flag word (`0x2000` on files placed nowhere)                          |
 | 2 × 16 bytes          | identifiers (not found anywhere else in the file)                       |
-| `u32`, `u16`          | unknown; the `u16` is always 0                                          |
+| `u32`                 | id of the file                                                          |
 | `u16`                 | **number of occurrences of the file in this assembly**                  |
-| 10 bytes              | then the next descriptor                                                |
+| 6 bytes               | unknown                                                                 |
+| `u32`                 | flags: `0x20` iPart/iAssembly member, `0x10` placed nowhere             |
+| (`0x20` only)         | member name (`u32 n`, `n` × UTF-16), `u32`; then the next descriptor    |
+
+A member of a table-driven part and its factory (flags `0x10`, referenced but
+placed nowhere; its count field is not an occurrence) used to end the reading
+of the table, so the files behind them had no count (2026-12-24; checked on
+92 local assemblies: every table is read to its end and the counts equal the
+occurrence records).
 
 * The last `u16` matched Inventor's own occurrence count for **all 190
   files** of the 32 assemblies, standard parts included.
