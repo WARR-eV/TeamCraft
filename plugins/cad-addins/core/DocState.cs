@@ -73,7 +73,7 @@ namespace TeamCraft.Cad
         /// <summary>The buttons the add-in offers for this state (the desktop app checks again).</summary>
         public Buttons Buttons => Managed
             ? new Buttons(checkOut: EditCheckOut, checkIn: LockMe, getLatest: true, show: true)
-            : Buttons.None;
+            : new Buttons(false, false, false, false, newItem: Unmanaged == "new");
 
         /// <summary>The glyph of the document in the panel's list.</summary>
         public DocMark Mark
@@ -148,8 +148,9 @@ namespace TeamCraft.Cad
         public static readonly Buttons None = new Buttons(false, false, false, false);
 
         /// <summary>Which buttons are enabled.</summary>
-        public Buttons(bool checkOut, bool checkIn, bool getLatest, bool show)
+        public Buttons(bool checkOut, bool checkIn, bool getLatest, bool show, bool newItem = false)
         {
+            NewItem = newItem;
             CheckOut = checkOut;
             CheckIn = checkIn;
             GetLatest = getLatest;
@@ -168,6 +169,9 @@ namespace TeamCraft.Cad
         /// <summary><em>Show in TeamCraft</em>.</summary>
         public bool Show { get; }
 
+        /// <summary><em>New item from file</em>.</summary>
+        public bool NewItem { get; }
+
         /// <summary>The button of a protocol action.</summary>
         public bool Allows(string action) => action switch
         {
@@ -175,6 +179,7 @@ namespace TeamCraft.Cad
             "check_in" => CheckIn,
             "get_latest" => GetLatest,
             "show" => Show,
+            "new_item" => NewItem,
             _ => false,
         };
     }

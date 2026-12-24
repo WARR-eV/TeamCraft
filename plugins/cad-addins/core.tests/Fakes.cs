@@ -22,11 +22,12 @@ namespace TeamCraft.Cad.Tests
         /// <summary>What the user chooses in the next warnings (Continue when empty).</summary>
         public Queue<Choice> Choices { get; } = new Queue<Choice>();
 
+        /// <summary>Full answers to the next warnings; before <see cref="Choices"/>.</summary>
+        public Queue<Answer> Answers { get; } = new Queue<Answer>();
+
         public List<string> Saved { get; } = new List<string>();
 
         public bool SaveSucceeds { get; set; } = true;
-
-        public List<string> Reloads { get; } = new List<string>();
 
         public string? DesktopInfo { get; set; }
 
@@ -46,19 +47,43 @@ namespace TeamCraft.Cad.Tests
 
         public bool IsReadOnly(string path) => ReadOnly.Contains(path);
 
-        public Choice Warn(Warning warning)
+        public Answer Warn(Warning warning)
         {
             Warnings.Add(warning);
-            return Choices.Count > 0 ? Choices.Dequeue() : Choice.Continue;
+            return Answers.Count > 0 ? Answers.Dequeue() : new Answer(Choices.Count > 0 ? Choices.Dequeue() : Choice.Continue);
         }
 
-        public bool SaveDocument(string path)
+        /// <summary>Documents with unsaved changes; a document not listed here has none.</summary>
+        public List<string> Dirty { get; } = new List<string>();
+
+        /// <summary>The unsaved files an assembly uses.</summary>
+        public Dictionary<string, string[]> Uses { get; } = new Dictionary<string, string[]>();
+
+        public IReadOnlyList<string> Unsaved(string path) =>
+            (Uses.TryGetValue(path, out var used) ? used : Array.Empty<string>()).Append(path).Where(Dirty.Contains).ToList();
+
+        public bool SaveDocuments(IReadOnlyList<string> documents)
         {
-            Saved.Add(path);
+            Saved.AddRange(documents);
             return SaveSucceeds;
         }
 
-        public void OfferReload(string path) => Reloads.Add(path);
+        /// <summary>Each question to load files again.</summary>
+        public List<IReadOnlyList<string>> Reloads { get; } = new List<IReadOnlyList<string>>();
+
+        public bool ReloadAccepted { get; set; } = true;
+
+        public bool Reload(IReadOnlyList<string> documents)
+        {
+            Reloads.Add(documents);
+            return ReloadAccepted;
+        }
+
+        public string? OptionsText { get; set; }
+
+        public string? ReadOptions() => OptionsText;
+
+        public void WriteOptions(string json) => OptionsText = json;
 
         public string? ActiveProject { get; set; }
 
@@ -200,7 +225,18 @@ namespace TeamCraft.Cad.Tests
 
     internal static class Messages
     {
-        public static JsonObject Welcome(string? user = "Sam Example", bool reachable = true) => new JsonObject
+        /// <summary>A welcome that names every action of <see cref="Protocol.Actions"/> beyond the first four, or an older one without them.</summary>
+        public static JsonObject Welcome(string? user = "Sam Example", bool reachable = true, bool older = false)
+        {
+            var w = Plain(user, reachable);
+            if (!older)
+            {
+                w["capabilities"] = new JsonArray(Protocol.Actions.Skip(4).Select(a => (JsonNode)a!).ToArray());
+            }
+            return w;
+        }
+
+        private static JsonObject Plain(string? user, bool reachable) => new JsonObject
         {
             ["t"] = "welcome",
             ["schema"] = "teamcraft.cad",

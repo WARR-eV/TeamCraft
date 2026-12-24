@@ -25,11 +25,16 @@ namespace TeamCraft.Cad
     /// <summary>A document as the panel shows it.</summary>
     public sealed class DocView
     {
-        internal DocView(string path, DocState? state, string summary)
+        internal DocView(string path, DocState? state, string summary, bool changed, bool notSaved, bool oldInCad)
         {
             Path = path;
             State = state;
             Summary = summary;
+            Changed = changed;
+            NotSaved = notSaved;
+            OldInCad = oldInCad;
+            Attention = Advice.AttentionOf(state, changed, notSaved, oldInCad);
+            Step = Advice.StepOf(state, changed);
         }
 
         /// <summary>The document's file.</summary>
@@ -46,6 +51,21 @@ namespace TeamCraft.Cad
 
         /// <summary>The line the panel shows.</summary>
         public string Summary { get; }
+
+        /// <summary>The user changed it since it was opened or last checked in.</summary>
+        public bool Changed { get; }
+
+        /// <summary>The last save left it out.</summary>
+        public bool NotSaved { get; }
+
+        /// <summary>TeamCraft got a newer version; the CAD program still shows the one it loaded before.</summary>
+        public bool OldInCad { get; }
+
+        /// <summary>Why it needs the user's attention.</summary>
+        public Attention Attention { get; }
+
+        /// <summary>The one next step to offer.</summary>
+        public DocStep Step { get; }
     }
 
     /// <summary>
@@ -60,11 +80,17 @@ namespace TeamCraft.Cad
     /// read-only files and offers to start TeamCraft.
     /// </para>
     /// </summary>
-    public sealed class CadSession : IDisposable
+    public sealed partial class CadSession : IDisposable
     {
         /// <summary>Pauses between attempts to reach the desktop app; the last one repeats.</summary>
         public static readonly IReadOnlyList<TimeSpan> Backoff =
             new[] { 1, 2, 4, 8, 15, 30 }.Select(s => TimeSpan.FromSeconds(s)).ToArray();
+
+        /// <summary>A request without an answer is given up after this time.</summary>
+        public static readonly TimeSpan AnswerTime = TimeSpan.FromSeconds(20);
+
+        /// <summary>Files TeamCraft replaced within this time are offered for loading again in one question.</summary>
+        public static readonly TimeSpan ReloadDelay = TimeSpan.FromMilliseconds(1200);
 
         /// <summary>Documents opened or closed within this time go out in one <c>watch</c> line.</summary>
         public static readonly TimeSpan FlushDelay = TimeSpan.FromMilliseconds(200);
@@ -88,7 +114,12 @@ namespace TeamCraft.Cad
         private bool disposed;
         private bool opening;
         private long lastIntent;
-        private string? reloadOwner;
+        private readonly List<Doc> toWarn = new List<Doc>();
+        private IReadOnlyList<string> capabilities = Array.Empty<string>();
+        private bool reloadWanted;
+        private IDisposable? reload;
+        private IDisposable? overdue;
+        private string? within;
         private string? active;
         private string? problem;
 
@@ -111,6 +142,11 @@ namespace TeamCraft.Cad
             this.addinVersion = addinVersion;
             this.paths = paths ?? StringComparer.OrdinalIgnoreCase;
             docs = new Dictionary<string, Doc>(this.paths);
+            muted = new HashSet<string>(this.paths);
+            toldOnce = new HashSet<string>(this.paths);
+            toldOffline = new HashSet<string>(this.paths);
+            saveWhenMine = new HashSet<string>(this.paths);
+            skipUnsafeSaves = Options.SkipUnsafeSaves(host.ReadOptions());
         }
 
         /// <summary>Something the panel shows changed (on the user-interface thread).</summary>
@@ -194,6 +230,26 @@ namespace TeamCraft.Cad
         /// <summary>The active document; <c>null</c> when none is active or it was never saved.</summary>
         public DocView? Active => active != null && docs.TryGetValue(active, out var d) ? View(d) : null;
 
+        /// <summary>The assembly the active document is edited in place in; <c>null</c> when it has its own window.</summary>
+        public string? Within => active == null ? null : within;
+
+        /// <summary>
+        /// The desktop app is connected and takes this action beyond the first
+        /// four (<c>capabilities</c> in its <c>welcome</c>).
+        /// </summary>
+        public bool Offers(string capability) => Link == LinkState.Connected && capabilities.Contains(capability);
+
+        /// <summary>The open files the user can check out now.</summary>
+        public IReadOnlyList<string> CanCheckOut => order.Where(d => ButtonsFor(d.Path).CheckOut).Select(d => d.Path).ToList();
+
+        /// <summary>How many open files the server has a newer version of (without the ones changed here too).</summary>
+        public int OutdatedCount => order.Count(IsOutdated);
+
+        /// <summary>The open files TeamCraft replaced on disk since they were loaded.</summary>
+        public IReadOnlyList<string> OldInCad => order.Where(d => d.OldInCad).Select(d => d.Path).ToList();
+
+        private static bool IsOutdated(Doc d) => d.State != null && d.State.Managed && (d.State.File == "outdated" || d.State.File == "missing");
+
         /// <summary>One open document.</summary>
         public DocView? Find(string path) => docs.TryGetValue(path, out var d) ? View(d) : null;
 
@@ -268,10 +324,11 @@ namespace TeamCraft.Cad
                     {
                         intents.Remove(ack.Id);
                         about = pending.Path;
-                        if (!ack.Ok && pending.Action == "get_latest" && reloadOwner != null && paths.Equals(reloadOwner, pending.Path))
+                        if (!ack.Ok)
                         {
-                            reloadOwner = null;
+                            GiveUp(pending);
                         }
+                        WatchAnswers();
                     }
                     Tell(ack.Text, about);
                     Raise();
@@ -280,6 +337,8 @@ namespace TeamCraft.Cad
                     OnOpen(o);
                     break;
                 case ErrorMessage e:
+                    // a refused line has no id: no request waits any longer
+                    GiveUpAll();
                     Tell(e.Text);
                     if (e.Fatal)
                     {
@@ -312,6 +371,8 @@ namespace TeamCraft.Cad
             {
                 Tell(null);
             }
+            capabilities = w.Capabilities;
+            toldOffline.Clear();
             SignedIn = w.SignedIn;
             User = w.User;
             ServerReachable = w.ServerReachable;
@@ -342,14 +403,17 @@ namespace TeamCraft.Cad
             // its answers to requests with them
             foreach (var d in order)
             {
+                d.LastUnsafe = d.State?.WarnOnChange ?? d.LastUnsafe;
                 d.State = null;
             }
             if (noticePath != null)
             {
                 Tell(null);
             }
-            intents.Clear();
-            reloadOwner = null;
+            GiveUpAll();
+            saveWhenMine.Clear();
+            capabilities = Array.Empty<string>();
+            reloadWanted = false;
             addQueue.Clear();
             removeQueue.Clear();
             flush?.Dispose();
@@ -382,6 +446,7 @@ namespace TeamCraft.Cad
             }
             var before = doc.State;
             doc.State = s;
+            doc.LastUnsafe = false;
             // the request the notice is about was done (checked out, checked
             // in, got): the notice has had its say
             if (noticePath != null && paths.Equals(noticePath, doc.Path) && before != null && Moved(before, s))
@@ -394,24 +459,35 @@ namespace TeamCraft.Cad
             if (before != null && !before.WarnOnChange && s.WarnOnChange)
             {
                 doc.Rearm();
+                muted.Remove(doc.Path);
+                toldOnce.Remove(doc.Path);
             }
             // changed before the state was known
             if (doc.Unwarned)
             {
                 MaybeWarn(doc);
             }
-            if (reloadOwner != null && before != null && IsStale(before.File) && s.File == "up_to_date")
+            if (before != null && Advice.Behind(before) && s.File == "up_to_date")
             {
-                var owner = reloadOwner;
-                reloadOwner = null;
-                host.Post(() =>
+                // TeamCraft replaced the file: the CAD program still shows the old one
+                doc.OldInCad = true;
+                if (reloadWanted)
                 {
-                    if (!disposed && docs.ContainsKey(owner))
+                    reload?.Dispose();
+                    reload = host.Schedule(ReloadDelay, () =>
                     {
-                        host.OfferReload(owner);
-                    }
-                });
+                        reload = null;
+                        reloadWanted = false;
+                        Reload();
+                    });
+                }
             }
+            if (before != null && before.LockMe && before.File == "modified" && s.File == "up_to_date")
+            {
+                // checked in: nothing of the user's is left to check in
+                doc.Changed = false;
+            }
+            MaybeSaveNow(doc);
             Raise();
         }
 
@@ -479,14 +555,79 @@ namespace TeamCraft.Cad
             }
         }
 
-        private static bool IsStale(string? file) => file == "outdated" || file == "conflict" || file == "missing";
+        /// <summary>
+        /// Asks to load the files again that TeamCraft replaced on disk
+        /// (<see cref="OldInCad"/>). <c>false</c> when there are none or they
+        /// stay as they are – the panel goes on offering it.
+        /// </summary>
+        public bool Reload()
+        {
+            var old = OldInCad;
+            if (disposed || old.Count == 0 || !host.Reload(old))
+            {
+                return false;
+            }
+            foreach (var p in old)
+            {
+                if (docs.TryGetValue(p, out var d))
+                {
+                    d.OldInCad = false;
+                    d.Changed = false;
+                    d.NotSaved = false;
+                }
+            }
+            Raise();
+            return true;
+        }
+
+        // a request that will not happen: what was to follow it does not either
+        private void GiveUp(Pending lost)
+        {
+            if (lost.Action == "get_latest" || lost.Action == "get_outdated")
+            {
+                reloadWanted = false;
+            }
+            foreach (var p in lost.Paths)
+            {
+                saveWhenMine.Remove(p);
+            }
+        }
+
+        private void GiveUpAll()
+        {
+            foreach (var lost in intents.Values)
+            {
+                GiveUp(lost);
+            }
+            intents.Clear();
+            WatchAnswers();
+        }
+
+        private void WatchAnswers()
+        {
+            overdue?.Dispose();
+            overdue = null;
+            if (intents.Count == 0 || disposed)
+            {
+                return;
+            }
+            overdue = host.Schedule(AnswerTime, () =>
+            {
+                overdue = null;
+                var first = intents.Values.First();
+                GiveUpAll();
+                Tell("TeamCraft did not answer – look at the TeamCraft window, then try again.", first.Path);
+                Raise();
+            });
+        }
 
         // a change the user asked for: the check-out, the lifecycle state, a stale file got
         private static bool Moved(DocState before, DocState now) =>
             before.LockMe != now.LockMe
             || before.LockBy != now.LockBy
             || before.Lifecycle != now.Lifecycle
-            || (IsStale(before.File) && !IsStale(now.File));
+            || before.Managed != now.Managed
+            || (Advice.Behind(before) && !Advice.Behind(now));
 
         // -------------------------------------------------------------------
         // Documents
@@ -502,9 +643,13 @@ namespace TeamCraft.Cad
             }
         }
 
-        /// <summary>A document became the active one.</summary>
-        public void Activated(string? path)
+        /// <summary>
+        /// A document became the active one; <paramref name="assembly"/> is the
+        /// assembly it is edited in place in, if it is.
+        /// </summary>
+        public void Activated(string? path, string? assembly = null)
         {
+            within = path != null && !string.IsNullOrEmpty(assembly) && !paths.Equals(path, assembly!) ? assembly : null;
             if (path != null && Protocol.Usable(path))
             {
                 Track(path);
@@ -567,7 +712,7 @@ namespace TeamCraft.Cad
         /// <paramref name="byUser"/> <c>false</c>: the CAD program changed it
         /// by itself (Inventor updating an assembly whose parts changed on
         /// disk, as it opens it) – neither reported nor warned about; the save
-        /// guard still asks before such a document is saved.
+        /// guard still leaves such a document out.
         /// </summary>
         public void DocumentChanged(string path, bool byUser = true)
         {
@@ -601,58 +746,25 @@ namespace TeamCraft.Cad
             }
         }
 
-        /// <summary>
-        /// A document is about to be saved over <paramref name="path"/>:
-        /// <c>false</c> when the user chose not to save (the shell cancels).
-        /// A save copy to another file is not asked about.
-        /// </summary>
-        public bool BeforeSave(string path)
-        {
-            if (!Protocol.Usable(path))
-            {
-                return true;
-            }
-            docs.TryGetValue(path, out var doc);
-            if (doc != null && doc.SaveAllowed)
-            {
-                return true;
-            }
-            var w = doc?.State != null ? StateWarning(WarningKind.Save, doc.State) : ReadOnlyWarning(WarningKind.Save, path);
-            if (w == null)
-            {
-                return true;
-            }
-            switch (host.Warn(w))
-            {
-                case Choice.Continue:
-                    if (doc != null)
-                    {
-                        doc.SaveAllowed = true;
-                    }
-                    return true;
-                case Choice.CheckOut:
-                    Request("check_out", path);
-                    return false;
-                case Choice.StartDesktop:
-                    StartDesktop();
-                    return false;
-                default:
-                    return false;
-            }
-        }
-
         /// <summary>A document was saved.</summary>
         public void Saved(string path)
         {
-            if (docs.ContainsKey(path))
+            SaveEnded(path, true);
+            if (docs.TryGetValue(path, out var doc))
             {
                 SendEvent("saved", path);
+                if (doc.NotSaved)
+                {
+                    doc.NotSaved = false;
+                    Raise();
+                }
             }
         }
 
         /// <summary>A document was saved under a new name (<paramref name="oldPath"/> empty: saved for the first time).</summary>
         public void SavedAs(string? oldPath, string newPath)
         {
+            SaveEnded(newPath, true);
             if (string.IsNullOrEmpty(oldPath) || !docs.ContainsKey(oldPath!))
             {
                 Opened(newPath);
@@ -705,10 +817,7 @@ namespace TeamCraft.Cad
             {
                 active = null;
             }
-            if (reloadOwner != null && paths.Equals(reloadOwner, path))
-            {
-                reloadOwner = null;
-            }
+            saveWhenMine.Remove(path);
             return true;
         }
 
@@ -767,68 +876,61 @@ namespace TeamCraft.Cad
             {
                 return false;
             }
-            var w = doc.State != null ? StateWarning(WarningKind.Change, doc.State) : ReadOnlyWarning(WarningKind.Change, doc.Path);
-            if (w == null)
+            if (UnsafeToChange(doc) == null)
             {
                 return false;
             }
             doc.Warned = true;
             doc.Unwarned = false;
-            // after the CAD program's event has returned
-            host.Post(() =>
+            toWarn.Add(doc);
+            if (toWarn.Count == 1)
             {
-                if (disposed)
-                {
-                    return;
-                }
-                switch (host.Warn(w))
-                {
-                    case Choice.CheckOut:
-                        Request("check_out", w.Path);
-                        break;
-                    case Choice.StartDesktop:
-                        StartDesktop();
-                        break;
-                }
-            });
+                // after the CAD program's event has returned; files one command
+                // changed together come in one warning
+                host.Post(WarnOfChanges);
+            }
             return true;
         }
 
-        private Warning? StateWarning(WarningKind kind, DocState s)
+        private WarnedFile? UnsafeToChange(Doc doc)
         {
-            if (!s.WarnOnChange)
+            var s = doc.State;
+            if (s != null)
             {
-                return null;
+                return s.WarnOnChange ? new WarnedFile(doc.Path, s.EditWhy ?? s.Summary, Link == LinkState.Connected && s.EditCheckOut, true) : null;
             }
-            var text = s.EditWhy ?? s.Summary;
-            return new Warning(kind, s.Path, text, Link == LinkState.Connected && s.EditCheckOut, false);
+            return host.IsReadOnly(doc.Path) ? new WarnedFile(doc.Path, ReadOnlyText(FileName(doc.Path)), false, true) : null;
         }
 
-        private Warning? ReadOnlyWarning(WarningKind kind, string path)
+        private void WarnOfChanges()
         {
-            if (!host.IsReadOnly(path))
+            var files = toWarn.Where(d => docs.ContainsKey(d.Path)).Select(UnsafeToChange).Where(f => f != null).Select(f => f!).ToList();
+            toWarn.Clear();
+            if (disposed || files.Count == 0)
             {
-                return null;
+                return;
             }
-            var name = FileName(path);
+            var one = files.Count == 1;
+            var warning = new Warning(
+                WarningKind.Change,
+                files,
+                one ? $"{files[0].Name} is not checked out" : $"{files.Count} files you changed are not checked out",
+                one ? files[0].Reason : "Your changes to them cannot be checked in as long as you have not checked them out.",
+                CanStartDesktop && files.Any(f => docs.TryGetValue(f.Path, out var d) && d.State == null));
+            Answered(host.Warn(warning), files, save: false);
+        }
+
+        private string ReadOnlyText(string name)
+        {
             var text = $"{name} is read-only. In a TeamCraft working folder that means it is not checked out by you – "
                 + "changes you make here cannot be saved over it or checked in.";
-            var offerStart = false;
             if (Link == LinkState.Connected)
             {
-                text += " TeamCraft has not told its state yet.";
+                return text + " TeamCraft has not told its state yet.";
             }
-            else if (Desktop().TurnedOff)
-            {
-                text += " Your organization turned off the TeamCraft add-ins on this computer, so the add-in cannot tell more – "
-                    + "check it out in the TeamCraft window.";
-            }
-            else
-            {
-                offerStart = DesktopExe != null;
-                text += " TeamCraft is not running, so the add-in cannot tell more – start TeamCraft to check it out.";
-            }
-            return new Warning(kind, path, text, false, offerStart);
+            return text + (Desktop().TurnedOff
+                ? " Your organization turned off the TeamCraft add-ins on this computer, so the add-in cannot tell more – check it out in the TeamCraft window."
+                : " TeamCraft is not running, so the add-in cannot tell more – start TeamCraft to check it out.");
         }
 
         // -------------------------------------------------------------------
@@ -838,14 +940,43 @@ namespace TeamCraft.Cad
         /// <summary><em>Check out</em>: TeamCraft asks the user to confirm.</summary>
         public bool CheckOut(string path) => Request("check_out", path);
 
-        /// <summary><em>Save and check in</em>: saves the document, then TeamCraft opens its check-in dialog.</summary>
+        /// <summary>
+        /// Checks out several files with one question in TeamCraft. Files that
+        /// cannot be checked out are left out. An older desktop app takes only
+        /// one at a time: then the first one is asked for, and the notice says so.
+        /// </summary>
+        public bool CheckOutMany(IReadOnlyList<string> files)
+        {
+            var can = files.Where(p => ButtonsFor(p).CheckOut).ToList();
+            if (can.Count <= 1 || !Offers("check_out_many"))
+            {
+                var one = can.Count > 0 ? can[0] : files.FirstOrDefault();
+                if (one == null || !Request("check_out", one))
+                {
+                    return false;
+                }
+                if (can.Count > 1)
+                {
+                    Tell($"Asked TeamCraft to check out {FileName(one)}. Update TeamCraft to check out several files at once.", docs[one].Path);
+                    Raise();
+                }
+                return true;
+            }
+            var sent = false;
+            foreach (var part in Protocol.CheckOutBatches(can))
+            {
+                sent |= Send("check_out_many", part, id => Protocol.CheckOutMany(id, part), $"Asked TeamCraft to check out {can.Count} files…");
+            }
+            return sent;
+        }
+
+        /// <summary>
+        /// <em>Save and check in</em>: saves the document and the changed files
+        /// it uses that are the user's, then TeamCraft opens its check-in dialog.
+        /// </summary>
         public bool CheckIn(string path)
         {
-            if (!ButtonsFor(path).CheckIn)
-            {
-                return Request("check_in", path);
-            }
-            if (!host.SaveDocument(path))
+            if (ButtonsFor(path).CheckIn && !SaveMine(host.Unsaved(path)))
             {
                 Tell($"{FileName(path)} was not saved – nothing was checked in.", path);
                 Raise();
@@ -854,18 +985,110 @@ namespace TeamCraft.Cad
             return Request("check_in", path);
         }
 
-        /// <summary><em>Get latest</em>: TeamCraft lets the user choose what to get; the add-in offers to reload once the file is up to date.</summary>
+        /// <summary><em>Check in all</em>: saves every open file the user has checked out, then TeamCraft opens its dialog for all check-outs.</summary>
+        public bool CheckInAll()
+        {
+            if (!Offered("check_in_all", "check in everything at once", out var about))
+            {
+                return false;
+            }
+            if (!SaveMine(order.SelectMany(d => host.Unsaved(d.Path)).Distinct(paths).ToList()))
+            {
+                Tell("Not everything was saved – nothing was checked in.", about);
+                Raise();
+                return false;
+            }
+            return Send("check_in_all", new[] { about }, id => Protocol.Intent(id, "check_in_all", about), "Asked TeamCraft to check in all…");
+        }
+
+        /// <summary><em>Get all outdated</em>: the newest version of every open file the server has a newer one of.</summary>
+        public bool GetOutdated()
+        {
+            if (!Offered("get_outdated", "get all outdated files at once", out var about))
+            {
+                return false;
+            }
+            if (OutdatedCount == 0)
+            {
+                Tell("Every open file is up to date.", about);
+                Raise();
+                return false;
+            }
+            return Send("get_outdated", new[] { about }, id => Protocol.Intent(id, "get_outdated", about), "Asked TeamCraft for all outdated files…");
+        }
+
+        // a request about all open files names the active one, else the first
+        private bool Offered(string capability, string what, out string about)
+        {
+            var managed = Active?.State?.Managed == true ? active : order.FirstOrDefault(d => d.State != null && d.State.Managed)?.Path;
+            about = managed ?? "";
+            if (Offers(capability) && managed != null)
+            {
+                return true;
+            }
+            Tell(Link != LinkState.Connected ? NotConnected : managed == null ? "No file from TeamCraft is open." : NotOffered(what));
+            Raise();
+            return false;
+        }
+
+        private static string NotOffered(string what) => $"This TeamCraft cannot {what} yet – update it.";
+
+        private string NotConnected => Link == LinkState.Refused && problem != null ? problem : "TeamCraft is not running – start it first.";
+
+        // only what the user may change: everything else stays as it is on disk
+        private bool SaveMine(IReadOnlyList<string> unsaved)
+        {
+            var mine = unsaved.Where(p => docs.TryGetValue(p, out var d) && d.State != null && !d.State.WarnOnChange && !d.OldInCad).ToList();
+            return mine.Count == 0 || host.SaveDocuments(mine);
+        }
+
+        /// <summary><em>Get latest</em>: TeamCraft lets the user choose what to get; the add-in offers to load the file again once it is up to date.</summary>
         public bool GetLatest(string path) => Request("get_latest", path);
+
+        /// <summary><em>New item from file</em>: saves the document, then TeamCraft opens its dialog for a new item.</summary>
+        public bool NewItem(string path)
+        {
+            if (ButtonsFor(path).NewItem)
+            {
+                string? refusal = null;
+                if (!Offers("new_item"))
+                {
+                    refusal = NotOffered("make an item from an open file");
+                }
+                else if (host.Unsaved(path).Any(p => paths.Equals(p, path)) && !host.SaveDocuments(new[] { path }))
+                {
+                    refusal = $"{FileName(path)} was not saved – no item was made.";
+                }
+                if (refusal != null)
+                {
+                    Tell(refusal, path);
+                    Raise();
+                    return false;
+                }
+            }
+            return Request("new_item", path);
+        }
 
         /// <summary><em>Show in TeamCraft</em>: TeamCraft only shows the revision.</summary>
         public bool Show(string path) => Request("show", path);
+
+        /// <summary>Does a document's next step (<see cref="DocView.Step"/>).</summary>
+        public bool Do(DocStep step, string path) => step switch
+        {
+            DocStep.CheckOut => CheckOut(path),
+            DocStep.CheckIn => CheckIn(path),
+            DocStep.GetLatest => GetLatest(path),
+            DocStep.NewItem => NewItem(path),
+            DocStep.Show => Show(path),
+            _ => false,
+        };
 
         private bool Request(string action, string path)
         {
             var name = FileName(path);
             if (Link != LinkState.Connected)
             {
-                Tell(Link == LinkState.Refused && problem != null ? problem : "TeamCraft is not running – start it first.");
+                Tell(NotConnected);
                 Raise();
                 return false;
             }
@@ -875,27 +1098,32 @@ namespace TeamCraft.Cad
                 Raise();
                 return false;
             }
-            var id = ++lastIntent;
-            intents[id] = new Pending(action, path);
-            transport.BeforeIntent();
-            if (!transport.Send(Protocol.Intent(id, action, path)))
-            {
-                intents.Remove(id);
-                Tell("TeamCraft did not take the request – try again.", path);
-                Raise();
-                return false;
-            }
-            if (action == "get_latest")
-            {
-                reloadOwner = docs[path].Path;
-            }
-            Tell(action switch
+            return Send(action, new[] { docs[path].Path }, id => Protocol.Intent(id, action, path), action switch
             {
                 "check_out" => $"Asked TeamCraft to check out {name}…",
                 "check_in" => $"Asked TeamCraft to check in {name}…",
                 "get_latest" => $"Asked TeamCraft for the latest {name}…",
+                "new_item" => $"Asked TeamCraft for a new item from {name}…",
                 _ => $"Asked TeamCraft to show {name}…",
-            }, docs[path].Path);
+            });
+        }
+
+        private bool Send(string action, IReadOnlyList<string> files, Func<long, string> line, string asked)
+        {
+            var id = ++lastIntent;
+            transport.BeforeIntent();
+            if (!transport.Send(line(id)))
+            {
+                Tell("TeamCraft did not take the request – try again.", files[0]);
+                Raise();
+                return false;
+            }
+            intents[id] = new Pending(action, files);
+            WatchAnswers();
+            // a check-out of a file that is behind brings the newer version too
+            reloadWanted |= action == "get_latest" || action == "get_outdated"
+                || files.Any(p => action != "show" && docs.TryGetValue(p, out var d) && d.State != null && Advice.Behind(d.State));
+            Tell(asked, files[0]);
             Raise();
             return true;
         }
@@ -911,6 +1139,10 @@ namespace TeamCraft.Cad
             if (!s.Managed)
             {
                 return $"{name} is not a file of a TeamCraft revision.";
+            }
+            if (action == "new_item")
+            {
+                return $"{name} is in TeamCraft already ({s.Label}).";
             }
             return action == "check_out"
                 ? $"{s.Label} cannot be checked out now ({s.Summary})."
@@ -965,6 +1197,10 @@ namespace TeamCraft.Cad
             disposed = true;
             retry?.Dispose();
             flush?.Dispose();
+            overdue?.Dispose();
+            reload?.Dispose();
+            saveTimer?.Dispose();
+            saveWhenMineTimer?.Dispose();
             attempt = null;
             transport.Close();
         }
@@ -972,7 +1208,10 @@ namespace TeamCraft.Cad
         private DocView View(Doc d) => new DocView(
             d.Path,
             d.State,
-            d.State?.Summary ?? (Link == LinkState.Connected ? "Waiting for TeamCraft…" : "State unknown – not connected to TeamCraft"));
+            d.State?.Summary ?? (Link == LinkState.Connected ? "Waiting for TeamCraft…" : "State unknown – not connected to TeamCraft"),
+            d.Changed,
+            d.NotSaved,
+            d.OldInCad);
 
         private void Raise() => Changed?.Invoke();
 
@@ -993,8 +1232,14 @@ namespace TeamCraft.Cad
             /// <summary>The change warning was shown (once, and once more after <see cref="Rearm"/>).</summary>
             public bool Warned { get; set; }
 
-            /// <summary>The user chose to save anyway (not asked again until <see cref="Rearm"/>).</summary>
-            public bool SaveAllowed { get; set; }
+            /// <summary>The last save left it out.</summary>
+            public bool NotSaved { get; set; }
+
+            /// <summary>TeamCraft replaced the file since the CAD program loaded it.</summary>
+            public bool OldInCad { get; set; }
+
+            /// <summary>Without a connection: the last known state was not safe to change.</summary>
+            public bool LastUnsafe { get; set; }
 
             /// <summary>
             /// The document became unsafe to change while open: the changes so
@@ -1004,21 +1249,22 @@ namespace TeamCraft.Cad
             {
                 Unwarned = false;
                 Warned = false;
-                SaveAllowed = false;
             }
         }
 
         private sealed class Pending
         {
-            public Pending(string action, string path)
+            public Pending(string action, IReadOnlyList<string> paths)
             {
                 Action = action;
-                Path = path;
+                Paths = paths;
             }
 
             public string Action { get; }
 
-            public string Path { get; }
+            public IReadOnlyList<string> Paths { get; }
+
+            public string Path => Paths[0];
         }
 
         /// <summary>One attempt to connect: its callbacks count only while it is the current one.</summary>
