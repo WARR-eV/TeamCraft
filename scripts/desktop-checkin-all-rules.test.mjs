@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/checkin-all-rules.js");
 const src = fs.readFileSync(file, "utf8");
 const {
-  COMMENT_MAX, DEFAULT_COMMENT, checkedInText, changeSuggestion, checkinAllIntro, checkinAllRows, commentFor, dialogWidth, nameList
+  COMMENT_MAX, DEFAULT_COMMENT, checkedInText, changeSuggestion, checkinAllIntro, checkinAllRows, commentFor, dialogWidth, goneNotice, nameList
 } = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
@@ -84,6 +84,13 @@ test("a check-out missing from the worklist still gets a row with its number", (
   assert.equal(rows.changed[0].name, "ASM-9");
   assert.equal(rows.changed[0].entry, null);
   assert.equal(rows.changed[0].title, "ASM-9/C – a.iam");
+});
+
+test("files renamed or deleted by hand are named, also in a check-out without changes", () => {
+  const rows = checkinAllRows(checkouts, { ...report, gone: [["r3", ["cover.stp"]], ["r4", ["shaft.stp"]]] });
+  assert.equal(goneNotice(rows), "Not in the working folder: cover.stp (PRT-3/A). The server keeps its version. " +
+    "Changes in a renamed file are not checked in – give the file its old name back first.", "PRT-4 stays checked out anyway");
+  assert.equal(goneNotice(checkinAllRows(checkouts, report)), "");
 });
 
 test("the text on top names what happens", () => {

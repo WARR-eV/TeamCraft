@@ -12,6 +12,7 @@ import { relationText } from "./references.js";
 import { draftBlocker, reviewerProblem, withdrawAction } from "./release-rules.js";
 import { changeInputs } from "./report-inputs.js";
 import { dropDrafts, keepDraft } from "./drafts.js";
+import { notOlder } from "./late-rules.js";
 
 // ======================================================================
 // Change tab
@@ -23,7 +24,9 @@ export function openChange(number) {
 
 export function loadChange(tab) {
   if (tab.data) return Promise.resolve(tab.data);
+  var mayShow = notOlder(tab);
   return api("GET", "/changes/" + enc(tab.number)).then(function (r) {
+    if (!mayShow()) return tab.data;
     tab.data = r;
     tab.loadedAt = Date.now();
     tab.title = r.change.number + " " + r.change.title;

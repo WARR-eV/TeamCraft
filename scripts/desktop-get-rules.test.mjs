@@ -14,13 +14,29 @@ import { fileURLToPath } from "node:url";
 
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/get-rules.js");
 const src = fs.readFileSync(file, "utf8");
-const { addDownload, checkoutSummary, downloadParts, downloadSummary, getSizeText, groupsGetResult, incompleteGet, mergeGotGroups, notOpenedText, rememberGroups } = await import(
+const { addDownload, allPages, checkoutSummary, downloadParts, downloadSummary, getSizeText, groupsGetResult, incompleteGet, mergeGotGroups, notOpenedText, rememberGroups } = await import(
   "data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
 function test(name, fn) { fn(); n++; console.log("ok - " + name); }
 
 const done = { cancelled: false, failed: [], kept: [], clashes: [], unresolved: [], missing_references: [] };
+
+const { unknownCopies, unknownCopiesText } = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+test("files that differ from the server and were not copied here by TeamCraft", () => {
+  const files = [
+    { name: "mine.prt", state: "modified", server_version: 3, base_version: 2 },
+    { name: "usb.prt", state: "modified", server_version: 3, base_version: null },
+    { name: "new.prt", state: "new", server_version: null, base_version: null },
+    { name: "same.prt", state: "up_to_date", server_version: 1, base_version: null },
+  ];
+  assert.deepEqual(unknownCopies(files).map((f) => f.name), ["usb.prt"]);
+  assert.deepEqual(unknownCopies(undefined), []);
+  assert.equal(unknownCopiesText([]), null);
+  assert.equal(unknownCopiesText(unknownCopies(files)), "Not copied here by TeamCraft: usb.prt. TeamCraft cannot tell which version it is based on. " +
+    "A check-in replaces v3 on the server without a conflict check – compare first.");
+  assert.match(unknownCopiesText([files[1], { name: "b.prt", server_version: 5 }]), /usb\.prt, b\.prt\. .*they are based on\. A check-in replaces v3 of usb\.prt, v5 of b\.prt on the server/);
+});
 
 test("a complete Get opens", () => {
   assert.equal(incompleteGet(done), null);
@@ -196,6 +212,26 @@ test("the result line of a check-out: the backend's sentence, else the counts of
   assert.equal(checkoutSummary({ ...done, summary: "Checked out with 4 parts" }), "Checked out with 4 parts");
   assert.equal(checkoutSummary({ ...done, downloaded: ["a"] }), "1 file(s) copied");
   assert.equal(checkoutSummary(null), "The working folder is up to date");
+});
+
+/** A server list of `total` entries that gives at most `max` at once. */
+const pages = async (total, max) => {
+  const asked = [];
+  const got = await allPages(async (offset) => {
+    asked.push(offset);
+    return { total, items: Array.from({ length: Math.max(0, Math.min(max, total - offset)) }, (_, i) => offset + i) };
+  });
+  return { asked, got };
+};
+const over = await pages(507, 500), exact = await pages(500, 500), none = await pages(0, 500);
+const shrunk = await allPages(async (offset) => ({ total: 600, items: offset ? [] : [1, 2] }));
+test("a list in pages is read to its end", () => {
+  assert.equal(over.got.length, 507);
+  assert.equal(over.got[506], 506, "the newest item is there");
+  assert.deepEqual(over.asked, [0, 500]);
+  assert.deepEqual(exact.asked, [0], "no request for an empty page");
+  assert.deepEqual([none.got, none.asked], [[], [0]]);
+  assert.deepEqual(shrunk, [1, 2], "an empty page ends it: items went away meanwhile");
 });
 
 console.log(`${n} tests passed`);

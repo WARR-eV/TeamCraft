@@ -229,24 +229,18 @@ pub(super) async fn patch_result(
     Path(id): Path<Uuid>,
     ApiJson(body): ApiJson<PatchResult>,
 ) -> AppResult<Json<Value>> {
-    let current = simulations::get_result(&st.db, &me, id).await?;
-    let result = simulations::update_result(
-        &st.db,
-        &me,
-        id,
-        ResultInput {
-            name: body.name.unwrap_or(current.name),
-            value: body.value.unwrap_or(current.value),
-            unit: body.unit.unwrap_or(current.unit),
-            lower_limit: body.lower_limit.unwrap_or(current.lower_limit),
-            upper_limit: body.upper_limit.unwrap_or(current.upper_limit),
-            load_case: body.load_case.unwrap_or(current.load_case),
-            solver: body.solver.unwrap_or(current.solver),
-            solver_version: body.solver_version.unwrap_or(current.solver_version),
-            note: body.note.unwrap_or(current.note),
-            source: String::new(),
-        },
-    )
+    let result = simulations::update_result_with(&st.db, &me, id, |now| ResultInput {
+        name: body.name.unwrap_or(now.name),
+        value: body.value.unwrap_or(now.value),
+        unit: body.unit.unwrap_or(now.unit),
+        lower_limit: body.lower_limit.unwrap_or(now.lower_limit),
+        upper_limit: body.upper_limit.unwrap_or(now.upper_limit),
+        load_case: body.load_case.unwrap_or(now.load_case),
+        solver: body.solver.unwrap_or(now.solver),
+        solver_version: body.solver_version.unwrap_or(now.solver_version),
+        note: body.note.unwrap_or(now.note),
+        source: String::new(),
+    })
     .await?;
     Ok(Json(json!(result)))
 }

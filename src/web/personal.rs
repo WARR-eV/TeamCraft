@@ -79,6 +79,12 @@ pub struct SaveSearchForm {
     attr: String,
     #[serde(default)]
     value: String,
+    #[serde(default)]
+    result: String,
+    #[serde(default)]
+    result_name: String,
+    #[serde(default)]
+    archived: String,
 }
 
 pub async fn save_search(
@@ -95,6 +101,9 @@ pub async fn save_search(
         ("class", form.class.as_str()),
         ("attr", form.attr.as_str()),
         ("value", form.value.as_str()),
+        ("result", form.result.as_str()),
+        ("result_name", form.result_name.as_str()),
+        ("archived", form.archived.as_str()),
     ];
     let back = format!("/items?{}", personal::normalize_query(&pairs));
     let result = personal::save_search(&st.db, &ctx.me, &form.name, &pairs).await;

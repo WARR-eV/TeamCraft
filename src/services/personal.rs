@@ -14,9 +14,20 @@ use crate::{
     util,
 };
 
-/// Keys of the item search that a saved search keeps, in this order.
-pub const SEARCH_KEYS: [&str; 8] = [
-    "q", "type", "project", "state", "system", "class", "attr", "value",
+/// Keys of the item search that a saved search keeps, in this order: every
+/// filter of the item list (`web::items::ListQuery`), not the page.
+pub const SEARCH_KEYS: [&str; 11] = [
+    "q",
+    "type",
+    "project",
+    "state",
+    "system",
+    "class",
+    "attr",
+    "value",
+    "result",
+    "result_name",
+    "archived",
 ];
 
 /// Most saved searches per user.
@@ -75,7 +86,8 @@ pub struct SavedSearch {
 }
 
 /// The normalised query string of a search: only [`SEARCH_KEYS`], empty
-/// values dropped, values percent-encoded.
+/// values and the default `archived=exclude` dropped, values
+/// percent-encoded.
 pub fn normalize_query(pairs: &[(&str, &str)]) -> String {
     SEARCH_KEYS
         .iter()
@@ -83,6 +95,7 @@ pub fn normalize_query(pairs: &[(&str, &str)]) -> String {
             pairs
                 .iter()
                 .find(|(k, v)| k == key && !v.trim().is_empty())
+                .filter(|(k, v)| (*k, v.trim()) != ("archived", "exclude"))
                 .map(|(_, v)| format!("{key}={}", util::pct_encode(v.trim())))
         })
         .collect::<Vec<_>>()
@@ -165,5 +178,15 @@ mod tests {
             "q=a%20b&state=released"
         );
         assert_eq!(normalize_query(&[("page", "2")]), "");
+        assert_eq!(
+            normalize_query(&[
+                ("archived", "only"),
+                ("result_name", "stress"),
+                ("result", "failed"),
+            ]),
+            "result=failed&result_name=stress&archived=only"
+        );
+        // the list sends its default along; alone it is no filter
+        assert_eq!(normalize_query(&[("archived", "exclude")]), "");
     }
 }

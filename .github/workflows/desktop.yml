@@ -94,17 +94,30 @@ jobs:
       # the pure rules of the Files view of Home (orders, labels, pages)
       - name: Test the rules of the Files view
         run: node scripts/desktop-files-view.test.mjs
+      # the menu's shortcuts while the page has the focus: F5 refreshes and
+      # never reloads the page; every accelerator of the menu has its key
+      - name: Test the menu shortcut rules
+        run: node scripts/desktop-key-rules.test.mjs
       # the reviewers of the release dialog and when a draft can be submitted
       - name: Test the release rules
         run: node scripts/desktop-release-rules.test.mjs
+      # an action is sent once, however often its button is clicked
+      - name: Test the submit rules
+        run: node scripts/desktop-submit-rules.test.mjs
       # the update window: button per install kind, server line, release
       # page, transfers that block the swap (#466, #468)
       - name: Test the update window rules
         run: node scripts/desktop-update-rules.test.mjs
+      # which screen follows a failed start: try again or sign in
+      - name: Test the connect screen rules
+        run: node scripts/desktop-connect-rules.test.mjs
       # the one highlighted button of the revision toolbar: Open in CAD on a
       # fresh check-out, Release… only once checked in (#536, #513 T2)
       - name: Test the next-step rule of the revision toolbar
         run: node scripts/desktop-next-step.test.mjs
+      # a preview image lost to a network error is asked for again
+      - name: Test the picture rules
+        run: node scripts/desktop-picture-rules.test.mjs
       # the pinned Home tab: recently opened objects, the worklist as counts
       # (#513 T1, T9)
       - name: Test the Home tab rules
@@ -127,6 +140,10 @@ jobs:
       # which changed, reload at once or a notice
       - name: Test the live revision tab rules
         run: node scripts/desktop-live-tabs.test.mjs
+      # answers that arrive late: only the newest load of a view or a tab
+      # shows its answer or its error
+      - name: Test the late answer rules
+        run: node scripts/desktop-late-rules.test.mjs
       # live updates (#603): what the server's feed changes in the app –
       # lock marks, tabs, worklist, bell, own check-outs released elsewhere
       - name: Test the live update rules
@@ -147,14 +164,18 @@ jobs:
       # and upload lanes), a button pressed twice runs once, what it shows
       - name: Test the task list rules
         run: node scripts/desktop-task-rules.test.mjs
-      # which files the check-in exports to STEP: parts and small assemblies
-      # only, a large assembly is skipped with the reason (#342)
-      - name: Test the STEP export rules
-        run: node scripts/desktop-export-rules.test.mjs
       # text typed into a change or request tab and not sent yet stays when
       # the tab is drawn again
       - name: Test the drafts of the tabs
         run: node scripts/desktop-drafts.test.mjs
+      # which files the check-in exports to STEP: parts and small assemblies
+      # only, a large assembly is skipped with the reason (#342)
+      - name: Test the STEP export rules
+        run: node scripts/desktop-export-rules.test.mjs
+      # what *Import a CAD folder* creates: one item per part or assembly,
+      # also when both have the same name, and what an earlier run did
+      - name: Test the folder import rules
+        run: node scripts/desktop-folder-import-rules.test.mjs
       # the steps of the first-start wizard *Getting started* (#422): which
       # are skipped, when it shows by itself, the texts
       - name: Test the first-start wizard rules
