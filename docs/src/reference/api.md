@@ -1177,6 +1177,10 @@ curl -s -X POST -H "$H" -H "Content-Type: application/json" $API/webhooks -d '{
 Errors are JSON: `{"error": {"code": "conflict", "message": "…"}}` with the
 matching HTTP status (400, 401, 403, 404, 409, 413, 500).
 
+Texts are stored trimmed and composed (Unicode NFC), so an answer can differ in
+form from a text sent decomposed; search texts are composed as well. A text
+with a NUL character is refused with 400.
+
 JSON request bodies are at most 2 MB; the optional bodies the server reads
 itself – `cancel-checkout`, `worklist/checkin-all`, `file-status`,
 `uploads/{id}/finish`, `notifications/read`,

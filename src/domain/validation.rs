@@ -163,15 +163,23 @@ pub fn normalize_folder(raw: &str) -> Result<String, AppError> {
     Ok(folder)
 }
 
-/// Trims a text and checks it is at most `max` characters.
+/// Trims a text and checks it is at most `max` characters. The result is in
+/// Unicode NFC like file and folder names (`util::nfc`), so a search finds an
+/// umlaut whichever form it was typed in. A NUL character is refused:
+/// PostgreSQL cannot store it.
 pub fn limit_text(field: &str, value: &str, max: usize) -> Result<String, AppError> {
-    let v = value.trim();
+    let v = crate::util::nfc(value.trim());
+    if v.contains('\0') {
+        return Err(AppError::BadRequest(format!(
+            "{field} contains a character that cannot be stored (NUL)."
+        )));
+    }
     if v.chars().count() > max {
         return Err(AppError::BadRequest(format!(
             "{field} must be at most {max} characters."
         )));
     }
-    Ok(v.to_string())
+    Ok(v.into_owned())
 }
 
 /// Validates an optional non-negative number such as a mass or a cost.
@@ -207,11 +215,12 @@ pub fn parse_decimal(field: &str, raw: Option<&str>) -> Result<Option<f64>, AppE
         .map_err(|_| AppError::BadRequest(format!("{field}: '{raw}' is not a number.")))
 }
 
-/// Escapes `%`, `_` and `\` so user input can be used inside a LIKE pattern.
+/// Escapes `%`, `_` and `\` so user input can be used inside a LIKE pattern,
+/// and composes it (NFC) like the stored texts ([`limit_text`]).
 pub fn like_pattern(query: &str) -> String {
     let mut out = String::with_capacity(query.len() + 2);
     out.push('%');
-    for c in query.trim().chars() {
+    for c in crate::util::nfc(query.trim()).chars() {
         if matches!(c, '%' | '_' | '\\') {
             out.push('\\');
         }

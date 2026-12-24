@@ -260,11 +260,9 @@ pub async fn search(
     let classification = filter.classification.map(Classification::as_str);
     let (attr_key, attr_pattern, attr_bool, attr_min, attr_max) =
         attribute_binds(pool, filter).await?;
-    let query = filter
-        .query
-        .as_deref()
-        .map(str::trim)
-        .filter(|q| !q.is_empty());
+    // composed (NFC) like the stored texts, for the full-text query as well
+    let query = filter.query.as_deref().map(|q| crate::util::nfc(q.trim()));
+    let query = query.as_deref().filter(|q| !q.is_empty());
     let pattern = query.map(domain::like_pattern);
     let tsquery = query.and_then(crate::textindex::prefix_query);
     let result_state = filter.result.map(domain::ResultFilter::as_str);
