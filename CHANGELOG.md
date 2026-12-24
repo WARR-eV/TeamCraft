@@ -36,9 +36,6 @@ see the notices in the README.
   *Check in all*, offboarding and season handover) are now English and
   German. Error messages and most pages are still English only. `GET
   /api/v1/me` gains `language`. Migration 0083 adds `users.language`.
-- **Desktop app: the window fits small screens.** It now stays within the work
-  area of its screen, so buttons at the bottom no longer end up under the
-  taskbar.
 - **Inventor add-in: a new user interface.** The ribbon tab **TeamCraft** has
   icons, three groups (*This file*, *Several files*, *View*) and tooltips
   that say why a button is grey, in Inventor's light or dark theme. The panel
