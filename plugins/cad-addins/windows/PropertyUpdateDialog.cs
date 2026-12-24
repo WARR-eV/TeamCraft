@@ -71,18 +71,7 @@ namespace TeamCraft.Cad.Windows
 
             activeOnly.CheckedChanged += (_, _) => Read();
             apply.Click += (_, _) => Apply();
-            close.Click += (_, _) =>
-            {
-                // while writing: stop after this document and say what was done
-                if (writing)
-                {
-                    stop = true;
-                }
-                else
-                {
-                    Close();
-                }
-            };
+            close.Click += (_, _) => Close();
             timer.Tick += (_, _) => Work();
             Disposed += (_, _) => timer.Dispose();
             FormClosed += (_, _) => timer.Stop();
@@ -98,6 +87,20 @@ namespace TeamCraft.Cad.Windows
         {
             using var dialog = new PropertyUpdateDialog(hasActive, scan, write, DialogStyle.Current, owner);
             dialog.ShowDialog(owner);
+        }
+
+        /// <summary>
+        /// While writing, Stop, Escape and the close box only stop after the
+        /// current document: the dialog stays to say what was written.
+        /// </summary>
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (writing && e.CloseReason != CloseReason.WindowsShutDown && e.CloseReason != CloseReason.TaskManagerClosing)
+            {
+                stop = true;
+                e.Cancel = true;
+            }
+            base.OnFormClosing(e);
         }
 
         /// <summary>Does all pending reading at once (previews, which have no message loop to wait for).</summary>
@@ -263,6 +266,7 @@ namespace TeamCraft.Cad.Windows
             {
                 var row = grid.Rows[grid.Rows.Add()];
                 row.Cells[1].Value = CadSession.FileName(path) + "  –  " + why;
+                row.Cells[1].ToolTipText = why;
             }
             grid.ClearSelection();
             status.ForeColor = ForeColor;

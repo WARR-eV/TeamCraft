@@ -33,13 +33,23 @@ namespace TeamCraft.InventorAddIn
                 : "No TeamCraft file is open.");
 
         public void Run() => WindowsHost.Guard("update properties", () =>
-            PropertyUpdateDialog.Show(host.PropertyDialogOwner, session.Active?.State?.Managed == true, Scan, Write));
+        {
+            try
+            {
+                PropertyUpdateDialog.Show(host.PropertyDialogOwner, session.Active?.State?.Managed == true, Scan, Write);
+            }
+            finally
+            {
+                // a document held on to could keep a later reload from unloading it
+                ((IPropertyDocuments)host).Forget();
+            }
+        });
 
         // one step per document, so that the dialog stays responsive
         private IReadOnlyList<Func<PropertyPlan?>> Scan(bool all)
         {
             IPropertyDocuments documents = host;
-            documents.Refresh();
+            documents.Forget();
             var open = session.Documents;
             var shared = PropertyRules.SharedItems(open.Select(d => new KeyValuePair<string, DocState?>(d.Path, d.State)));
             var wanted = all ? open : open.Where(d => d.Path == session.Active?.Path).ToList();
@@ -73,7 +83,7 @@ namespace TeamCraft.InventorAddIn
             catch (Exception e)
             {
                 Log.Error("write properties of " + path, e);
-                return "Inventor did not accept the change – nothing was written.";
+                return PropertyRules.Failed(e);
             }
 #pragma warning restore CA1031
         }

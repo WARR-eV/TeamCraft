@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+using System;
 using System.Collections.Generic;
 
 namespace TeamCraft.Cad
@@ -102,16 +103,30 @@ namespace TeamCraft.Cad
         public IReadOnlyDictionary<PropertyField, string> Values { get; }
     }
 
+    /// <summary>A write failed and could not be taken back: the document is partly changed.</summary>
+    public sealed class PartlyWrittenException : Exception
+    {
+        /// <summary>The failed write and the failed undo.</summary>
+        public PartlyWrittenException(Exception write, Exception undo)
+            : base($"{write.Message} Undo failed: {undo.Message}", write)
+        {
+        }
+    }
+
     /// <summary>Reads and writes the properties of open documents (the CAD shell).</summary>
     public interface IPropertyDocuments
     {
-        /// <summary>Looks at the open documents again; before a scan or a write.</summary>
-        void Refresh();
+        /// <summary>Lets go of every document it holds; before a scan and when the dialog is gone.</summary>
+        void Forget();
 
         /// <summary>Reads without changing the document.</summary>
         PropertyRead Read(string path);
 
-        /// <summary>Writes all rows as one step, without saving; throws when it cannot, leaving nothing changed.</summary>
+        /// <summary>
+        /// Writes all rows as one step, without saving. Throws when it cannot:
+        /// a <see cref="PartlyWrittenException"/> when something stayed changed,
+        /// anything else when nothing did.
+        /// </summary>
         void Write(string path, IReadOnlyList<PropertyRow> rows);
     }
 }

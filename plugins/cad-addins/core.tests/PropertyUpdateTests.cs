@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -102,6 +103,21 @@ namespace TeamCraft.Cad.Tests
             Assert.Equal(new[] { "TC-1" }, shared);
             var plan = Plan(State(), Values(), shared: "TC-1")!;
             Assert.Equal(new[] { PropertyField.Revision, PropertyField.Project }, plan.Rows.Where(r => r.Ticked).Select(r => r.Field));
+        }
+
+        [Fact]
+        public void A_failed_write_is_taken_back_or_said_to_be_partly_done()
+        {
+            var undone = 0;
+            var e = Assert.Throws<InvalidOperationException>(() => PropertyRules.AllOrNothing(() => throw new InvalidOperationException("no"), () => undone++));
+            Assert.Equal(1, undone);
+            Assert.Contains("nothing was written", PropertyRules.Failed(e));
+            var partly = Assert.Throws<PartlyWrittenException>(() => PropertyRules.AllOrNothing(
+                () => throw new InvalidOperationException("no"),
+                () => throw new InvalidOperationException("no undo")));
+            Assert.Contains("without saving", PropertyRules.Failed(partly));
+            PropertyRules.AllOrNothing(() => { }, () => undone++);
+            Assert.Equal(1, undone);
         }
 
         [Fact]

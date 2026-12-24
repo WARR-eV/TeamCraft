@@ -30,7 +30,7 @@ namespace TeamCraft.InventorAddIn
         /// <summary>The window the dialog belongs to.</summary>
         public IWin32Window? PropertyDialogOwner => Owner;
 
-        void IPropertyDocuments.Refresh()
+        void IPropertyDocuments.Forget()
         {
             propertyFiles = null;
             propertyLibraries = null;
@@ -66,20 +66,17 @@ namespace TeamCraft.InventorAddIn
             var doc = PropertyDocument(path, out var why) ?? throw new InvalidOperationException(why);
             // API help: TransactionManager.StartTransaction(document, DisplayName)
             var step = app.TransactionManager.StartTransaction(doc, "Update properties from TeamCraft");
-            try
-            {
-                foreach (var row in rows)
+            PropertyRules.AllOrNothing(
+                () =>
                 {
-                    var p = Properties.First(x => x.Field == row.Field);
-                    doc.PropertySets[p.Set][p.Name].Value = row.New;
-                }
-                step.End();
-            }
-            catch
-            {
-                WindowsHost.Guard("undo properties of " + path, step.Abort);
-                throw;
-            }
+                    foreach (var row in rows)
+                    {
+                        var p = Properties.First(x => x.Field == row.Field);
+                        doc.PropertySets[p.Set][p.Name].Value = row.New;
+                    }
+                    step.End();
+                },
+                step.Abort);
         }
 
         // the document of a file, if its properties are simple enough to write

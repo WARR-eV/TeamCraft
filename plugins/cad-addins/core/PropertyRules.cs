@@ -114,6 +114,38 @@ namespace TeamCraft.Cad
             return valid;
         }
 
+        /// <summary>
+        /// Writes all or nothing: when <paramref name="apply"/> fails,
+        /// <paramref name="undo"/> takes it back and the error goes on; when
+        /// that fails too, it is a <see cref="PartlyWrittenException"/>.
+        /// </summary>
+        public static void AllOrNothing(Action apply, Action undo)
+        {
+            try
+            {
+                apply();
+            }
+            catch (Exception failed)
+            {
+                try
+                {
+                    undo();
+                }
+#pragma warning disable CA1031 // whatever the CAD program throws
+                catch (Exception also)
+                {
+                    throw new PartlyWrittenException(failed, also);
+                }
+#pragma warning restore CA1031
+                throw;
+            }
+        }
+
+        /// <summary>What the dialog says about a document whose write failed.</summary>
+        public static string Failed(Exception e) => e is PartlyWrittenException
+            ? "Partly changed! Close it without saving to get the old values."
+            : "Inventor did not accept the change – nothing was written.";
+
         // as TeamCraft compares design properties: case and runs of spaces do not count
         private static bool Same(string a, string b) => string.Equals(Words(a), Words(b), StringComparison.OrdinalIgnoreCase);
 
