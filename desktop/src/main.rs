@@ -371,6 +371,8 @@ fn main() {
             commands::solidcraft_write_item_data,
             commands::cad_installed,
             commands::cad_open_plan,
+            cadlink::cad_place_target,
+            cadlink::cad_place,
             commands::cad_addin_status,
             commands::cad_addin_apply,
             commands::workspace_open_cad,

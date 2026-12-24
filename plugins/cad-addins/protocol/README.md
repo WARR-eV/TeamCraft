@@ -15,7 +15,8 @@ on a request alone (threat model, *CAD add-ins*).
 
 The other way round the desktop app asks an add-in for one thing: to open an
 assembly of the working folder in a chosen model state and design view
-([`open`](#open)). The add-in checks that request itself.
+([`open`](#open)), and to put a part or an assembly into the assembly being
+edited ([`place`](#place)). The add-in checks both requests itself.
 
 ## Channel
 
@@ -37,12 +38,15 @@ new version.
 
 | `t` | Fields | Meaning |
 |-----|--------|---------|
-| `hello` | `schema` `"teamcraft.cad"`, `version` `1`, `cad` (`"inventor"`), `cad_version`, `addin_version`, `capabilities` (list, missing in older add-ins) | first line of every connection; resets the watch list. `capabilities` names what the add-in does for the desktop app: `"open"` |
+| `hello` | `schema` `"teamcraft.cad"`, `version` `1`, `cad` (`"inventor"`), `cad_version`, `addin_version`, `capabilities` (list, missing in older add-ins) | first line of every connection; resets the watch list. `capabilities` names what the add-in does for the desktop app: `"open"`, `"place"` |
 | `watch` | `add`, `remove`: lists of paths, together at most **64** | the documents open in the CAD program, **incremental**; an assembly that loads hundreds of parts sends several lines. At most 4096 watched paths per connection |
 | `event` | `kind`, `path`, `old_path` for `saved_as` and `renamed` | `opened`, `first_change` (the user's first change of a document after it was opened; a change the CAD program makes by itself, such as Inventor updating an assembly as it opens it, is not one), `saved`, `saved_as`, `renamed`, `closed`. Only refreshes the state – the desktop app never acts on an event |
 | `intent` | `id` (number, unique per connection), `action`, `path`; `paths` for `check_out_many` | the user asks for an [action](#actions) |
 | `open_ack` | `id` of the `open`, `ok`, `text`, `window` (number or `null`) | the answer to an `open`, **before** the CAD program loads the file: taken (`window` is the handle of its main window, which the desktop app brings to the front; `text` is empty or a remark for the user: the assembly was open already) or refused (`text` says why) |
 | `open_done` | `id`, `result`, `text` | the file of a taken `open` is loaded `as_asked`, `plain` (without the choice) or `failed` to open; `text` says the last two |
+| `active` | `path` (string or `null`) | the assembly being edited now, `null` when none is; sent on every change, and after `welcome`, only to an app whose `welcome` names `place`. The app uses it for nothing but showing *Place in Inventor* |
+| `place_ack` | `id` of the `place`, `ok`, `text`, `window` (number or `null`) | the answer to a `place`, before anything is loaded: taken or refused (`text` says why) |
+| `place_done` | `id`, `result`, `text` | a taken `place`: `picking` (the user clicks the spot now), `placed` (at the origin) or `failed`; `text` says it in words |
 | `ping` | – | answered by `pong` |
 
 Paths are the CAD program's own spelling (absolute, at most 2048 bytes, no
@@ -53,10 +57,11 @@ can match them as strings.
 
 | `t` | Fields | Meaning |
 |-----|--------|---------|
-| `welcome` | `schema`, `version`, `signed_in`, `user` (display name or `null`), `server_reachable`, `capabilities` (list, missing in older apps) | answer to `hello`. `capabilities` names the [actions](#actions) the app takes beyond the first four |
+| `welcome` | `schema`, `version`, `signed_in`, `user` (display name or `null`), `server_reachable`, `capabilities` (list, missing in older apps) | answer to `hello`. `capabilities` names the [actions](#actions) the app takes beyond the first four, and `"place"` when it wants `active` |
 | `state` | see below | the state of one watched path; sent after `watch`, after events, after the desktop app changed something, and every 60 s for all watched paths |
 | `intent_ack` | `id`, `ok`, `text` | the intent was taken (`ok`, `text` says where to go on: *Confirm the check-out in the TeamCraft window.*) or refused (`text` says why) |
 | `open` | `id` (number), `path`, `folder`, and each of these or `null`: `project`, `model_state`, `design_view` | open this assembly in this model state and design view; sent only to an add-in whose `hello` names `open` |
+| `place` | `id` (number), `path`, `folder` | put this part or assembly into the assembly being edited; sent only to an add-in whose `hello` names `place` and that has named an assembly in `active` |
 | `error` | `text`, `fatal` | a line was refused; `fatal` ends the connection (wrong schema or version, too many add-ins or watched files) |
 | `pong` | – | |
 
@@ -64,7 +69,8 @@ can match them as strings.
 
 `intent.action`. The first four work with every desktop app. An add-in sends
 one of the others only when the app's `welcome` names it in `capabilities`,
-which today is `["check_out_many","check_in_all","get_outdated","new_item"]`.
+which today is `["check_out_many","check_in_all","get_outdated","new_item","place"]`
+(`place` is no action: see [`place`](#place)).
 
 | `action` | `path` | What the user gets in the TeamCraft window |
 |----------|--------|--------------------------------------------|
@@ -179,6 +185,28 @@ add-in, and the desktop app does not open the file a second time. When the
 CAD program does not open the file as chosen, the add-in opens it without the
 choice and says so (`plain`), in its panel too.
 
+### `place`
+
+```json
+{"t":"place","id":5,"path":"C:\\…\\TeamCraft\\ROVER\\bracket.ipt","folder":"C:\\…\\TeamCraft"}
+```
+
+The user clicked *Place in Inventor* in the desktop app, which first got the
+missing and outdated files (nothing is checked out). The add-in takes the
+request only when (`PlaceRules.cs`):
+
+- `path` is an `.ipt` or `.iam` file below `folder`, by the rules of
+  [`open`](#open);
+- a saved assembly is being edited, and it is not the file itself, nor used
+  by the file (an assembly cannot contain itself);
+- that assembly is checked out by the user, or new in the working folder;
+- no command runs and no dialog is open.
+
+The add-in starts the CAD program's own place command, so the user clicks the
+spot. Where that is not possible it asks, then places at the origin as one
+undo step. No `place_ack` within 8 seconds means that the CAD program is busy.
+The newest `active` decides which of several add-ins is asked.
+
 ## Versions
 
 `version` is the major version. The desktop app refuses a `hello` with
@@ -187,7 +215,7 @@ the add-in refuses a `welcome` with another one. New fields and new `event`
 kinds that old sides can ignore keep version 1; a changed meaning needs
 version 2. What the other side has to know keeps version 1 as well when it is
 announced in `capabilities` and sent to no other: a request of the desktop
-app (`open`, named in `hello`), a new `intent` action (named in `welcome`).
+app (`open`, `place`, named in `hello`), a new `intent` action (named in `welcome`).
 
 ## `cad-link.json`
 

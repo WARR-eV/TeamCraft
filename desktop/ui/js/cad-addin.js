@@ -8,16 +8,18 @@
 // (cad-queue-rules.js), and an Enter or Space meant for the CAD program
 // answers none of them (key-guard-rules.js).
 
-import { $, confirmDialog, dialog, errorText, h, holdKeys, state, toast } from "./core.js";
+import { $, call, confirmDialog, dialog, errorText, h, holdKeys, state, toast, tool } from "./core.js";
 import { newItemDialog } from "./dialogs.js";
-import { cadProgramName, checkOutPicks, newFileTarget, stillWanted, watchedGets } from "./cad-addin-rules.js";
+import { cadProgramName, checkOutPicks, newFileTarget, placeFile, stillWanted, watchedGets } from "./cad-addin-rules.js";
+import { incompleteGet } from "./get-rules.js";
 import { QUEUE_TICK_MS, requestQueue } from "./cad-queue-rules.js";
 import { outdatedCount, outdatedGets } from "./local-changes.js";
 import { localGetOutdated } from "./navigator.js";
 import { openRevision } from "./revision.js";
 import { canEdit, checkInAll, fetchWorklist, scanLocalChanges, scanNewFiles } from "./shell.js";
+import { ALL_SCOPE, isAbort, taskKey } from "./task-rules.js";
 import { whenLoaded } from "./solidcraft-bridge.js";
-import { checkinDialog, doCheckout, doCheckoutMany, getStructureDialog } from "./workspace.js";
+import { checkinDialog, doCheckout, doCheckoutMany, folderTask, getStructureDialog, reportDownload } from "./workspace.js";
 
 /** Requests wait here while a dialog is open (cad-queue-rules.js). */
 var queue = requestQueue({
@@ -63,6 +65,63 @@ export function onCadRequest(r) {
 /** An add-in disconnected (event `cad-gone`). */
 export function onCadGone(connection) {
   queue.gone(connection);
+  onCadPlaces();
+}
+
+// ------------------------------------------------------- Place in Inventor
+
+/** The assembly a part would go into (`cad_place_target`), or null. */
+var placeTarget = null;
+/** The buttons on the screen, each with its way to show itself. */
+var placeButtons = [];
+
+/** The active assembly of an add-in changed (event `cad-places`). */
+export function onCadPlaces() {
+  call("cad_place_target").then(function (target) {
+    placeTarget = target || null;
+    placeButtons = placeButtons.filter(function (b) { return b.button.isConnected; });
+    placeButtons.forEach(function (b) { b.sync(); });
+  }, function () {});
+}
+
+/** What became of a `place` (event `cad-place-ended`). */
+export function onCadPlaceEnded(p) {
+  if (p && p.text) toast(p.text, p.failed ? "error" : "info", "Place in Inventor");
+}
+
+/** *Place in Inventor* of a revision: hidden unless an add-in has an active
+ *  assembly and the revision has a part or an assembly (placeFile). */
+export function placeButton(rev, files) {
+  var button = tool("Place in Inventor", "launch", function () { place(rev, placeFile(placeTarget, files)); });
+  var sync = function () {
+    var file = placeFile(placeTarget, files);
+    button.classList.toggle("hidden", !file);
+    button.title = file ? "Get " + file + " and place it into " + placeTarget.name + " (nothing is checked out)" : "";
+  };
+  sync();
+  placeButtons = placeButtons.filter(function (b) { return b.button.isConnected; });
+  placeButtons.push({ button: button, sync: sync });
+  onCadPlaces();
+  return button;
+}
+
+/** Gets what is missing or outdated – the same Get as *Get…*, which keeps
+ *  changed files –, then asks the add-in to place the file. */
+function place(rev, file) {
+  if (!file) return;
+  var ref = rev.item_number + "/" + rev.code;
+  var rule = rev.state === "released" ? "released" : "latest";
+  folderTask("Get " + ref + " to place it", "workspace_get", { item: rev.item_number, code: rev.code, rule: rule },
+    { key: taskKey("place", rev.item_number, rev.code), scope: ALL_SCOPE })
+    .then(function (r) {
+      reportDownload(r, true);
+      var why = incompleteGet(r);
+      if (!why && (r.clashes || []).length) why = "another file is in the place of one of its files";
+      if (why) { toast(file + " was not placed: " + why + ". Get the files again, then place it.", "info"); return; }
+      return call("cad_place", { project: rev.project_code, item: rev.item_number, code: rev.code, file: file })
+        .then(function (text) { toast(text, "info", "Place in Inventor"); });
+    })
+    .catch(function (e) { if (!isAbort(e)) toast(errorText(e), "error", "Placing " + file); });
 }
 
 /** Runs a request whose turn came. One that waited and is done with by now

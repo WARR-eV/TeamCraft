@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using TeamCraft.Cad;
+using TeamCraft.Cad.Windows;
 using Inv = Inventor;
 
 namespace TeamCraft.InventorAddIn

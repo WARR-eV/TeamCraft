@@ -15,6 +15,7 @@ import { openChange } from "./change.js";
 import { openRequest, requestChangeDialog } from "./requests.js";
 import { bomFromCadDialog, importBomDialog } from "./bom-import.js";
 import { addLineDialog, quantityInput, removeLineButton } from "./bom-lines.js";
+import { placeButton } from "./cad-addin.js";
 import { cadTargetChip, groupDefault, mainCadFile, openInEntry, openWithCad } from "./cad-open.js";
 import { incompleteGet, notOpenedText } from "./get-rules.js";
 import { revisionInputs } from "./report-inputs.js";
@@ -266,7 +267,7 @@ export function renderRevision(tab, body, toolbar) {
   d.localChangesFresh = false;
   append(toolbar, [
     toolGroup("Lock", lock),
-    toolGroup("Open", cadOpen),
+    toolGroup("Open", cadOpen.concat([placeButton(rev, d.files)])),
     toolGroup("Work", [
       act("edit", "Edit attributes", "edit", function () { editDialog(tab); }, "Edit the attributes (name, description, material, mass …) under your check-out"),
       tool("Get…", "download", function () { getStructureDialog(rev); }, { title: "Copy this item and everything it consists of (BOM, referenced CAD files) into your working folder" }),

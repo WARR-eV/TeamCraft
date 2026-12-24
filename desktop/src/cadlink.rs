@@ -25,7 +25,10 @@
 //!
 //! The other way round this app asks for one thing: `open` – open an
 //! assembly of the working folder in a chosen model state and design view
-//! (#656, [`open_chosen`]), only of an add-in whose `hello` names it.
+//! (#656, [`open_chosen`]), only of an add-in whose `hello` names it. And
+//! `place` – put a part or assembly into the assembly being edited
+//! ([`cad_place`]), likewise only of an add-in that names it and has said
+//! which assembly that is (`active`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -71,8 +74,13 @@ pub const ACTIONS: [&str; 8] = [
 ];
 /// The actions newer than protocol version 1 began with, named in `welcome`:
 /// an add-in sends one only to an app that names it.
-pub const APP_CAPABILITIES: [&str; 4] =
-    ["check_out_many", "check_in_all", "get_outdated", "new_item"];
+pub const APP_CAPABILITIES: [&str; 5] = [
+    "check_out_many",
+    "check_in_all",
+    "get_outdated",
+    "new_item",
+    CAN_PLACE,
+];
 /// Files of one `check_out_many`.
 pub const MAX_INTENT_PATHS: usize = 64;
 /// What an add-in reports.
@@ -87,6 +95,14 @@ pub const EVENTS: [&str; 6] = [
 /// What an add-in names in its `hello` when it opens an assembly in a
 /// model state and a design view.
 pub const CAN_OPEN: &str = "open";
+/// Named by an add-in in its `hello` (it can `place`) and by this app in its
+/// `welcome` (it wants to hear which assembly is `active`).
+pub const CAN_PLACE: &str = "place";
+/// How a `place` ended: the user clicks the spot now, it sits at the origin,
+/// or nothing was placed.
+pub const PLACE_RESULTS: [&str; 3] = ["picking", "placed", "failed"];
+/// The files that can be placed into an assembly.
+const PLACEABLE: [&str; 2] = [".ipt", ".iam"];
 /// Capabilities read from one `hello`.
 const MAX_CAPABILITIES: usize = 16;
 /// Longest name of a model state or design view (bytes).
@@ -154,6 +170,23 @@ pub enum Incoming {
     /// The CAD program is done with the file of an `open`
     /// ([`OPEN_RESULTS`]).
     OpenDone {
+        id: u64,
+        result: String,
+        text: String,
+    },
+    /// The assembly being edited now, if any.
+    Active {
+        path: Option<String>,
+    },
+    /// The first answer to a `place`.
+    PlaceAck {
+        id: u64,
+        ok: bool,
+        text: String,
+        window: Option<i64>,
+    },
+    /// The second answer to a taken `place` ([`PLACE_RESULTS`]).
+    PlaceDone {
         id: u64,
         result: String,
         text: String,
@@ -322,6 +355,30 @@ pub fn parse(line: &str) -> Result<Incoming, Refused> {
                 return Err(refused(format!("unknown result {result:?}")));
             }
             Ok(Incoming::OpenDone {
+                id,
+                result: result.into(),
+                text: short(&v["text"], 400),
+            })
+        }
+        "active" => Ok(Incoming::Active {
+            path: match &v["path"] {
+                Value::Null => None,
+                p => Some(path_of(p)?),
+            },
+        }),
+        "place_ack" => Ok(Incoming::PlaceAck {
+            id: v["id"].as_u64().ok_or_else(|| refused("no id"))?,
+            ok: v["ok"].as_bool().unwrap_or(false),
+            text: short(&v["text"], 400),
+            window: v["window"].as_i64(),
+        }),
+        "place_done" => {
+            let id = v["id"].as_u64().ok_or_else(|| refused("no id"))?;
+            let result = v["result"].as_str().unwrap_or("");
+            if !PLACE_RESULTS.contains(&result) {
+                return Err(refused(format!("unknown result {result:?}")));
+            }
+            Ok(Incoming::PlaceDone {
                 id,
                 result: result.into(),
                 text: short(&v["text"], 400),
@@ -659,6 +716,17 @@ pub fn open_message(id: u64, want: &OpenWish) -> Value {
     })
 }
 
+/// Asks an add-in to place a file into the assembly being edited.
+pub fn place_message(id: u64, path: &str, folder: &str) -> Value {
+    json!({ "t": "place", "id": id, "path": path, "folder": folder })
+}
+
+/// The file name ends like a part or an assembly.
+fn placeable(path: &str) -> bool {
+    let name = file_name(path).to_lowercase();
+    PLACEABLE.iter().any(|e| name.ends_with(e))
+}
+
 /// What the add-in says after this app took an intent.
 pub fn taken_text(action: &str) -> &'static str {
     match action {
@@ -970,6 +1038,12 @@ struct Client {
     version: String,
     /// Takes an `open` ([`CAN_OPEN`]).
     can_open: bool,
+    /// Takes a `place` ([`CAN_PLACE`]).
+    can_place: bool,
+    /// The assembly being edited there.
+    assembly: Option<String>,
+    /// When it said so last: the newest assembly takes a `place`.
+    assembly_at: u64,
     greeted: bool,
     watched: BTreeSet<String>,
     /// The last `state` line sent per path: only changes are sent again.
@@ -979,6 +1053,8 @@ struct Client {
 /// An `open` an add-in was asked for and has not finished.
 struct Opening {
     client: u64,
+    /// A `place`, not an `open`.
+    place: bool,
     /// The file name, for messages.
     file: String,
     /// Who waits for the answer ([`Hub::open`]), until it came.
@@ -1011,8 +1087,34 @@ pub enum Asked {
     Refused(String),
 }
 
+/// The assembly a *Place in Inventor* goes into.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PlaceTarget {
+    /// The assembly's file name.
+    pub name: String,
+    /// The CAD program (`inventor`).
+    pub program: String,
+    /// The add-in's connection.
+    pub connection: u64,
+}
+
+/// What came of asking an add-in to place a file.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Placed {
+    /// No connected add-in has an assembly being edited.
+    NoTarget,
+    /// The add-in places it; the CAD program's main window.
+    Taken { window: Option<i64> },
+    /// The CAD program is busy; it places the file once it is free.
+    Busy,
+    /// The add-in does not: why.
+    Refused(String),
+}
+
 #[derive(Default)]
 struct Inner {
+    /// Counts the `active` messages.
+    activations: u64,
     next_id: u64,
     next_open: u64,
     openings: HashMap<u64, Opening>,
@@ -1048,6 +1150,13 @@ pub enum Step {
         text: String,
         failed: bool,
     },
+    /// The assembly a `place` would go into may be another one now.
+    PlacesChanged,
+    /// Tell the user what became of a `place`.
+    PlaceEnded {
+        text: String,
+        failed: bool,
+    },
     /// Send this and end the connection.
     Close(Value),
     Nothing,
@@ -1076,6 +1185,15 @@ fn opener(clients: &BTreeMap<u64, Client>, want: &OpenWish) -> Option<u64> {
         .map(|(id, _)| *id)
 }
 
+/// The add-in a `place` goes to ([`Hub::place_target`]).
+fn place_client(clients: &BTreeMap<u64, Client>) -> Option<(u64, &Client)> {
+    clients
+        .iter()
+        .filter(|(_, c)| c.greeted && c.can_place && c.assembly.is_some())
+        .max_by_key(|(_, c)| c.assembly_at)
+        .map(|(id, c)| (*id, c))
+}
+
 impl Hub {
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().expect("cad link lock")
@@ -1096,6 +1214,9 @@ impl Hub {
                 program: String::new(),
                 version: String::new(),
                 can_open: false,
+                can_place: false,
+                assembly: None,
+                assembly_at: 0,
                 greeted: false,
                 watched: BTreeSet::new(),
                 sent: HashMap::new(),
@@ -1134,6 +1255,7 @@ impl Hub {
             let (tx, rx) = oneshot::channel();
             let opening = Opening {
                 client,
+                place: false,
                 file: file_name(&want.path).to_string(),
                 answer: Some(tx),
             };
@@ -1151,6 +1273,52 @@ impl Hub {
             // the CAD program or its add-in went away
             Ok(Err(_)) => Asked::NoAddin,
             Err(_) => Asked::Busy { version },
+        }
+    }
+
+    /// The add-in and the assembly a `place` goes to: of those that can, the
+    /// one that named its assembly last.
+    pub fn place_target(&self) -> Option<PlaceTarget> {
+        place_client(&self.lock().clients).map(|(id, c)| PlaceTarget {
+            name: file_name(c.assembly.as_deref().unwrap_or("")).to_string(),
+            program: c.program.clone(),
+            connection: id,
+        })
+    }
+
+    /// Asks the add-in of [`Hub::place_target`] to place the file `path` of
+    /// the working folder `folder` and waits for its answer, at most `wait`.
+    pub async fn place(&self, path: &str, folder: &str, wait: Duration) -> Placed {
+        let answer = {
+            let mut guard = self.lock();
+            let inner = &mut *guard;
+            let Some((client, c)) = place_client(&inner.clients) else {
+                return Placed::NoTarget;
+            };
+            inner.next_open += 1;
+            let id = inner.next_open;
+            let line = place_message(id, path, folder).to_string();
+            if line.len() >= MAX_LINE {
+                return Placed::Refused("The path is too long.".into());
+            }
+            if c.tx.try_send(line).is_err() {
+                return Placed::NoTarget;
+            }
+            let (tx, rx) = oneshot::channel();
+            let opening = Opening {
+                client,
+                place: true,
+                file: file_name(path).to_string(),
+                answer: Some(tx),
+            };
+            inner.openings.insert(id, opening);
+            rx
+        };
+        match tokio::time::timeout(wait, answer).await {
+            Ok(Ok(a)) if a.ok => Placed::Taken { window: a.window },
+            Ok(Ok(a)) => Placed::Refused(a.text),
+            Ok(Err(_)) => Placed::NoTarget,
+            Err(_) => Placed::Busy,
         }
     }
 
@@ -1238,6 +1406,8 @@ impl Hub {
                 client.program = cad;
                 client.version = cad_version;
                 client.can_open = capabilities.iter().any(|c| c == CAN_OPEN);
+                client.can_place = capabilities.iter().any(|c| c == CAN_PLACE);
+                client.assembly = None;
                 client.watched.clear();
                 client.sent.clear();
                 Step::Welcome
@@ -1306,7 +1476,10 @@ impl Hub {
                 text,
                 window,
             } => {
-                let opening = inner.openings.get_mut(&open).filter(|o| o.client == id);
+                let opening = inner
+                    .openings
+                    .get_mut(&open)
+                    .filter(|o| o.client == id && !o.place);
                 let Some(opening) = opening else {
                     return Step::Nothing;
                 };
@@ -1339,7 +1512,11 @@ impl Hub {
                 result,
                 text,
             } => {
-                if inner.openings.get(&open).is_none_or(|o| o.client != id) {
+                if inner
+                    .openings
+                    .get(&open)
+                    .is_none_or(|o| o.client != id || o.place)
+                {
                     return Step::Nothing;
                 }
                 inner.openings.remove(&open);
@@ -1350,6 +1527,67 @@ impl Hub {
                         text,
                         failed: result == "failed",
                     }
+                }
+            }
+            Incoming::Active { path } => {
+                let assembly = path.filter(|p| p.to_lowercase().ends_with(".iam"));
+                inner.activations += 1;
+                client.assembly_at = inner.activations;
+                if client.assembly == assembly {
+                    return Step::Nothing;
+                }
+                client.assembly = assembly;
+                Step::PlacesChanged
+            }
+            Incoming::PlaceAck {
+                id: place,
+                ok,
+                text,
+                window,
+            } => {
+                let opening = inner.openings.get_mut(&place);
+                let Some(opening) = opening.filter(|o| o.client == id && o.place) else {
+                    return Step::Nothing;
+                };
+                let file = opening.file.clone();
+                let answer = OpenAnswer {
+                    ok,
+                    text: text.clone(),
+                    window,
+                };
+                let heard = opening
+                    .answer
+                    .take()
+                    .is_some_and(|tx| tx.send(answer).is_ok());
+                if ok {
+                    return Step::Nothing;
+                }
+                inner.openings.remove(&place);
+                if heard {
+                    Step::Nothing
+                } else {
+                    Step::PlaceEnded {
+                        text: format!("{file} was not placed: {text}"),
+                        failed: true,
+                    }
+                }
+            }
+            Incoming::PlaceDone {
+                id: place,
+                result,
+                text,
+            } => {
+                if inner
+                    .openings
+                    .get(&place)
+                    .is_none_or(|o| o.client != id || !o.place)
+                {
+                    return Step::Nothing;
+                }
+                inner.openings.remove(&place);
+                Step::PlaceEnded {
+                    text,
+                    failed: result == "failed",
                 }
             }
             Incoming::Ping => Step::Reply(json!({ "t": "pong" })),
@@ -1451,6 +1689,10 @@ pub trait Desk: Clone + Send + Sync + 'static {
     fn open_ended(&self, text: &str, failed: bool);
     /// The add-in of this connection is gone.
     fn gone(&self, _connection: u64) {}
+    /// The assembly a `place` would go into changed.
+    fn places_changed(&self) {}
+    /// What became of a `place`.
+    fn place_ended(&self, _text: &str, _failed: bool) {}
 }
 
 /// One add-in, until it goes or breaks the protocol.
@@ -1493,6 +1735,14 @@ where
             Step::Reply(v) => v,
             Step::OpenEnded { text, failed } => {
                 desk.open_ended(&text, failed);
+                continue;
+            }
+            Step::PlacesChanged => {
+                desk.places_changed();
+                continue;
+            }
+            Step::PlaceEnded { text, failed } => {
+                desk.place_ended(&text, failed);
                 continue;
             }
             Step::Welcome => desk.welcome().await,
@@ -1581,6 +1831,80 @@ impl Desk for App {
 
     fn gone(&self, connection: u64) {
         let _ = self.0.emit("cad-gone", connection);
+    }
+
+    fn places_changed(&self) {
+        let _ = self.0.emit("cad-places", ());
+    }
+
+    fn place_ended(&self, text: &str, failed: bool) {
+        let _ = self
+            .0
+            .emit("cad-place-ended", json!({ "text": text, "failed": failed }));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Placing a part or an assembly into the assembly being edited
+// ---------------------------------------------------------------------------
+
+/// Where *Place in Inventor* would put a file now; `None`: no button.
+#[tauri::command]
+pub fn cad_place_target(state: tauri::State<'_, crate::AppState>) -> Option<PlaceTarget> {
+    state.cad_link.place_target()
+}
+
+/// *Place in Inventor*: asks the add-in to put the part or assembly `file`
+/// of a revision into the assembly being edited. The user interface gets the
+/// file first; nothing is checked out. Returns what to tell the user.
+#[tauri::command]
+pub async fn cad_place(
+    app: AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+    project: Option<String>,
+    item: String,
+    code: String,
+    file: String,
+) -> Result<String, crate::api::ApiError> {
+    use crate::api::ApiError;
+    if !placeable(&file) {
+        return Err(ApiError::local(format!(
+            "{file} is not an Inventor part or assembly."
+        )));
+    }
+    let api = crate::commands::signed_in_api(&state)?;
+    let root = crate::commands::workspace_root(&app, &state);
+    let (_, found) =
+        crate::workspace::locate(&api, &root, project.as_deref(), &item, &code, &file).await?;
+    let Some(path) = found.filter(|p| p.is_file()) else {
+        return Err(ApiError::local(format!(
+            "{file} is not in the working folder – get the files first."
+        )));
+    };
+    let (Some(path), Some(folder)) = (path_text(&path), path_text(&root)) else {
+        return Err(ApiError::local("The path is too long."));
+    };
+    match state.cad_link.place(&path, &folder, OPEN_WAIT).await {
+        Placed::NoTarget => Err(ApiError::local(
+            "No assembly is active in an Inventor with the TeamCraft add-in.",
+        )),
+        Placed::Refused(why) => Err(ApiError::local(why)),
+        Placed::Busy => Ok("Inventor is busy – it places the file as soon as it is free.".into()),
+        Placed::Taken { window } => {
+            if let Some(window) = window {
+                // the user clicks the spot there
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Some(p) = cadlaunch::installed()
+                        .iter()
+                        .find(|p| p.family == "inventor")
+                    {
+                        cadlaunch::raise_window(p, window);
+                    }
+                })
+                .await;
+            }
+            Ok(format!("Placing {file} in Inventor …"))
+        }
     }
 }
 
@@ -2137,6 +2461,9 @@ mod tests {
                 Incoming::Intent { .. } => "intent",
                 Incoming::OpenAck { .. } => "open_ack",
                 Incoming::OpenDone { .. } => "open_done",
+                Incoming::Active { .. } => "active",
+                Incoming::PlaceAck { .. } => "place_ack",
+                Incoming::PlaceDone { .. } => "place_done",
                 Incoming::Ping => "ping",
                 Incoming::Other(_) => "other",
             };
@@ -2152,7 +2479,7 @@ mod tests {
         ));
         let hello = parse(&vectors()["add_in_sends"][0]["line"].to_string()).unwrap();
         assert!(
-            matches!(&hello, Incoming::Hello { capabilities, .. } if *capabilities == [CAN_OPEN]),
+            matches!(&hello, Incoming::Hello { capabilities, .. } if *capabilities == [CAN_OPEN, CAN_PLACE]),
             "{hello:?}"
         );
         // an older add-in names nothing it can do
@@ -2299,7 +2626,16 @@ mod tests {
             intent_ack(13, false, "bracket.ipt is in TeamCraft already."),
             sends[12]["line"]
         );
-        assert_eq!(sends.as_array().unwrap().len(), 13);
+        assert_eq!(APP_CAPABILITIES[4], CAN_PLACE);
+        assert_eq!(
+            place_message(
+                5,
+                "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+                "C:\\Users\\sam\\Documents\\TeamCraft"
+            ),
+            sends[13]["line"]
+        );
+        assert_eq!(sends.as_array().unwrap().len(), 14);
     }
 
     #[tokio::test]
@@ -3125,6 +3461,59 @@ mod tests {
             open_chosen(&hub, &inventor, true, &path, root, &choice).await,
             Chosen::Without(why) if why.contains("cannot be passed on")
         ));
+    }
+
+    #[tokio::test]
+    async fn a_file_goes_to_the_add_in_whose_assembly_was_named_last() {
+        let hub = Arc::new(Hub::default());
+        let now = Duration::from_millis(5);
+        let (tx, mut rx) = mpsc::channel(16);
+        let id = hub.connect(tx).unwrap();
+        greet(&hub, id, "2026.2", &[CAN_PLACE]);
+        let (tx, _rx) = mpsc::channel(16);
+        let older = hub.connect(tx).unwrap();
+        greet(&hub, older, "2026.2", &[CAN_OPEN]);
+        let active = |path: &str| json!({"t": "active", "path": path}).to_string();
+        // an add-in that cannot place offers no target
+        assert_eq!(hub.step(older, &active("/w/old.iam")), Step::PlacesChanged);
+        assert_eq!(hub.place_target(), None);
+        assert_eq!(hub.place("/w/a.ipt", "/w", now).await, Placed::NoTarget);
+        // a part is no assembly
+        assert_eq!(hub.step(id, &active("/w/a.ipt")), Step::Nothing);
+        assert_eq!(hub.step(id, &active("/w/top.iam")), Step::PlacesChanged);
+        assert_eq!(hub.step(id, &active("/w/top.iam")), Step::Nothing);
+        assert_eq!(
+            hub.place_target().map(|t| (t.name, t.connection)),
+            Some(("top.iam".to_string(), id))
+        );
+        let asking = hub.clone();
+        let asked = tokio::spawn(async move { asking.place("/w/a.ipt", "/w", SOON).await });
+        let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+        assert_eq!(line, place_message(1, "/w/a.ipt", "/w"));
+        // neither another add-in nor an answer to an `open` counts
+        let ack = json!({"t": "place_ack", "id": 1, "ok": true, "text": "", "window": 7});
+        assert_eq!(hub.step(older, &ack.to_string()), Step::Nothing);
+        let wrong = json!({"t": "open_ack", "id": 1, "ok": false, "text": "no"});
+        assert_eq!(hub.step(id, &wrong.to_string()), Step::Nothing);
+        assert_eq!(hub.step(id, &ack.to_string()), Step::Nothing);
+        assert_eq!(asked.await.unwrap(), Placed::Taken { window: Some(7) });
+        let done = json!({"t": "place_done", "id": 1, "result": "picking", "text": "Click."});
+        assert_eq!(
+            hub.step(id, &done.to_string()),
+            Step::PlaceEnded {
+                text: "Click.".into(),
+                failed: false
+            }
+        );
+        assert_eq!(hub.step(id, &done.to_string()), Step::Nothing);
+        // the assembly is closed: no target any more
+        assert_eq!(
+            hub.step(id, r#"{"t":"active","path":null}"#),
+            Step::PlacesChanged
+        );
+        assert_eq!(hub.place_target(), None);
+        assert!(placeable("C:\\w\\A.IPT") && placeable("/w/b.iam"));
+        assert!(!placeable("/w/b.idw") && !placeable("/w/ipt"));
     }
 
     #[tokio::test]
