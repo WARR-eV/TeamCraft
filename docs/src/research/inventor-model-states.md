@@ -111,7 +111,7 @@ and 2 pairs): both lists agree for all four.
   suppressed occurrences of this file. So nothing is taken off its counts,
   and they fit no model state.
 * **Not written down in the issues:** the bytes between these parts. See
-  *What is missing*.
+  *The bytes of the table*.
 
 ### Which model state an occurrence places
 
