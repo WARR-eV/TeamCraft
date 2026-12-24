@@ -4,6 +4,8 @@
 //!
 //! * [`roots`]: the items of a group that no BOM line of the group uses
 //!   (assemblies and loose parts), with the number of assemblies that use them.
+//!   Archived items are left out, as in the item list; a part that only
+//!   archived assemblies use is at the top, or the view would not show it.
 //! * [`children`]: the BOM lines of one revision under a revision rule
 //!   (`latest` or `released`), each with the revision it resolves to, its
 //!   state, the lock owner and how many assemblies use the part. A child in a
@@ -116,8 +118,8 @@ async fn level(pool: &PgPool, rows: Vec<Counted>) -> AppResult<Level> {
     Ok(Level { nodes, total })
 }
 
-/// The top-level items of a project group: not used in any BOM line whose
-/// parent belongs to the group, by number.
+/// The top-level items of a project group: not archived and not used in any
+/// BOM line whose parent belongs to the group and is not archived, by number.
 pub async fn roots(pool: &PgPool, actor: &Actor, project_id: Uuid, page: Page) -> AppResult<Level> {
     access::ensure_visible(
         actor,
@@ -140,11 +142,12 @@ pub async fn roots(pool: &PgPool, actor: &Actor, project_id: Uuid, page: Page) -
                              FROM revisions r WHERE r.item_id = i.id
                              ORDER BY r.seq DESC LIMIT 1) lr
          LEFT JOIN users u ON u.id = lr.checked_out_by
-         WHERE i.project_id = $1 AND {iv}
+         WHERE i.project_id = $1 AND i.archived_at IS NULL AND {iv}
            AND NOT EXISTS (SELECT 1 FROM bom_lines x
                              JOIN revisions pr ON pr.id = x.parent_revision_id
                              JOIN items pi ON pi.id = pr.item_id
-                            WHERE x.child_item_id = i.id AND pi.project_id = $1)
+                            WHERE x.child_item_id = i.id AND pi.project_id = $1
+                              AND pi.archived_at IS NULL)
          ORDER BY i.number LIMIT $3 OFFSET $4",
         pv = access::item_visible("pi", 2),
         iv = access::item_visible("i", 2),

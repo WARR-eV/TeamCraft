@@ -11,8 +11,9 @@ An item goes to the archive as a whole, with all its revisions. It keeps its
 revisions, files, BOM, history and audit log, but:
 
 - the item list, the search, the suggestions of the search field and of
-  *Add line…*, the file browser (vault explorer, *Files* view) and the size of
-  a group *Get* leave it out;
+  *Add line…*, the file browser (vault explorer, *Files* view), the top level
+  of the *Structure* view and the size of a group *Get* leave it out. A part
+  that only archived assemblies use is then at the top level itself;
 - a *Get* of a whole project group no longer copies its files (desktop app);
 - its file names are free: a new item can have a file of the same name in the
   same folder, and an assembly that names the file finds that new item (in its

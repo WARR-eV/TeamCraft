@@ -251,7 +251,10 @@ see the notices in the README.
   own changes, without a word that they replace a version nobody compared
   them with. The check-in dialog now names them.
 
-<!-- 720 -->
+- **Archived items in the *Structure* view:** the navigator of the desktop app
+  still listed items of the CAD archive at the top level of a project group.
+  They are now left out, as in *Files* and *All items*. A part that only
+  archived assemblies use is listed at the top level.
 
 <!-- 722 -->
 
