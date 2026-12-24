@@ -23,6 +23,10 @@ namespace TeamCraft.Cad.Windows
         /// <summary>The name without the SID.</summary>
         public const string Prefix = "teamcraft-cad-";
 
+        /// <summary>Why the add-in does not connect while the CAD program runs as administrator.</summary>
+        public const string ElevatedText =
+            "This program runs as administrator, TeamCraft does not. Close it and start it normally – then the add-in connects.";
+
         private readonly object gate = new object();
         private readonly int connectTimeoutMs;
         private NamedPipeClientStream? pipe;
@@ -51,10 +55,14 @@ namespace TeamCraft.Cad.Windows
             NamedPipeClientStream? p = null;
             BlockingCollection<string>? queue = null;
             string? why = null;
+            var elevated = false;
             try
             {
-                var user = WindowsIdentity.GetCurrent().User
-                    ?? throw new InvalidOperationException("Windows did not tell who you are.");
+                using var me = WindowsIdentity.GetCurrent();
+                var user = me.User ?? throw new InvalidOperationException("Windows did not tell who you are.");
+                // run as administrator, Windows takes the administrators for
+                // this program's user: CurrentUserOnly then refuses the pipe
+                elevated = !user.Equals(me.Owner);
                 // CurrentUserOnly: .NET also refuses a server of another user
                 p = new NamedPipeClientStream(".", PipeName(user), PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 try
@@ -97,7 +105,7 @@ namespace TeamCraft.Cad.Windows
             catch (Exception e) when (e is UnauthorizedAccessException || e is InvalidDataException)
             {
                 // not this user's pipe, or a line too long
-                why = e.Message;
+                why = elevated && e is UnauthorizedAccessException ? ElevatedText : e.Message;
             }
             catch (Exception e) when (e is IOException || e is ObjectDisposedException || e is InvalidOperationException)
             {
