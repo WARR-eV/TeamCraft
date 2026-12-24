@@ -133,11 +133,19 @@ vectors):
   and once more when a `state` turns a safe document unsafe while it is
   open (its check-out ended); changes the CAD program makes by itself
   (`CadChanges.cs`) do not warn.
-- **buttons**: for a managed file *Get latest* and *Show* always, *Check
-  out* when `edit.check_out`, *Save and check in* when `lock.me`; none for
-  an unmanaged file.
-- **save guard**: a save of a file it would warn about asks first; without
-  a connection a read-only file counts as one.
+- **buttons**: none without a connection. For a managed file *Get latest* and
+  *Show* always, *Check out* when `edit.check_out`, *Save and check in* when
+  `lock.me`; for an unmanaged file only *New item*, when it is `new`. Actions
+  for several files and *New item* only when `welcome.capabilities` names them.
+- **what a save writes**: nothing is asked before a save. A file it would warn
+  about is **left out** (the save of that file is cancelled), and one message
+  after the save operation lists what was left out. Without a `state` yet, a
+  read-only file is left out while connected. Without a connection nothing is
+  known: the save goes through (the CAD program itself does not write a
+  read-only file) and a message names the files that may not be checked out by
+  the user. With the user's option off, files are saved and listed afterwards.
+  A file replaced on disk since the program loaded it (a newer version) is
+  **never** written, whatever the option says.
 
 ### `open`
 
