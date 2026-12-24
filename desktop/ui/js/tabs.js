@@ -5,6 +5,7 @@
 import { $, api, append, clear, errorNotice, errorText, h, state, tool } from "./core.js";
 import { tabInputs } from "./report-inputs.js";
 import { loadLocks, renderLocks } from "./lock-overview.js";
+import { loadPerson, renderPerson } from "./person.js";
 import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { canEdit, refreshWorklistCount } from "./shell.js";
 import { selectView, serverUrl } from "./navigator.js";
@@ -70,8 +71,9 @@ export function activate(key) {
   state.active = key;
   var t = findTab(key);
   if (t && (t.kind === "revision" || t.kind === "change" || t.kind === "request")) agent.contextKey = key;
-  // a Check-outs tab shows the current state each time it comes to the front (#451)
-  if (t && t.kind === "locks") t.data = null;
+  // a Check-outs tab and the page of a person show the current state each
+  // time they come to the front (#451, #608)
+  if (t && (t.kind === "locks" || t.kind === "person")) t.data = null;
   if (state.view === "agent") schedulePaint(true);
   renderTabs();
   renderActive();
@@ -144,7 +146,7 @@ export function renderTabs() {
       tabindex: t.key === stop ? "0" : "-1", "data-key": t.key,
       on: { click: function () { if (state.active !== t.key) activate(t.key); } }
     }, [
-      h("span.ico", { text: t.kind === "change" ? "⇄" : t.kind === "request" ? "✎" : t.kind === "agent" ? "✦" : t.kind === "locks" ? "⚿" : "◆" }),
+      h("span.ico", { text: t.kind === "change" ? "⇄" : t.kind === "request" ? "✎" : t.kind === "agent" ? "✦" : t.kind === "locks" ? "⚿" : t.kind === "person" ? "◉" : "◆" }),
       h("span.tab-label", { text: t.title }),
       h("button.close", { type: "button", tabindex: "-1", title: "Close (Ctrl+W)", "aria-label": "Close " + t.title, on: { click: function (e) { e.stopPropagation(); closeTab(t.key); } } }, "×")
     ]);
@@ -423,7 +425,7 @@ export function renderActive() {
   body.appendChild(h("p.loading", { text: "Loading " + tab.title }));
   var before = tab.loadRun;
   var load = tab.kind === "change" ? loadChange(tab) : tab.kind === "request" ? loadRequest(tab) :
-    tab.kind === "locks" ? loadLocks(tab) : loadRevision(tab);
+    tab.kind === "locks" ? loadLocks(tab) : tab.kind === "person" ? loadPerson(tab) : loadRevision(tab);
   var run = tab.loadRun, painting = false;
   load.then(function () {
     // loaded again meanwhile and this answer was refused: that load paints it
@@ -434,6 +436,7 @@ export function renderActive() {
     if (tab.kind === "change") renderChange(tab, body, toolbar);
     else if (tab.kind === "request") renderRequest(tab, body, toolbar);
     else if (tab.kind === "locks") renderLocks(tab, body, toolbar);
+    else if (tab.kind === "person") renderPerson(tab, body, toolbar);
     else renderRevision(tab, body, toolbar);
     if (state.view === "agent" && agent.contextKey === tab.key) schedulePaint(true);
   }).catch(function (err) {
@@ -445,7 +448,9 @@ export function renderActive() {
     // a render error may have left half a toolbar whose buttons act on
     // data the tab no longer shows
     clear(toolbar);
-    body.appendChild(errorNotice("p.notice.error", errorText(err), "Opening " + tab.title, tabInputs(tab)));
+    // a problem report (#381) names no person
+    var what = tab.kind === "person" ? "the page of a person" : tab.title;
+    body.appendChild(errorNotice("p.notice.error", errorText(err), "Opening " + what, tabInputs(tab)));
   });
 }
 

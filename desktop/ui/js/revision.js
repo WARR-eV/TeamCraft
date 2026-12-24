@@ -15,7 +15,7 @@ import { openChange } from "./change.js";
 import { openRequest, requestChangeDialog } from "./requests.js";
 import { bomFromCadDialog, importBomDialog } from "./bom-import.js";
 import { addLineDialog, quantityInput, removeLineButton } from "./bom-lines.js";
-import { cadTargetChip, groupDefault, mainCadFile, openWithCad } from "./cad-open.js";
+import { cadTargetChip, groupDefault, mainCadFile, openInEntry, openWithCad } from "./cad-open.js";
 import { incompleteGet, notOpenedText } from "./get-rules.js";
 import { revisionInputs } from "./report-inputs.js";
 import { revisionNextStep } from "./next-step.js";
@@ -212,6 +212,8 @@ export function renderRevision(tab, body, toolbar) {
         b.title = chip.title;
         it.title = chip.title;
       } },
+    // an Inventor assembly with several model states or design views (#656)
+    openInEntry(rev, cadFile, openTool),
     { label: "Default CAD program of the group…", icon: "web", disabled: !rev.project_id,
       run: function () { chip.click(); }, title: "The project group's default CAD program (web UI)" }
   ];

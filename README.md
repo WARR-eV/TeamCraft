@@ -106,9 +106,9 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
   JT, IFC, glTF, USD, E57, LAS and more are recognised.
 - **CAD archive** – *Send to trash* moves old parts out of lists, search and *Get* without deleting them; CAD editors
   send a trash request that a
-  manager of the group decides in the worklist, and managers restore. The
-  desktop app offers to delete the local copies of archived items, never a
-  changed file.
+  manager of the group decides in the worklist, and managers restore and can
+  show the archived items in the file browser. The desktop app asks to delete
+  the local copies of archived items, never a changed file.
 
 <table>
   <tr>
@@ -122,7 +122,8 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
 - **3D preview** – in the browser, converted on the server, no plug-ins:
     - STEP, NX, SOLIDWORKS and Inventor parts and assemblies (put together
       from their part files, hidden components left out);
-    - the design views of Inventor 2027 assemblies, chosen in the viewer;
+    - the design views of Inventor assemblies, chosen in the viewer, also
+      inside sub-assemblies;
     - CATIA V5 parts and products (products from their parts, found by
       document), Creo parts (tessellated from their exact B-rep) and
       assemblies (from their parts);
@@ -279,6 +280,9 @@ backups are described under [Enterprise management](#enterprise-management).
       latest* and *Check in selected*; every file is checked for a newer
       version on the server with each scan.
     - ***Park*** of work in progress, and an *Agent* view.
+    - **People in the search** – what someone checked in last and holds now, as
+      far as you may see it; the parts export as STL files for a 3D printer,
+      with the deviation you choose for STEP parts.
     - **Live** – what others check out, check in or release shows within
       about two seconds: lock marks, open tabs, the worklist and the bell
       follow the server's event stream, and so does the Inventor panel.
@@ -303,7 +307,9 @@ backups are described under [Enterprise management](#enterprise-management).
 - **Inventor add-in (first version, Windows; briefly tested in Inventor)** – a *TeamCraft* tab and panel
   inside Autodesk Inventor 2025 and later: the state of every open file,
   *Check out*, *Save and check in*, *Get latest*, *Show in TeamCraft*, and a
-  warning before you change or save a file you cannot check in. It holds no
+  warning before you change or save a file you cannot check in. Assemblies
+  you open from the desktop app open in the design view the file was saved
+  with, or in the one you choose. It holds no
   token and asks the desktop app, which confirms in its own window; installed
   by hand for now ([more](https://warr-ev.github.io/TeamCraft/guide/inventor-addin.html)).
 

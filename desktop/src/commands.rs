@@ -20,8 +20,8 @@ use tokio::sync::Notify;
 use crate::{
     acp, addfiles,
     api::{self, Api, ApiError, Transfer},
-    bomimport, cadexport, cadlaunch, folderimport, layout, localchanges, localserver, policy,
-    profiles, scbridge, scprops,
+    bomimport, cadexport, cadlaunch, cadlink, folderimport, layout, localchanges, localserver,
+    policy, profiles, scbridge, scprops,
     settings::{self, Settings, TokenStorage},
     signin, update, workspace, AppState,
 };
@@ -2892,8 +2892,10 @@ pub async fn cad_open_plan(wish: cadlaunch::Wish) -> cadlaunch::OpenPlan {
 /// fits the file, else the operating system's default application).
 /// An Inventor that already runs with the working folder's project (#350),
 /// or a SOLIDWORKS that already runs (#557), opens it as a new window.
+/// `choice`: the model state and design view of an Inventor assembly (#656).
 /// Returns how it was opened.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn workspace_open_cad(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -2902,6 +2904,7 @@ pub async fn workspace_open_cad(
     code: String,
     file: String,
     wish: cadlaunch::Wish,
+    choice: Option<cadlink::OpenChoice>,
 ) -> CmdResult<cadlaunch::OpenPlan> {
     usage(&state, |u| u.count("open_cad"));
     let api = signed_in_api(&state)?;
@@ -2933,11 +2936,24 @@ pub async fn workspace_open_cad(
             };
         }
     }
-    let with_project_note = |note: String| match (got_project.is_empty(), note.is_empty()) {
-        (true, _) => note,
-        (false, true) => got_project.clone(),
-        (false, false) => format!("{got_project} {note}"),
-    };
+    // #656: the chosen model state and design view of an Inventor assembly go
+    // through the add-in of a running Inventor (src/cadlink.rs); without one
+    // the file opens as always, and the note says what the choice needs
+    if let (Some(program), Some(choice)) = (plan.program.as_ref(), choice.as_ref()) {
+        let hub = &state.cad_link;
+        let chosen = cadlink::open_chosen(hub, program, any_version, &path, &root, choice).await;
+        match chosen {
+            cadlink::Chosen::Taken { other, note } => {
+                plan.reused_by(other);
+                plan.note = cadlaunch::join_notes(&got_project, &note);
+                return Ok(plan);
+            }
+            cadlink::Chosen::Without(note) => {
+                got_project = cadlaunch::join_notes(&got_project, &note);
+            }
+        }
+    }
+    let with_project_note = |note: String| cadlaunch::join_notes(&got_project, &note);
     if let Some(program) = plan.program.clone() {
         // an Inventor that already runs with this working folder's project
         // (#350), or a running SOLIDWORKS (#557), opens the file as a new
@@ -2964,17 +2980,6 @@ pub async fn workspace_open_cad(
         })
         .await
         .unwrap_or(cadlaunch::Reuse::NewInstance(String::new()));
-        let opened_in = |plan: &mut cadlaunch::OpenPlan, other: String| {
-            plan.reused = true;
-            if !other.is_empty() {
-                // another installed version the user runs opened it
-                plan.reason = format!(
-                    "{other} was already running – it opened the file (the project group asks for no version; {} would have started otherwise).",
-                    plan.label
-                );
-                plan.label = other;
-            }
-        };
         match reuse {
             // no Inventor runs: start it with the working folder's project
             // and open the file once it is ready – `Inventor.exe <file>`
@@ -2993,13 +2998,13 @@ pub async fn workspace_open_cad(
                 }
             }
             cadlaunch::Reuse::Opened(other) => {
-                opened_in(&mut plan, other);
+                plan.reused_by(other);
                 plan.note = with_project_note(String::new());
                 return Ok(plan);
             }
             // #607: switched to the working folder's project, then opened
             cadlaunch::Reuse::Switched { other, note } => {
-                opened_in(&mut plan, other);
+                plan.reused_by(other);
                 plan.note = with_project_note(note);
                 return Ok(plan);
             }

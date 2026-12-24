@@ -13,7 +13,9 @@ An add-in holds **no token** and never talks to the server. It talks to the
 desktop app over a per-user local channel (protocol `teamcraft.cad`,
 [protocol/README.md](protocol/README.md)); the desktop app decides what the
 add-in shows and checks every request, and nothing happens without the user
-confirming it in the TeamCraft window.
+confirming it in the TeamCraft window. When the user opens an assembly from
+the desktop app, the add-in opens it in the chosen model state and design
+view (only files of the working folder, `core/OpenRules.cs`).
 
 ## Projects
 
@@ -79,7 +81,11 @@ result.
 
 Preparation: two parts of one or two revisions in the working folder, one
 **checked out** by you (writable) and one **not checked out** (read-only), an
-assembly with many parts, and the desktop app signed in.
+assembly with many parts, and the desktop app signed in. Steps 21 to 30 need
+an assembly whose design views TeamCraft reads (the 3D viewer has a *Design
+view* list for it). As long as the server names no model states
+(`model_states` of `GET /api/v1/files/{id}/design-views` is empty), *Open in…*
+offers only design views – run them again with a model state when it does.
 
 | # | Step | Expected |
 |---|------|----------|
@@ -103,6 +109,16 @@ assembly with many parts, and the desktop app signed in.
 | 18 | Check in (or *Discard my changes* of) a part while it stays open in Inventor, then change it again | the warning comes again at that change, and the save asks again |
 | 19 | In the desktop app (or another computer) *Move to…* a checked-out part that is open in Inventor | within a minute the panel says *Moved on the server to …* with the new folder; the desktop app leaves the copy where it is; close the part, *Get latest*: the copy is in the new folder, changes kept |
 | 20 | Policy `CadAddins` = 0 (registry `HKCU\Software\Policies\TeamCraft`), restart the desktop app | the panel says *Your organization turned off the TeamCraft add-ins …*, no *Start TeamCraft*; a change of a read-only part warns with the same reason |
+| 21 | An assembly with two or more model states and design views, checked in; Inventor running with the working folder's project. In the desktop app: the ▾ next to *Open in CAD* (or *Check out and open*) → *Open in…*, choose a model state and a design view | the app says *As chosen: model state … and design view …*; Inventor comes to the front with the assembly in both (browser: *Model States*, *Representations*); log without an *open …* line |
+| 22 | Close it, then *Open in CAD* with one click; restart the desktop app and do it again | the same model state and design view, without a question; the menu entry reads *Open in… (… · …)* |
+| 23 | *Open in…*: model state *[Primary]* with a design view; only a design view (model state *As saved in the file*); an assembly with several design views and one model state | each opens as chosen; the dialog shows only the list with something to choose |
+| 24 | Delete or rename the chosen design view (then: model state) in Inventor, save **without** checking in, close, *Open in CAD* | the assembly opens without the choice; the panel and a message of the app say so; the log has Inventor's error (*open …*). **Record** whether Inventor refuses an unknown design view or ignores it |
+| 25 | The assembly is already open in another design view: *Open in…* with a new one; the same with another model state | the app says *… was open in Inventor already – it may still show another model state or design view*; **record** what Inventor does: the open window comes to the front with its view unchanged, or a second document opens |
+| 26 | Inventor with another project active, once without and once with files open | the app opens the file as before (switches the project, or does not open it) and says that Inventor works with another project file |
+| 27 | Inventor minimized, then behind other windows | its window comes to the front, not only the taskbar button |
+| 28 | *Open in CAD* on a large assembly, and again while it loads | the app answers at once the first time; the second time after 8 seconds *Inventor is busy – it opens the file as soon as it is free*; no second Inventor |
+| 29 | *Open in CAD* while a dialog or a command is open in Inventor | **record**: the assembly opens, or the app and the panel say *… could not be opened – finish the running command and try again* |
+| 30 | *Open in…* with Inventor closed, and with an add-in from before this step (no `open` in its `hello`) | the file opens as before; the app says *Not in …: that needs the TeamCraft add-in in a running Inventor* |
 
 Results of the runs are recorded in the research page
 (*Verified on Inventor*).

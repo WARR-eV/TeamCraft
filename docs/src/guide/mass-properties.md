@@ -125,6 +125,8 @@ position).
   you enter (`x,y,z` in metres, e.g. the nose tip), in tensor form:
   the off-diagonal entries are the *negative* products of inertia,
   `Ixy = −∫ xy dm`. The principal moments are listed as well.
+* A hollow inside a solid is taken off the volume and the mass, also in a
+  STEP file (`BREP_WITH_VOIDS`).
 * Accuracy: a mesh approximates curved surfaces from inside. With an export
   chord tolerance of 0.01–0.05 mm the error is far below that of handbook
   densities; an icosphere of 1 280 triangles is 0.9 % light, one of 20 480

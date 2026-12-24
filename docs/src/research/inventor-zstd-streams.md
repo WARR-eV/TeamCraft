@@ -102,11 +102,16 @@ Arrays keep their form `u32 0x30000002, u32 count, u32 capacity, u32 type`.
     * class `328FC2EA`, the list of views: `u32 0, u16`, an array of refs to
       the views, then the name of the **active** view;
     * class `9DC2A241`, one view: `u32 0, u16`, its name, an array of refs to
-      its camera and, when it hides something, to its hidden list;
-    * class `71C22321`, the hidden list: `u32 0, u16`, an array of occurrence
-      ids.
+      its camera and to what it says about components;
+    * class `71C22321`, **one** component hidden or shown: `u32 0, u16`, its
+      path as an array of occurrence ids, a byte (0 = hidden, 1 = shown);
+    * class `D4DDE1F5`, the design view a component shows: `u32 0, u16`, its
+      path, the name of the view.
 
   A ref is `(section index + 1) | 1 << 31`, as in the override sets.
+  Corrected on 2026-12-24: this page first took `71C22321` for a list of
+  hidden ids, which the files of the corpus could not tell apart (#651,
+  [Model states and design views](inventor-model-states.md)).
 * **Suppressed occurrences** and the **occurrence counts** per file
   ([Instance counts of Inventor assemblies](inventor-instance-counts.md))
   are stored as before.
@@ -157,11 +162,12 @@ Before the fix, none of the 229 files gave a 3D preview.
 * Read both codecs in `src/invpart.rs`, chosen by the first bytes of the
   body (done in #276, see *The decoder*).
 * Accept the `u32` type words of Inventor 2027 in arrays (`invpart::is_u32`: 0, 4, 8, 14, 16).
-* For an assembly none of whose occurrence records has a title, take the
-  visibility from the active design view and ignore flag `0x40`. For every
+* For an assembly with at least one occurrence record without a title, take
+  the visibility from the design view shown and ignore flag `0x40`. For every
   other assembly, keep the flag. The form is told by the records, not by a
   version number or the compression, because it is not known which
-  release changed which part.
+  release changed which part. (Until 2026-12-24 only an assembly without any
+  title counted; real files mix both, #649.)
 * The files of Inventor 2019 to 2022 must read exactly as before: the NIST
   fixtures and the existing tests stay as they are.
 
@@ -176,8 +182,9 @@ Before the fix, none of the 229 files gave a 3D preview.
   would show the active view exactly; today the flag is used for them.
 * Flexible sub-assemblies in Inventor 2027 files: the corpus has
   positional overrides (kind 1, not applied) but no re-posed child (kind 2).
-* A sub-assembly is shown with the view that was active when it was
-  saved, not with the view its parent selects for it.
+* ~~A sub-assembly is shown with the view that was active when it was
+  saved.~~ Settled on 2026-12-24: it shows the view its parent links it to,
+  otherwise its primary view (#651).
 * Large real-world models of Inventor 2026 or 2027.
 
 ## Sources
