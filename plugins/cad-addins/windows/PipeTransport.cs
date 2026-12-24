@@ -32,6 +32,8 @@ namespace TeamCraft.Cad.Windows
         private NamedPipeClientStream? pipe;
         private BlockingCollection<string>? outbox;
         private uint serverPid;
+        // counts Close(): an attempt that started before it must not connect
+        private int closes;
 
         /// <summary>A transport; one connection at a time.</summary>
         public PipeTransport(int connectTimeoutMs = 1000) => this.connectTimeoutMs = connectTimeoutMs;
@@ -42,7 +44,12 @@ namespace TeamCraft.Cad.Windows
         /// <inheritdoc/>
         public void Open(ICadLink link)
         {
-            var thread = new Thread(() => Run(link))
+            int attempt;
+            lock (gate)
+            {
+                attempt = closes;
+            }
+            var thread = new Thread(() => Run(link, attempt))
             {
                 IsBackground = true,
                 Name = "TeamCraft CAD link",
@@ -50,7 +57,7 @@ namespace TeamCraft.Cad.Windows
             thread.Start();
         }
 
-        private void Run(ICadLink link)
+        private void Run(ICadLink link, int attempt)
         {
             NamedPipeClientStream? p = null;
             BlockingCollection<string>? queue = null;
@@ -82,9 +89,20 @@ namespace TeamCraft.Cad.Windows
                 queue = new BlockingCollection<string>(new ConcurrentQueue<string>(), 4096);
                 lock (gate)
                 {
-                    pipe = p;
-                    outbox = queue;
-                    serverPid = pid;
+                    // Close() came while connecting, when there was no pipe
+                    // to end yet: end this one here
+                    if (attempt == closes)
+                    {
+                        pipe = p;
+                        outbox = queue;
+                        serverPid = pid;
+                    }
+                }
+                if (!ReferenceEquals(pipe, p))
+                {
+                    p.Dispose();
+                    link.Closed(null);
+                    return;
                 }
                 var writer = new Thread(() => Write(p, queue))
                 {
@@ -198,6 +216,7 @@ namespace TeamCraft.Cad.Windows
             NamedPipeClientStream? p;
             lock (gate)
             {
+                closes++;
                 p = pipe;
                 outbox?.CompleteAdding();
                 pipe = null;

@@ -35,7 +35,7 @@ namespace TeamCraft.InventorAddIn
         private readonly List<Inv.RibbonTab> tabs = new List<Inv.RibbonTab>();
         private readonly Inv.DockableWindow? window;
         private readonly StatusPanel panel;
-        // Inventor is closing: it takes its ribbon and windows down itself
+        // Inventor is closing: deleting then may fail, which is not worth a line in the log
         private bool quitting;
         private double dpi = 96;
         // session.Changed comes often; the ribbon is brought up to date once, shortly after
@@ -169,7 +169,8 @@ namespace TeamCraft.InventorAddIn
         private void Quitting(Inv.EventTimingEnum when, Inv.NameValueMap context, out Inv.HandlingCodeEnum handling)
         {
             handling = Inv.HandlingCodeEnum.kEventNotHandled;
-            quitting = true;
+            // the help promises kBefore only; an aborted quit must not count
+            quitting = when != Inv.EventTimingEnum.kAbort;
         }
 
         private void OptionChanged(Inv.EventTimingEnum when, Inv.NameValueMap context, out Inv.HandlingCodeEnum handling)
@@ -356,18 +357,13 @@ namespace TeamCraft.InventorAddIn
                     options.OnQuit -= Quitting;
                 }
             });
-            // only when the add-in alone is unloaded (Add-In Manager): while
-            // Inventor closes, deleting its window and buttons fails
-            if (quitting)
-            {
-                panel.Dispose();
-                return;
-            }
-            WindowsHost.Guard("remove window", () => window?.Delete());
+            // Always try: a quit the user cancels can still have announced itself
+            // (OnQuit), and the add-in may be unloaded later
+            Remove("remove window", () => window?.Delete());
             panel.Dispose();
             foreach (var tab in tabs)
             {
-                WindowsHost.Guard("remove tab", () =>
+                Remove("remove tab", () =>
                 {
                     RemoveGroups(tab);
                     if (tab.RibbonPanels.Count == 0)
@@ -378,8 +374,28 @@ namespace TeamCraft.InventorAddIn
             }
             foreach (var b in buttons)
             {
-                WindowsHost.Guard("remove button", b.Definition.Delete);
+                Remove("remove button", b.Definition.Delete);
             }
+        }
+
+        // while Inventor closes, deleting its window and buttons fails (E_FAIL)
+        private void Remove(string what, Action delete)
+        {
+            if (!quitting)
+            {
+                WindowsHost.Guard(what, delete);
+                return;
+            }
+            try
+            {
+                delete();
+            }
+#pragma warning disable CA1031 // nothing may escape into Inventor
+            catch (Exception)
+            {
+                // expected while quitting
+            }
+#pragma warning restore CA1031
         }
 
         private sealed class Owner : Forms.IWin32Window
