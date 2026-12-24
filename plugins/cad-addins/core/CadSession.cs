@@ -1166,7 +1166,7 @@ namespace TeamCraft.Cad
                 {
                     why = "TeamCraft has not told its state yet.";
                 }
-                else if (d.State.LockMe && Advice.Behind(d.State))
+                else if (Downloading(d.State))
                 {
                     why = BehindText;
                 }
