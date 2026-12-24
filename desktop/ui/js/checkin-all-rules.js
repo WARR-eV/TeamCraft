@@ -67,12 +67,15 @@ export function commentFor(typed, suggestion) {
  * - `clean`: check-outs without local changes (their locks are released).
  *
  * Each row: `{id, number, code, name, title, entry}` – `entry` the worklist
- * row (its picture), `title` the tooltip with the full name.
+ * row (its picture), `title` the tooltip with the full name, `gone` the files
+ * that are not in the working folder any more (`report.gone`).
  */
 export function checkinAllRows(checkouts, report) {
   var byId = {};
   (checkouts || []).forEach(function (r) { if (r && r.id) byId[r.id] = r; });
   var r = report || {};
+  var gone = {};
+  (r.gone || []).forEach(function (g) { gone[g[0]] = g[1]; });
   function row(ref, extra) {
     var entry = byId[ref.id] || null;
     var number = ref.item || (entry && entry.item_number) || "";
@@ -80,7 +83,8 @@ export function checkinAllRows(checkouts, report) {
     var name = (entry && entry.name) || number;
     var out = {
       id: ref.id, number: number, code: code, name: name, entry: entry,
-      title: number + (code ? "/" + code : "") + (name && name !== number ? " – " + name : "")
+      title: number + (code ? "/" + code : "") + (name && name !== number ? " – " + name : ""),
+      gone: gone[ref.id] || []
     };
     Object.keys(extra || {}).forEach(function (k) { out[k] = extra[k]; });
     return out;
@@ -123,6 +127,17 @@ export function checkinAllIntro(rows) {
       (clean === 1 ? "its lock." : "their locks."));
   }
   return parts.join(" ");
+}
+
+/** The notice about files that were deleted or renamed by hand in a check-out
+ *  that is checked in: "Not in the working folder: a.stp (PRT-3/A)."; "" for none. */
+export function goneNotice(rows) {
+  var list = [];
+  rows.changed.concat(rows.clean).forEach(function (r) {
+    if (r.gone && r.gone.length) list.push(nameList(r.gone) + " (" + r.number + (r.code ? "/" + r.code : "") + ")");
+  });
+  return list.length ? "Not in the working folder: " + list.join(", ") + ". The server keeps its version. Changes in a renamed file are " +
+    "not checked in – give the file its old name back first." : "";
 }
 
 /**

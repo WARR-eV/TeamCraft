@@ -18,6 +18,7 @@ import { ALL_SCOPE, isAbort, revScope, revsScope, taskKey } from "./task-rules.j
 import { formatKinds } from "./folder-import.js";
 import { isNewModelOfItsOwn, kindOf, workspacePath } from "./new-files.js";
 import { createForCheckin, newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
+import { goneFiles, goneText } from "./checkin-new-rules.js";
 import { creationOrder, ownItemSuggestion, ownItemTexts } from "./checkin-new-rules.js";
 import { offerBomUpdate, checkinBomText } from "./checkin-bom.js";
 import { revisionInputs } from "./report-inputs.js";
@@ -860,8 +861,11 @@ function checkinFlow(tab, park, rev, hold) {
     var withBom = h("input", { type: "checkbox", checked: true });
     var bomNote = offerBomUpdate(ws, rev, kinds) ? h("label.check", null, [withBom,
       "Update the BOM from the CAD file – adds the parts the assembly uses and corrects counted quantities, never removes a line (not when parking)"]) : null;
+    // renamed or deleted by hand: the check-in would end without a word of them
+    var gone = goneText(goneFiles(ws.files, state.newFiles && state.newFiles.scan ? state.newFiles.scan.files : []));
     var body = h("div.stack", null, [
       h("p.small.muted", null, ["From ", h("span.mono", { text: ws.dir })]),
+      gone ? h("p.notice.warn", { role: "status", text: gone }) : null,
       candidates.length ? h("div.stack", null, boxes.map(function (b) {
         if (!b.ownItem) return h("label.check", null, [b.input, b.name, " ", badge(b.state, SYNC_LABEL[b.state])]);
         return h("div.stack.own-item", null, [
