@@ -252,6 +252,7 @@ fn table(
     budget: &mut Budget,
 ) -> Option<Vec<(String, bool, Vec<Entry>)>> {
     let mut out: Vec<(String, bool, Vec<Entry>)> = Vec::new();
+    let mut names = HashSet::new();
     for _ in 0..count {
         if d.get(at) != Some(&2) {
             return None;
@@ -271,7 +272,7 @@ fn table(
         if primary && name.is_empty() {
             name = PRIMARY_STATE.to_string();
         }
-        if name.is_empty() || out.iter().any(|(n, _, _)| *n == name) {
+        if name.is_empty() || !names.insert(name.clone()) {
             return None;
         }
         out.push((name, primary, list));
