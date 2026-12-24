@@ -32,7 +32,8 @@ organization** and is disabled; *Settings* and *About* name the organisation.
 ## Windows
 
 Registry values under `Software\Policies\TeamCraft` in
-`HKEY_LOCAL_MACHINE` or `HKEY_CURRENT_USER`; the machine wins, value by value.
+`HKEY_LOCAL_MACHINE` or `HKEY_CURRENT_USER`; the machine wins, value by value. A key or value that exists and cannot be read
+is written to `policy-error.log` in the app's configuration folder.
 
 * **Group Policy:** copy `TeamCraft.admx` to `%SystemRoot%\PolicyDefinitions`
   (or the central store `\\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions`)
