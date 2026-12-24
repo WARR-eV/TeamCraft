@@ -4,7 +4,9 @@
 //! revisions, files and history, but it leaves the daily work: lists, the
 //! search, the suggestions, the file browser and *Get* of whole project
 //! groups leave it out (`domain::ArchivedFilter`), and nothing of it can be
-//! changed (`revisions::ensure_not_archived`) until it is restored.
+//! changed (`revisions::ensure_not_archived`) until it is restored. In the
+//! file browser the managers of a group and administrators can switch the
+//! archived items on ([`browse_rights`]).
 //!
 //! * **Send to trash** ([`send_to_trash`]): a manager of the item's project
 //!   group or an administrator archives at once; another CAD editor who may
@@ -189,6 +191,75 @@ async fn manages(
         Some(p) => projects::can_manage(conn, actor, p).await,
         None => Ok(actor.is_admin()),
     }
+}
+
+/// Where archived items are shown in the file browser (`/vault`,
+/// `GET /projects/{code}/files`), group by group (#652). [`browse_rights`]
+/// says where a user may switch them on; every visit starts with
+/// [`ArchivedBrowse::none`]. It comes on top of the visibility guards of
+/// `services::access`: an item of a hidden group stays hidden.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ArchivedBrowse {
+    everywhere: bool,
+    groups: Vec<Uuid>,
+}
+
+impl ArchivedBrowse {
+    /// Archived items are left out everywhere.
+    pub fn none() -> ArchivedBrowse {
+        ArchivedBrowse::default()
+    }
+
+    /// Archived items of every group and without a group are shown.
+    pub fn all() -> ArchivedBrowse {
+        ArchivedBrowse {
+            everywhere: true,
+            groups: Vec::new(),
+        }
+    }
+
+    /// Whether archived items of the group are shown (`None`: those without
+    /// a project group).
+    pub fn in_group(&self, project_id: Option<Uuid>) -> bool {
+        self.everywhere || project_id.is_some_and(|p| self.groups.contains(&p))
+    }
+
+    /// Whether archived items are shown in any group.
+    pub fn anywhere(&self) -> bool {
+        self.everywhere || !self.groups.is_empty()
+    }
+
+    /// SQL condition on the item aliased `alias`: it is not archived, or it
+    /// is shown. The parameters `$first` and the one after it are the two
+    /// values of [`ArchivedBrowse::binds`].
+    pub(crate) fn sql(alias: &str, first: usize) -> String {
+        format!(
+            "({alias}.archived_at IS NULL OR ${first}::boolean OR {alias}.project_id = ANY(${}::uuid[]))",
+            first + 1
+        )
+    }
+
+    /// The parameters of [`ArchivedBrowse::sql`], in order.
+    pub(crate) fn binds(&self) -> (bool, &[Uuid]) {
+        (self.everywhere, &self.groups)
+    }
+}
+
+/// Where `actor` may see archived items in the file browser: administrators
+/// everywhere, managers in the groups they manage, everybody else nowhere –
+/// who archives and restores there (`projects::can_manage`). The one rule of
+/// the vault page, its live updates and the REST API (#652).
+pub async fn browse_rights(pool: &PgPool, actor: &Actor) -> AppResult<ArchivedBrowse> {
+    if actor.is_admin() {
+        return Ok(ArchivedBrowse::all());
+    }
+    if !actor.can_edit() {
+        return Ok(ArchivedBrowse::none());
+    }
+    Ok(ArchivedBrowse {
+        everywhere: false,
+        groups: projects::managed_memberships(pool, actor).await?,
+    })
 }
 
 fn not_a_manager(number: &str, project_code: Option<&str>) -> AppError {
@@ -1024,6 +1095,34 @@ pub async fn lookup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archived_items_are_shown_only_where_the_rights_reach() {
+        let (managed, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let none = ArchivedBrowse::none();
+        assert!(!none.anywhere() && !none.in_group(Some(managed)) && !none.in_group(None));
+
+        let manager = ArchivedBrowse {
+            everywhere: false,
+            groups: vec![managed],
+        };
+        assert!(manager.anywhere() && manager.in_group(Some(managed)));
+        assert!(
+            !manager.in_group(Some(other)),
+            "only the groups they manage"
+        );
+        assert!(!manager.in_group(None), "no group: administrators only");
+        assert_eq!(manager.binds(), (false, &[managed][..]));
+
+        let admin = ArchivedBrowse::all();
+        assert!(admin.anywhere() && admin.in_group(Some(other)) && admin.in_group(None));
+        assert!(admin.binds().0);
+
+        assert_eq!(
+            ArchivedBrowse::sql("i", 4),
+            "(i.archived_at IS NULL OR $4::boolean OR i.project_id = ANY($5::uuid[]))"
+        );
+    }
 
     #[test]
     fn the_used_message_names_what_it_may() {

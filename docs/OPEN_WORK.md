@@ -553,9 +553,18 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   (`desktop/src/live.rs`, fallback: the feed every 10 s) and follows it: lock marks, revision, change order, change
   request and check-out tabs, worklist, bell, own check-outs released elsewhere (read-only again), the Inventor panel
   (`Hub::item_changed`); a checked-out row loses *Move to…*. Tests: `tests/live_updates.rs`, the unit tests of
-  `src/live.rs`, `src/services/feed.rs`, `desktop/src/live.rs`, `scripts/desktop-live-rules.test.mjs`. **Left:** the
-  navigator lists other than lock marks (new items, renamed files, moved files) still load again only on *Refresh*; the
-  latency measured on a real installation behind nginx
+  `src/live.rs`, `src/services/feed.rs`, `desktop/src/live.rs`, `scripts/desktop-live-rules.test.mjs`. The list of the
+  *Files* view follows too (new, moved, renamed, archived files and items, new revisions and states; `followLists` in
+  `shell.js`, `refreshHome` in `navigator.js`). **Left:** search results load again only on *Refresh*; the swap of the
+  list tried in the real app (`scripts/desktop-home-check.mjs` has a step for it); the latency measured on a real
+  installation behind nginx
+- [x] Desktop: people in the title bar's search, the page of a person (latest check-ins, current check-outs) and the STL
+  export of their part files (#608; `services::people`, `services::stl_export`, `GET /api/v1/files/{id}/stl`,
+  `person.js`, `stl-export.js`). Tests: `tests/people.rs`, `scripts/desktop-person-rules.test.mjs`. **Left:** a ZIP of
+  all STL files; *Export STL…* with the deviation also on a revision and in the *Files* view (the route takes any part
+  file); people in the web UI's search; an angle setting beside the chord deviation (the STEP kernel has none); a finer
+  tessellation of Creo parts (their B-rep is read with the tolerance of the preview); a time estimate from measured
+  times instead of a rule of thumb
 - [x] Live pages in the web UI (#603): every signed-in page carries the feed cursor taken before it was read (`WebCtx`,
   `<meta name="tc-live">`); `static/live.js` holds one stream per browser (`GET /live/stream`, Web Locks +
   `BroadcastChannel`; plain HTTP: the feed every 10 s), asks `GET /live/feed` (`src/web/live_updates.rs`, plus the
@@ -567,6 +576,27 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   into their own filter (`items::matching` over `ItemFilter::only`, `explorer::matching`; tests:
   `a_list_page_asks_which_changed_items_fall_into_it`, `tests/read_permissions.rs`). **Left:** tried in a real browser
   with two users; the latency measured behind nginx
+- [x] Archived items free their file names (#653): one rule for every lookup by file name
+  (`references::stands_for_name`: file check and upload guard, moves, references, BOM from CAD references, assembly
+  preview, working set, readiness); a BOM line keeps its archived part, an archived assembly the parts archived with
+  it. Tests: `archived_items_free_the_names_of_their_files`, `archived_items_hold_no_place`,
+  `archived_items_are_no_match_for_a_file_name`. **Left:** the duplicate check does not say that a name exists "only in
+  the archive"
+- [x] Archived items in the file browser for managers and administrators, question about local copies (#652): one
+  rule per group (`archive::browse_rights` → `ArchivedBrowse`) for the vault page, its live updates
+  (`explorer::matching`) and `GET /projects/{code}/files?archived=include` (`folders::level`: `archived_shown`,
+  `can_show_archived`); the desktop's box is kept for the session (`archivedSwitch` in `browser.js`). The question
+  comes after the start, for a new archived item and every 4 hours (`archivedPromptStep` in `archive-rules.js`,
+  `startArchivedPrompt` in `archive.js`) and deletes on the way of *Delete locally*. Tests: `tests/archive.rs`
+  (`the_file_browser_lists_archived_items_for_managers_on_request`,
+  `the_vault_page_shows_archived_items_to_managers_on_request`,
+  `an_archived_item_in_the_vault_is_read_only_until_a_manager_restores_it`,
+  `archived_items_of_a_hidden_group_stay_hidden_from_an_administrator`), `scripts/desktop-archive-rules.test.mjs`,
+  `scripts/desktop-files-view.test.mjs`. **Left:** a managed policy for the question (off or another interval, with
+  #378); *All items* and *Structure* of the desktop app have no such box; the box and the question tried in the real
+  app
+- [x] Desktop: *Add files… → Check in now* crashed on the tab it had just reloaded (#612) – `tabRevision` in
+  `lock-rules.js` reads the revision when the tab holds none; test in `scripts/desktop-lock-rules.test.mjs`
 - [x] Desktop *Local changes*: *Get latest for N outdated files* – one click replaces every outdated, unchanged copy
   in the working folder, shown only while there are any. The per-row *Get latest* (`workspace_download`) with an
   optional `only` list (`workspace::only_files`), one task per revision (task list), rules `outdatedGets` /
@@ -857,7 +887,13 @@ real files and belong to section 3 once such files are at hand.
   Siemens NX first* (#425): Inventor MVP (.NET 8, registry-free `.addin`), NX MVP after the author-licence check, both
   over per-user local IPC to the desktop app (protocol `teamcraft.cad` v1); SOLIDWORKS/Solid Edge after Inventor,
   FreeCAD as the reference add-in for CI. **Inventor add-in, first version, built and briefly tested in Inventor** (2026-12-19, a short manual check, not the full test script; `plugins/cad-addins`, desktop link
-  `desktop/src/cadlink.rs`, guide *Inventor add-in*, threat-model entry *CAD add-ins*). Left for Inventor: install and
+  `desktop/src/cadlink.rs`, guide *Inventor add-in*, threat-model entry *CAD add-ins*). **Open in a design view and
+  model state (#656), built, not tried in Inventor yet:** *Open in…* in the desktop app, `open` in the protocol,
+  `OpenRules.cs` in the add-in's core. Left of #656: the names of the model states (the server answers none yet, see
+  *Inventor model states*), steps 21 to 30 of the test script in Inventor (what `Documents.OpenWithOptions` does with an
+  assembly that is open already, whether it refuses or ignores an unknown design view), a hint while the locked design
+  view *[Primary]* is active, a warning at the check-in when a model state is older than its components, the choice when
+  Inventor is only started by the click. Left for Inventor: install and
   update from the desktop app (*Settings → CAD add-ins*, the add-in files in the desktop installer), a machine-wide
   install (the `CadAddins` policy is done: 0 = no link, the add-in says so), a **signed** add-in (Inventor 2027 blocks
   unsigned add-ins until *Block* is unticked in
@@ -974,15 +1010,32 @@ needs an issue with a reason first (see *Direction*).
 #### Core data, CAD and vault
 
 - [ ] Inventor **model states** (BOM per model state, with a switch) and **design views** (switch in the 3D viewer).
-  Research: `docs/src/research/inventor-model-states.md` – the model state table (names, suppressed occurrence ids)
-  is in `UFRxDoc`, design views of Inventor 2027 assemblies in `DesignViewSegment`. Blocked on test files: the
-  public corpus has only `[Primary]`, so a second model state and the model state each occurrence places are not
-  known (the page lists the five files needed). Meanwhile the BOM from CAD follows the model state active at the
-  last save, without saying so. Done: the *Design view* list in the 3D viewer (web and desktop) for Inventor 2027
-  assemblies (`GET /api/v1/files/{id}/design-views`, `?view=` on the mesh routes). Left: design views of older
-  files, a view chosen for sub-assemblies (they keep their active view).
+  Research: `docs/src/research/inventor-model-states.md`. **Design views: done** for assemblies with at least one
+  occurrence record without a title (#649, #651): `src/invplace.rs` (`ViewRules`: paths of hidden and shown components,
+  the view each sub-assembly shows, `[Primary]`), applied on the way down in `services/assemblies.rs`;
+  `GET /api/v1/files/{id}/design-views`, `?view=` on the mesh routes. Left: files whose records all have a title, views
+  that only a member document has, and a check in Inventor of the order "outermost assembly first" (a conclusion).
+  **Model states: not read** (#650). The table in `UFRxDoc` holds per state its name, the model state each occurrence
+  places and the suppressed occurrences – equal to Inventor in a file with four states –, but the bytes between these
+  parts are not written down; the page lists the six things to look up in a file with two or more states. Then: a strict
+  reader, `model_states` and `active_model_state` in the answer (now empty and null; *Open in…* of the desktop app
+  offers the names as soon as they are there), suppressed components left out of BOM and preview, 0 instead of no
+  quantity for a part that is placed but suppressed, BOM, preview and graph per model state (#654). Until then the counts
+  and the preview of an assembly with several states can fit none of them.
   Public prior work (`docs/src/research/inventor-public-readers.md`): design views of releases 2012–2027 are
-  described in public (extend the reader to older files from it); model states are not.
+  described in public (extend the reader to older files from it); model states are not. A comparison of that
+  description with #649 to #651 is on the page *Inventor previews from the exact solid*.
+- [ ] Inventor previews from the exact solid (#655), research page *Inventor previews from the exact solid*
+  (`docs/src/research/inventor-exact-solid.md`): **not now** – the project that reads the solid makes no triangles,
+  `truck` can lose faces of its STEP text, the better mesher (`solidcore-tess`) is not on crates.io. Left: the trial on
+  the NIST parts (steps, measurements and pass criteria on the page); look again when a real file turns up whose
+  display mesh is missing or too coarse, or when `solidcore-tess` and `solidcore-step` are published.
+- [ ] STEP from an Inventor part on the server, without Inventor (candidate from #655, needs an issue first): vendor the
+  reader of the solid and the STEP writer of `solidcraft-autodesk-import` (MIT OR Apache-2.0, about 16,000 lines, no
+  kernel), run them in the preview child with `catch_unwind`, limits and a fuzz target; a part is exact or refused
+  with the reason.
+- [ ] Mass, area and volume that Inventor stores in the file (*Design Tracking Properties*, ids 58 to 61): find out
+  which id is what, the units and whether they are up to date at every save, before using them for the mass properties.
 - [ ] Move files to other folders without a check-out. Done: desktop *Move to…* (file row icon, `Ctrl/Cmd+click` picks
   several, right-click menu) with the preview of exactly the folder typed, all or nothing, *Undo*, the own working
   folder follows (`desktop/src/follow.rs`), the item folder follows its files (`POST /api/v1/files/move`,
@@ -1047,7 +1100,7 @@ needs an issue with a reason first (see *Direction*).
 - [ ] 3D preview of more native formats; IFC geometry in the viewer
 - [ ] PMI in the 3D preview, also PMI authored on assemblies
 - [ ] Native CAD add-ins (research page *CAD add-ins: Inventor and Siemens NX first*, #425; a first Inventor add-in
-  with state, check out, save and check in, get latest and the change warning is built, see section 4; the NX MVP is a
+  with state, check out, save and check in, get latest, opening in a design view and the change warning is built, see section 4; the NX MVP is a
   follow-up issue): search, revise, BOM and references inside
   SolidWorks, Inventor, Solid Edge (occurrence semantics), Creo, CATIA, AutoCAD (xrefs) and Revit/BIM; NX comparable
   to a managed mode (Save As, revise, structure, numbering)
@@ -1170,8 +1223,8 @@ needs an issue with a reason first (see *Direction*).
   fresh server check). `services/archive.rs`, migration `0080`, `desktop/src/archived.rs`, `desktop/ui/js/archive.js`;
   tests: `tests/archive.rs`, `scripts/desktop-archive-rules.test.mjs`, the module tests of `archived.rs`. Left:
   webhook events for archive steps, an own notification kind (now `item_update`), MCP tools to read the archive
-  state, an archive view in the desktop app (now the web item list's *Only archived items*), archiving several
-  items at once.
+  state, an own archive view in the desktop app (now *Show archived items* in *Files* and the web item list's *Only
+  archived items*), archiving several items at once.
 - [x] **New items from files on this computer (#359):** *New* takes group and folder from where a file is in the
   working folder (every file keeps its folder, files from elsewhere are copied into the item's folder), refuses
   duplicates before anything is created (tracked or added files, the same place – `POST /projects/{code}/file-check`
