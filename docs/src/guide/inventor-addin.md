@@ -39,8 +39,10 @@ completed **in the TeamCraft window**.
     shows only those you have to do something about: changed without a
     check-out, not saved, outdated, to be loaded again, in conflict or not in
     TeamCraft yet. A right-click on a document offers its actions;
-  - below, buttons for several files at once (*Get … outdated*, *Check out
-    …*, *Check in all*) when there is something to do for them.
+  - below, buttons for several files at once (*Get … outdated*, *Reload …*,
+    *Check in all*) when there is something to do for them. *Check out …
+    selected* appears when you have selected several documents in the list:
+    nothing is locked that you did not pick.
 
 The longer texts about a file come from the desktop app, so they follow its
 language.
@@ -99,7 +101,7 @@ says after the save which files may not be checked out by you.
 | *Get latest* | TeamCraft's *Get* dialog of the revision opens. Afterwards the add-in offers to load the file again. |
 | *Show in TeamCraft* | Opens the revision in the TeamCraft window. |
 | *New item* | For a file in the working folder that is not in TeamCraft yet: saves it and opens *New item* in TeamCraft. |
-| *Check out several* | One question in TeamCraft for all open files that can be checked out. |
+| *Check out several* | A list of the open files that can be checked out, none of them ticked. Tick those you are going to change; then TeamCraft asks you once to confirm. |
 | *Check in all* | Opens *Check in all* in TeamCraft. |
 | *Get outdated* | TeamCraft lists the outdated open files and gets them after you confirm. Files you changed are left alone. |
 

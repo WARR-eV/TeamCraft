@@ -1,8 +1,9 @@
 # The CAD add-ins (plugins/cad-addins): the CAD-independent core with its
-# tests and the Windows parts, built on Linux. The Inventor shell is not built
-# here: it needs Inventor's API assembly, which CI must not have (no
-# redistribution) – it is built and checked on a licensed machine with the
-# test script in plugins/cad-addins/README.md. The desktop side of the
+# tests, the Windows parts, the previews and the icon check, built on Linux. The
+# Inventor shell is not built here: it needs Inventor's API assembly, which CI
+# must not have (no redistribution) – it is built on a licensed machine before
+# every pull request and checked with the test script in
+# plugins/cad-addins/README.md. The desktop side of the
 # protocol (desktop/src/cadlink.rs, which also reads protocol/vectors.json) is
 # tested in desktop.yml.
 name: CAD add-ins
@@ -51,3 +52,11 @@ jobs:
         run: dotnet test core.tests -c Release
       - name: Windows parts
         run: dotnet build windows -c Release
+      # they compile single files of windows/ and inventor/ by name, so a
+      # renamed or new file breaks them without breaking the parts above
+      - name: Previews of the panel and the dialogs
+        run: |
+          dotnet build preview -c Release
+          dotnet build preview-dialogs -c Release
+      - name: Icon check (built only, it runs on Windows)
+        run: dotnet build inventor/Icon.tests -c Release
