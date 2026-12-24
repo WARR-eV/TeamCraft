@@ -133,7 +133,11 @@ see the notices in the README.
 
 <!-- 664 -->
 
-<!-- 668 -->
+- **REST API: two `PATCH` requests at once both stay.** Requests that changed
+  different fields of the same revision, BOM line, change request or
+  simulation result at the same moment were both answered with 200, but one
+  change was lost: each wrote back all fields as they were when it came in.
+  The fields a request does not name are now read after the row is locked.
 
 <!-- 673 -->
 
