@@ -23,6 +23,8 @@ namespace TeamCraft.InventorAddIn
         private readonly Dictionary<object, string> known = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         private readonly HashSet<string> changeLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        private string? lastEdited;
+
         public DocumentEvents(Inv.Application app, CadSession session, InventorHost host)
         {
             this.app = app;
@@ -32,6 +34,7 @@ namespace TeamCraft.InventorAddIn
             events.OnOpenDocument += OnOpen;
             events.OnActivateDocument += OnActivate;
             events.OnDocumentChange += OnChange;
+            events.OnNewEditObject += OnEdit;
             events.OnSaveDocument += OnSave;
             events.OnCloseDocument += OnClose;
         }
@@ -53,7 +56,12 @@ namespace TeamCraft.InventorAddIn
                 known.Remove(gone);
             }
             session.Sync(open);
-            session.Activated(app.ActiveDocument?.FullFileName);
+            // a part edited in place is the active file, the window's document its assembly
+            var active = app.ActiveDocument?.FullFileName;
+            var edited = active;
+            WindowsHost.Guard("edit document", () => edited = (app.ActiveEditDocument as Inv._Document)?.FullFileName ?? active);
+            lastEdited = edited;
+            session.Activated(edited, active);
         }
 
         private void OnOpen(Inv._Document doc, string fullDocumentName, Inv.EventTimingEnum beforeOrAfter, Inv.NameValueMap context, out Inv.HandlingCodeEnum handlingCode)
@@ -78,6 +86,28 @@ namespace TeamCraft.InventorAddIn
                 return;
             }
             WindowsHost.Guard("activate document", SyncAll);
+        }
+
+        private void OnEdit(object editObject, Inv.EventTimingEnum beforeOrAfter, Inv.NameValueMap context, out Inv.HandlingCodeEnum handlingCode)
+        {
+            handlingCode = Inv.HandlingCodeEnum.kEventNotHandled;
+            if (beforeOrAfter == Inv.EventTimingEnum.kAfter)
+            {
+                // once Inventor is done; also fires for sketches, so only what
+                // is being edited is looked at, not every document
+                host.Post(Edited);
+            }
+        }
+
+        private void Edited()
+        {
+            var active = app.ActiveDocument?.FullFileName;
+            var edited = (app.ActiveEditDocument as Inv._Document)?.FullFileName ?? active;
+            if (edited != lastEdited)
+            {
+                lastEdited = edited;
+                session.Activated(edited, active);
+            }
         }
 
         private void OnChange(Inv._Document doc, Inv.EventTimingEnum beforeOrAfter, Inv.CommandTypesEnum reasonsForChange, Inv.NameValueMap context, out Inv.HandlingCodeEnum handlingCode)
@@ -116,18 +146,20 @@ namespace TeamCraft.InventorAddIn
             {
                 return;
             }
+            if (beforeOrAfter == Inv.EventTimingEnum.kAbort)
+            {
+                // cancelled, by the save guard or anyone else: nothing was written
+                WindowsHost.Guard("save aborted", () => session.SaveAborted(SaveTarget(doc, context)));
+                return;
+            }
             if (beforeOrAfter == Inv.EventTimingEnum.kBefore)
             {
                 var proceed = true;
                 WindowsHost.Guard("before save", () =>
                 {
-                    var target = Text(context, "SaveFileName");
-                    if (string.IsNullOrEmpty(target))
-                    {
-                        target = doc.FullFileName;
-                    }
+                    var target = SaveTarget(doc, context);
                     Log.Write($"before save of {doc.FullFileName} to {target} (with {Text(context, "TopLevelSaveFileName")})");
-                    proceed = session.BeforeSave(target!);
+                    proceed = session.BeforeSave(target);
                 });
                 if (!proceed)
                 {
@@ -155,6 +187,12 @@ namespace TeamCraft.InventorAddIn
                     session.Saved(now);
                 }
             });
+        }
+
+        private static string SaveTarget(Inv._Document doc, Inv.NameValueMap context)
+        {
+            var target = Text(context, "SaveFileName");
+            return string.IsNullOrEmpty(target) ? doc.FullFileName : target!;
         }
 
         private void OnClose(Inv._Document doc, string fullDocumentName, Inv.EventTimingEnum beforeOrAfter, Inv.NameValueMap context, out Inv.HandlingCodeEnum handlingCode)
@@ -200,6 +238,7 @@ namespace TeamCraft.InventorAddIn
             events.OnOpenDocument -= OnOpen;
             events.OnActivateDocument -= OnActivate;
             events.OnDocumentChange -= OnChange;
+            events.OnNewEditObject -= OnEdit;
             events.OnSaveDocument -= OnSave;
             events.OnCloseDocument -= OnClose;
             known.Clear();
