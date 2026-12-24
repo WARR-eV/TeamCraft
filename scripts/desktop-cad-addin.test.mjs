@@ -69,9 +69,9 @@ test("a new item is the entry of New on this computer that has the file", () => 
   assert.equal(newFileTarget(null, "ROVER/new-part.ipt"), null);
 });
 
-test("a dialog a request opened takes no Enter or Space in its first second", () => {
+test("a dialog a request opened takes no Enter, Space or Escape in its first second", () => {
   const blocks = keyGuard(5000);
-  for (const key of ["Enter", " "]) {
+  for (const key of ["Enter", " ", "Escape"]) {
     assert.equal(blocks("keydown", key, false, 5000), true);
     assert.equal(blocks("keydown", key, false, 5000 + KEY_GUARD_MS - 1), true);
     assert.equal(blocks("keyup", key, false, 5000 + KEY_GUARD_MS - 1), true);
@@ -99,7 +99,7 @@ test("a key held from before confirms nothing, however long it is held", () => {
 
 test("other keys are never held back", () => {
   const blocks = keyGuard(0);
-  for (const key of ["Tab", "Escape", "a", "ArrowDown"]) {
+  for (const key of ["Tab", "a", "ArrowDown"]) {
     assert.equal(blocks("keydown", key, false, 0), false);
     assert.equal(blocks("keydown", key, true, 0), false);
     assert.equal(blocks("keyup", key, false, 0), false);

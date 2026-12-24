@@ -26,6 +26,10 @@ var queue = requestQueue({
   start: start,
   waiting: function (r) {
     toast("Another request from " + cadProgramName(r.program) + " is waiting – it opens when you close this dialog.", "info");
+  },
+  expired: function (r) {
+    var program = cadProgramName(r.program);
+    toast("A request from " + program + " waited too long and was not opened – ask again in " + program + ".", "info");
   }
 });
 /** The timer of the row, while requests wait. */

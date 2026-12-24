@@ -24,7 +24,7 @@ const request = (item, o) => Object.assign({ action: "check_out", item, revision
 
 /** A row whose requests open their dialog at once (`slow`: later, by hand). */
 function row() {
-  const r = { dialogs: 0, time: 0, started: [], waiting: 0, slow: false };
+  const r = { dialogs: 0, time: 0, started: [], waiting: 0, expired: [], slow: false };
   r.open = (ticket) => {
     r.dialogs++;
     const close = () => { r.dialogs--; detach(); };
@@ -34,7 +34,7 @@ function row() {
     return close;
   };
   r.queue = requestQueue({
-    busy: () => r.dialogs > 0, now: () => r.time, waiting: () => r.waiting++,
+    busy: () => r.dialogs > 0, now: () => r.time, waiting: () => r.waiting++, expired: (q) => r.expired.push(q.item),
     start: (ticket) => { r.started.push(ticket); if (!r.slow) r.close = r.open(ticket); }
   });
   r.names = () => r.started.map((t) => t.request.item);
@@ -115,15 +115,48 @@ test("a dialog still waiting under another goes with its add-in", () => {
   assert.equal(r.dialogs, 1);
 });
 
-test("what waited too long is not shown any more", () => {
+test("the same request of another connection is its own", () => {
+  const r = row();
+  r.dialogs = 1;
+  assert.equal(r.queue.add(request("PRT-1")), true);
+  assert.equal(r.queue.add(request("PRT-1", { connection: 2 })), true);
+  r.queue.gone(1);
+  r.dialogs = 0;
+  r.ticks();
+  assert.deepEqual(r.started.map((t) => t.connection), [2]);
+});
+
+test("a request waits less long than the add-in saves after a check-out", () => {
+  const cs = fs.readFileSync(path.resolve(js, "../../../plugins/cad-addins/core/CadSession.Saving.cs"), "utf8");
+  const minutes = Number(/SaveAfterCheckOut = TimeSpan\.FromMinutes\((\d+)\)/.exec(cs)[1]);
+  assert.ok(MAX_WAIT_MS < minutes * 60000);
+});
+
+test("what waited too long is not shown any more, and the user hears it once", () => {
   const r = row();
   r.dialogs = 1;
   r.queue.add(request("PRT-1"));
+  r.time = MAX_WAIT_MS;
+  r.queue.tick();
+  assert.deepEqual(r.expired, []);
   r.time = MAX_WAIT_MS + 1;
+  r.queue.tick(); // said while the dialog is still open
+  assert.deepEqual(r.expired, ["PRT-1"]);
   r.dialogs = 0;
   r.ticks();
   assert.deepEqual(r.names(), []);
+  assert.deepEqual(r.expired, ["PRT-1"]);
   assert.equal(r.queue.size(), 0);
+});
+
+test("a dialog that waited under another one for too long says so as well", () => {
+  const r = row();
+  r.slow = true;
+  r.queue.add(request("PRT-1"));
+  r.dialogs = 1;
+  r.open(r.started[0]);
+  assert.equal(r.started[0].surfaces(MAX_WAIT_MS + 1), false);
+  assert.deepEqual(r.expired, ["PRT-1"]);
 });
 
 test("a dialog of a request goes under an open one, any other on top", () => {

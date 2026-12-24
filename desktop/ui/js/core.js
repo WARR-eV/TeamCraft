@@ -9,7 +9,7 @@ import { label } from "/static/shared/js/format.js";
 import { failureOf, recentErrorsAfter } from "./report-inputs.js";
 import { isAbort } from "./task-rules.js";
 import { oneAtATime } from "./submit-rules.js";
-import { keyGuard } from "./key-guard-rules.js";
+import { GUARDED, keyGuard } from "./key-guard-rules.js";
 import { mountDialog } from "./cad-queue-rules.js";
 
 export var TAURI = window.__TAURI__;
@@ -525,8 +525,8 @@ function giveFocusBack(opener, stay) {
 }
 
 /** The window of this app comes to the front while the user types in another
- *  program: an Enter or Space meant for that one reaches nothing here either,
- *  neither an open dialog nor a focused button (key-guard-rules.js). Text
+ *  program: an Enter, Space or Escape meant for that one reaches nothing here
+ *  either, neither an open dialog nor a focused button (key-guard-rules.js). Text
  *  fields take their spaces and new lines. Over with the first press that
  *  begins after the guard's time. */
 var held = null;
@@ -539,11 +539,12 @@ export function holdKeys() {
 }
 function onHeldKey(e) {
   var t = e.target, tag = t && t.tagName;
-  if ((tag === "TEXTAREA" && !e.ctrlKey && !e.metaKey) || (tag === "INPUT" && e.key === " " && !/^(checkbox|radio|button|submit)$/.test(t.type))) return;
+  if (e.key !== "Escape" && ((tag === "TEXTAREA" && !e.ctrlKey && !e.metaKey) ||
+      (tag === "INPUT" && e.key === " " && !/^(checkbox|radio|button|submit)$/.test(t.type)))) return;
   if (held(e.type, e.key, e.repeat, performance.now())) {
     e.preventDefault();
     e.stopImmediatePropagation();
-  } else if (e.type === "keydown" && (e.key === "Enter" || e.key === " ")) {
+  } else if (e.type === "keydown" && GUARDED.test(e.key)) {
     window.removeEventListener("keydown", onHeldKey, true);
     window.removeEventListener("keyup", onHeldKey, true);
     held = null;
