@@ -87,6 +87,7 @@ use std::io::{self, Read, Seek};
 use std::path::Path;
 
 use crate::invpart::{self, f64_at, u16_at, u32_at};
+use crate::invstates::{self, ModelStates};
 use crate::nxasm::{Component, Kind};
 
 /// The segment with the occurrence placements.
@@ -169,6 +170,9 @@ struct Record {
 /// A placed occurrence of an Inventor assembly.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Occurrence {
+    /// The model state the occurrence shows of its component in the state of
+    /// its assembly; empty: the component's `[Primary]`.
+    pub state: String,
     /// The occurrence id (paths of overrides use it).
     pub id: u32,
     /// The persistent key (overrides of a parent name the child by it).
@@ -394,11 +398,18 @@ impl DesignViews {
 /// ([`ViewRules::is_hidden`]): the design view of an assembly above can show
 /// them.
 pub fn kind_in_view(path: &Path, view: Option<&str>) -> io::Result<Kind> {
+    kind_in(path, view, None)
+}
+
+/// [`kind_in_view`] in the model state `state` (`None`: the one active at
+/// the last save; empty or unknown: `[Primary]`). Files without several
+/// model states have only the state they were saved in.
+pub fn kind_in(path: &Path, view: Option<&str>, state: Option<&str>) -> io::Result<Kind> {
     let file = io::BufReader::new(std::fs::File::open(path)?);
     let Ok(mut ole) = cfb::CompoundFile::open(file) else {
         return Ok(Kind::Other);
     };
-    Ok(match components_in(&mut ole, view)? {
+    Ok(match components_in(&mut ole, view, state)? {
         Some(c) if !c.is_empty() => Kind::Assembly(c),
         _ => Kind::Other,
     })
@@ -413,7 +424,7 @@ pub fn components(data: &[u8]) -> Option<Vec<Component>> {
 /// [`components`] as the design view `view` shows them.
 pub fn components_in_view(data: &[u8], view: Option<&str>) -> Option<Vec<Component>> {
     let mut ole = cfb::CompoundFile::open(io::Cursor::new(data)).ok()?;
-    let mut components = components_in(&mut ole, view).ok().flatten()?;
+    let mut components = components_in(&mut ole, view, None).ok().flatten()?;
     components.retain(|c| c.occurrence.as_ref().is_some_and(|o| !o.rules.is_hidden()));
     Some(components)
 }
@@ -443,6 +454,8 @@ struct Assembly {
     overrides: Vec<Override>,
     files: Vec<FileRef>,
     occurrences: Vec<Record>,
+    /// The model states of a file that has several.
+    states: Option<ModelStates>,
 }
 
 impl Assembly {
@@ -466,6 +479,7 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
     let Some((files, end)) = file_table(&doc) else {
         return Ok(None);
     };
+    let states = invstates::read(&doc);
     let known: HashSet<u32> = placements.keys().copied().collect();
     let occurrences = occurrences(&doc, end, &files, &known);
     Ok(Some(Assembly {
@@ -473,6 +487,7 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
         overrides,
         files,
         occurrences,
+        states,
     }))
 }
 
@@ -504,6 +519,7 @@ fn views_of<F: Read + Seek>(
 fn components_in<F: Read + Seek>(
     ole: &mut cfb::CompoundFile<F>,
     view: Option<&str>,
+    state: Option<&str>,
 ) -> io::Result<Option<Vec<Component>>> {
     let Some(assembly) = assembly_in(ole)? else {
         return Ok(None);
@@ -519,14 +535,18 @@ fn components_in<F: Read + Seek>(
         overrides,
         files,
         occurrences,
+        states,
+        ..
     } = assembly;
+    let state = states.as_ref().and_then(|s| s.shown(state));
     let names: HashMap<u32, &str> = files.iter().map(|f| (f.id, file_name(&f.path))).collect();
     let mut out = Vec::new();
     for o in occurrences {
         let (Some(name), Some(p)) = (names.get(&o.file), placements.get(&o.id)) else {
             continue;
         };
-        if o.suppressed || name.is_empty() {
+        let suppressed = state.map_or(o.suppressed, |s| s.suppresses(o.id));
+        if suppressed || name.is_empty() {
             continue;
         }
         let mut rules = said.remove(&o.id).unwrap_or_default();
@@ -549,10 +569,48 @@ fn components_in<F: Read + Seek>(
                 })
                 .collect(),
             rules,
+            state: state.map_or("", |s| s.component_state(o.id)).to_string(),
         });
         out.push(c);
     }
     Ok(Some(out))
+}
+
+/// How often an assembly with several model states places each file of its
+/// table in the state active at the last save, suppressed occurrences left
+/// out (a file with only those counts 0); `None` for other files and when
+/// not every placement has a record.
+pub fn state_counts(path: &Path) -> io::Result<Option<Vec<(String, u32)>>> {
+    let file = io::BufReader::new(std::fs::File::open(path)?);
+    let Ok(mut ole) = cfb::CompoundFile::open(file) else {
+        return Ok(None);
+    };
+    let Some(assembly) = assembly_in(&mut ole)? else {
+        return Ok(None);
+    };
+    let Some(state) = assembly.states.as_ref().and_then(|s| s.shown(None)) else {
+        return Ok(None);
+    };
+    if assembly.occurrences.len() < assembly.placements.len() {
+        return Ok(None);
+    }
+    Ok(Some(
+        assembly
+            .files
+            .iter()
+            .map(|f| {
+                let n = assembly
+                    .occurrences
+                    .iter()
+                    .filter(|o| o.file == f.id && !state.suppresses(o.id))
+                    .count();
+                (
+                    file_name(&f.path).to_string(),
+                    u32::try_from(n).unwrap_or(u32::MAX),
+                )
+            })
+            .collect(),
+    ))
 }
 
 /// The `u32` values of an array.
@@ -1221,6 +1279,7 @@ mod tests {
             ],
         );
         child.occurrence = Some(Occurrence {
+            state: String::new(),
             id: 5,
             key: 777,
             overrides: Vec::new(),
@@ -1230,6 +1289,7 @@ mod tests {
         assert_eq!(Override::pose(&below, &child).translation, [0.0, 0.0, 90.0]);
         // other children keep their own placement
         child.occurrence = Some(Occurrence {
+            state: String::new(),
             id: 6,
             key: 9,
             overrides: Vec::new(),
@@ -1650,6 +1710,7 @@ mod tests {
     fn child(id: u32, rules: ViewRules) -> Component {
         let mut c = component("Pin.ipt", &[[0.0; 4]; 4]);
         c.occurrence = Some(Occurrence {
+            state: String::new(),
             id,
             key: id + 100,
             overrides: Vec::new(),

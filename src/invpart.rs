@@ -264,7 +264,19 @@ pub fn segment<F: Read + Seek>(
     name: &str,
     limit: u64,
 ) -> io::Result<Option<Segment>> {
-    let metas: Vec<(String, std::path::PathBuf)> = match ole.read_storage("/RSeStorage") {
+    segment_in(ole, "", name, limit)
+}
+
+/// [`segment`] of the document in the storage `document`: `""` the file
+/// itself, else a member document of a model state (`/MemberDocs/<key>`).
+pub fn segment_in<F: Read + Seek>(
+    ole: &mut cfb::CompoundFile<F>,
+    document: &str,
+    name: &str,
+    limit: u64,
+) -> io::Result<Option<Segment>> {
+    let storage = format!("{document}/RSeStorage");
+    let metas: Vec<(String, std::path::PathBuf)> = match ole.read_storage(&storage) {
         Ok(entries) => entries
             .filter(|e| e.is_stream() && e.name().starts_with('M') && e.len() <= MAX_RAW)
             .map(|e| {
@@ -284,7 +296,7 @@ pub fn segment<F: Read + Seek>(
         }
         let body = unpack(&raw, body_at, limit)?;
         let (lengths, classes) = meta_body(&body).ok_or_else(|| bad("damaged meta stream"))?;
-        let data_path = std::path::PathBuf::from(format!("/RSeStorage/B{id}"));
+        let data_path = std::path::PathBuf::from(format!("{storage}/B{id}"));
         let raw = read_stream(ole, &data_path, MAX_RAW)?;
         let data = unpack(&raw, DATA_HEADER, limit)?;
         return Ok(Some(Segment {

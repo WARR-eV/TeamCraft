@@ -56,6 +56,7 @@ pub mod ids;
 pub mod invasm;
 pub mod invpart;
 pub mod invplace;
+pub mod invstates;
 pub mod live;
 pub mod llm;
 pub mod localserver;
