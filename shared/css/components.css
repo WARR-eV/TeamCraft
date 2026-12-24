@@ -120,3 +120,8 @@
 /* 3D viewer (shared/js/viewer.js): the finished measurements of *Measure*, on
    a line of their own, scrolling when there are many */
 .viewer-measures { order: 1; max-height: 6.5rem; overflow-y: auto; }
+/* what the last click measured: always two lines high, so that the model does
+   not move under the pointer when the text gets longer; without a text it
+   takes no room, but stays there for screen readers */
+.viewer-measure-text { order: 1; flex: 0 0 100%; height: 3em; line-height: 1.5; overflow-y: auto; }
+.viewer-measure-text:empty { position: absolute; height: 0; }

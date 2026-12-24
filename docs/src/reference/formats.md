@@ -166,8 +166,13 @@ image, for the few images in that module's table (an approximation; the images
 are not in the file), and stays neutral for any other. A face with a colour
 of its own has it in `PmGraphicsSegment`: a list of references (class
 `48EB8607`) in front of the face node names a colour node (class `AF48560F`,
-diffuse colour at byte 36). Appearances given in an assembly or a design view,
-textures and decals are not read.
+diffuse colour at byte 36). The colour of a body stands in the node (class
+`48EB8608`) directly behind the node that opens the body. It is used for faces
+without a colour of their own, when the body is a solid, an appearance of the
+file has this colour, it is not the colour of the part's appearance and that
+appearance has no image. Not read: face colours that only
+an old render style of the file gives, appearances given in an assembly or a
+design view, textures and decals.
 
 The **exact solid** of a part lies beside it in `PmBRepSegment`
 (`src/mesh/inventor/exact.rs`, read by the vendored crate `autodesk-brep`): one

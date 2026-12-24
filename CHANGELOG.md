@@ -45,8 +45,9 @@ see the notices in the README.
   assemblies the parts with very many triangles for their size stay flat and
   without edges, as does a model the graphics card cannot take.
 - **Inventor parts in their colour.** The 3D preview shows a part, alone or in
-  an assembly, in the colour of its Inventor appearance, and single faces in a
-  colour of their own, both read from the part's file. Colours given in an
+  an assembly, in the colour of its Inventor appearance, and bodies and single
+  faces in a colour of their own, all read from the part's file. Not every face
+  colour of an older Inventor release is found. Colours given in an
   assembly or in a design view, and images such as textures and decals are not
   read, so the preview can differ from Inventor. A part with a textured
   appearance (carbon fibre, steel) is shown in one colour that stands in for

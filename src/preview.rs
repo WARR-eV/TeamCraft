@@ -44,8 +44,8 @@ use crate::{
 /// area or volume the lighter mesh would change are refined fully again.
 /// 11: a colour that stands in for known textures of Inventor parts. 12: the
 /// colour of Inventor parts was never found in real files. 13: where the faces
-/// of Inventor parts begin.
-pub const CACHE_VERSION: u32 = 13;
+/// of Inventor parts begin. 14: the colours of the bodies of Inventor parts.
+pub const CACHE_VERSION: u32 = 14;
 
 /// The most conversions `TEAMCRAFT_PREVIEW_PARALLEL` may run at the same time.
 pub const MAX_PARALLEL: usize = 64;

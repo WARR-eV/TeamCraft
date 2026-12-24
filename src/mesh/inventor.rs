@@ -53,6 +53,9 @@ const REFERENCES: u32 = 0x48EB_8607;
 /// The colour a face has of its own: 94 bytes, the diffuse colour (red,
 /// green, blue, opacity, each an `f32` from 0 to 1) at [`DIFFUSE_AT`].
 const FACE_COLOUR: u32 = 0xAF48_560F;
+/// The colour a body is drawn with, directly behind its [`BODY_KIND`]: 89
+/// bytes, the diffuse colour at [`DIFFUSE_AT`] as in [`FACE_COLOUR`].
+const BODY_COLOUR: u32 = 0x48EB_8608;
 const DIFFUSE_AT: usize = 36;
 /// Opens a body group: `u32 version, u8 solid`.
 const BODY_KIND: u32 = 0xB32B_F6A6;
@@ -72,6 +75,8 @@ struct Face {
     solid: bool,
     /// Red, green, blue, opacity of a face with a colour of its own.
     colour: Option<[u8; 4]>,
+    /// The colour the display mesh gives the face's body.
+    body: Option<[u8; 4]>,
 }
 
 /// The preview mesh of an Inventor part (bytes of the whole file).
@@ -86,11 +91,21 @@ pub(crate) fn read_document(data: &[u8], document: &str) -> Result<Mesh> {
     let mut ole = open(data)?;
     let faces = shown_faces(&mut ole, document)?;
     let (mut mesh, counts) = build(&faces)?;
-    if let Some(look) = appearance::look(&mut ole, document) {
-        mesh.set_look(look);
+    let look = appearance::look(&mut ole, document);
+    if let Some(part) = look.part {
+        mesh.set_look(part);
     }
     mesh.set_face_sizes(counts.iter().copied());
-    mesh.set_paint(counts.into_iter().zip(faces.iter().map(|f| f.colour)));
+    // a face's own colour before its body's, that before the part's
+    // a body colour is looked up once, however many faces have it
+    let mut known = HashMap::new();
+    let colours = faces.iter().map(|f| {
+        f.colour.or_else(|| {
+            let body = f.body?;
+            *known.entry(body).or_insert_with(|| look.body(body))
+        })
+    });
+    mesh.set_paint(counts.into_iter().zip(colours));
     Ok(mesh)
 }
 
@@ -116,22 +131,35 @@ fn shown_faces(ole: &mut Ole<'_>, document: &str) -> Result<Vec<Face>> {
     Ok(faces)
 }
 
-/// A mesh section: (section index, class, in a solid body, payload).
-type Candidate<'a> = (usize, u32, bool, &'a [u8]);
+/// A mesh section: (section index, class, in a solid body, the body's colour,
+/// payload).
+type Candidate<'a> = (usize, u32, bool, Option<[u8; 4]>, &'a [u8]);
 
 /// The face meshes of a graphics segment, in file order.
 fn faces(segment: &Segment) -> Result<Vec<Face>> {
     let mut meshes: HashMap<u32, Vec<Candidate>> = HashMap::new();
     let mut face_keys = std::collections::HashSet::new();
     let mut solid = true;
+    let mut body = None;
     let sections = segment.sections().collect::<std::io::Result<Vec<_>>>()?;
     // per owner key the colour of its face; `None` when two say different ones
     let mut colours: HashMap<u32, Option<[u8; 4]>> = HashMap::new();
     let mut before: Option<&invpart::Section> = None;
     for s in &sections {
-        let list = before.replace(s).filter(|b| b.class == REFERENCES);
+        let previous = before.replace(s);
+        let list = previous.filter(|b| b.class == REFERENCES);
         match s.class {
-            BODY_KIND => solid = s.payload.get(4).is_some_and(|&b| b != 0),
+            BODY_KIND => {
+                solid = s.payload.get(4).is_some_and(|&b| b != 0);
+                body = None;
+            }
+            BODY_COLOUR if previous.is_some_and(|p| p.class == BODY_KIND) => {
+                // surface bodies and construction copies carry a grey of
+                // their own there
+                body = (solid && s.payload.len() == 89)
+                    .then(|| diffuse(s.payload))
+                    .flatten();
+            }
             c if FACE_NODES.contains(&c) => {
                 if let Some(key) = invpart::u32_at(s.payload, 0) {
                     face_keys.insert(key);
@@ -147,7 +175,7 @@ fn faces(segment: &Segment) -> Result<Vec<Face>> {
                     meshes
                         .entry(owner)
                         .or_default()
-                        .push((s.index, s.class, solid, s.payload));
+                        .push((s.index, s.class, solid, body, s.payload));
                 }
             }
             _ => {}
@@ -161,19 +189,20 @@ fn faces(segment: &Segment) -> Result<Vec<Face>> {
             .iter()
             .find(|m| m.1 == FACE_MESH)
             .or_else(|| face_keys.contains(owner).then(|| list.first()).flatten());
-        if let Some(&(index, _, solid, payload)) = pick {
+        if let Some(&(index, _, solid, body, payload)) = pick {
             let colour = colours.get(owner).copied().flatten();
-            chosen.push((index, solid, payload, colour));
+            chosen.push((index, solid, payload, colour, body));
         }
     }
     chosen.sort_by_key(|c| c.0);
     let mut out = Vec::with_capacity(chosen.len());
     let mut triangles = 0usize;
-    for (_, solid, payload, colour) in chosen {
+    for (_, solid, payload, colour, body) in chosen {
         let mut face = face(segment, payload, solid).ok_or_else(|| {
             anyhow!("The Inventor part is damaged (a face mesh does not check out).")
         })?;
         face.colour = colour;
+        face.body = body;
         triangles += face.triangles.len();
         if triangles > MAX_TRIANGLES {
             bail!(
@@ -196,23 +225,27 @@ fn face_colour(segment: &Segment, sections: &[invpart::Section], list: &[u8]) ->
         if target.class != FACE_COLOUR || target.payload.len() != 94 {
             continue;
         }
-        let mut colour = [0u8; 4];
-        for (k, out) in colour.iter_mut().enumerate() {
-            let bytes = target
-                .payload
-                .get(DIFFUSE_AT + 4 * k..DIFFUSE_AT + 4 * k + 4)?;
-            let v = f32::from_le_bytes(bytes.try_into().ok()?);
-            if !(0.0..=1.0).contains(&v) {
-                return None;
-            }
-            *out = (v * 255.0).round() as u8;
-        }
-        if colour[3] == 0 || found.is_some_and(|f| f != colour) {
+        let colour = diffuse(target.payload)?;
+        if found.is_some_and(|f| f != colour) {
             return None;
         }
         found = Some(colour);
     }
     found
+}
+
+/// The diffuse colour of a colour section; `None` when it is none that shows.
+fn diffuse(payload: &[u8]) -> Option<[u8; 4]> {
+    let mut colour = [0u8; 4];
+    for (k, out) in colour.iter_mut().enumerate() {
+        let bytes = payload.get(DIFFUSE_AT + 4 * k..DIFFUSE_AT + 4 * k + 4)?;
+        let v = f32::from_le_bytes(bytes.try_into().ok()?);
+        if !(0.0..=1.0).contains(&v) {
+            return None;
+        }
+        *out = (v * 255.0).round() as u8;
+    }
+    (colour[3] > 0).then_some(colour)
 }
 
 /// The arrays of one face mesh (`None` when they do not check out).
@@ -264,6 +297,7 @@ fn face(segment: &Segment, payload: &[u8], solid: bool) -> Option<Face> {
         normals,
         solid,
         colour: None,
+        body: None,
     })
 }
 
@@ -465,6 +499,69 @@ mod tests {
         }
     }
 
+    /// Built after the layout seen in real parts: none in the repository has a
+    /// body with a colour of its own.
+    #[test]
+    fn a_body_colour_lies_between_the_faces_and_the_part() {
+        let classes = [&CLASSES[..], &[REFERENCES, FACE_COLOUR, BODY_COLOUR]].concat();
+        let mut sections = cube();
+        let mut body_colour = vec![0u8; 89];
+        for (k, v) in [0.0f32, 1.0, 0.0, 1.0].iter().enumerate() {
+            body_colour[DIFFUSE_AT + 4 * k..DIFFUSE_AT + 4 * k + 4]
+                .copy_from_slice(&v.to_le_bytes());
+        }
+        // directly behind the body, the first section
+        sections.insert(1, (9, body_colour));
+        let second = 2 + 2;
+        let number = sections.len() as u32 + 2;
+        sections.insert(
+            second,
+            (7, array(invpart::ELEM_KEYS, 1, &number.to_le_bytes())),
+        );
+        sections.push(colour([1.0, 0.0, 0.0, 1.0]));
+        let faces = faces_of(&file(&[(PART_GRAPHICS, &classes, sections)], &[]));
+        assert!(faces.iter().all(|f| f.body == Some([0, 255, 0, 255])));
+        let own: Vec<_> = faces.iter().filter_map(|f| f.colour).collect();
+        assert_eq!(own, [[255, 0, 0, 255]]);
+    }
+
+    #[test]
+    fn only_solid_bodies_have_a_colour_and_each_its_own() {
+        let classes = [&CLASSES[..], &[REFERENCES, FACE_COLOUR, BODY_COLOUR]].concat();
+        let colour = |rgb: [f32; 3]| {
+            let mut p = vec![0u8; 89];
+            for (k, v) in rgb.iter().chain(&[1.0]).enumerate() {
+                p[DIFFUSE_AT + 4 * k..DIFFUSE_AT + 4 * k + 4].copy_from_slice(&v.to_le_bytes());
+            }
+            (9, p)
+        };
+        let tri = [[0u32, 1, 2]];
+        let pts = [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let bodies = |solid: [bool; 2]| {
+            let sections = vec![
+                body(solid[0]),
+                colour([0.0, 1.0, 0.0]),
+                node(1),
+                mesh(2, 1, &pts, &tri, None),
+                body(solid[1]),
+                colour([0.0, 0.0, 1.0]),
+                node(2),
+                mesh(2, 2, &pts, &tri, None),
+            ];
+            let faces = faces_of(&file(&[(PART_GRAPHICS, &classes, sections)], &[]));
+            faces.iter().map(|f| f.body).collect::<Vec<_>>()
+        };
+        let (green, blue) = (Some([0, 255, 0, 255]), Some([0, 0, 255, 255]));
+        assert_eq!(bodies([true, true]), [green, blue]);
+        // a part of surfaces only
+        assert_eq!(bodies([false, false]), [None, None]);
+    }
+
+    fn faces_of(data: &[u8]) -> Vec<Face> {
+        let mut ole = open(data).unwrap();
+        shown_faces(&mut ole, "").unwrap()
+    }
+
     /// A unit cube (cm) as six faces of two triangles each.
     fn cube() -> Vec<(u8, Vec<u8>)> {
         let c = |x: f32, y: f32, z: f32| [x, y, z];
@@ -529,10 +626,7 @@ mod tests {
             let to = format!("/MemberDocs/x1{}", path.to_str().unwrap());
             out.create_storage_all(std::path::Path::new(&to).parent().unwrap())
                 .unwrap();
-            out.create_stream(to)
-                .unwrap()
-                .write_all(&bytes)
-                .unwrap();
+            out.create_stream(to).unwrap().write_all(&bytes).unwrap();
         }
         out.flush().unwrap();
         out.into_inner().into_inner()

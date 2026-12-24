@@ -2504,7 +2504,7 @@
       }
       decimals.value = String(measure.decimals);
       var result = document.createElement("span");
-      result.className = "viewer-legend-value";
+      result.className = "viewer-legend-value viewer-measure-text";
       result.setAttribute("aria-live", "polite");
       measureList = document.createElement("ol");
       measureList.className = "viewer-notes viewer-measures small";

@@ -1604,6 +1604,7 @@ mod tests {
             triangles,
             solid: true,
             colour: None,
+            body: None,
         };
         let plane = |origin: P, normal: P| Stored::Plane {
             origin,

@@ -2,16 +2,17 @@
 //! the part file (`autodesk-appearance`, unchanged third-party code, see
 //! `vendor/README.md`). Runs with the mesh reader, in the preview process.
 //!
-//! Colours of single faces come from the display mesh (`super`, flag 128 of the
-//! mesh). Not looked at, so the preview can differ from Inventor's picture:
-//! appearances given in an assembly or a design view, images (textures,
-//! decals).
+//! Colours of single faces and of bodies come from the display mesh (`super`,
+//! flag 128 of the mesh); [`Look::body`] says which body colours count. Not
+//! looked at, so the preview can differ from Inventor's picture: appearances
+//! given in an assembly or a design view, images (textures, decals).
 
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 
 use autodesk_appearance::appearance::{self, Found, ROOT_NODE, SEGMENT, STYLE_NODE};
 use autodesk_appearance::container::RawNode;
+use autodesk_appearance::layouts::StyleLayout;
 
 use super::{Ole, MAX_SEGMENT};
 use crate::invpart;
@@ -54,14 +55,67 @@ fn texture_colour(name: &str) -> Option<[u8; 3]> {
     Some(known.1)
 }
 
-/// Red, green, blue, opacity (1 to 255) of the document `document` (see
-/// [`invpart::segment_in`]); `None` when it cannot be said for sure. A
-/// damaged file only loses the colour.
-pub(super) fn look(ole: &mut Ole<'_>, document: &str) -> Option<[u8; 4]> {
-    panic::catch_unwind(AssertUnwindSafe(|| read(ole, document))).ok()?
+/// What the appearances of a part say about its colours.
+#[derive(Default)]
+pub(super) struct Look {
+    /// Red, green, blue, opacity (1 to 255) of the part; `None` when it
+    /// cannot be said for sure.
+    pub part: Option<[u8; 4]>,
+    /// `None`: no body colour can be trusted.
+    bodies: Option<Bodies>,
 }
 
-fn read(ole: &mut Ole<'_>, document: &str) -> Option<[u8; 4]> {
+struct Bodies {
+    /// The colour of the part's appearance, as the file has it.
+    part: [u8; 3],
+    /// Colour and image (if it has one) of every appearance of the file.
+    styles: Vec<([u8; 3], Option<String>)>,
+}
+
+/// Equal but for the rounding of a float to a byte.
+fn near(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(&x, y)| x.abs_diff(y) <= 1)
+}
+
+impl Look {
+    /// What to paint the faces of a body with, whose display mesh gives it
+    /// `colour`; `None`: the colour of the part.
+    ///
+    /// The display mesh gives every body a colour, also one without an
+    /// appearance of its own. Only a colour that is not the part's says
+    /// something, and nothing when the part's appearance has an image: parts
+    /// were seen whose display mesh then holds another colour altogether.
+    pub fn body(&self, colour: [u8; 4]) -> Option<[u8; 4]> {
+        let bodies = self.bodies.as_ref()?;
+        let [r, g, b, opacity] = colour;
+        let colour = [r, g, b];
+        // see-through bodies are not understood well enough
+        if opacity != 255 || near(colour, bodies.part) {
+            return None;
+        }
+        let same: Vec<_> = bodies.styles.iter().filter(|s| near(s.0, colour)).collect();
+        // a colour that no appearance of the file has may mean anything
+        if same.iter().any(|s| s.1.is_none()) {
+            return Some([r, g, b, opacity]);
+        }
+        // else only appearances with an image have it, if any at all
+        let mut stand_ins = same.iter().map(|s| texture_colour(s.1.as_deref()?));
+        let first = stand_ins.next()??;
+        let [r, g, b] = stand_ins.all(|s| s == Some(first)).then_some(first)?;
+        Some([r, g, b, opacity])
+    }
+}
+
+/// The colours of the document `document` (see [`invpart::segment_in`]). A
+/// damaged file only loses them.
+pub(super) fn look(ole: &mut Ole<'_>, document: &str) -> Look {
+    panic::catch_unwind(AssertUnwindSafe(|| read(ole, document)))
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+fn read(ole: &mut Ole<'_>, document: &str) -> Option<Look> {
     let year = year(ole, document).or_else(|| year(ole, ""))?;
     let segment = invpart::segment_in(ole, document, SEGMENT, MAX_SEGMENT).ok()??;
     // node properties: from Inventor 2015
@@ -89,14 +143,51 @@ fn read(ole: &mut Ole<'_>, document: &str) -> Option<[u8; 4]> {
     let Found::Look(look) = appearance::read(Ok(Some(&nodes)), year, active.as_ref()) else {
         return None;
     };
+    let bodies = look.texture.is_none().then(|| Bodies {
+        part: look.color,
+        styles: styles(&nodes, year),
+    });
     // an image covers the colour (carbon fibre: a nearly white colour under a
     // dark weave)
-    let [r, g, b] = match &look.texture {
-        Some(image) => texture_colour(image)?,
-        None => look.color,
+    let shown = match &look.texture {
+        Some(image) => texture_colour(image),
+        None => Some(look.color),
     };
     let opacity = (look.opacity * 255.0).round().clamp(0.0, 255.0) as u8;
-    (opacity > 0).then_some([r, g, b, opacity])
+    let part = shown
+        .filter(|_| opacity > 0)
+        .map(|[r, g, b]| [r, g, b, opacity]);
+    Some(Look { part, bodies })
+}
+
+/// Colour and image of every appearance among `nodes`: each is read as the
+/// one a segment of its own refers to.
+fn styles(nodes: &[RawNode], year: u32) -> Vec<([u8; 3], Option<String>)> {
+    let at = StyleLayout::for_year(year).root_style_at;
+    nodes
+        .iter()
+        .filter(|n| n.type_id == STYLE_NODE)
+        .filter_map(|n| {
+            let mut root = vec![0; at];
+            root.extend(n.number.to_le_bytes());
+            let pair = [
+                RawNode {
+                    number: 0,
+                    type_id: ROOT_NODE.to_string(),
+                    data: root,
+                },
+                RawNode {
+                    number: n.number,
+                    type_id: STYLE_NODE.to_string(),
+                    data: n.data.clone(),
+                },
+            ];
+            match appearance::read(Ok(Some(&pair)), year, None) {
+                Found::Look(look) => Some((look.color, look.texture)),
+                Found::Unknown { .. } => None,
+            }
+        })
+        .collect()
 }
 
 /// The release that saved the document, from its database header: the
@@ -176,17 +267,20 @@ mod tests {
     }
 
     fn part(diffuse: [f32; 4], texture: &str) -> Vec<u8> {
+        part_with(diffuse, texture, &[])
+    }
+
+    /// A part with that appearance and `others` besides it.
+    fn part_with(diffuse: [f32; 4], texture: &str, others: &[([f32; 4], &str)]) -> Vec<u8> {
         // the first node names node 2 as the part's style
         let mut root = vec![0; 14];
         root[10..14].copy_from_slice(&2u32.to_le_bytes());
         let mut header = vec![0; 23];
         header[22] = 31;
+        let mut nodes = vec![(0, root), (1, style(diffuse, texture))];
+        nodes.extend(others.iter().map(|&(d, t)| (1, style(d, t))));
         file(
-            &[(
-                SEGMENT,
-                &[ROOT, STYLE],
-                vec![(0, root), (1, style(diffuse, texture))],
-            )],
+            &[(SEGMENT, &[ROOT, STYLE], nodes)],
             // where Inventor keeps it: in a numbered storage
             &[("/RSeStorage/V3/RSeDb", header)],
         )
@@ -194,7 +288,7 @@ mod tests {
 
     fn of(data: &[u8]) -> Option<[u8; 4]> {
         let mut ole = super::super::open(data).ok()?;
-        look(&mut ole, "")
+        look(&mut ole, "").part
     }
 
     #[test]
@@ -210,6 +304,31 @@ mod tests {
         assert_eq!(of(&part([1.0, 0.0, 0.0, 0.0], "")), None);
         assert_eq!(of(&part([2.0, 0.0, 0.0, 1.0], "")), None);
         assert_eq!(of(&file(&[], &[])), None);
+    }
+
+    #[test]
+    fn a_body_colour_counts_when_it_is_not_the_parts() {
+        // (parts of one name: the first style is the part's)
+        let body = |texture: &str, colour| {
+            let others = [
+                ([0.2, 0.2, 0.2, 1.0], ""),
+                ([0.0, 1.0, 0.0, 1.0], "Carbon_03.png"),
+                ([1.0, 0.0, 0.0, 1.0], "weave.png"),
+            ];
+            let data = part_with([1.0, 1.0, 1.0, 1.0], texture, &others);
+            let mut ole = super::super::open(&data).ok()?;
+            look(&mut ole, "").body(colour)
+        };
+        assert_eq!(body("", [51, 51, 51, 255]), Some([51, 51, 51, 255]));
+        assert_eq!(body("", [254, 255, 255, 255]), None);
+        assert_eq!(body("", [51, 51, 51, 128]), None);
+        // of no appearance of the file
+        assert_eq!(body("", [90, 90, 90, 255]), None);
+        // only of an appearance with an image: the colour that stands in
+        assert_eq!(body("", [0, 255, 0, 255]), Some([74, 74, 66, 255]));
+        assert_eq!(body("", [255, 0, 0, 255]), None);
+        // the display mesh of a part with an image says nothing sure
+        assert_eq!(body("Carbon_03.png", [51, 51, 51, 255]), None);
     }
 
     #[test]
