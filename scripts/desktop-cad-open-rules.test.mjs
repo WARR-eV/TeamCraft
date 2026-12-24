@@ -28,7 +28,8 @@ const view = (name) => ({ name, hidden: 0 });
 /** An assembly with three model states and two design views, saved in Lightweight and Front. */
 const answer = {
   active: "Front", views: [view("[Primary]"), view("Front")],
-  active_model_state: "Lightweight", model_states: ["[Primary]", "Lightweight", "Open lid"]
+  // as `design_views_json` of the server sends them
+  active_model_state: "Lightweight", model_states: [{ name: "[Primary]" }, { name: "Lightweight" }, { name: "Open lid" }]
 };
 
 test("only an Inventor assembly has the choice", () => {
@@ -42,6 +43,9 @@ test("the server's answer: names, and what the file was saved with", () => {
   assert.deepEqual(openOptions(answer), {
     states: ["[Primary]", "Lightweight", "Open lid"], state: "Lightweight", views: ["[Primary]", "Front"], view: "Front"
   });
+  // plain names are read too
+  assert.deepEqual(openOptions({ model_states: ["[Primary]", "Lightweight", { name: 3 }, { name: "" }] }).states,
+    ["[Primary]", "Lightweight"]);
   // an older server, a file without model states, no design view read
   const older = openOptions({ active: null, views: [view("[Primary]"), view("Front")] });
   assert.deepEqual(older, { states: [], state: null, views: ["[Primary]", "Front"], view: null });

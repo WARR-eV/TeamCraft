@@ -18,6 +18,13 @@ function namesIn(list) {
   });
 }
 
+/** The names of the model states in an answer: `[{name}]`, or plain names. */
+export function stateNames(list) {
+  return namesIn((Array.isArray(list) ? list : []).map(function (s) {
+    return s && typeof s === "object" ? s.name : s;
+  }));
+}
+
 /** `name` when it is one of `names`, else null. */
 function oneOf(names, name) {
   return names.indexOf(name) >= 0 ? name : null;
@@ -36,7 +43,7 @@ export function hasOpenChoice(file) {
  */
 export function openOptions(answer) {
   var a = answer || {};
-  var states = namesIn(a.model_states);
+  var states = stateNames(a.model_states);
   var views = namesIn((Array.isArray(a.views) ? a.views : []).map(function (v) { return v && v.name; }));
   return { states: states, state: oneOf(states, a.active_model_state), views: views, view: oneOf(views, a.active) };
 }

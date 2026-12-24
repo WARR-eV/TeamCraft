@@ -12,6 +12,7 @@ import { reviewerProblem } from "./release-rules.js";
 import { requestChangeDialog } from "./requests.js";
 import { refreshStructure } from "./navigator.js";
 import { fileFamily, openWithCad } from "./cad-open.js";
+import { stateNames } from "./cad-open-rules.js";
 import { checkoutSummary, downloadParts, downloadSummary, incompleteGet, notOpenedText, unknownCopies, unknownCopiesText } from "./get-rules.js";
 import { dropWaiting, holdScope, queueTask, removeIfWaiting, taskStateOf, whenTasksIdle, withScope } from "./tasks.js";
 import { ALL_SCOPE, isAbort, revScope, revsScope, taskKey } from "./task-rules.js";
@@ -102,14 +103,14 @@ export function revViewer(tab, el) {
   if (viewSel) {
     api("GET", versionId ? "/file-versions/" + enc(versionId) + "/design-views" : "/files/" + enc(current.id) + "/design-views").then(function (r) {
       if (!viewSel.isConnected) return;
-      var states = (r && r.model_states) || [];
+      var states = stateNames(r && r.model_states);
       if (states.length > 1) {
         var active = r.active_model_state;
         var shownState = tab.viewerState || active || "";
         if (!active) stateSel.appendChild(h("option", { value: "", selected: !shownState, text: "Model state as saved" }));
-        states.forEach(function (s) {
-          stateSel.appendChild(h("option", { value: s.name === active ? "" : s.name, selected: s.name === shownState,
-            text: s.name + (s.name === active ? " (active)" : "") }));
+        states.forEach(function (name) {
+          stateSel.appendChild(h("option", { value: name === active ? "" : name, selected: name === shownState,
+            text: name + (name === active ? " (active)" : "") }));
         });
         stateSel.hidden = false;
       }
