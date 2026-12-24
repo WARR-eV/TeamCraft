@@ -22,6 +22,22 @@ function test(name, fn) { fn(); n++; console.log("ok - " + name); }
 
 const done = { cancelled: false, failed: [], kept: [], clashes: [], unresolved: [], missing_references: [] };
 
+const { unknownCopies, unknownCopiesText } = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+test("files that differ from the server and were not copied here by TeamCraft", () => {
+  const files = [
+    { name: "mine.prt", state: "modified", server_version: 3, base_version: 2 },
+    { name: "usb.prt", state: "modified", server_version: 3, base_version: null },
+    { name: "new.prt", state: "new", server_version: null, base_version: null },
+    { name: "same.prt", state: "up_to_date", server_version: 1, base_version: null },
+  ];
+  assert.deepEqual(unknownCopies(files).map((f) => f.name), ["usb.prt"]);
+  assert.deepEqual(unknownCopies(undefined), []);
+  assert.equal(unknownCopiesText([]), null);
+  assert.equal(unknownCopiesText(unknownCopies(files)), "Not copied here by TeamCraft: usb.prt. TeamCraft cannot tell which version it is based on. " +
+    "A check-in replaces v3 on the server without a conflict check – compare first.");
+  assert.match(unknownCopiesText([files[1], { name: "b.prt", server_version: 5 }]), /usb\.prt, b\.prt\. .*they are based on\. A check-in replaces v3 of usb\.prt, v5 of b\.prt on the server/);
+});
+
 test("a complete Get opens", () => {
   assert.equal(incompleteGet(done), null);
 });
