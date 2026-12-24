@@ -96,6 +96,15 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
+        public void Files_to_pick_from_are_in_the_order_of_their_names()
+        {
+            Assert.Equal(
+                new[] { "C:\\b\\Axle.ipt", "C:\\a\\hub.ipt", "C:\\b\\hub.ipt" },
+                DialogRules.SortPaths(new[] { "C:\\b\\hub.ipt", "C:\\b\\Axle.ipt", "C:\\a\\hub.ipt" }));
+            Assert.Equal("0 of 153 selected", DialogRules.PickedText(0, 153));
+        }
+
+        [Fact]
         public void Enter_and_Space_wait_half_a_second_and_a_held_key_does_not_count()
         {
             Assert.True(DialogRules.KeyIgnored(TimeSpan.FromMilliseconds(499), false));

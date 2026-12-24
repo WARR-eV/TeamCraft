@@ -137,6 +137,13 @@ namespace TeamCraft.Cad.Windows
             return paths.Count == 0 ? new Answer(Choice.Continue, null, mute) : new Answer(Choice.CheckOut, paths, mute);
         }
 
+        /// <summary>Files to pick from, by name, then by folder.</summary>
+        public static IReadOnlyList<string> SortPaths(IReadOnlyList<string> paths) =>
+            paths.OrderBy(CadSession.FileName, StringComparer.OrdinalIgnoreCase).ThenBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+
+        /// <summary>How many of the files are picked.</summary>
+        public static string PickedText(int picked, int total) => $"{picked} of {total} selected";
+
         /// <summary>The files with unsaved changes first, then by name.</summary>
         public static IReadOnlyList<ReloadFile> Sort(IReadOnlyList<ReloadFile> files) =>
             files.OrderByDescending(f => f.Unsaved).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList();
