@@ -22,6 +22,11 @@ The folder view:
 | Items   | picture of the main model (#420), number, revision, name, state and **who holds the lock** – filterable           |
 | Detail  | files with version, size, format and a 3D button; *Check out*, *Check in*, *Cancel check-out*                    |
 
+Items in the [CAD archive](archive.md) are left out. The managers of a group
+and administrators list them with **Show archived items** next to *Filter* –
+greyed out, read-only, until the next visit – see
+[Archived items in the file browser](archive.md#archived-items-in-the-file-browser).
+
 Every action returns to the explorer, so a typical session is: pick the
 folder, select the item, *Check out*, download the files, work in your CAD
 program, drop the changed files into *Check in*, done.
@@ -274,6 +279,8 @@ Everyone in the group then sees it in the vault explorer and in the desktop
   changes and lists the ones that still have changes.
 * Items in the [CAD archive](archive.md) are not copied by a *Get* of a
   whole group; the worklist section *Archived, still on this computer*
-  offers to delete their unchanged local files.
+  offers to delete their unchanged local files, and the app
+  [asks for it](archive.md#local-copies-of-archived-items-desktop-app) while
+  some are left.
 
 See [How files appear on your computer](desktop.md#how-files-appear-on-your-computer).

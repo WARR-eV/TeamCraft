@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // TeamCraft Desktop – the CAD archive's pure rules: what the red trash
 // button of a revision does and says, what the archived items still on this
-// computer are and what *Delete locally* does with them, and what the
-// worklist counts. No DOM, no imports: scripts/desktop-archive-rules.test.mjs
+// computer are and what *Delete locally* does with them, when the app asks
+// about them by itself, and what the worklist counts. No DOM, no imports: scripts/desktop-archive-rules.test.mjs
 // tests it with plain Node.js; js/archive.js draws it.
 
 /** Every tooltip of the trash button starts with these words (the user's
@@ -153,6 +153,98 @@ export function deletePlan(items) {
   plan.text = lines.join(" ");
   plan.changedText = plan.changed ? "Also move my " + pluralText(plan.changed, "changed file", "changed files") + " to .teamcraft/recovered (never deleted)" : "";
   return plan;
+}
+
+// ------------------------------------------------ the prompt (#652)
+//
+// Local copies of archived items lead to mixed versions, so the app asks to
+// delete them – every role, again and again while some are left: after a
+// start, when another item is archived, and every ARCHIVED_PROMPT_MS.
+
+/** How long the prompt stays away after it was closed. */
+export var ARCHIVED_PROMPT_MS = 4 * 60 * 60 * 1000;
+
+/** Items the prompt names; the rest is a number. */
+var PROMPT_ROWS = 6;
+
+/** The archived items the prompt is about: files of them are here, and no
+ *  item that is not archived uses them (suggestDelete). */
+export function archivedPromptItems(scan) {
+  if (!scan || !scan.supported) return [];
+  return (scan.items || []).filter(function (it) { return suggestDelete(it) && localCounts(it).present > 0; });
+}
+
+/** What the prompt remembers: when it was closed last (`askedAt`, null: not
+ *  asked since the start) and the items the user was asked about (`known`). */
+export function initialArchivedPrompt() {
+  return { askedAt: null, known: {} };
+}
+
+/** An item restored and archived again is a new one. */
+function promptKey(it) {
+  return String(it.item).toLowerCase() + "@" + (it.archived_at || "");
+}
+
+function promptMemo(askedAt, known, items) {
+  var all = Object.assign({}, known);
+  items.forEach(function (it) { all[promptKey(it)] = true; });
+  return { askedAt: askedAt, known: all };
+}
+
+/**
+ * Whether to ask now. `memo`: initialArchivedPrompt() or what the last call
+ * returned; `scan`: archived_local_scan; `ctx`: { dialogOpen, busy, typing }
+ * – another dialog is open, a task works on the folder, or the user is
+ * typing: not now, the next call asks.
+ * Returns { memo, ask (null | "start" | "new" | "interval"), items }.
+ */
+export function archivedPromptStep(memo, scan, now, ctx) {
+  // an older server, or no answer: nothing is known, nothing is forgotten
+  if (!scan || !scan.supported) return { memo: memo, ask: null, items: [] };
+  var items = archivedPromptItems(scan);
+  var seen = items.filter(function (it) { return memo.known[promptKey(it)]; });
+  // the clock was set back: the interval starts again
+  var askedAt = memo.askedAt !== null && memo.askedAt > now ? now : memo.askedAt;
+  var ask = !items.length ? null
+    : askedAt === null ? "start"
+    : seen.length < items.length ? "new"
+    : now - askedAt >= ARCHIVED_PROMPT_MS ? "interval" : null;
+  if (ask && ctx && (ctx.dialogOpen || ctx.busy || ctx.typing)) ask = null;
+  // items that are gone are forgotten
+  return { memo: ask ? promptMemo(now, {}, items) : promptMemo(askedAt, {}, seen), ask: ask, items: items };
+}
+
+/** The user was asked about `items` right after archiving them: the prompt
+ *  does not repeat it at once. */
+export function archivedPromptTold(memo, items, now) {
+  return promptMemo(memo.askedAt === null ? now : memo.askedAt, memo.known, items);
+}
+
+/** The prompt was closed, whatever the answer: it stays away from then on,
+ *  however long it was open. */
+export function archivedPromptClosed(memo, now) {
+  return promptMemo(now, memo.known, []);
+}
+
+/** What the prompt shows for `items` (archivedPromptItems):
+ *  { title, lead, rows: [{ item, project, summary }], more }. */
+export function archivedPromptText(items) {
+  var files = 0, changed = 0;
+  items.forEach(function (it) {
+    var c = localCounts(it);
+    files += c.present;
+    changed += c.changed;
+  });
+  var one = items.length === 1;
+  var rest = items.length - PROMPT_ROWS;
+  return {
+    title: one ? items[0].item + " is archived, but still on this computer" : items.length + " archived items are still on this computer",
+    lead: pluralText(files, "file", "files") + " of " + (one ? items[0].item : items.length + " archived items") + (files === 1 ? " is" : " are") +
+      " in your working folder" + (changed ? ", " + changed + " of them changed here or not compared" : "") +
+      ". Get no longer copies archived items; delete the old copies so that nobody goes on working with them.",
+    rows: items.slice(0, PROMPT_ROWS).map(function (it) { return { item: it.item, project: it.project || "", summary: localSummary(it) }; }),
+    more: rest > 0 ? "and " + rest + " more" : ""
+  };
 }
 
 /**

@@ -655,6 +655,87 @@ async fn refuse_same_name_refuses_the_name_in_another_folder() {
     assert_eq!(file_names(&app, &erika, &part).await, ["SCHRAUBE.ipt"]);
 }
 
+/// An item in the CAD archive frees the names of its files (#653): the check
+/// does not find them and the guard lets a new item take the place. Restored,
+/// the item counts again.
+#[tokio::test]
+async fn archived_items_free_the_names_of_their_files() {
+    let app = app_or_skip!();
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROVER"]).await;
+    let (_, root) = app.user("root", Role::Admin).await;
+    let wrong = item(
+        &app,
+        &erika,
+        "ROVER",
+        "Wrong cover",
+        "Design",
+        &[("Cover.ipt", V1)],
+    )
+    .await;
+    let wanted = json!([
+        { "folder": "Design", "filename": "Cover.ipt" },
+        { "folder": "Neu", "filename": "cover.IPT", "sha256": sha(V1) },
+    ]);
+    let files = check_ok(&app, &erika, wanted.clone()).await;
+    assert_eq!(files[0]["same_place"]["item_number"], wrong.as_str());
+    assert_eq!(
+        found(&files[1]["same_name"]),
+        [hit(&wrong, "Design", "Cover.ipt")]
+    );
+    assert_eq!(
+        found(&files[1]["same_content"]),
+        [hit(&wrong, "Design", "Cover.ipt")]
+    );
+
+    // into the archive: checked in by its author, sent there by an administrator
+    for (token, path, body) in [
+        (&erika, format!("items/{wrong}/revisions/A/checkin"), None),
+        (&root, format!("items/{wrong}/trash"), Some(json!({}))),
+    ] {
+        let r = app
+            .api(Method::POST, &format!("/api/v1/{path}"), token, body)
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.text());
+    }
+    for file in check_ok(&app, &erika, wanted.clone()).await {
+        assert!(file["same_place"].is_null(), "{file}");
+        assert_eq!(file["same_name"], json!([]));
+        assert_eq!(file["same_content"], json!([]));
+    }
+
+    // the new item takes the name at that place, with the strictest guard
+    let cover = item(&app, &erika, "ROVER", "Cover", "", &[]).await;
+    let r = upload(
+        &app,
+        &erika,
+        &cover,
+        &[("Cover.ipt", V2)],
+        &[("folder", "Design"), ("refuse_same_name", "true")],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let files = check_ok(&app, &erika, wanted.clone()).await;
+    assert_eq!(files[0]["same_place"]["item_number"], cover.as_str());
+    assert_eq!(files[1]["same_content"], json!([]), "{}", files[1]);
+
+    // restored: both items have a file of that name
+    let r = app
+        .api(
+            Method::POST,
+            &format!("/api/v1/items/{wrong}/restore"),
+            &root,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let files = check_ok(&app, &erika, wanted).await;
+    assert_eq!(found(&files[1]["same_name"]).len(), 2, "{}", files[1]);
+    assert_eq!(
+        found(&files[1]["same_content"]),
+        [hit(&wrong, "Design", "Cover.ipt")]
+    );
+}
+
 /// Items without a project group have no guard.
 #[tokio::test]
 async fn items_without_a_group_have_no_guard() {

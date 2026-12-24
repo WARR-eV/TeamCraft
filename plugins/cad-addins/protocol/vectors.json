@@ -4,7 +4,7 @@
     {
       "name": "hello",
       "kind": "hello",
-      "line": {"t": "hello", "schema": "teamcraft.cad", "version": 1, "cad": "inventor", "cad_version": "2026.2", "addin_version": "0.1.0"}
+      "line": {"t": "hello", "schema": "teamcraft.cad", "version": 1, "cad": "inventor", "cad_version": "2026.2", "addin_version": "0.1.0", "capabilities": ["open"]}
     },
     {
       "name": "watch an opened part",
@@ -30,6 +30,26 @@
       "name": "ping",
       "kind": "ping",
       "line": {"t": "ping"}
+    },
+    {
+      "name": "open taken",
+      "kind": "open_ack",
+      "line": {"t": "open_ack", "id": 3, "ok": true, "text": "", "window": 132456}
+    },
+    {
+      "name": "open refused",
+      "kind": "open_ack",
+      "line": {"t": "open_ack", "id": 4, "ok": false, "text": "Inventor works with another project file than Rover.ipj.", "window": null}
+    },
+    {
+      "name": "opened as chosen",
+      "kind": "open_done",
+      "line": {"t": "open_done", "id": 3, "result": "as_asked", "text": ""}
+    },
+    {
+      "name": "opened without the choice",
+      "kind": "open_done",
+      "line": {"t": "open_done", "id": 5, "result": "plain", "text": "chassis.iam could not be opened in model state Lightweight – it was opened without the choice."}
     }
   ],
   "desktop_refuses": [
@@ -40,7 +60,9 @@
     {"name": "an intent without id", "line": "{\"t\":\"intent\",\"action\":\"show\",\"path\":\"C:\\\\x.ipt\"}", "error": "no id", "fatal": false},
     {"name": "an unknown event", "line": "{\"t\":\"event\",\"kind\":\"exploded\",\"path\":\"C:\\\\x.ipt\"}", "error": "unknown event", "fatal": false},
     {"name": "an empty path", "line": "{\"t\":\"watch\",\"add\":[\"\"],\"remove\":[]}", "error": "empty path", "fatal": false},
-    {"name": "not JSON", "line": "{", "error": "not JSON", "fatal": false}
+    {"name": "not JSON", "line": "{", "error": "not JSON", "fatal": false},
+    {"name": "an answer to an open without id", "line": "{\"t\":\"open_ack\",\"ok\":true}", "error": "no id", "fatal": false},
+    {"name": "an unknown result of an open", "line": "{\"t\":\"open_done\",\"id\":3,\"result\":\"exploded\"}", "error": "unknown result", "fatal": false}
   ],
   "states": [
     {
@@ -230,8 +252,15 @@
     {"name": "intent taken", "line": {"t": "intent_ack", "id": 7, "ok": true, "text": "Confirm the check-out in the TeamCraft window."}},
     {"name": "intent refused", "line": {"t": "intent_ack", "id": 8, "ok": false, "text": "sketch.ipt is not in your TeamCraft working folder."}},
     {"name": "fatal error", "line": {"t": "error", "text": "This add-in speaks protocol version 2 – update TeamCraft.", "fatal": true}},
-    {"name": "pong", "line": {"t": "pong"}}
+    {"name": "pong", "line": {"t": "pong"}},
+    {"name": "open an assembly in a model state and a design view", "line": {"t": "open", "id": 3, "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\chassis.iam", "folder": "C:\\Users\\sam\\Documents\\TeamCraft", "project": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\Rover.ipj", "model_state": "Lightweight", "design_view": "Without covers"}},
+    {"name": "open an assembly in a design view, no project file", "line": {"t": "open", "id": 4, "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\chassis.iam", "folder": "C:\\Users\\sam\\Documents\\TeamCraft", "project": null, "model_state": null, "design_view": "Without covers"}}
   ],
+  "open_names": {
+    "about": "Names of a model state or design view in an open: the ones both sides pass on, and the ones they refuse (empty, control characters, < and > – they would change the full document name; more than 512 bytes, tested in code)",
+    "taken": ["[Primary]", "Lightweight", "Ohne Gehäuse (2)", "a", "50 % / \"rough\""],
+    "refused": ["", "Light<weight", "Light>weight", "Light\nweight", "Light\u0000weight", "Light\u007fweight"]
+  },
   "cad_link_json": {
     "about": "cad-link.json of a desktop app whose organization turned the add-ins off (policy CadAddins = 0): written by launch_info in cadlink.rs, read by LaunchInfo in Host.cs",
     "exe": "C:\\Program Files\\TeamCraft\\teamcraft-desktop.exe",

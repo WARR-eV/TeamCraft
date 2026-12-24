@@ -727,3 +727,145 @@ async fn step_assemblies_give_quantities_and_correct_earlier_lines() {
     assert_eq!(quantity(&nut), 1.0);
     app.teardown().await;
 }
+
+/// The revisions of the working set below `number` (item numbers) and the
+/// file names it reports as missing.
+async fn working_set(
+    app: &common::TestApp,
+    token: &str,
+    number: &str,
+) -> (Vec<String>, Vec<String>) {
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/items/{number}/revisions/A/workset?references=true"),
+            token,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let set = r.json();
+    let texts = |list: &Value, key: Option<&str>| -> Vec<String> {
+        let mut out: Vec<String> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| key.map_or(v, |k| &v[k]).as_str().unwrap().to_string())
+            .collect();
+        out.sort();
+        out
+    };
+    (
+        texts(&set["revisions"], Some("item_number")),
+        texts(&set["missing_references"], None),
+    )
+}
+
+/// An item in the CAD archive no longer stands for its file names (#653): the
+/// plan and the working set name the files as missing until another item holds
+/// them. A BOM line keeps its archived part, and an archived assembly still
+/// finds the parts archived with it.
+#[tokio::test]
+async fn archived_items_are_no_match_for_a_file_name() {
+    let app = app_or_skip!();
+    let (_, eng) = app.user_in("eng", Role::Editor, &["ROCKET"]).await;
+    let (_, root) = app.user("root", Role::Admin).await;
+    let wrong_cover = item(&app, &eng, "part", "ROCKET").await;
+    upload(&app, &eng, &wrong_cover, "Cover.SLDPRT", b"\x00first cover").await;
+    let wrong_bracket = item(&app, &eng, "part", "ROCKET").await;
+    upload(
+        &app,
+        &eng,
+        &wrong_bracket,
+        "Bracket.SLDPRT",
+        b"\x00first bracket",
+    )
+    .await;
+    let rail = item(&app, &eng, "part", "ROCKET").await;
+    upload(&app, &eng, &rail, "Rail.SLDPRT", b"\x00rail").await;
+    let stage = item(&app, &eng, "assembly", "ROCKET").await;
+    // the rail is in the BOM already
+    let r = app
+        .api(
+            Method::POST,
+            &format!("/api/v1/items/{stage}/revisions/A/bom"),
+            &eng,
+            Some(json!({ "child": rail, "quantity": 1 })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    upload(
+        &app,
+        &eng,
+        &stage,
+        "Stage.SLDASM",
+        &sldasm(&["Cover.SLDPRT", "Bracket.SLDPRT", "Rail.SLDPRT"]),
+    )
+    .await;
+    let not_found = |p: &Value| -> Vec<String> {
+        let mut names: Vec<String> = p["not_in_teamcraft"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["name"].as_str().unwrap().to_string())
+            .collect();
+        names.sort();
+        names
+    };
+    let archive = |number: String| {
+        let (app, root) = (&app, &root);
+        async move {
+            let r = app
+                .api(
+                    Method::POST,
+                    &format!("/api/v1/items/{number}/trash"),
+                    root,
+                    Some(json!({ "confirm_used": true })),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::OK, "{number}: {}", r.text());
+        }
+    };
+    let sorted = |numbers: &[&String]| -> Vec<String> {
+        let mut out: Vec<String> = numbers.iter().map(|n| n.to_string()).collect();
+        out.sort();
+        out
+    };
+    let p = plan(&app, &eng, &stage).await.json();
+    assert_eq!(p["children"].as_array().unwrap().len(), 3, "{p}");
+    assert!(not_found(&p).is_empty(), "{p}");
+
+    // all parts into the archive: nothing stands for the names, except where
+    // the BOM still uses the part
+    for number in [&wrong_cover, &wrong_bracket, &rail] {
+        archive(number.clone()).await;
+    }
+    let p = plan(&app, &eng, &stage).await.json();
+    assert_eq!(p["children"].as_array().unwrap().len(), 1, "{p}");
+    assert_eq!(child(&p, &rail)["status"], "already_in_bom", "{p}");
+    assert_eq!(p["hidden"], 0, "{p}");
+    assert_eq!(not_found(&p), ["Bracket.SLDPRT", "Cover.SLDPRT"], "{p}");
+    let (items, missing) = working_set(&app, &eng, &stage).await;
+    assert_eq!(items, sorted(&[&stage, &rail]));
+    assert_eq!(missing, ["bracket.sldprt", "cover.sldprt"]);
+
+    // a new item takes one of the names
+    let cover = item(&app, &eng, "part", "ROCKET").await;
+    upload(&app, &eng, &cover, "Cover.SLDPRT", b"\x00second cover").await;
+    let p = plan(&app, &eng, &stage).await.json();
+    assert_eq!(p["children"].as_array().unwrap().len(), 2, "{p}");
+    assert_eq!(child(&p, &cover)["status"], "new", "{p}");
+    assert_eq!(not_found(&p), ["Bracket.SLDPRT"], "{p}");
+    let (items, missing) = working_set(&app, &eng, &stage).await;
+    assert_eq!(items, sorted(&[&stage, &rail, &cover]));
+    assert_eq!(missing, ["bracket.sldprt"]);
+
+    // the archived assembly: the active cover, otherwise the archived parts
+    archive(stage.clone()).await;
+    let p = plan(&app, &root, &stage).await.json();
+    assert_eq!(p["children"].as_array().unwrap().len(), 3, "{p}");
+    child(&p, &cover);
+    child(&p, &wrong_bracket);
+    assert!(not_found(&p).is_empty(), "{p}");
+    app.teardown().await;
+}
