@@ -82,6 +82,20 @@ namespace TeamCraft.Cad.Windows
         }
 
         /// <inheritdoc/>
+        public string? FileStamp(string path)
+        {
+            try
+            {
+                var file = new FileInfo(path);
+                return file.Exists ? $"{file.LastWriteTimeUtc.Ticks}:{file.Length}" : null;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
+            {
+                return null;
+            }
+        }
+
+        /// <inheritdoc/>
         public virtual Answer Warn(Warning warning) => WarnDialog.Ask(Owner, warning);
 
         /// <inheritdoc/>
