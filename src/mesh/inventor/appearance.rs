@@ -18,8 +18,9 @@ use crate::invpart;
 
 /// Classes (`time_low`) of the two nodes the reader looks at.
 const CLASSES: [(u32, &str); 2] = [(0x11FB_ECCD, ROOT_NODE), (0x6759_D86F, STYLE_NODE)];
-/// Largest database header read.
+/// Largest database header read, and the most storages looked at for it.
 const MAX_STREAM: u64 = 8 * 1024 * 1024;
+const MAX_DATABASES: usize = 16;
 /// Most property streams of a storage looked at, and the largest one (the
 /// biggest seen: 210 KiB).
 const MAX_PROPERTY_STREAMS: usize = 16;
@@ -98,10 +99,19 @@ fn read(ole: &mut Ole<'_>, document: &str) -> Option<[u8; 4]> {
     (opacity > 0).then_some([r, g, b, opacity])
 }
 
-/// The release that saved the document, from its database header.
+/// The release that saved the document, from its database header: the
+/// stream `RSeDb` of a storage `V<n>` of `RSeStorage`.
 fn year(ole: &mut Ole<'_>, document: &str) -> Option<u32> {
-    let path = PathBuf::from(format!("{document}/RSeStorage/RSeDb"));
-    let header = invpart::read_stream(ole, &path, MAX_STREAM).ok()?;
+    let databases: Vec<PathBuf> = ole
+        .read_storage(format!("{document}/RSeStorage"))
+        .ok()?
+        .filter(|e| e.is_storage() && e.name().starts_with('V'))
+        .take(MAX_DATABASES)
+        .map(|e| e.path().join("RSeDb"))
+        .collect();
+    let header = databases
+        .iter()
+        .find_map(|p| invpart::read_stream(ole, p, MAX_STREAM).ok())?;
     Some(u32::from(*header.get(22)?) + 1996)
 }
 
@@ -177,7 +187,8 @@ mod tests {
                 &[ROOT, STYLE],
                 vec![(0, root), (1, style(diffuse, texture))],
             )],
-            &[("/RSeStorage/RSeDb", header)],
+            // where Inventor keeps it: in a numbered storage
+            &[("/RSeStorage/V3/RSeDb", header)],
         )
     }
 

@@ -42,8 +42,9 @@ use crate::{
 /// are curved. 8: faces of Inventor parts with their own colour. 9: curved
 /// edges of Inventor parts in as many pieces as before 7. 10: parts whose
 /// area or volume the lighter mesh would change are refined fully again.
-/// 11: a colour that stands in for known textures of Inventor parts.
-pub const CACHE_VERSION: u32 = 11;
+/// 11: a colour that stands in for known textures of Inventor parts. 12: the
+/// colour of Inventor parts was never found in real files.
+pub const CACHE_VERSION: u32 = 12;
 
 /// The most conversions `TEAMCRAFT_PREVIEW_PARALLEL` may run at the same time.
 pub const MAX_PARALLEL: usize = 64;

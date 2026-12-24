@@ -154,7 +154,7 @@ fn faces(segment: &Segment) -> Result<Vec<Face>> {
     }
     // per owner: its face mesh, else a simple triangle set owned by a face
     // node (other triangle sets are work planes and labels)
-    let mut chosen: Vec<(usize, bool, &[u8], Option<[u8; 4]>)> = Vec::new();
+    let mut chosen = Vec::new();
     for (owner, list) in &meshes {
         let pick = list
             .iter()
@@ -370,6 +370,21 @@ mod tests {
         0x37DB_9D1E,
         0x591E_9565,
     ];
+
+    #[test]
+    fn real_parts_have_the_colour_of_their_appearance() {
+        for data in [
+            &include_bytes!(
+                "../../tests/fixtures/cad/nist/ctc-01/inventor-2021/INV_nist_ctc_01_asme1_2021.ipt"
+            )[..],
+            &include_bytes!(
+                "../../tests/fixtures/cad/nist/ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt"
+            )[..],
+        ] {
+            // the appearance "Default"
+            assert_eq!(read_part(data).unwrap().look, Some([191, 191, 191, 255]));
+        }
+    }
 
     fn floats(v: &[[f32; 3]]) -> Vec<u8> {
         v.iter().flatten().flat_map(|c| c.to_le_bytes()).collect()

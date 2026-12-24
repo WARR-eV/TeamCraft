@@ -1123,9 +1123,9 @@ impl Group<'_> {
                 centre,
                 axis,
                 radius,
-                sine,
+                sine: 0.0,
                 ..
-            } if sine == 0.0 => {
+            } => {
                 let (low, high, turn, straight) = self.extent(centre, axis);
                 Shape::Cylinder {
                     origin: tidy(add(centre, mul(axis, low))),

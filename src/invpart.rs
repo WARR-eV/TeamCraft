@@ -612,6 +612,9 @@ pub(crate) mod tests {
                 .unwrap();
         }
         for (name, bytes) in extra {
+            if let Some(storage) = std::path::Path::new(name).parent() {
+                ole.create_storage_all(storage).unwrap();
+            }
             ole.create_stream(name).unwrap().write_all(bytes).unwrap();
         }
         ole.flush().unwrap();
