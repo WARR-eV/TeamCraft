@@ -269,7 +269,7 @@
     at += indices * 4;
     var colors = flags & 1 ? new Uint8Array(buffer, at, vertices * 3) : null;
     if (colors) at += vertices * 3;
-    var groups = [];
+    var groups = [], usedVertices = 0, usedIndices = 0;
     for (var p = 0; p < parts; p++) {
       var head = 56 + p * 16;
       var g = {
@@ -277,7 +277,11 @@
         firstIndex: dv.getUint32(head + 8, true), indexCount: dv.getUint32(head + 12, true),
         first: 0, count: 0, box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
       };
-      if (g.firstVertex + g.vertexCount > vertices || g.firstIndex + g.indexCount > indices) throw new Error(damaged);
+      // the parts follow one another
+      if (g.firstVertex !== usedVertices || g.firstIndex !== usedIndices) throw new Error(damaged);
+      usedVertices += g.vertexCount;
+      usedIndices += g.indexCount;
+      if (usedVertices > vertices || usedIndices > indices) throw new Error(damaged);
       for (var k = g.firstIndex; k < g.firstIndex + g.indexCount; k++) {
         if (index[k] >= g.vertexCount) throw new Error(damaged);
         index[k] += g.firstVertex;
@@ -1328,8 +1332,9 @@
     // or removes it (null). Point clouds are not compared.
     function compare(buffer) {
       ghost = null;
+      var other = null;
       if (buffer) {
-        var other = parseMesh(buffer);
+        other = parseMesh(buffer);
         if (!other.indices) throw new Error("Only triangle models can be compared.");
         ghost = upload({
           positions: other.positions, indices: other.indices, groups: other.groups, records: other.records,
@@ -1337,6 +1342,12 @@
         });
       }
       redraw();
+      // parts missing on either side look like changes: the page says so
+      function count(n) { return n.toLocaleString(locale().language()); }
+      return {
+        shown: buffer && loaded ? leftOutNote(loaded.leftOut, count) : "",
+        other: other ? leftOutNote(other.leftOut, count) : ""
+      };
     }
 
     return {
@@ -1413,8 +1424,12 @@
             return r.arrayBuffer();
           })
           .then(function (buffer) {
-            viewer.compare(buffer);
-            if (status) status.textContent = "Red: " + label + " – where it sticks out of the shown model.";
+            var notes = viewer.compare(buffer);
+            if (status) {
+              status.textContent = "Red: " + label + " – where it sticks out of the shown model." +
+                (notes.shown ? " Shown model: " + notes.shown : "") +
+                (notes.other ? " " + label + ": " + notes.other : "");
+            }
           })
           .catch(function (err) {
             if (status) { status.textContent = err.message || String(err); status.className = "flash flash-error"; }
@@ -1425,7 +1440,17 @@
     if (stlBtn) {
       stlBtn.addEventListener("click", function () {
         var name = (canvas.getAttribute("data-name") || "model").replace(/\.[^.]+$/, "") + ".stl";
-        var url = URL.createObjectURL(new Blob([viewer.exportStl()], { type: "model/stl" }));
+        var url;
+        try {
+          url = URL.createObjectURL(new Blob([viewer.exportStl()], { type: "model/stl" }));
+        } catch (err) {
+          var status = document.getElementById("viewer-status");
+          if (status) {
+            status.textContent = "The STL could not be written: " + ((err && err.message) || err);
+            status.className = "flash flash-error";
+          }
+          return;
+        }
         var a = document.createElement("a");
         a.href = url;
         a.download = name;

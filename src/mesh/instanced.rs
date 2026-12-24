@@ -262,10 +262,17 @@ impl Instanced {
                 .collect())
         };
         let mut parts = Vec::with_capacity(part_count);
+        let (mut used_vertices, mut used_indices) = (0, 0);
         for k in 0..part_count {
             let at = table + k * 16;
             let (first_vertex, v, first_index, i) = (u(at)?, u(at + 4)?, u(at + 8)?, u(at + 12)?);
-            if first_vertex + v > vertices || first_index + i > indices {
+            // the parts follow one another, so that none is read twice
+            if first_vertex != used_vertices || first_index != used_indices {
+                bail!("damaged mesh: the parts overlap or leave gaps");
+            }
+            used_vertices += v;
+            used_indices += i;
+            if used_vertices > vertices || used_indices > indices {
                 bail!("damaged mesh: a part lies outside the data");
             }
             let from = positions + first_vertex * 12;
