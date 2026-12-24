@@ -49,6 +49,10 @@ see the notices in the README.
   not archived; without one, the file counts as not in TeamCraft. A part that
   is still in the BOM of an assembly, and the parts of an archived assembly,
   are found as before.
+- **Archived items in the *Structure* view:** the navigator of the desktop app
+  still listed items of the CAD archive at the top level of a project group.
+  They are now left out, as in *Files* and *All items*. A part that only
+  archived assemblies use is listed at the top level.
 - **Desktop app: *Add files… → Check in now* (#612)** opens the check-in
   dialog on the first click. It stopped with "Cannot read properties of null
   (reading 'rev')".

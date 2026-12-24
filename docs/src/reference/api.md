@@ -566,7 +566,8 @@ rule), `missing_references` (names not in the vault), `file_count` and
 
 The desktop *Structure* view of the navigator reads one level at a time:
 `GET /projects/{code}/structure?limit=&offset=` lists the top-level items of a
-group (no BOM line of the group uses them) and
+group (not archived, and no BOM line of an item of the group that is not
+archived uses them) and
 `GET …/revisions/{code}/structure?rule=latest|released&limit=` the BOM lines of
 one revision. Both answer `{nodes, total}`; a node has `item_number`,
 `item_type`, `name`, the revision the rule resolves to (`code`, `state`, both
