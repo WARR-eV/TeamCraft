@@ -163,17 +163,19 @@ states are unknown; a change to a read-only file still warns and also offers
 *Start TeamCraft*. The add-in
 retries the connection by itself and never stops Inventor from working.
 
-The same happens with a desktop app that is too old to know the add-in. When
-the add-in and the desktop app speak different protocol versions, the panel
-says which one to update.
+The same happens with a desktop app that is too old to know the add-in.
+
+When starting TeamCraft would not help, the panel's card says why and offers
+no *Start TeamCraft*: the add-in and the desktop app speak different protocol
+versions (it says which one to update), Inventor runs as administrator and
+TeamCraft does not, or your organization turned the add-ins off.
 
 When your organization **turned the add-ins off** (the desktop policy
 `CadAddins`, [Deploying the desktop app](../admin/desktop-deployment.md)),
-the panel says *Not connected to TeamCraft* – pointing at that line shows
-*Your organization turned off the TeamCraft add-ins …* – and offers no *Start
-TeamCraft*: the desktop app runs, but does not talk to
-CAD programs. Check files out and in in the TeamCraft window; a read-only
-file still warns before you change it.
+the panel says *Not connected to TeamCraft* and *Your organization turned off
+the TeamCraft add-ins …*: the desktop app runs, but does not talk to CAD
+programs. Check files out and in in the TeamCraft window; a read-only file
+still warns before you change it.
 
 ## Install
 

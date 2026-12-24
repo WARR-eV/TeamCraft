@@ -140,7 +140,14 @@ namespace TeamCraft.Cad.Preview
             replaced[1] = Doc("Base plate.ipt", 102, "Base plate", "up_to_date", checkOut: true, oldInCad: true);
             replaced[6] = Doc("Spacer.ipt", 107, "Spacer sleeve with a rather long name", "up_to_date", checkOut: true, oldInCad: true);
             var down = Model(unknown, "Gripper.iam", PanelLink.NotRunning);
-            down.LinkText = "Not connected to TeamCraft: The operation has timed out while waiting for the named pipe of the desktop app.";
+            down.LinkText = "TeamCraft is not running.";
+            PanelModel Blocked(PanelLink link, string text)
+            {
+                var model = Model(unknown, "Gripper.iam", link);
+                model.CanStart = false;
+                model.LinkText = text;
+                return model;
+            }
             return new List<(string, PanelModel)>
             {
                 ("main", Model(open, "Finger left.ipt")),
@@ -151,6 +158,9 @@ namespace TeamCraft.Cad.Preview
                 ("outside", Model(new[] { Unmanaged("Downloaded part.ipt", "outside") }, "Downloaded part.ipt")),
                 ("nodoc", Model(Array.Empty<PanelDoc>(), null)),
                 ("notrunning", down),
+                ("turnedoff", Blocked(PanelLink.NotRunning, CadSession.TurnedOffText)),
+                ("refused", Blocked(PanelLink.Refused, "This TeamCraft speaks a newer protocol – update the TeamCraft add-in.")),
+                ("elevated", Blocked(PanelLink.NotRunning, "Not connected to TeamCraft: This program runs as administrator, TeamCraft does not. Close it and start it normally – then the add-in connects.")),
                 ("notsignedin", Model(Array.Empty<PanelDoc>(), null, PanelLink.NotSignedIn)),
                 ("offline", Model(open, "Gripper.iam", PanelLink.ServerUnreachable)),
                 ("reload", Model(replaced, "Base plate.ipt", within: "Gripper.iam")),

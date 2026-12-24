@@ -377,13 +377,25 @@ namespace TeamCraft.Cad.Windows
             return menu.Items.Count > 0;
         }
 
+        // why there is no connection; empty when TeamCraft is just not running
+        private string Reason()
+        {
+            const string Prefix = "Not connected to TeamCraft: ";
+            var text = model.LinkText;
+            return text.StartsWith("TeamCraft is not running", StringComparison.Ordinal) ? ""
+                : text.StartsWith(Prefix, StringComparison.Ordinal) ? text.Substring(Prefix.Length)
+                : text;
+        }
+
         // what the card says when there is no document state to show
         private (string Icon, string Title, string Text) EmptyState(PanelDoc? active) => model.Link switch
         {
-            PanelLink.NotRunning => ("state-not-running", "TeamCraft is not running",
-                model.CanStart ? "Start it to see who has which file." : "Start TeamCraft on this computer."),
+            PanelLink.NotRunning when model.CanStart => ("state-not-running", "TeamCraft is not running", "Start it to see who has which file."),
+            // nothing to start: the core knows why, when it is more than a closed app
+            PanelLink.NotRunning when Reason().Length > 0 => ("state-not-running", "Not connected to TeamCraft", Reason()),
+            PanelLink.NotRunning => ("state-not-running", "TeamCraft is not running", "Start TeamCraft on this computer."),
             PanelLink.NotSignedIn => ("state-not-running", "Not signed in", "Sign in in the TeamCraft window."),
-            PanelLink.Refused => ("state-not-running", "Add-in not accepted", "Point at the status line above for details."),
+            PanelLink.Refused => ("state-not-running", "TeamCraft refused the add-in", model.LinkText),
             PanelLink.Connecting => ("state-not-running", "Connecting…", "Looking for TeamCraft."),
             _ when active == null => ("action-panel", "No saved document", "Open or save a document to see its state."),
             _ => ("state-new", "Waiting for TeamCraft", "The state of this file is not known yet."),
