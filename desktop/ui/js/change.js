@@ -10,8 +10,8 @@ import { agentButton } from "./agent.js";
 import { dd, dt, openRevision } from "./revision.js";
 import { relationText } from "./references.js";
 import { draftBlocker, reviewerProblem, withdrawAction } from "./release-rules.js";
-import { changeInputs } from "./report-inputs.js";
 import { dropDrafts, keepDraft } from "./drafts.js";
+import { changeInputs } from "./report-inputs.js";
 import { notOlder } from "./late-rules.js";
 
 // ======================================================================
