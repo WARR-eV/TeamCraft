@@ -147,6 +147,8 @@ namespace TeamCraft.Cad
             {
                 return true;
             }
+            // an earlier pass whose end was never told says nothing about this save
+            passed?.Remove(path);
             docs.TryGetValue(path, out var doc);
             if (resaved == null)
             {

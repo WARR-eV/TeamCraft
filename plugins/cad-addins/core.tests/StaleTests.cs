@@ -356,6 +356,26 @@ namespace TeamCraft.Cad.Tests
             Assert.Equal("Not saved yet: a.ipt.", session.Notice);
         }
 
+        [Fact]
+        public void A_pass_without_an_end_does_not_disown_the_next_save()
+        {
+            Open("a.ipt", Mine);
+            host.ReadOnly.Add(P("a.ipt"));
+            // let through, and no end is ever told
+            Assert.True(session.BeforeSave(P("a.ipt"), P("a.ipt"), changed: false));
+            // then checked out, changed, saved
+            host.ReadOnly.Remove(P("a.ipt"));
+            State("a.ipt", Mine);
+            session.DocumentChanged(P("a.ipt"));
+            host.Pump();
+            Assert.True(Save("a.ipt", "mine"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.True(Save("a.ipt", "mine again"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(session.OldInCad);
+            Assert.Empty(host.Reloads);
+        }
+
         private void AssertReloadOffered(string name)
         {
             host.Advance(CadSession.SaveQuiet);

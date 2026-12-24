@@ -778,6 +778,7 @@ namespace TeamCraft.Cad
         /// <summary>A document was closed.</summary>
         public void Closed(string path)
         {
+            passed?.Remove(path);
             if (Untrack(path))
             {
                 SendEvent("closed", path);
@@ -814,6 +815,7 @@ namespace TeamCraft.Cad
                 stamps.Remove(p);
             }
             oldPaths.RemoveWhere(p => !seen.Contains(p));
+            passed?.RemoveWhere(p => !seen.Contains(p));
             foreach (var p in now)
             {
                 changed |= Track(p);
