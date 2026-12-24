@@ -58,12 +58,34 @@ pub async fn newest_local(dir: &Path, name: &str) -> Result<Option<PathBuf>, Api
     Ok(best.map(|(_, path)| path))
 }
 
+/// Why a local file cannot be read, with its name: the status of a revision
+/// and a check-in stop at the first such file, and the bare system message
+/// ("used by another process") does not say which one to close.
+fn unreadable(path: &Path, e: &std::io::Error) -> ApiError {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.display().to_string());
+    // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION
+    if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) {
+        return ApiError::local(format!(
+            "{name} is open in another program that does not let it be read – close it there and try again."
+        ));
+    }
+    ApiError::local(format!("{name} cannot be read: {e}"))
+}
+
 pub async fn sha256_of(path: &Path) -> Result<String, ApiError> {
-    let mut file = tokio::fs::File::open(path).await?;
+    let mut file = tokio::fs::File::open(path)
+        .await
+        .map_err(|e| unreadable(path, &e))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 256 * 1024];
     loop {
-        let n = file.read(&mut buf).await?;
+        let n = file
+            .read(&mut buf)
+            .await
+            .map_err(|e| unreadable(path, &e))?;
         if n == 0 {
             break;
         }
@@ -2413,6 +2435,33 @@ mod tests {
             local_info(&dir.path().join("gone"), None).await.unwrap(),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn a_file_that_cannot_be_read_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = sha256_of(&dir.path().join("gone.ipt")).await.unwrap_err();
+        assert!(err.message.starts_with("gone.ipt cannot be read: "));
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let path = dir.path().join("frame.iam");
+            std::fs::write(&path, b"assembly").unwrap();
+            let kept = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&path)
+                .unwrap();
+            let err = sha256_of(&path).await.unwrap_err();
+            assert!(
+                err.message
+                    .starts_with("frame.iam is open in another program"),
+                "{}",
+                err.message
+            );
+            drop(kept);
+            assert!(sha256_of(&path).await.is_ok());
+        }
     }
 
     #[test]
