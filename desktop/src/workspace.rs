@@ -658,7 +658,9 @@ pub async fn fetch(
     }
     p.current.clear();
     progress(&p);
-    State::store(root, state.changes_since(&before))
+    // the downloads are stored already; of the rest, a check-in that ran in
+    // the meantime knows better
+    State::store_unless_newer(root, &before, &state)
         .map_err(|e| ApiError::local(format!("Workspace state: {e}")))?;
     Ok(report)
 }
@@ -1460,7 +1462,8 @@ pub async fn status_with(
         });
     }
     if state_changed || renamed {
-        let _ = State::store(root, state.changes_since(&before));
+        // a check-in may have recorded its new version since `before`
+        let _ = State::store_unless_newer(root, &before, &state);
     }
     out.sort_by_key(|f| (f.path.to_lowercase(), f.name.to_lowercase()));
     let dir = main_dir(root, project, &rev.files, &rev.item_folder);

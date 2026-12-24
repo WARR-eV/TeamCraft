@@ -201,7 +201,11 @@ see the notices in the README.
   now, and the arrow has the color of the button's text.
 - **Desktop tab strip:** a scrolled tab no longer shows through left of *Home*.
 
-<!-- 696 -->
+- **Desktop, false conflict after your own check-in:** a status or a *Get* that
+  ran while a check-in finished could write the old version of the file back
+  into the state of the working folder. A later check-in was then refused:
+  *your change is based on v2, the server has v3 by* yourself. They no longer
+  replace an entry that changed since they read it.
 
 <!-- 698 -->
 
