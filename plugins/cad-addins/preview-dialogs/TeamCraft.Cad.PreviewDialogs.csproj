@@ -19,5 +19,6 @@
     <Compile Include="..\windows\ReloadDialog.cs" Link="windows\ReloadDialog.cs" />
     <Compile Include="..\windows\PickFilesDialog.cs" Link="windows\PickFilesDialog.cs" />
     <Compile Include="..\windows\OptionsDialog.cs" Link="windows\OptionsDialog.cs" />
+    <Compile Include="..\windows\ColorLegendDialog.cs" Link="windows\ColorLegendDialog.cs" />
   </ItemGroup>
 </Project>

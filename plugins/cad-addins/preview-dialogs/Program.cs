@@ -65,6 +65,7 @@ namespace TeamCraft.Cad.Preview
                 Draw(folder, $"reload-unsaved-{t}", new ReloadDialog(dirty, s, null));
                 Draw(folder, $"pick-153-{t}", new PickFilesDialog(Enumerable.Range(1, 153).Select(i => Root + $"frame-segment-{i:000}.ipt").ToArray(), s, null));
                 Draw(folder, $"options-{t}", new OptionsDialog(new CadSession(), s));
+                Draw(folder, $"state-colors-{t}", Legend(s));
             }
             // very long names, long reasons and many rows
             const string Long = "demo-gearbox-output-shaft-bearing-carrier-left-hand-variant-with-spacer-";
@@ -101,7 +102,24 @@ namespace TeamCraft.Cad.Preview
                 Draw(folder, $"warn-notsaved-{z}", new WarnDialog(notSaved, s, null));
                 Draw(folder, $"reload-unsaved-50-{z}", new ReloadDialog(manyReload, s, null));
                 Draw(folder, $"options-{z}", new OptionsDialog(new CadSession { SkipUnsafeSaves = false }, s));
+                Draw(folder, $"state-colors-{z}", Legend(s));
             }
+        }
+
+        private static ColorLegendDialog Legend(DialogStyle style)
+        {
+            var legend = new ColorLegendDialog(new[]
+            {
+                ("Checked out by me", Color.FromArgb(0x0A, 0x84, 0xD6)),
+                ("Checked out by others", Color.FromArgb(0xE6, 0x9F, 0x00)),
+                ("Outdated", Color.FromArgb(0xCC, 0x66, 0xA3)),
+                ("Not in TeamCraft", Color.FromArgb(0xF0, 0xE4, 0x42)),
+            }, style);
+            legend.Set(0, 12, true);
+            legend.Set(1, 3, true);
+            legend.Set(2, 1, false);
+            legend.Set(3, 128, true);
+            return legend;
         }
 
         private static WarnedFile File(string name, string reason, bool canCheckOut, bool byUser) => new WarnedFile(Root + name, reason, canCheckOut, byUser);
