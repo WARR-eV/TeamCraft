@@ -85,6 +85,10 @@ pub fn plan(
         let disk = source.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
             ApiError::local(format!("{} has no usable file name.", source.display()))
         })?;
+        // composed like the names of the server's files (`layout::nfc`): a
+        // Mac may hand out the decomposed form of the same name
+        let disk = layout::nfc(disk);
+        let disk = disk.as_str();
         // picked or dropped from the file manager (#418): regular files only
         if !is_regular_file(source) {
             return Err(ApiError::local(format!(
@@ -189,6 +193,11 @@ pub fn copy_in(
                 item.name
             ))
         })?;
+        // the copy takes over the read-only mark of the original, e.g. of a
+        // file of an item that is not checked out – this one is
+        set_read_only(&target, false).map_err(|e| {
+            ApiError::local(format!("{} stays read-only after copying: {e}", item.name))
+        })?;
         copied.push(item.name.clone());
     }
     Ok((copied, skipped))
@@ -267,6 +276,7 @@ pub fn forget(root: &Path, item: &str, revision: &str, names: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::workspace::is_read_only;
 
     fn server_file(name: &str, folder: &str) -> ServerFile {
         ServerFile {
@@ -413,6 +423,46 @@ mod tests {
         // a new version is not "new": nothing is remembered for it
         record(ws.path(), "PRT-000001", "A", &p).unwrap();
         assert!(pending(ws.path(), "PRT-000001", "A").is_empty());
+    }
+
+    /// A copy of a file of an item that is not checked out can be saved.
+    #[test]
+    fn copies_of_read_only_files_are_writable() {
+        let ws = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let sources = [
+            write(src.path(), "hub.prt", "new version"),
+            write(src.path(), "cover.prt", "new file"),
+        ];
+        for s in &sources {
+            set_read_only(s, true).unwrap();
+        }
+        let files = [server_file("hub.prt", "hub")];
+        let p = plan(ws.path(), Some("ROVER"), &files, "", &sources, "").unwrap();
+        let (copied, _) = copy_in(ws.path(), &p, &["hub.prt".into()]).unwrap();
+        assert_eq!(copied, ["hub.prt", "cover.prt"]);
+        for (item, source) in p.iter().zip(&sources) {
+            let copy = layout::join_rel(ws.path(), &item.rel);
+            std::fs::write(&copy, "saved in the CAD program").unwrap();
+            assert!(is_read_only(source), "the original keeps its mark");
+            set_read_only(source, false).unwrap(); // Windows: the folder can go
+        }
+    }
+
+    /// The same name in the decomposed form of a Mac is the same file.
+    #[test]
+    fn decomposed_names_are_new_versions() {
+        let ws = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let picked = write(src.path(), "Geha\u{308}use.prt", "new");
+        let files = [
+            server_file("hub.prt", "hub"),
+            server_file("Geh\u{e4}use.prt", "hub/parts"),
+        ];
+        let p = plan(ws.path(), Some("ROVER"), &files, "", &[picked], "").unwrap();
+        assert!(p[0].new_version);
+        assert_eq!(p[0].name, "Geh\u{e4}use.prt");
+        assert_eq!(p[0].rel, "ROVER/hub/parts/Geh\u{e4}use.prt");
     }
 
     #[test]

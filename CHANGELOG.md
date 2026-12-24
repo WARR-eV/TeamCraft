@@ -81,6 +81,13 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop, *Add files…*:** the copy of a read-only file, e.g. of an item that
+  is not checked out, stayed read-only in the working folder and could not be
+  saved in the CAD program. A file name with umlauts picked on a Mac is
+  recognised as a new version of the file on the server.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its
