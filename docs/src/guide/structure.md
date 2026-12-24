@@ -200,7 +200,8 @@ and what will happen to it:
 
 A revision that was not checked out is changed directly, like check out,
 edit, check in; one checked out by you stays checked out. Older revisions keep
-their BOM. Every replaced line is recorded in the history of the assembly (`bom.replace`). Assemblies in groups you
+their BOM. Assemblies in the [CAD archive](archive.md) are left out, and an
+archived item cannot be the replacement. Every replaced line is recorded in the history of the assembly (`bom.replace`). Assemblies in groups you
 cannot see are only counted.
 
 ## References

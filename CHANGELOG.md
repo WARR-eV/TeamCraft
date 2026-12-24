@@ -49,6 +49,10 @@ see the notices in the README.
   not archived; without one, the file counts as not in TeamCraft. A part that
   is still in the BOM of an assembly, and the parts of an archived assembly,
   are found as before.
+- ***Replace in assemblies* and the CAD archive:** the replacement could put an
+  archived item into an assembly, and it changed the BOM of archived
+  assemblies. An archived item is now refused, as for a new BOM line, and
+  archived assemblies are left out.
 - **Desktop app: *Add files… → Check in now* (#612)** opens the check-in
   dialog on the first click. It stopped with "Cannot read properties of null
   (reading 'rev')".
