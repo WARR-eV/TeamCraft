@@ -207,7 +207,19 @@ pub async fn update(
     id: Uuid,
     input: RequestInput,
 ) -> AppResult<ChangeRequest> {
-    let text = clean(&input)?;
+    clean(&input)?;
+    update_with(pool, actor, id, |_| Ok(input)).await
+}
+
+/// [`update`] with the new values made from the stored ones. `change` sees the
+/// request after it was locked, so a request that names only some fields
+/// keeps what another one wrote to the others a moment before.
+pub async fn update_with(
+    pool: &PgPool,
+    actor: &Actor,
+    id: Uuid,
+    change: impl FnOnce(&ChangeRequest) -> AppResult<RequestInput>,
+) -> AppResult<ChangeRequest> {
     let mut tx = pool.begin().await?;
     let request = lock(&mut tx, actor, id).await?;
     let projects = project_ids(&mut tx, id).await?;
@@ -221,6 +233,8 @@ pub async fn update(
             not_now(&request)
         });
     }
+    let input = change(&request)?;
+    let text = clean(&input)?;
     sqlx::query(
         "UPDATE change_requests SET title = $2, description = $3, reason = $4, priority = $5,
                 due_date = $6, updated_at = now() WHERE id = $1",

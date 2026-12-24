@@ -4,7 +4,7 @@
 // group is never loaded as a whole. The rules are in files-view.js.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { ICONS, api, badge, clear, enc, errorNotice, errorText, h, lockIcon, state, svgIcon, toast } from "./core.js";
+import { ICONS, api, badge, clear, enc, errorNotice, errorText, h, lockIcon, rowKeys, state, svgIcon, toast } from "./core.js";
 import { openMoveDialog } from "./move-dialog.js";
 import { label } from "/static/shared/js/format.js";
 import { emptyHint, typeIcon } from "./navigator.js";
@@ -26,17 +26,8 @@ function remember(p, path) {
 
 /** A row that opens with a click, Enter or Space. */
 function row(spec, attrs, children, onOpen) {
-  attrs.tabindex = "0";
-  attrs.on = {
-    click: onOpen,
-    keydown: function (e) {
-      if (e.target !== el || (e.key !== "Enter" && e.key !== " ")) return;
-      e.preventDefault();
-      onOpen();
-    }
-  };
-  var el = h(spec, attrs, children);
-  return el;
+  attrs.on = { click: onOpen };
+  return h(spec, rowKeys(attrs, onOpen), children);
 }
 
 function fetchLevel(p, path, offset, opts) {
@@ -121,7 +112,8 @@ export function renderFiles(p, ul, opts) {
       return opts.olderServer();
     }
     clear(ul);
-    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the files of " + p.code, [["group", p.code], ["folder", root || "(top)"]]));
+    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the files of " + p.code, [["group", p.code], ["folder", root || "(top)"]],
+      { retry: function () { renderFiles(p, ul, opts); } }));
   });
 }
 
@@ -187,7 +179,8 @@ function loadFolder(p, path, ul, opts) {
     drawLevel(p, path, ul, level, opts, "This folder is empty.");
   }, function (err) {
     clear(ul);
-    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the folder " + path + " of " + p.code, [["group", p.code], ["folder", path]]));
+    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the folder " + path + " of " + p.code, [["group", p.code], ["folder", path]],
+      { retry: function () { loadFolder(p, path, ul, opts); } }));
   });
 }
 

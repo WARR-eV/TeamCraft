@@ -1220,3 +1220,99 @@ async fn an_archived_item_in_the_vault_is_read_only_until_a_manager_restores_it(
     assert!(html.contains(&case.old), "restored: listed for everybody");
     app.teardown().await;
 }
+
+/// Item numbers of the checks in a user's worklist.
+async fn checks(app: &common::TestApp, token: &str) -> Vec<String> {
+    worklist(app, token).await["impacts"]
+        .as_array()
+        .expect("impacts")
+        .iter()
+        .map(|i| i["item_number"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn archived_dependents_are_not_checked_until_they_are_restored() {
+    let app = app_or_skip!();
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROVER"]).await;
+    let (_, mona) = app.user_in("mona", Role::Editor, &["ROVER"]).await;
+    make_manager(&app, "mona", "ROVER").await;
+    // part <- frame (goes to the archive) <- rover
+    let part = checked_in_part(&app, &erika, "Bracket").await;
+    let mut child = part.clone();
+    let mut assemblies = Vec::new();
+    for name in ["Old frame", "Rover"] {
+        let number = app
+            .create_item(
+                &erika,
+                json!({ "item_type": "assembly", "name": name, "project": "ROVER" }),
+            )
+            .await;
+        let r = app
+            .api(
+                Method::POST,
+                &format!("/api/v1/items/{number}/revisions/A/bom"),
+                &erika,
+                Some(json!({ "child": child, "quantity": 1, "find_number": 10 })),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+        check_in(&app, &erika, &number).await;
+        child = number.clone();
+        assemblies.push(number);
+    }
+    let (frame, rover) = (&assemblies[0], &assemblies[1]);
+    let r = trash(&app, &mona, frame, json!({ "confirm_used": true })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["outcome"], "archived", "{}", r.text());
+
+    // the impact analysis leaves the archived frame out, not what uses it
+    let change = app
+        .submit_change(&erika, "Release", &[&part], &["mona"])
+        .await;
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/changes/{change}/impact"),
+            &erika,
+            None,
+        )
+        .await;
+    let listed: Vec<String> = r
+        .json()
+        .as_array()
+        .expect("dependents")
+        .iter()
+        .map(|d| d["item_number"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(listed, vec![rover.clone()], "{}", r.text());
+
+    // the release asks nobody to check the frame
+    let r = app.review(&change, &mona, "approve", "").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["change"]["status"], "released", "{}", r.text());
+    assert_eq!(checks(&app, &erika).await, Vec::<String>::new());
+    assert!(
+        !notices(&app, "erika")
+            .await
+            .iter()
+            .any(|n| n.contains("Check needed")),
+        "no notification about an archived item"
+    );
+
+    // restored, the check waits in the worklist; archived again, it is gone
+    let r = app
+        .api(
+            Method::POST,
+            &format!("/api/v1/items/{frame}/restore"),
+            &mona,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(checks(&app, &erika).await, vec![frame.clone()]);
+    let r = trash(&app, &mona, frame, json!({ "confirm_used": true })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(checks(&app, &erika).await, Vec::<String>::new());
+    app.teardown().await;
+}

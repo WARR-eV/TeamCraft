@@ -673,6 +673,8 @@ pub struct ReplacePlan {
     pub hidden: i64,
 }
 
+/// The BOM lines with the item `$1` in the latest revisions of assemblies
+/// that are neither obsolete nor archived (nobody can change those).
 const REPLACE_ROWS: &str = "
     SELECT bl.id AS line_id, bl.find_number, bl.quantity, i.id AS parent_item_id,
            i.number AS parent_number, r.id AS parent_revision_id, r.code AS parent_code,
@@ -682,7 +684,7 @@ const REPLACE_ROWS: &str = "
     JOIN revisions r ON r.id = bl.parent_revision_id
     JOIN items i ON i.id = r.item_id
     LEFT JOIN users u ON u.id = r.checked_out_by
-    WHERE bl.child_item_id = $1 AND r.state <> 'obsolete'
+    WHERE bl.child_item_id = $1 AND r.state <> 'obsolete' AND i.archived_at IS NULL
       AND r.seq = (SELECT MAX(r2.seq) FROM revisions r2 WHERE r2.item_id = r.item_id)";
 
 async fn decide(
@@ -739,6 +741,19 @@ async fn load_plan(
     .bind(&actor.hidden_projects)
     .fetch_all(&mut *conn)
     .await?;
+    if lock {
+        // An archive locks the revisions first: one that ended while the
+        // query waited for them shows only in a new statement.
+        let parents: Vec<Uuid> = rows.iter().map(|r| r.parent_item_id).collect();
+        let archived = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM items WHERE id = ANY($1) AND archived_at IS NOT NULL",
+        )
+        .bind(&parents)
+        .fetch_all(&mut *conn)
+        .await?;
+        rows.retain(|r| !archived.contains(&r.parent_item_id));
+    }
+    bom::ensure_child_not_archived(&mut *conn, new.id, &new.number).await?;
     rows.sort_by(|a, b| (&a.parent_number, a.find_number).cmp(&(&b.parent_number, b.find_number)));
     for row in &mut rows {
         decide(conn, actor, new.id, row).await?;
@@ -795,9 +810,11 @@ pub async fn plan_replace(
 /// * **Permission:** CAD editor; both items visible to the actor. Per line:
 ///   the parent is in work, in a group the actor may edit, not checked out
 ///   by somebody else and would not contain itself – otherwise the line is
-///   reported, not changed.
+///   reported, not changed. Archived assemblies are left out, and an
+///   archived replacement is refused (409), as for a new BOM line.
 /// * **Locks:** the parent revisions and their BOM lines (`FOR UPDATE`, in id
-///   order, so two replacements never deadlock).
+///   order, so two replacements never deadlock), then the new item (`FOR
+///   SHARE`).
 /// * **Audit:** `bom.replace` per replaced line.
 /// * **Notifications / webhooks:** none.
 /// * **Atomic:** one transaction (`tests/atomic_processes.rs`); a second run at

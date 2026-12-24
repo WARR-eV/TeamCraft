@@ -2,7 +2,7 @@
 // TeamCraft Desktop – Object tabs and the toolbar.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, api, append, clear, errorNotice, errorText, h, state, tool } from "./core.js";
+import { $, api, append, clear, errorNotice, errorText, h, rowKeys, state, tool } from "./core.js";
 import { tabInputs } from "./report-inputs.js";
 import { loadLocks, renderLocks } from "./lock-overview.js";
 import { loadPerson, renderPerson } from "./person.js";
@@ -450,7 +450,7 @@ export function renderActive() {
     clear(toolbar);
     // a problem report (#381) names no person
     var what = tab.kind === "person" ? "the page of a person" : tab.title;
-    body.appendChild(errorNotice("p.notice.error", errorText(err), "Opening " + what, tabInputs(tab)));
+    body.appendChild(errorNotice("p.notice.error", errorText(err), "Opening " + what, tabInputs(tab), { retry: reloadActive }));
   });
 }
 
@@ -583,10 +583,10 @@ export function table(headers, rows, opts) {
       return h("th" + (opts.numeric && opts.numeric.indexOf(i) !== -1 ? ".num" : ""), text ? { text: t } : null, text ? null : t);
     }))),
     h("tbody", null, rows.map(function (r) {
-      return h("tr" + (r.open ? ".clickable" : "") + (r.cls ? "." + r.cls : ""), {
-        on: r.open ? { dblclick: r.open, click: r.single ? r.open : null } : null,
-        title: r.open ? "Double-click to open" : null
-      }, r.cells.map(function (c, i) {
+      return h("tr" + (r.open ? ".clickable" : "") + (r.cls ? "." + r.cls : ""), r.open ? rowKeys({
+        on: { dblclick: r.open, click: r.single ? r.open : null },
+        title: "Double-click or Enter to open"
+      }, r.open) : null, r.cells.map(function (c, i) {
         var td = h("td" + (opts.numeric && opts.numeric.indexOf(i) !== -1 ? ".num" : "") +
           (opts.nowrap && opts.nowrap.indexOf(i) !== -1 ? ".nowrap" : ""));
         append(td, c);

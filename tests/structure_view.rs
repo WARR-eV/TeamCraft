@@ -177,6 +177,43 @@ async fn shared_parts_appear_under_every_assembly_and_not_at_the_top() {
     );
 }
 
+/// The top level leaves archived items out, and a part that only archived
+/// assemblies use moves there; a restored assembly takes its parts back.
+#[tokio::test]
+async fn archived_items_are_not_at_the_top() {
+    let app = app_or_skip!();
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROVER"]).await;
+    let (_, admin) = app.user("root", Role::Admin).await;
+    let f = fixture(&app, &erika).await;
+    let clamp = format!("/api/v1/items/{}/revisions/latest/checkin", f.clamp);
+    post_ok(&app, &erika, &clamp, None).await;
+    let trash = |number: &str| format!("/api/v1/items/{number}/trash");
+    let top = || async {
+        get(&app, &erika, "/api/v1/projects/ROVER/structure")
+            .await
+            .json()
+    };
+
+    post_ok(&app, &admin, &trash(&f.clamp), Some(json!({}))).await;
+    post_ok(&app, &admin, &trash(&f.asm2), Some(json!({}))).await;
+    let level = top().await;
+    assert_eq!(numbers(&level), [f.asm1.as_str()], "{level}");
+    assert_eq!(level["total"], 1);
+
+    post_ok(&app, &admin, &trash(&f.asm1), Some(json!({}))).await;
+    let level = top().await;
+    assert_eq!(
+        numbers(&level),
+        [f.box_.as_str(), f.screw.as_str()],
+        "parts that only archived assemblies use: {level}"
+    );
+
+    let restore = format!("/api/v1/items/{}/restore", f.asm1);
+    post_ok(&app, &admin, &restore, Some(json!({}))).await;
+    let level = top().await;
+    assert_eq!(numbers(&level), [f.asm1.as_str()], "{level}");
+}
+
 /// `released` shows only released revisions: a part without one has no code
 /// ("not released yet"); `latest` shows the newest. Bad rules and limits.
 #[tokio::test]

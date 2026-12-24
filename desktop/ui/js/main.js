@@ -9,7 +9,7 @@
 // Every server call goes through the Rust commands (src/commands.rs); data
 // from the server is only ever inserted as text, never as HTML.
 //
-// Modules: core.js, skins.js, connect.js, shell.js, navigator.js, tabs.js, tasks.js, task-rules.js, assistant.js, agent.js, revision.js, references.js, workspace.js, change.js, requests.js, dialogs.js, bom-import.js, bom-lines.js, group-sync.js, folder-import.js, settings.js, onboarding-rules.js, onboarding.js, crash.js, drop.js, main.js.
+// Modules: core.js, skins.js, connect.js, shell.js, navigator.js, tabs.js, tasks.js, task-rules.js, assistant.js, agent.js, revision.js, references.js, workspace.js, change.js, requests.js, dialogs.js, bom-import.js, bom-lines.js, group-sync.js, folder-import.js, settings.js, onboarding-rules.js, onboarding.js, crash.js, drop.js, key-rules.js, picture-rules.js, main.js.
 
 import { $, TAURI, call, errorText, h, invoke, setStatus, state, toast } from "./core.js";
 import { applySkin } from "./skins.js";
@@ -33,6 +33,7 @@ import { onCadRequest } from "./cad-addin.js";
 import { initItemMenu } from "./item-menu.js";
 import { initDrop } from "./drop.js";
 import { openOnboarding } from "./onboarding.js";
+import { keyAction, onePerPress } from "./key-rules.js";
 
 // ======================================================================
 // Zoom: Ctrl + mouse wheel (trackpads: pinch), Ctrl/Cmd + + / - / 0
@@ -126,6 +127,21 @@ export function handleMenu(id) {
   }
 }
 
+var freshPress = onePerPress();
+
+/** The menu's shortcuts while the page has the focus (key-rules.js): on
+ *  Windows the web view gets the keys, and its F5 would reload the page. */
+function initMenuKeys() {
+  var mac = /Mac/.test(navigator.platform);
+  // capture phase: no field and no 3D view keeps the key from us
+  window.addEventListener("keydown", function (e) {
+    var action = keyAction(e, { mac: mac, dialogOpen: !!$("dialog-root").lastElementChild });
+    if (!action) return;
+    e.preventDefault();
+    if (action.run && freshPress(action.run, "page", Date.now())) handleMenu(action.run);
+  }, true);
+}
+
 // ======================================================================
 // Start
 // ======================================================================
@@ -140,7 +156,8 @@ export function boot() {
   initItemMenu();
   initDrop();
   initZoom();
-  TAURI.event.listen("menu", function (e) { handleMenu(e.payload); });
+  initMenuKeys();
+  TAURI.event.listen("menu", function (e) { if (freshPress(e.payload, "menu", Date.now())) handleMenu(e.payload); });
   // large files are sent in resumable chunks: show how far they are
   TAURI.event.listen("upload-progress", function (e) {
     var p = e.payload || {};

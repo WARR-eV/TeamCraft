@@ -4,6 +4,7 @@
 
 import { $, call, clear, errorText, h, invoke, state, toast } from "./core.js";
 import { enterShell } from "./shell.js";
+import { RETRY_MS, failedStart } from "./connect-rules.js";
 
 // ======================================================================
 // Connect / sign in
@@ -14,6 +15,9 @@ export function showConnect(step, error) {
   $("connect").classList.remove("hidden");
   $("server-form").classList.toggle("hidden", step !== "server");
   $("signin-step").classList.toggle("hidden", step !== "signin");
+  $("unreachable-step").classList.toggle("hidden", step !== "unreachable");
+  clearTimeout(retry.timer);
+  if (step === "unreachable") retry.timer = setTimeout(tryAgain, RETRY_MS);
   // "Try TeamCraft on this computer" (downloads with local server only);
   // "starting": the app starts its local server before signing in
   // a server fixed by a policy (#378): prefilled and read-only, no local server
@@ -29,9 +33,10 @@ export function showConnect(step, error) {
   else if (!$("server-url").value) $("server-url").value = state.session.server_url || policy.server_url || "";
   $("server-url").readOnly = locked;
   $("server-url").title = locked ? "Set by your organization" : "";
-  $("signin-server").textContent = state.session.server_url || "";
+  $("signin-server").textContent = $("unreachable-server").textContent = state.session.server_url || "";
   var err = $("connect-error");
-  err.textContent = error || "";
+  // the same text again (each try) would be read out again
+  if (err.textContent !== (error || "")) err.textContent = error || "";
   err.classList.toggle("hidden", !error);
   if (step === "server") {
     $("connect-notice").classList.add("hidden");
@@ -39,6 +44,32 @@ export function showConnect(step, error) {
   }
   checkServerUrl($("server-url").value, $("server-http-warning"));
   checkServerUrl(state.session.server_url || "", $("signin-http-warning"));
+}
+
+/** Signed in, but the server did not answer (step "unreachable"): asks it
+ * again every few seconds, on *Try again* and when the window comes to the
+ * front. An answer that comes after the user left the step (*change*) is
+ * dropped. */
+var retry = { timer: 0, running: false };
+function tryAgain(e) {
+  var button = $("unreachable-retry");
+  function waiting() {
+    return !$("connect").classList.contains("hidden") && !$("unreachable-step").classList.contains("hidden");
+  }
+  if (e && e.type === "click") button.textContent = "Connecting …"; // it can take 15 s
+  if (retry.running || !waiting()) return;
+  retry.running = true;
+  clearTimeout(retry.timer);
+  invoke("api", { method: "GET", path: "/me", body: null }).then(function () { return null; }, function (err) { return err; }).then(function (err) {
+    if (!waiting()) return null;
+    if (err && failedStart(err, true) === "unreachable") { showConnect("unreachable", errorText(err)); return null; }
+    // still running until the main window is open: a click or the focus
+    // meanwhile must not open it a second time
+    return enterShell();
+  }).then(function () {
+    retry.running = false;
+    button.textContent = "Try again";
+  });
 }
 
 /** Shows the warning while an address would reach another computer over
@@ -115,6 +146,11 @@ export function initConnect() {
     }, function (err) { showConnect("server", errorText(err)); });
   });
   $("change-server").addEventListener("click", function () { showConnect("server"); });
+  $("unreachable-change").addEventListener("click", function () { showConnect("server"); });
+  $("unreachable-signin").addEventListener("click", function () { showConnect("signin"); });
+  $("unreachable-retry").addEventListener("click", tryAgain);
+  window.addEventListener("focus", tryAgain);
+  window.addEventListener("online", tryAgain);
   // Each attempt has a number; "cancel" resets the screen at once and makes
   // the pending attempt's late result irrelevant.
   var attempt = 0;
