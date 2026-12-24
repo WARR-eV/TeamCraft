@@ -156,6 +156,7 @@ pub const KNOWN_VARIABLES: &[&str] = &[
 /// Variables of the build and the test tooling: documented and never warned
 /// about, but not part of the server configuration.
 pub const TOOLING_VARIABLES: &[&str] = &[
+    "TEAMCRAFT_BUILD_LABEL",
     "TEAMCRAFT_REQUIRE_DB_TESTS",
     "TEAMCRAFT_REQUIRE_PG_TOOLS",
     "TEAMCRAFT_SYSTEM_CONFIG",

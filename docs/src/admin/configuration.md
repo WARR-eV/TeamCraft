@@ -44,6 +44,11 @@ The server (`teamcraft serve`) logs to standard output; the other commands (`mig
 to standard error, so that their
 output can be read by scripts.
 
+A build that is not a release can carry a short text beside its version, for
+example `Testing build, 24 Dec 2026, 15:10`. It is fixed at build time with
+`TEAMCRAFT_BUILD_LABEL`; setting the variable for a running server does
+nothing, and release builds leave it unset.
+
 ## Database (PostgreSQL 16+)
 
 | Variable                                                                           | Default                                          | Meaning                                                                     |
