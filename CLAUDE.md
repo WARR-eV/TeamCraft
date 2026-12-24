@@ -270,6 +270,7 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    scripts/desktop-folder-import-rules.test.mjs),
                    new-files.js + desktop/src/newfiles.rs = new items from local files, worklist *New on this computer* (#359);
                    local-changes.js + desktop/src/localchanges.rs = worklist *Local changes* over the whole working folder (#416);
+                   drafts.js = text typed into a change or request tab stays until it is sent (scripts/desktop-drafts.test.mjs),
                    checkin-all.js + checkin-all-rules.js = the one dialog of *Check in all* (a line per check-out: picture, name,
                    *Describe change* with a grey suggestion; the ones without changes below; grows up to 16:9, then wraps);
                    archive.js + archive-rules.js + desktop/src/archived.rs = the CAD archive: trash button, worklist sections
@@ -278,16 +279,16 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    drop.js + drop-rules.js = files dropped from the file manager → *New* / *Add files…* (#418, dragDropEnabled);
                    key-rules.js = the menu's shortcuts while the page has the focus (Windows: F5 must not reload the page;
                    scripts/desktop-key-rules.test.mjs compares them with the accelerators in desktop/src/main.rs),
-                   picture-rules.js = preview images kept, a lost one asked for again (scripts/desktop-picture-rules.test.mjs),
-                   late-rules.js = answers that arrive late: only the newest load of a view or tab shows (scripts/desktop-late-rules.test.mjs),
-                   submit-rules.js = a dialog's action that returns its promise is sent once (core.js dialog; scripts/desktop-submit-rules.test.mjs),
                    desktop/src/localserver.rs = *Try TeamCraft on this computer* (starts the bundled teamcraft-server local);
+                   late-rules.js = answers that arrive late: only the newest load of a view or tab shows (scripts/desktop-late-rules.test.mjs),
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);
+                   submit-rules.js = a dialog's action that returns its promise is sent once (core.js dialog; scripts/desktop-submit-rules.test.mjs),
                    desktop/src/cadlink.rs + cad-addin.js = the link to the CAD add-ins (per-user named pipe / Unix socket,
                    protocol teamcraft.cad, states and untrusted intents; plugins/cad-addins/protocol/vectors.json; the app's own
                    request `open` = an Inventor assembly in a model state and design view, `open_chosen`, #656);
                    cad-open.js + cad-open-rules.js = *Open in CAD* and *Open in…* (what one click opens, the picks per item;
                    scripts/desktop-cad-open-rules.test.mjs);
+                   picture-rules.js = preview images kept, a lost one asked for again (scripts/desktop-picture-rules.test.mjs),
                    tauri.local-server.conf.json = the *with local server* installers (externalBin teamcraft-server + postgresql/)
 plugins/solidcraft TeamCraft plugin for SolidCraft: WebAssembly component (craft:plugin@0.2.0, wit/plugin.wit = SolidCraft's
                    interface, MIT), own Cargo project; src/logic.rs = status, check, link, unlink over SolidCraft's commands

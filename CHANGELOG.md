@@ -271,7 +271,10 @@ see the notices in the README.
   saved in the CAD program. A file name with umlauts picked on a Mac is
   recognised as a new version of the file on the server.
 
-<!-- 710 -->
+- **Desktop, changes and change requests:** a review comment, decision comment
+  or discussion comment that was typed but not sent was gone after a look at
+  another tab, *Refresh* or an attachment. It stays until it is sent or the tab
+  is closed.
 
 - **Archived items ask for no checks:** when a part was released or became
   obsolete, an assembly in the CAD archive that uses it was listed under the
