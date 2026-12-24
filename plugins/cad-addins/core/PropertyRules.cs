@@ -143,7 +143,7 @@ namespace TeamCraft.Cad
 
         /// <summary>What the dialog says about a document whose write failed.</summary>
         public static string Failed(Exception e) => e is PartlyWrittenException
-            ? "Partly changed! Close it without saving to get the old values."
+            ? "Partly changed! Check its iProperties before you save it."
             : "Inventor did not accept the change – nothing was written.";
 
         // as TeamCraft compares design properties: case and runs of spaces do not count

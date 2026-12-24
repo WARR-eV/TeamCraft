@@ -115,7 +115,7 @@ namespace TeamCraft.Cad.Tests
             var partly = Assert.Throws<PartlyWrittenException>(() => PropertyRules.AllOrNothing(
                 () => throw new InvalidOperationException("no"),
                 () => throw new InvalidOperationException("no undo")));
-            Assert.Contains("without saving", PropertyRules.Failed(partly));
+            Assert.Contains("before you save", PropertyRules.Failed(partly));
             PropertyRules.AllOrNothing(() => { }, () => undone++);
             Assert.Equal(1, undone);
         }
