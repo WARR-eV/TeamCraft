@@ -164,6 +164,15 @@ enum Command {
         /// Also write the mass properties (JSON) per unit density in model units.
         #[arg(long)]
         mass_properties: Option<std::path::PathBuf>,
+        /// Write a single part as binary STL in millimetres instead.
+        #[arg(long, conflicts_with_all = ["output", "signature", "mass_properties"])]
+        stl: Option<std::path::PathBuf>,
+        /// With --stl: tessellate a STEP part with this chord deviation in millimetres.
+        #[arg(long, requires = "stl")]
+        deviation: Option<f64>,
+        /// With --stl: millimetres per length unit of the file.
+        #[arg(long, requires = "stl")]
+        unit_mm: Option<f64>,
         /// Refuse an input file larger than this before opening it.
         #[arg(long, default_value_t = u64::MAX)]
         max_input_bytes: u64,
@@ -360,11 +369,21 @@ fn main() -> ExitCode {
         output,
         signature,
         mass_properties,
+        stl,
+        deviation,
+        unit_mm,
         max_input_bytes,
         max_memory_bytes,
     }) = &cli.command
     {
         teamcraft::preview::limit_memory(*max_memory_bytes);
+        if let Some(stl) = stl {
+            let settings = teamcraft::preview::StlSettings {
+                deviation_mm: *deviation,
+                unit_mm: *unit_mm,
+            };
+            return export_stl(format, input, stl, settings, *max_input_bytes);
+        }
         return preview_mesh(
             format,
             input,
@@ -865,6 +884,36 @@ fn preview_mesh(
                 mesh.vertex_count(),
                 mesh.parts.max(1)
             );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("Error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `teamcraft preview-mesh --stl`: one part as an STL file, errors as the
+/// last line of stderr.
+fn export_stl(
+    format: &str,
+    input: &std::path::Path,
+    stl: &std::path::Path,
+    settings: teamcraft::preview::StlSettings,
+    max_input_bytes: u64,
+) -> ExitCode {
+    // the kernel's panic messages are not meant for users
+    std::panic::set_hook(Box::new(|_| {}));
+    match teamcraft::preview::confine_job(input, &[stl], max_input_bytes) {
+        Ok(confined) => teamcraft::sandbox::warn_unconfined(confined),
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
+    match teamcraft::preview::run_stl_job(format, input, stl, settings, max_input_bytes) {
+        Ok(mesh) => {
+            println!("{} triangles", mesh.triangle_count());
             ExitCode::SUCCESS
         }
         Err(e) => {

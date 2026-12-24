@@ -5,9 +5,15 @@
 // The choice is made in Rust (desktop/src/cadlaunch.rs): the project group's
 // default CAD program and version, else the newest installed version of the
 // program that fits the file, else the operating system's default application.
+//
+// An Inventor assembly also opens in a model state and a design view (#656):
+// what one click opens and what *Open in…* offers are the rules of
+// cad-open-rules.js; the add-in in a running Inventor does it (src/cadlink.rs).
 
-import { api, call, errorText, h, toast } from "./core.js";
+import { api, call, dialog, enc, errorText, field, h, toast } from "./core.js";
 import { projectById } from "./shell.js";
+import { serverUrl } from "./navigator.js";
+import { canChoose, choiceRows, choiceText, hasOpenChoice, openChoice, openOptions, pickOf, rememberPick } from "./cad-open-rules.js";
 
 export var cadFormatsPromise = null;
 /** From the server's format list: `byExt` = extension → format family (only
@@ -86,16 +92,118 @@ export function groupOpenPlan(family, version) {
   return call("cad_open_plan", { wish: { file_family: family, group_family: family, group_version: version || "" } });
 }
 
+// ---------------------------------------------- model state and design view (#656)
+
+/** Opening waits at most this long (ms) for what the file offers. */
+var CHOICE_WAIT = 4000;
+
+var choicesOf = {};
+/** The model states and design views of an Inventor assembly
+ *  (cad-open-rules.js openOptions), asked once per version; null when the
+ *  server does not tell. */
+function fileChoices(file) {
+  var key = file.id + ":" + file.version;
+  if (!choicesOf[key]) {
+    choicesOf[key] = api("GET", "/files/" + enc(file.id) + "/design-views").then(openOptions, function () {
+      // no connection, an older server: asked again next time
+      delete choicesOf[key];
+      return null;
+    });
+  }
+  return choicesOf[key];
+}
+
+function picksKey() { return "tc.openIn:" + serverUrl(); }
+
+// what was picked since the start: also where the storage is off
+var picks = null;
+function storedPicks() {
+  if (!picks || picks.key !== picksKey()) {
+    var list = [];
+    try { list = JSON.parse(window.localStorage.getItem(picksKey()) || "[]"); } catch (e) { list = []; }
+    picks = { key: picksKey(), list: list };
+  }
+  return picks.list;
+}
+
+function storePick(item, pick) {
+  picks = { key: picksKey(), list: rememberPick(storedPicks(), item, pick) };
+  try { window.localStorage.setItem(picks.key, JSON.stringify(picks.list)); } catch (e) { /* storage off: until the app ends */ }
+}
+
+/** What `file` opens in with one click (openChoice): the last pick for the
+ *  item, else as the file was saved; null = nothing to pass on. Never fails
+ *  and never holds the opening up for long. */
+function choiceNow(rev, file) {
+  if (!hasOpenChoice(file)) return Promise.resolve(null);
+  var late = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, CHOICE_WAIT); });
+  return Promise.race([fileChoices(file), late]).then(function (options) {
+    return openChoice(options, pickOf(storedPicks(), rev.item_number));
+  });
+}
+
+/**
+ * The entry *Open in…* beside the button `main` (*Open in CAD*, *Check out and
+ * open*): picks another model state or design view for `file`, then does what
+ * the button does. Hidden while there is nothing to choose; null for a file
+ * that never has a choice.
+ */
+export function openInEntry(rev, file, main) {
+  if (!hasOpenChoice(file)) return null;
+  var options = null;
+  fileChoices(file).then(function (o) { options = o; });
+  var title = "Choose the model state and the design view " + file.filename + " opens in (Inventor)";
+  return {
+    label: "Open in…", icon: "launch", title: title,
+    run: function () { openInDialog(rev, file, options, main); },
+    sync: function (b, it) {
+      b.classList.toggle("hidden", !canChoose(options));
+      it.disabled = main.disabled;
+      if (it.disabled) b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled");
+      b.title = it.disabled ? main.title : title;
+      // what the user picked last, as long as the file has it
+      var now = openChoice(options, pickOf(storedPicks(), rev.item_number));
+      b.querySelector(".menu-label").textContent = "Open in…" + (now && now.picked ? " (" + choiceText(now) + ")" : "");
+    }
+  };
+}
+
+function openInDialog(rev, file, options, main) {
+  var pick = pickOf(storedPicks(), rev.item_number) || {};
+  var select = function (names, active, picked) {
+    return names.length < 2 ? null : h("select", null, choiceRows(names, active, picked).map(function (row) {
+      return h("option", { value: row.value, selected: row.selected, text: row.text });
+    }));
+  };
+  var states = select(options.states, options.state, pick.model_state);
+  var views = select(options.views, options.view, pick.design_view);
+  dialog("Open " + file.filename + " in…", h("div.stack", null, [
+    states ? field("Model state", states) : null,
+    views ? field("Design view", views) : null,
+    h("p.hint", { text: "Remembered for " + rev.item_number + " on this computer. Inventor has to be running with the TeamCraft add-in; without it the file opens as Inventor decides." })
+  ]), [
+    { label: "Cancel", onClick: function (d) { d.close(); } },
+    { label: main.textContent, primary: true, submit: true, onClick: function (d) {
+      storePick(rev.item_number, { model_state: states && states.value, design_view: views && views.value });
+      d.close();
+      main.click();
+    } }
+  ]);
+}
+
 /** Opens a file of the working folder with the chosen program (an Inventor
  * that already runs with the working folder's project, #350, or a SOLIDWORKS
- * that already runs, #557) and says with which. */
+ * that already runs, #557) and says with which – an Inventor assembly in the
+ * model state and design view picked for it (#656). */
 export function openWithCad(rev, file) {
-  return call("workspace_open_cad", {
-    project: rev.project_code, item: rev.item_number, code: rev.code, file: file.filename, wish: cadWish(rev, file)
+  return choiceNow(rev, file).then(function (choice) {
+    return call("workspace_open_cad", {
+      project: rev.project_code, item: rev.item_number, code: rev.code, file: file.filename, wish: cadWish(rev, file), choice: choice
+    });
   }).then(function (plan) {
     // reused: the running Inventor with the working folder's project (#350)
     // or the running SOLIDWORKS (#557) opened it; note: why a running one
-    // was not used
+    // was not used, the chosen model state and design view or why not (#656)
     toast("Opened " + file.filename + " in " + (plan.program ? plan.label : "the default application") +
       (plan.reused ? " (the instance that was already running)" : "") +
       (plan.fallback ? " – " + plan.reason : "") + (plan.note ? " – " + plan.note : ""), plan.note ? "info" : null);

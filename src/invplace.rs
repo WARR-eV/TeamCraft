@@ -9,18 +9,22 @@
 //!   | u32 n, n × UTF-16 title | 6 × 00, 0x80 | flags | …
 //!   ```
 //!
-//!   Up to Inventor 2022 the record carries its title and flag `0x40` means
-//!   *not visible*. Inventor 2027 leaves the title empty (`n` = 0) and uses
-//!   the flag for components with the BOM structure *Reference*, which are
-//!   visible; what is hidden is listed by the active design view (below).
+//!   In the older sample files every record carries its title, and flag
+//!   `0x40` means *not visible*. Inventor 2027 stores a title only for some
+//!   records (#649; `n` = 0 for the others) and uses the flag for components
+//!   with the BOM structure *Reference*, which are visible; what is hidden
+//!   is said by the design view shown (below). One record without a title is
+//!   enough to take the design views instead of the flag.
 //!
-//!   The records are followed by property blocks whose layout is not known,
+//!   The records are followed by property blocks that are not walked here,
 //!   so they are found by scanning for exactly this shape with known ids.
 //!   Each block holds the occurrence's name record `01 05 01 00 00 00 05`
 //!   (u32 n, n × UTF-16) and, 31 bytes after its end, the record
 //!   `01 07 01 00 00 00 07` whose byte is 1 for a suppressed occurrence
 //!   (the layout `invasm` reads too; at that place in 2 564 of 2 565
 //!   occurrences of the sample set). Suppressed occurrences are left out.
+//!   A public description of the blocks says that a record can start with 0
+//!   instead of 1; such a record counts too (no file with one was seen).
 //! * The segment `AmRxSegment` holds one section of class `232792BC` per
 //!   occurrence: `u32 0, u16, u32 ref, [u32 0x203]`, a packed 4 × 4 matrix
 //!   and a 124-byte tail with the occurrence id at offset 112 and its
@@ -38,18 +42,38 @@
 //!   placement of the child with that key. Kind 1 (positional
 //!   representations, empty path) is not applied.
 //!
-//! * Files of Inventor 2027: the segment `DesignViewSegment` lists the views
-//!   (class `328FC2EA`: `u32 0, u16`, an array of refs to the views, the name
-//!   of the active view). A view (class `9DC2A241`: `u32 0, u16`, its name,
-//!   an array of refs) points to its camera and, when it hides components,
-//!   to a section of class `71C22321` (`u32 0, u16`, an array of the hidden
-//!   occurrence ids). The preview leaves out what the active view hides, or
-//!   what another view chosen in the viewer hides ([`design_views`],
-//!   [`kind_in_view`]; the active view of sub-assemblies).
+//! * The segment `DesignViewSegment` lists the design views (class
+//!   `328FC2EA`: `u32 0, u16`, an array of refs to the views, the name of the
+//!   active view). A view (class `9DC2A241`: `u32 0, u16`, its name, an array
+//!   of refs) points to its camera and to what it says about components, one
+//!   section each:
+//!
+//!   ```text
+//!   71C22321: u32 0, u16 | path | u8: 0 hidden, 1 shown
+//!   D4DDE1F5: u32 0, u16 | path | name of a design view of the component's
+//!             own file, the one it shows | refs to more such sections | u8
+//!   ```
+//!
+//!   A path is an array of occurrence ids from this assembly down: `[41]` a
+//!   component of the top level, `[120, 129]` the component 129 inside the
+//!   sub-assembly 120. Up to release 2023 it is a section of its own (class
+//!   `216B3A55`: `u32 0, u16`, the array) and a ref to it stands in its
+//!   place. Paths to components deleted since stay in the file and are
+//!   ignored (#651). A sub-assembly without a link shows its primary view:
+//!   everything. The primary view ([`PRIMARY_VIEW`]) is built in, hides
+//!   nothing and is not among the stored views.
+//!
+//!   When several views say something about one component, the outermost
+//!   assembly's counts ([`ViewRules`]): a component its own assembly hides
+//!   can be shown by the one above. The preview applies the active view, or
+//!   another one chosen in the viewer ([`design_views`], [`kind_in_view`]).
+//!   Sources and what is not verified:
+//!   `docs/src/research/inventor-model-states.md`.
 //!
 //! Sub-assemblies are files of their own; `services::assemblies` resolves
-//! them and composes the placements, applying the overrides on the way down
-//! ([`Override::pose`], [`Override::passed_down`]).
+//! them and composes the placements, applying the overrides and the design
+//! views on the way down ([`Override::pose`], [`Override::passed_down`],
+//! [`ViewRules::passed_down`]).
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -58,7 +82,7 @@
     clippy::unreachable
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Read, Seek};
 use std::path::Path;
 
@@ -79,15 +103,30 @@ const REPOSE: u32 = 2;
 const DESIGN_VIEWS: &str = "DesignViewSegment";
 /// The list of design views, with the name of the active one.
 const VIEW_LIST: u32 = 0x328F_C2EA;
-/// One design view: its name and refs to its camera and hidden list.
+/// One design view: its name, refs to its camera and to what it says about
+/// components.
 const VIEW: u32 = 0x9DC2_A241;
-/// The occurrence ids a design view hides.
-const VIEW_HIDDEN: u32 = 0x71C2_2321;
-/// Hidden occurrences read per view at most.
-const MAX_HIDDEN: usize = 1_000_000;
-/// The name record and the suppression record of an occurrence's block.
-const NAME_RECORD: [u8; 7] = [1, 5, 1, 0, 0, 0, 5];
-const SUPPRESSION_RECORD: [u8; 7] = [1, 7, 1, 0, 0, 0, 7];
+/// A component a design view hides or shows: its path, then 0 or 1.
+const VIEW_ENTRY: u32 = 0x71C2_2321;
+/// A component that shows a design view of its own file: its path, the name
+/// of that view, refs to more sections of these two classes.
+const VIEW_LINK: u32 = 0xD4DD_E1F5;
+/// The path of such a component up to release 2023, a section of its own.
+const VIEW_PATH: u32 = 0x216B_3A55;
+/// The design view every Inventor assembly has: built in and locked, it
+/// hides nothing.
+pub const PRIMARY_VIEW: &str = "[Primary]";
+/// Design views read at most.
+const MAX_VIEWS: usize = 1_000;
+/// Longest path of occurrence ids read (the preview enters 8 levels).
+const MAX_VIEW_PATH: usize = 32;
+/// Bytes of entries and links read for all design views of a file together
+/// at most (one takes about 30 bytes).
+const MAX_VIEW_DATA: usize = 16 * 1024 * 1024;
+/// The name record and the suppression record of an occurrence's block,
+/// without their first byte (1; 0 is accepted too, see [`is_record`]).
+const NAME_RECORD: [u8; 6] = [5, 1, 0, 0, 0, 5];
+const SUPPRESSION_RECORD: [u8; 6] = [7, 1, 0, 0, 0, 7];
 /// Bytes from the end of the name record to the suppression record.
 const SUPPRESSION_AFTER_NAME: usize = 31;
 /// Longest property block searched for the records.
@@ -119,7 +158,7 @@ struct Record {
     id: u32,
     /// Flag `0x40` is not set.
     flag: bool,
-    /// The record carries its title (files up to Inventor 2022).
+    /// The record carries its title.
     titled: bool,
     suppressed: bool,
     /// Where the record starts and where its header ends.
@@ -136,6 +175,92 @@ pub struct Occurrence {
     pub key: u32,
     /// Poses for components below this one, paths relative to its children.
     pub overrides: Vec<Override>,
+    /// What the design view shown says about this component and those below
+    /// it, paths from this component down.
+    pub rules: ViewRules,
+}
+
+/// What design views say about an assembly or a component and what is below
+/// it: paths of occurrence ids from there down, an empty path stands for
+/// the place itself. For one place the first entry and the first link count:
+/// those of the outermost assembly come first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ViewRules {
+    pub entries: Vec<ViewEntry>,
+    pub links: Vec<ViewLink>,
+}
+
+/// A component a design view hides, or shows although the view of an
+/// assembly further down hides it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ViewEntry {
+    pub path: Vec<u32>,
+    pub hidden: bool,
+}
+
+/// A component that shows a design view of its own file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewLink {
+    pub path: Vec<u32>,
+    /// The name of the view in the component's file.
+    pub view: String,
+}
+
+impl ViewRules {
+    /// Whether the place itself is hidden.
+    pub fn is_hidden(&self) -> bool {
+        self.entries
+            .iter()
+            .find(|e| e.path.is_empty())
+            .is_some_and(|e| e.hidden)
+    }
+
+    /// The design view the place itself shows; without a link its primary
+    /// view.
+    pub fn view(&self) -> &str {
+        self.links
+            .iter()
+            .find(|l| l.path.is_empty())
+            .map_or(PRIMARY_VIEW, |l| l.view.as_str())
+    }
+
+    /// The rules of every component of the next level some path leads to or
+    /// through, by occurrence id.
+    pub fn by_component(self) -> HashMap<u32, ViewRules> {
+        let mut out: HashMap<u32, ViewRules> = HashMap::new();
+        for ViewEntry { path, hidden } in self.entries {
+            if let Some((id, rest)) = path.split_first() {
+                let path = rest.to_vec();
+                out.entry(*id)
+                    .or_default()
+                    .entries
+                    .push(ViewEntry { path, hidden });
+            }
+        }
+        for ViewLink { path, view } in self.links {
+            if let Some((id, rest)) = path.split_first() {
+                let path = rest.to_vec();
+                out.entry(*id)
+                    .or_default()
+                    .links
+                    .push(ViewLink { path, view });
+            }
+        }
+        out
+    }
+
+    /// The rules for the component `child`: those of the levels above that
+    /// lead to it or through it (`above`: [`ViewRules::by_component`] of its
+    /// assembly's own rules), then what the view shown of its assembly says.
+    pub fn passed_down(above: &HashMap<u32, ViewRules>, child: &Component) -> ViewRules {
+        let Some(occurrence) = child.occurrence.as_ref() else {
+            return ViewRules::default();
+        };
+        let mut out = above.get(&occurrence.id).cloned().unwrap_or_default();
+        out.entries.extend(occurrence.rules.entries.iter().cloned());
+        out.links.extend(occurrence.rules.links.iter().cloned());
+        out
+    }
 }
 
 /// A pose a parent assembly gives a component further down.
@@ -194,13 +319,15 @@ struct Placement {
     key: u32,
 }
 
-/// The design views (view representations) of an Inventor 2027 assembly:
-/// their names in stored order, what each hides, and the view that was
-/// active when the file was saved.
+/// The design views (view representations) of an Inventor assembly: their
+/// names, what each says about the components, and the view that was active
+/// when the file was saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DesignViews {
-    /// The name of the active view (empty when the list names none).
-    pub active: String,
+    /// The active view; `None` when the file names none of `views` (the
+    /// assembly is then shown like in its primary view).
+    pub active: Option<String>,
+    /// The primary view first, then the stored ones in their order.
     pub views: Vec<DesignView>,
 }
 
@@ -208,8 +335,21 @@ pub struct DesignViews {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DesignView {
     pub name: String,
-    /// The occurrence ids the view hides (sorted, each once).
-    pub hidden: Vec<u32>,
+    /// What it says about the components (entries sorted, each once);
+    /// paths to components that are no longer in the assembly are left out.
+    pub rules: ViewRules,
+}
+
+impl DesignView {
+    /// How many components of the top level the view hides (not those it
+    /// hides inside sub-assemblies).
+    pub fn hidden_components(&self) -> usize {
+        self.rules
+            .entries
+            .iter()
+            .filter(|e| e.hidden && e.path.len() == 1)
+            .count()
+    }
 }
 
 impl DesignViews {
@@ -218,25 +358,41 @@ impl DesignViews {
         self.views.iter().find(|v| v.name == name)
     }
 
-    /// What the view `name` hides; without a name (or with a name the file
-    /// does not have), what the active view hides.
-    fn hidden(&self, name: Option<&str>) -> HashSet<u32> {
-        name.and_then(|n| self.get(n))
-            .or_else(|| self.get(&self.active))
-            .map(|v| v.hidden.iter().copied().collect())
+    /// The name of the view the assembly is shown in when nobody chooses
+    /// one: the active view, else the primary one.
+    pub fn default_view(&self) -> &str {
+        self.active.as_deref().unwrap_or(PRIMARY_VIEW)
+    }
+
+    /// What the view `name` says (without a name, [`Self::default_view`]);
+    /// nothing for a name the file does not have, like the primary view.
+    fn rules(&self, name: Option<&str>) -> ViewRules {
+        self.get(name.unwrap_or_else(|| self.default_view()))
+            .map(|v| v.rules.clone())
             .unwrap_or_default()
+    }
+
+    /// Leaves out what is said about components that are no longer in the
+    /// assembly: views keep the paths of deleted ones.
+    fn keep_current(&mut self, occurrences: &[Record]) {
+        let ids: HashSet<u32> = occurrences.iter().map(|o| o.id).collect();
+        let current = |path: &[u32]| path.first().is_some_and(|id| ids.contains(id));
+        for view in &mut self.views {
+            view.rules.entries.retain(|entry| current(&entry.path));
+            view.rules.links.retain(|link| current(&link.path));
+        }
     }
 }
 
-/// What an Inventor file is for the preview: an assembly with its visible
-/// components (file name and placement), or something else.
-pub fn kind_of(path: &Path) -> io::Result<Kind> {
-    kind_in_view(path, None)
-}
-
-/// Like [`kind_of`], with the components the design view `view` shows
-/// instead of the active one (Inventor 2027 assemblies; other files and an
-/// unknown name: as [`kind_of`]).
+/// What an Inventor file is for the preview: an assembly with its
+/// components (file name and placement) as the design view `view` shows
+/// them, or something else. Without a name the active view, with one the
+/// file does not have the primary view; files whose design views are not
+/// read have only the one state they were saved in.
+///
+/// Hidden components are listed too, marked by their rules
+/// ([`ViewRules::is_hidden`]): the design view of an assembly above can show
+/// them.
 pub fn kind_in_view(path: &Path, view: Option<&str>) -> io::Result<Kind> {
     let file = io::BufReader::new(std::fs::File::open(path)?);
     let Ok(mut ole) = cfb::CompoundFile::open(file) else {
@@ -257,12 +413,15 @@ pub fn components(data: &[u8]) -> Option<Vec<Component>> {
 /// [`components`] as the design view `view` shows them.
 pub fn components_in_view(data: &[u8], view: Option<&str>) -> Option<Vec<Component>> {
     let mut ole = cfb::CompoundFile::open(io::Cursor::new(data)).ok()?;
-    components_in(&mut ole, view).ok().flatten()
+    let mut components = components_in(&mut ole, view).ok().flatten()?;
+    components.retain(|c| c.occurrence.as_ref().is_some_and(|o| !o.rules.is_hidden()));
+    Some(components)
 }
 
-/// The design views of an Inventor assembly file, when it stores them in the
-/// form of Inventor 2027 (occurrence records without titles); `None` for
-/// other files, older assemblies and an unreadable view segment.
+/// The design views of an Inventor assembly file, the primary one first;
+/// `None` for other files, for assemblies whose occurrence records all have
+/// a title (their design views are not used) and for an unreadable view
+/// segment.
 pub fn design_views(path: &Path) -> io::Result<Option<DesignViews>> {
     let file = io::BufReader::new(std::fs::File::open(path)?);
     let Ok(mut ole) = cfb::CompoundFile::open(file) else {
@@ -287,10 +446,12 @@ struct Assembly {
 }
 
 impl Assembly {
-    /// The record form of Inventor 2027 (no titles): the design views say
-    /// what is hidden, and flag 0x40 means something else.
+    /// Whether the design views say what is hidden, not flag 0x40: some
+    /// record has no title, like in every file of Inventor 2027 (which can
+    /// keep a few with one). The older files the flag was checked with have
+    /// a title in every record.
     fn untitled(&self) -> bool {
-        !self.occurrences.is_empty() && self.occurrences.iter().all(|o| !o.titled)
+        self.occurrences.iter().any(|o| !o.titled)
     }
 }
 
@@ -315,18 +476,31 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
     }))
 }
 
-/// The design views of an Inventor 2027 assembly (see [`design_views`]).
+/// The design views of an assembly (see [`design_views`]).
 fn views_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Option<DesignViews>> {
-    match assembly_in(ole)? {
-        Some(a) if a.untitled() => {}
-        _ => return Ok(None),
-    }
-    Ok(match invpart::segment(ole, DESIGN_VIEWS, MAX_SEGMENT) {
-        Ok(Some(segment)) => read_views(&segment).filter(|v| !v.views.is_empty()),
-        _ => None,
-    })
+    let assembly = assembly_in(ole)?;
+    Ok(assembly.and_then(|a| views_of(ole, &a)))
 }
 
+/// The design views of `assembly`, the contents of `ole`; `None` when its
+/// records all have a title or its view segment is missing or unreadable.
+fn views_of<F: Read + Seek>(
+    ole: &mut cfb::CompoundFile<F>,
+    assembly: &Assembly,
+) -> Option<DesignViews> {
+    if !assembly.untitled() {
+        return None;
+    }
+    let segment = invpart::segment(ole, DESIGN_VIEWS, MAX_SEGMENT)
+        .ok()
+        .flatten()?;
+    let mut views = read_views(&segment)?;
+    views.keep_current(&assembly.occurrences);
+    Some(views)
+}
+
+/// The components of an assembly that are not suppressed, hidden ones marked
+/// by their rules (see [`kind_in_view`]).
 fn components_in<F: Read + Seek>(
     ole: &mut cfb::CompoundFile<F>,
     view: Option<&str>,
@@ -335,16 +509,11 @@ fn components_in<F: Read + Seek>(
         return Ok(None);
     };
     let untitled = assembly.untitled();
-    let hidden = if untitled {
-        match invpart::segment(ole, DESIGN_VIEWS, MAX_SEGMENT) {
-            Ok(Some(views)) => read_views(&views)
-                .map(|v| v.hidden(view))
-                .unwrap_or_default(),
-            _ => HashSet::new(),
-        }
-    } else {
-        HashSet::new()
-    };
+    // what the view shown says about every occurrence, by its id
+    let mut said = views_of(ole, &assembly)
+        .map(|views| views.rules(view))
+        .unwrap_or_default()
+        .by_component();
     let Assembly {
         placements,
         overrides,
@@ -357,13 +526,15 @@ fn components_in<F: Read + Seek>(
         let (Some(name), Some(p)) = (names.get(&o.file), placements.get(&o.id)) else {
             continue;
         };
-        let visible = if untitled {
-            !hidden.contains(&o.id)
-        } else {
-            o.flag
-        };
-        if !visible || o.suppressed || name.is_empty() {
+        if o.suppressed || name.is_empty() {
             continue;
+        }
+        let mut rules = said.remove(&o.id).unwrap_or_default();
+        if !untitled && !o.flag {
+            rules.entries.push(ViewEntry {
+                path: Vec::new(),
+                hidden: true,
+            });
         }
         let mut c = component(name, &p.matrix);
         c.occurrence = Some(Occurrence {
@@ -377,6 +548,7 @@ fn components_in<F: Read + Seek>(
                     ..v.clone()
                 })
                 .collect(),
+            rules,
         });
         out.push(c);
     }
@@ -391,12 +563,9 @@ fn words(a: invpart::Array) -> Vec<u32> {
         .collect()
 }
 
-/// Design views read at most.
-const MAX_VIEWS: usize = 1_000;
-
-/// The design views of `DesignViewSegment` (Inventor 2027); `None` when the
-/// segment does not have the known shape (no list of views with the name of
-/// the active one).
+/// The design views of `DesignViewSegment`, the primary one first; `None`
+/// when the segment does not have the known shape (no list of views with the
+/// name of the active one) or its views say more than [`MAX_VIEW_DATA`].
 fn read_views(segment: &invpart::Segment) -> Option<DesignViews> {
     let sections: Vec<invpart::Section> = segment.sections().map_while(Result::ok).collect();
     // the list of views: refs to the views, then the name of the active one
@@ -408,40 +577,110 @@ fn read_views(segment: &invpart::Segment) -> Option<DesignViews> {
             c.array(segment)?;
             text(s.payload, c.at, MAX_TEXT).map(|(name, _)| name)
         })?;
-    let mut out = DesignViews {
-        active,
-        views: Vec::new(),
-    };
+    let mut views = vec![DesignView {
+        name: PRIMARY_VIEW.to_string(),
+        rules: ViewRules::default(),
+    }];
+    let mut left = MAX_VIEW_DATA;
     for view in sections.iter().filter(|s| s.class == VIEW) {
-        if out.views.len() >= MAX_VIEWS {
+        if views.len() > MAX_VIEWS {
             break;
         }
         let Some((name, at)) = text(view.payload, 6, MAX_TEXT) else {
             continue;
         };
-        if name.is_empty() || out.get(&name).is_some() {
+        if name.is_empty() || views.iter().any(|v| v.name == name) {
             continue;
         }
-        let mut hidden = Vec::new();
-        if let Some(refs) = invpart::Cursor::new(view.payload, at).array(segment) {
-            for r in words(refs) {
-                let list = usize::try_from(r & 0x7FFF_FFFF)
-                    .ok()
-                    .and_then(|i| i.checked_sub(1))
-                    .and_then(|i| sections.get(i))
-                    .filter(|s| s.class == VIEW_HIDDEN);
-                let ids = list.and_then(|s| invpart::Cursor::new(s.payload, 6).array(segment));
-                if let Some(ids) = ids.filter(|a| invpart::is_u32(a.elem) && a.count <= MAX_HIDDEN)
-                {
-                    hidden.extend(words(ids));
-                }
-            }
-        }
-        hidden.sort_unstable();
-        hidden.dedup();
-        out.views.push(DesignView { name, hidden });
+        let rules = view_rules(segment, &sections, refs_at(view, at, segment), &mut left)?;
+        views.push(DesignView { name, rules });
     }
-    Some(out)
+    // only a view that is offered counts as the active one
+    let active = views.iter().any(|v| v.name == active).then_some(active);
+    Some(DesignViews { active, views })
+}
+
+/// The refs of the array at `at`; none when there is no array.
+fn refs_at(section: &invpart::Section, at: usize, segment: &invpart::Segment) -> Vec<u32> {
+    invpart::Cursor::new(section.payload, at)
+        .array(segment)
+        .map(words)
+        .unwrap_or_default()
+}
+
+/// The section a ref points to, and its place.
+fn referenced<'s, 'a>(
+    sections: &'s [invpart::Section<'a>],
+    r: u32,
+) -> Option<(usize, &'s invpart::Section<'a>)> {
+    let index = usize::try_from(r & 0x7FFF_FFFF).ok()?.checked_sub(1)?;
+    Some((index, sections.get(index)?))
+}
+
+/// The path of occurrence ids at the cursor: the array itself, or up to
+/// release 2023 a ref to the section with the array.
+fn view_path(
+    c: &mut invpart::Cursor,
+    segment: &invpart::Segment,
+    sections: &[invpart::Section],
+) -> Option<Vec<u32>> {
+    let ids = if u32_at(c.data, c.at)? == invpart::ARRAY {
+        c.array(segment)?
+    } else {
+        let (_, path) = referenced(sections, c.u32()?).filter(|(_, s)| s.class == VIEW_PATH)?;
+        invpart::Cursor::new(path.payload, 6).array(segment)?
+    };
+    let plain = segment.element_size(ids.elem) == Some(4);
+    (plain && (1..=MAX_VIEW_PATH).contains(&ids.count)).then(|| words(ids))
+}
+
+/// What the sections a design view refers to say about the components, and
+/// those a link refers to; a section that does not have the known shape is
+/// left out, each is read once. `left`: the bytes that may still be read,
+/// `None` when they do not suffice.
+fn view_rules(
+    segment: &invpart::Segment,
+    sections: &[invpart::Section],
+    refs: Vec<u32>,
+    left: &mut usize,
+) -> Option<ViewRules> {
+    let mut rules = ViewRules::default();
+    let mut read = HashSet::new();
+    let mut next = VecDeque::from(refs);
+    while let Some(r) = next.pop_front() {
+        let Some((index, section)) =
+            referenced(sections, r).filter(|(_, s)| matches!(s.class, VIEW_ENTRY | VIEW_LINK))
+        else {
+            continue;
+        };
+        if !read.insert(index) {
+            continue;
+        }
+        *left = left.checked_sub(section.payload.len())?;
+        let mut c = invpart::Cursor::new(section.payload, 6);
+        let Some(path) = view_path(&mut c, segment, sections) else {
+            continue;
+        };
+        if section.class == VIEW_ENTRY {
+            // a section cut before this byte does not say what it means
+            if let Some(shown @ (0 | 1)) = section.payload.get(c.at).copied() {
+                let hidden = shown == 0;
+                rules.entries.push(ViewEntry { path, hidden });
+            }
+            continue;
+        }
+        let Some((view, end)) = text(section.payload, c.at, MAX_TEXT) else {
+            continue;
+        };
+        // their paths start at this assembly too, not at the link
+        next.extend(refs_at(section, end, segment));
+        if !view.is_empty() {
+            rules.links.push(ViewLink { path, view });
+        }
+    }
+    rules.entries.sort_unstable();
+    rules.entries.dedup();
+    Some(rules)
 }
 
 /// The file name of a stored (Windows or Unix) path.
@@ -697,6 +936,12 @@ fn occurrences(d: &[u8], from: usize, files: &[FileRef], placed: &HashSet<u32>) 
     out
 }
 
+/// Whether `bytes` starts with the record `record`: a byte 0 or 1, then its
+/// other bytes. In the files seen the first byte is 1.
+fn is_record(bytes: &[u8], record: &[u8]) -> bool {
+    matches!(bytes.split_first(), Some((0 | 1, rest)) if rest.starts_with(record))
+}
+
 /// Whether the property block `from..to` marks its occurrence suppressed:
 /// the suppression record 31 bytes after the end of the first name record,
 /// with the byte 1. Anything else counts as not suppressed.
@@ -705,8 +950,8 @@ fn suppressed(d: &[u8], from: usize, to: usize) -> bool {
         return false;
     };
     let Some(at) = block
-        .windows(NAME_RECORD.len())
-        .position(|w| w == NAME_RECORD)
+        .windows(1 + NAME_RECORD.len())
+        .position(|w| is_record(w, &NAME_RECORD))
     else {
         return false;
     };
@@ -719,7 +964,9 @@ fn suppressed(d: &[u8], from: usize, to: usize) -> bool {
     else {
         return false;
     };
-    block.get(record..record + 7) == Some(&SUPPRESSION_RECORD[..])
+    block
+        .get(record..)
+        .is_some_and(|b| is_record(b, &SUPPRESSION_RECORD))
         && block.get(record + 7) == Some(&1)
 }
 
@@ -805,11 +1052,13 @@ mod tests {
         r.extend([0, 0, 0, 0, 0, 0, 0x80, if visible { 0x20 } else { 0x60 }]);
         // property blocks: name record, identifier record, suppression record
         r.extend([0xEE; 37]);
+        r.push(1);
         r.extend(NAME_RECORD);
         r.extend(text16(title.split(':').next().unwrap_or_default()));
         r.extend([0; 4]);
         r.extend([1, 2, 1, 0, 0, 0, 2]);
         r.extend([0x33; 20]);
+        r.push(1);
         r.extend(SUPPRESSION_RECORD);
         r.push(u8::from(suppressed));
         r.extend([0xEE; 11]);
@@ -975,6 +1224,7 @@ mod tests {
             id: 5,
             key: 777,
             overrides: Vec::new(),
+            rules: ViewRules::default(),
         });
         let below = Override::passed_down(&[], sub);
         assert_eq!(Override::pose(&below, &child).translation, [0.0, 0.0, 90.0]);
@@ -983,6 +1233,7 @@ mod tests {
             id: 6,
             key: 9,
             overrides: Vec::new(),
+            rules: ViewRules::default(),
         });
         assert_eq!(Override::pose(&below, &child).translation, [30.0, 0.0, 0.0]);
         // an override two levels down passes through Sub when the path leads there
@@ -1011,7 +1262,7 @@ mod tests {
                 ],
                 &[
                     (1, 1, "Shaft:1", true),
-                    (2, 2, "", true),
+                    (2, 2, "Gear Box:1", true),
                     (1, 3, "Shaft:2", false),
                 ],
             ),
@@ -1029,58 +1280,100 @@ mod tests {
         );
     }
 
-    /// `DesignViewSegment` with the views "Default" (hides `default_hides`)
-    /// and "Front" (hides `front_hides`), "Front" active.
-    fn design_views(default_hides: &[u32], front_hides: &[u32]) -> Vec<(u8, Vec<u8>)> {
-        let words = |v: &[u32]| v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
-        let refs = |sections: &[u32]| -> Vec<u8> {
-            let r: Vec<u32> = sections.iter().map(|&i| (i + 1) | 0x8000_0000).collect();
-            array(0, r.len(), &words(&r))
-        };
-        // 0 list of views, 1 and 2 views, 3 and 4 their hidden lists
-        let mut list = vec![0u8; 6];
-        list.extend(refs(&[1, 2]));
-        list.extend(text16("Front"));
-        let view = |name: &str, hidden: u32| {
-            let mut v = vec![0u8; 6];
-            v.extend(text16(name));
-            v.extend(refs(&[hidden]));
-            v
-        };
-        let hidden = |ids: &[u32]| {
-            let mut h = vec![0u8; 6];
-            // element type 8: the occurrence ids of Inventor 2027
-            h.extend(array(8, ids.len(), &words(ids)));
-            h
-        };
-        vec![
-            (0, list),
-            (1, view("Default", 3)),
-            (1, view("Front", 4)),
-            (2, hidden(default_hides)),
-            (2, hidden(front_hides)),
-        ]
+    const CLASSES: [u32; 4] = [OCCURRENCE, 0xFDCD_32FE, OVERRIDE_SET, OVERRIDE];
+    const VIEW_CLASSES: [u32; 5] = [VIEW_LIST, VIEW, VIEW_ENTRY, VIEW_LINK, VIEW_PATH];
+
+    /// A design view to write: its name, the paths it hides, the views it
+    /// links components to.
+    type ViewSpec<'a> = (&'a str, &'a [&'a [u32]], &'a [(&'a [u32], &'a str)]);
+
+    fn words_of(v: &[u32]) -> Vec<u8> {
+        v.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
 
-    fn assembly_2027(views: Option<Vec<(u8, Vec<u8>)>>) -> Vec<u8> {
+    /// Refs to sections, by their place.
+    fn refs(sections: &[usize]) -> Vec<u8> {
+        let r: Vec<u32> = sections
+            .iter()
+            .map(|&i| (i as u32 + 1) | 0x8000_0000)
+            .collect();
+        array(0, r.len(), &words_of(&r))
+    }
+
+    /// The start of an entry or a link: its head and its path; element type
+    /// 8: the occurrence ids of Inventor 2027.
+    fn head(path: &[u32]) -> Vec<u8> {
+        let mut p = vec![0u8; 6];
+        p.extend(array(8, path.len(), &words_of(path)));
+        p
+    }
+
+    /// An entry: the component at the path is hidden or shown.
+    fn entry(path: &[u32], hidden: bool) -> Vec<u8> {
+        let mut p = head(path);
+        p.push(u8::from(!hidden));
+        p
+    }
+
+    /// A link: the component at the path shows its view `view`; `children`:
+    /// the sections it refers to.
+    fn link(path: &[u32], view: &str, children: &[usize]) -> Vec<u8> {
+        let mut p = head(path);
+        p.extend(text16(view));
+        p.extend(refs(children));
+        p.push(1);
+        p
+    }
+
+    /// `DesignViewSegment` (classes `VIEW_CLASSES`): the list of `views` with
+    /// the active one, the views, then the entries and links of each.
+    fn design_views(active: &str, views: &[ViewSpec]) -> Vec<(u8, Vec<u8>)> {
+        let places = |from: usize, to: usize| refs(&(from..to).collect::<Vec<usize>>());
+        let mut list = vec![0u8; 6];
+        list.extend(places(1, 1 + views.len()));
+        list.extend(text16(active));
+        let mut out: Vec<(u8, Vec<u8>)> = vec![(0, list)];
+        let mut said: Vec<(u8, Vec<u8>)> = Vec::new();
+        for (name, hidden, links) in views {
+            let first = 1 + views.len() + said.len();
+            for path in hidden.iter() {
+                said.push((2, entry(path, true)));
+            }
+            for (path, view) in links.iter() {
+                said.push((3, link(path, view, &[])));
+            }
+            let mut v = vec![0u8; 6];
+            v.extend(text16(name));
+            v.extend(places(first, 1 + views.len() + said.len()));
+            out.push((1, v));
+        }
+        out.extend(said);
+        out
+    }
+
+    /// An assembly with a placement for the occurrences 1, 2 and 3, the
+    /// document `doc` and the design views `views`.
+    fn with_views(doc: Vec<u8>, views: Option<Vec<(u8, Vec<u8>)>>) -> Vec<u8> {
         let placements = vec![
             (0, placement(1, [0.0; 3], true)),
             (0, placement(2, [1.0, 0.0, 0.0], false)),
             (0, placement(3, [2.0, 0.0, 0.0], false)),
         ];
+        let mut segments: Vec<crate::invpart::tests::SegmentSpec> =
+            vec![(PLACEMENTS, &CLASSES, placements)];
+        if let Some(views) = views {
+            segments.push((DESIGN_VIEWS, &VIEW_CLASSES, views));
+        }
+        file(&segments, &[("/UFRxDoc", doc)])
+    }
+
+    fn assembly_2027(views: Option<Vec<(u8, Vec<u8>)>>) -> Vec<u8> {
         // Inventor 2027: no titles; flag 0x40 marks the Reference component 2
         let doc = doc(
             &[(1, r"C:\A\Shaft.ipt"), (2, r"C:\A\Bolt.ipt")],
             &[(1, 1, "", true), (1, 2, "", false), (2, 3, "", true)],
         );
-        let classes = [OCCURRENCE, 0xFDCD_32FE, OVERRIDE_SET, OVERRIDE];
-        let view_classes = [VIEW_LIST, VIEW, VIEW_HIDDEN];
-        let mut segments: Vec<crate::invpart::tests::SegmentSpec> =
-            vec![(PLACEMENTS, &classes, placements)];
-        if let Some(views) = views {
-            segments.push((DESIGN_VIEWS, &view_classes, views));
-        }
-        file(&segments, &[("/UFRxDoc", doc)])
+        with_views(doc, views)
     }
 
     fn ids(c: &[Component]) -> Vec<u32> {
@@ -1089,58 +1382,96 @@ mod tests {
             .collect()
     }
 
+    /// The occurrence ids the view `view` of the file shows.
+    fn shown(bytes: &[u8], view: Option<&str>) -> Vec<u32> {
+        ids(&components_in_view(bytes, view).unwrap())
+    }
+
+    /// What the active view of the file says about the occurrence `id`.
+    fn rules_of(bytes: &[u8], id: u32) -> ViewRules {
+        let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
+        let listed = components_in(&mut ole, None).unwrap().unwrap();
+        let mut found = listed.into_iter().filter_map(|c| c.occurrence);
+        found.find(|o| o.id == id).unwrap().rules
+    }
+
+    fn hides(path: &[u32]) -> ViewEntry {
+        ViewEntry {
+            path: path.to_vec(),
+            hidden: true,
+        }
+    }
+
+    fn shows(path: &[u32]) -> ViewEntry {
+        ViewEntry {
+            path: path.to_vec(),
+            hidden: false,
+        }
+    }
+
+    fn linked(path: &[u32], view: &str) -> ViewLink {
+        ViewLink {
+            path: path.to_vec(),
+            view: view.to_string(),
+        }
+    }
+
     #[test]
     fn inventor_2027_takes_the_hidden_components_from_the_active_design_view() {
         // "Front" is active and hides the Bolt (3); "Default" would hide 1
-        let c = components(&assembly_2027(Some(design_views(&[1], &[3])))).unwrap();
+        let views = design_views(
+            "Front",
+            &[("Default", &[&[1]], &[]), ("Front", &[&[3]], &[])],
+        );
+        let c = components(&assembly_2027(Some(views))).unwrap();
         assert_eq!(
             ids(&c),
             [1, 2],
             "flag 0x40 (Reference) does not hide 2, the active view hides 3"
         );
         // nothing hidden in the active view: everything is shown
-        let c = components(&assembly_2027(Some(design_views(&[1, 2, 3], &[])))).unwrap();
+        let views = design_views(
+            "Front",
+            &[("Default", &[&[1], &[2], &[3]], &[]), ("Front", &[], &[])],
+        );
+        let c = components(&assembly_2027(Some(views))).unwrap();
         assert_eq!(ids(&c), [1, 2, 3]);
         // no design views: nothing is hidden either
         let c = components(&assembly_2027(None)).unwrap();
         assert_eq!(ids(&c), [1, 2, 3]);
         // a damaged view segment never panics and hides nothing
-        let mut views = design_views(&[], &[3]);
+        let mut views = design_views("Front", &[("Front", &[&[3]], &[])]);
         views[0].1.truncate(9);
-        let c = components(&assembly_2027(Some(views))).unwrap();
-        assert_eq!(ids(&c), [1, 2, 3]);
+        let bytes = assembly_2027(Some(views));
+        assert_eq!(ids(&components(&bytes).unwrap()), [1, 2, 3]);
+        assert_eq!(design_views_of(&bytes), None);
     }
 
     #[test]
     fn every_design_view_can_be_shown() {
-        let bytes = assembly_2027(Some(design_views(&[1, 1], &[3])));
+        let bytes = assembly_2027(Some(design_views(
+            "Front",
+            &[("Default", &[&[1], &[1]], &[]), ("Front", &[&[3]], &[])],
+        )));
         let views = design_views_of(&bytes).unwrap();
-        assert_eq!(views.active, "Front");
+        assert_eq!(views.active.as_deref(), Some("Front"));
+        assert_eq!(views.default_view(), "Front");
+        let names: Vec<&str> = views.views.iter().map(|v| v.name.as_str()).collect();
         assert_eq!(
-            views.views,
-            [
-                DesignView {
-                    name: "Default".into(),
-                    hidden: vec![1],
-                },
-                DesignView {
-                    name: "Front".into(),
-                    hidden: vec![3],
-                },
-            ],
-            "stored order, each hidden id once"
+            names,
+            [PRIMARY_VIEW, "Default", "Front"],
+            "the primary view first, then the stored order"
         );
+        let hidden: Vec<usize> = views.views.iter().map(|v| v.hidden_components()).collect();
+        assert_eq!(hidden, [0, 1, 1], "a path stored twice counts once");
         // the view chosen in the viewer, not the active one
-        let c = components_in_view(&bytes, Some("Default")).unwrap();
-        assert_eq!(ids(&c), [2, 3]);
-        let c = components_in_view(&bytes, Some("Front")).unwrap();
-        assert_eq!(ids(&c), [1, 2]);
-        // no name or a name the file does not have: the active view
-        assert_eq!(ids(&components_in_view(&bytes, None).unwrap()), [1, 2]);
-        assert_eq!(
-            ids(&components_in_view(&bytes, Some("Back")).unwrap()),
-            [1, 2]
-        );
+        assert_eq!(shown(&bytes, Some("Default")), [2, 3]);
+        assert_eq!(shown(&bytes, Some("Front")), [1, 2]);
+        assert_eq!(shown(&bytes, Some(PRIMARY_VIEW)), [1, 2, 3]);
+        // no name: the active view; a name the file does not have hides
+        // nothing, like the primary view
+        assert_eq!(shown(&bytes, None), [1, 2]);
+        assert_eq!(shown(&bytes, Some("Back")), [1, 2, 3]);
         // no design views stored: none to choose
         assert_eq!(design_views_of(&assembly_2027(None)), None);
         // not an assembly at all
@@ -1148,40 +1479,330 @@ mod tests {
     }
 
     #[test]
-    fn design_views_are_offered_only_in_the_form_of_inventor_2027() {
-        // titled records (up to Inventor 2022): the views are not verified
-        // for this form, so none is offered and none is applied
-        let doc = doc(
-            &[(1, r"C:\A\Shaft.ipt")],
-            &[(1, 1, "Shaft:1", true), (1, 2, "Shaft:2", true)],
-        );
-        let classes = [OCCURRENCE, 0xFDCD_32FE, OVERRIDE_SET, OVERRIDE];
-        let view_classes = [VIEW_LIST, VIEW, VIEW_HIDDEN];
-        let bytes = file(
+    fn the_primary_view_is_offered_once_and_only_an_offered_view_is_active() {
+        fn names(v: &DesignViews) -> Vec<&str> {
+            v.views.iter().map(|v| v.name.as_str()).collect()
+        }
+        // the primary view was active when the file was saved
+        let bytes = assembly_2027(Some(design_views(
+            PRIMARY_VIEW,
+            &[("Default", &[&[1]], &[])],
+        )));
+        let views = design_views_of(&bytes).unwrap();
+        assert_eq!(views.active.as_deref(), Some(PRIMARY_VIEW));
+        assert_eq!(names(&views), [PRIMARY_VIEW, "Default"]);
+        assert_eq!(shown(&bytes, None), [1, 2, 3]);
+        // a stored view of that name is not offered a second time, and the
+        // primary view hides nothing
+        let bytes = assembly_2027(Some(design_views(
+            PRIMARY_VIEW,
+            &[("Default", &[], &[]), (PRIMARY_VIEW, &[&[2]], &[])],
+        )));
+        let views = design_views_of(&bytes).unwrap();
+        assert_eq!(names(&views), [PRIMARY_VIEW, "Default"]);
+        assert_eq!(shown(&bytes, None), [1, 2, 3]);
+        // the stored name is none of the views read: nothing is active, and
+        // everything is shown
+        let bytes = assembly_2027(Some(design_views("Master", &[("Default", &[&[1]], &[])])));
+        let views = design_views_of(&bytes).unwrap();
+        assert_eq!(views.active, None);
+        assert_eq!(views.default_view(), PRIMARY_VIEW);
+        assert_eq!(names(&views), [PRIMARY_VIEW, "Default"]);
+        assert_eq!(shown(&bytes, None), [1, 2, 3]);
+    }
+
+    #[test]
+    fn one_record_without_a_title_is_enough_for_the_design_views() {
+        // two records kept a title (#649), one of them with flag 0x40
+        let mixed = doc(
+            &[(1, r"C:\A\Shaft.ipt"), (2, r"C:\A\Bolt.ipt")],
             &[
-                (
-                    PLACEMENTS,
-                    &classes,
-                    vec![
-                        (0, placement(1, [0.0; 3], true)),
-                        (0, placement(2, [1.0, 0.0, 0.0], false)),
-                    ],
-                ),
-                (DESIGN_VIEWS, &view_classes, design_views(&[1], &[2])),
+                (1, 1, "Shaft:1", true),
+                (1, 2, "Shaft:2", false),
+                (2, 3, "", true),
             ],
-            &[("/UFRxDoc", doc)],
         );
-        assert_eq!(design_views_of(&bytes), None);
+        let views = design_views("Front", &[("Front", &[&[3]], &[])]);
+        let bytes = with_views(mixed.clone(), Some(views));
         assert_eq!(
-            ids(&components_in_view(&bytes, Some("Default")).unwrap()),
-            [1, 2]
+            shown(&bytes, None),
+            [1, 2],
+            "the view decides, not the flag"
+        );
+        assert_eq!(design_views_of(&bytes).unwrap().views.len(), 2);
+        assert_eq!(shown(&with_views(mixed, None), None), [1, 2, 3]);
+    }
+
+    #[test]
+    fn hidden_components_are_paths_through_the_sub_assemblies() {
+        // 3 is hidden inside 1, 7 inside 1 inside 3; 99 is no longer in the
+        // assembly
+        let bytes = assembly_2027(Some(design_views(
+            "Front",
+            &[(
+                "Front",
+                &[&[2], &[1, 3], &[3, 1, 7], &[99], &[99, 1], &[99, 2, 3]],
+                &[],
+            )],
+        )));
+        let views = design_views_of(&bytes).unwrap();
+        let front = views.get("Front").unwrap();
+        assert_eq!(
+            front.rules.entries,
+            [hides(&[1, 3]), hides(&[2]), hides(&[3, 1, 7])],
+            "the paths of the deleted component are left out"
+        );
+        assert_eq!(front.hidden_components(), 1);
+        assert_eq!(shown(&bytes, None), [1, 3], "only 2 is hidden itself");
+        assert_eq!(rules_of(&bytes, 1).entries, [hides(&[3])]);
+        assert_eq!(rules_of(&bytes, 2).entries, [hides(&[])]);
+        assert_eq!(rules_of(&bytes, 3).entries, [hides(&[1, 7])]);
+    }
+
+    #[test]
+    fn a_shown_entry_does_not_hide() {
+        // sections: 0 list, 1 view, 2 to 4 entries
+        let mut views = design_views("Front", &[("Front", &[&[1], &[2], &[3, 4]], &[])]);
+        views[2].1 = entry(&[1], false);
+        views[4].1 = entry(&[3, 4], false);
+        let bytes = assembly_2027(Some(views));
+        assert_eq!(shown(&bytes, None), [1, 3]);
+        assert_eq!(rules_of(&bytes, 1).entries, [shows(&[])]);
+        assert_eq!(rules_of(&bytes, 3).entries, [shows(&[4])]);
+        let views = design_views_of(&bytes).unwrap();
+        assert_eq!(views.get("Front").unwrap().hidden_components(), 1);
+    }
+
+    #[test]
+    fn components_show_the_design_view_their_assembly_links_them_to() {
+        let views: [ViewSpec; 2] = [
+            ("Default", &[], &[(&[3], "Closed")]),
+            (
+                "Front",
+                &[&[1, 5]],
+                &[
+                    (&[1], "Open"),
+                    (&[1, 4], "Cut"),
+                    (&[99], "Open"),
+                    (&[2], ""),
+                ],
+            ),
+        ];
+        let bytes = assembly_2027(Some(design_views("Front", &views)));
+        let first = rules_of(&bytes, 1);
+        assert_eq!(first.view(), "Open");
+        assert_eq!(first.links, [linked(&[], "Open"), linked(&[4], "Cut")]);
+        assert_eq!(first.entries, [hides(&[5])]);
+        // without a link, or with one that names nothing: the primary view
+        assert_eq!(rules_of(&bytes, 2).view(), PRIMARY_VIEW);
+        assert_eq!(rules_of(&bytes, 3), ViewRules::default());
+        // with "Default" active other components are linked
+        let bytes = assembly_2027(Some(design_views("Default", &views)));
+        assert_eq!(rules_of(&bytes, 3).view(), "Closed");
+        assert_eq!(rules_of(&bytes, 1), ViewRules::default());
+    }
+
+    #[test]
+    fn what_stands_below_a_link_is_read_too() {
+        // the view names only the link (section 2); the link refers to an
+        // entry (3) and a further link (4) that refers to an entry (5) and
+        // back to the first link; all paths start at the assembly
+        let mut views = design_views("Front", &[("Front", &[], &[(&[1], "Open")])]);
+        assert_eq!(views.len(), 3);
+        views[2].1 = link(&[1], "Open", &[3, 4]);
+        views.push((2, entry(&[1, 6], true)));
+        views.push((3, link(&[1, 4], "Cut", &[5, 2])));
+        views.push((2, entry(&[1, 4, 8], false)));
+        let bytes = assembly_2027(Some(views));
+        assert_eq!(
+            rules_of(&bytes, 1),
+            ViewRules {
+                entries: vec![shows(&[4, 8]), hides(&[6])],
+                links: vec![linked(&[], "Open"), linked(&[4], "Cut")],
+            }
+        );
+        assert_eq!(shown(&bytes, None), [1, 2, 3]);
+    }
+
+    #[test]
+    fn paths_up_to_release_2023_are_sections_of_their_own() {
+        // the entry holds a ref to the path (section 3), then the byte
+        let by_ref = |section: u32, shown: u8| {
+            let mut p = vec![0u8; 6];
+            p.extend((section + 1).to_le_bytes());
+            p.push(shown);
+            p
+        };
+        let with = |entry: Vec<u8>| {
+            let mut views = design_views("Front", &[("Front", &[&[9]], &[])]);
+            views[2].1 = entry;
+            views.push((4, head(&[2])));
+            assembly_2027(Some(views))
+        };
+        assert_eq!(shown(&with(by_ref(3, 0)), None), [1, 3]);
+        assert_eq!(shown(&with(by_ref(3, 1)), None), [1, 2, 3]);
+        // a ref to a section that is no path, and one to nowhere
+        assert_eq!(shown(&with(by_ref(1, 0)), None), [1, 2, 3]);
+        assert_eq!(shown(&with(by_ref(77, 0)), None), [1, 2, 3]);
+    }
+
+    /// The child `id` of a sub-assembly whose shown view says `rules` of it.
+    fn child(id: u32, rules: ViewRules) -> Component {
+        let mut c = component("Pin.ipt", &[[0.0; 4]; 4]);
+        c.occurrence = Some(Occurrence {
+            id,
+            key: id + 100,
+            overrides: Vec::new(),
+            rules,
+        });
+        c
+    }
+
+    #[test]
+    fn the_outermost_assembly_decides_what_a_sub_assembly_shows() {
+        // what the assembly above says about its component, a sub-assembly:
+        // hide 5, show 7, show 4 in "Cut" and hide 6 inside it
+        let above = ViewRules {
+            entries: vec![hides(&[4, 6]), hides(&[5]), shows(&[7])],
+            links: vec![linked(&[], "Open"), linked(&[4], "Cut")],
+        }
+        .by_component();
+        assert_eq!(above.len(), 3, "the empty path is about the place itself");
+        // the view shown of the sub-assembly hides 7 and 8
+        let hidden = || ViewRules {
+            entries: vec![hides(&[])],
+            links: Vec::new(),
+        };
+        let passed = |id: u32, rules: ViewRules| ViewRules::passed_down(&above, &child(id, rules));
+        assert!(passed(5, ViewRules::default()).is_hidden());
+        assert!(!passed(7, hidden()).is_hidden(), "shown by the one above");
+        assert!(passed(8, hidden()).is_hidden());
+        // it links 4 to "Half" and hides 9 in it: the outermost link counts,
+        // what is hidden adds up
+        let own = ViewRules {
+            entries: vec![hides(&[9])],
+            links: vec![linked(&[], "Half")],
+        };
+        let four = passed(4, own.clone());
+        assert!(!four.is_hidden());
+        assert_eq!(four.view(), "Cut");
+        assert_eq!(four.entries, [hides(&[6]), hides(&[9])]);
+        // a component nothing above leads to: only what its assembly says
+        assert_eq!(passed(3, own.clone()), own);
+        // a component without an occurrence (other CAD systems): nothing
+        let other = component("Pin.ipt", &[[0.0; 4]; 4]);
+        assert_eq!(ViewRules::passed_down(&above, &other), ViewRules::default());
+    }
+
+    #[test]
+    fn damaged_design_views_never_panic_and_hide_nothing_they_do_not_name() {
+        // sections: 0 list, 1 view, 2 and 3 entries, 4 and 5 links
+        let good = || {
+            design_views(
+                "Front",
+                &[("Front", &[&[2], &[1, 4]], &[(&[1], "Open"), (&[3], "Cut")])],
+            )
+        };
+        assert_eq!(good().len(), 6);
+        // the payload `bytes` in place of the section `at`
+        let with = |at: usize, bytes: Vec<u8>| {
+            let mut views = good();
+            views[at].1 = bytes;
+            assembly_2027(Some(views))
+        };
+        assert_eq!(shown(&with(2, entry(&[2], true)), None), [1, 3]);
+        // an entry cut anywhere, also before its last byte: not read
+        let whole = entry(&[2], true);
+        for cut in 0..whole.len() {
+            let bytes = with(2, whole[..cut].to_vec());
+            assert_eq!(shown(&bytes, None), [1, 2, 3], "cut at {cut}");
+        }
+        // the view and a link cut anywhere: a shorter answer
+        for at in [1, 4] {
+            for cut in 0..good()[at].1.len() {
+                let bytes = with(at, good()[at].1[..cut].to_vec());
+                assert!((2..=3).contains(&shown(&bytes, None).len()));
+            }
+        }
+        // a last byte that is neither 0 nor 1
+        let mut other = whole.clone();
+        other[whole.len() - 1] = 2;
+        assert_eq!(shown(&with(2, other), None), [1, 2, 3]);
+        // a path without ids, one that is too long, a count beyond the data
+        assert_eq!(shown(&with(2, entry(&[], true)), None), [1, 2, 3]);
+        let long = [2; MAX_VIEW_PATH + 1];
+        assert_eq!(shown(&with(2, entry(&long, true)), None), [1, 2, 3]);
+        let mut huge = whole.clone();
+        huge[10..14].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(shown(&with(2, huge), None), [1, 2, 3]);
+        // a link whose name is longer than its section: no link
+        let mut endless = head(&[1]);
+        endless.extend(u32::MAX.to_le_bytes());
+        assert_eq!(rules_of(&with(4, endless), 1).view(), PRIMARY_VIEW);
+        // refs to nothing, to the list, to the view itself, to no section
+        let mut view = vec![0u8; 6];
+        view.extend(text16("Front"));
+        let to = [0, 0x8000_0000, 1, 2, u32::MAX, 3 | 0x8000_0000];
+        view.extend(array(0, to.len(), &words_of(&to)));
+        assert_eq!(shown(&with(1, view), None), [1, 3]);
+    }
+
+    #[test]
+    fn design_views_that_say_too_much_are_not_read() {
+        let bytes = assembly_2027(Some(design_views(
+            "Front",
+            &[("Front", &[&[2]], &[(&[1], "Open")])],
+        )));
+        let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
+        let segment = invpart::segment(&mut ole, DESIGN_VIEWS, MAX_SEGMENT)
+            .unwrap()
+            .unwrap();
+        let sections: Vec<invpart::Section> = segment.sections().map(Result::unwrap).collect();
+        // the entry (section 2) and the link (section 3): each is read once,
+        // however often it is named
+        let mut left = sections[2].payload.len() + sections[3].payload.len();
+        let rules = view_rules(&segment, &sections, vec![3, 3, 4, 4, 3], &mut left).unwrap();
+        assert_eq!(rules.entries, [hides(&[2])]);
+        assert_eq!(rules.links, [linked(&[1], "Open")]);
+        assert_eq!(left, 0);
+        // nothing left for another one
+        assert_eq!(view_rules(&segment, &sections, vec![3], &mut left), None);
+        // refs to other sections cost nothing
+        assert_eq!(
+            view_rules(&segment, &sections, vec![1, 2, 9], &mut left),
+            Some(ViewRules::default())
         );
     }
 
     #[test]
+    fn design_views_are_not_offered_when_every_record_has_a_title() {
+        // older files: the flag decides (checked with files of 2019 to 2022),
+        // so no design view is offered and none is applied
+        let doc = doc(
+            &[(1, r"C:\A\Shaft.ipt")],
+            &[
+                (1, 1, "Shaft:1", true),
+                (1, 2, "Shaft:2", true),
+                (1, 3, "Shaft:3", true),
+            ],
+        );
+        let views = design_views(
+            "Front",
+            &[
+                ("Default", &[&[1]], &[]),
+                ("Front", &[&[2]], &[(&[1], "Open")]),
+            ],
+        );
+        let bytes = with_views(doc, Some(views));
+        assert_eq!(design_views_of(&bytes), None);
+        assert_eq!(shown(&bytes, Some("Default")), [1, 2, 3]);
+        assert_eq!(rules_of(&bytes, 1), ViewRules::default());
+    }
+
+    #[test]
     fn titled_records_keep_flag_0x40_as_hidden() {
-        // records with titles (up to Inventor 2022): the flag decides, the
-        // design views are not read
+        // every record has a title: the flag decides, the design views are
+        // not read
         let doc = doc(
             &[(1, r"C:\A\Shaft.ipt"), (2, r"C:\A\Bolt.ipt")],
             &[
@@ -1190,24 +1811,39 @@ mod tests {
                 (2, 3, "Bolt:1", true),
             ],
         );
-        let classes = [OCCURRENCE, 0xFDCD_32FE, OVERRIDE_SET, OVERRIDE];
-        let view_classes = [VIEW_LIST, VIEW, VIEW_HIDDEN];
-        let bytes = file(
-            &[
-                (
-                    PLACEMENTS,
-                    &classes,
-                    vec![
-                        (0, placement(1, [0.0; 3], true)),
-                        (0, placement(2, [1.0, 0.0, 0.0], false)),
-                        (0, placement(3, [2.0, 0.0, 0.0], false)),
-                    ],
-                ),
-                (DESIGN_VIEWS, &view_classes, design_views(&[], &[3])),
-            ],
-            &[("/UFRxDoc", doc)],
-        );
+        let views = design_views("Front", &[("Default", &[], &[]), ("Front", &[&[3]], &[])]);
+        let bytes = with_views(doc, Some(views));
         assert_eq!(ids(&components(&bytes).unwrap()), [1, 3]);
+        // listed for the assembly above, marked as hidden
+        assert_eq!(rules_of(&bytes, 2).entries, [hides(&[])]);
+    }
+
+    #[test]
+    fn records_that_start_with_0_mark_suppressed_occurrences_too() {
+        // the public description of the property blocks: 0 or 1; every file
+        // seen here has 1
+        let block = |name: u8, suppression: u8, value: u8| {
+            let mut b = vec![0xEE; 9];
+            b.push(name);
+            b.extend(NAME_RECORD);
+            b.extend(text16("Bolt"));
+            b.extend([0; SUPPRESSION_AFTER_NAME]);
+            b.push(suppression);
+            b.extend(SUPPRESSION_RECORD);
+            b.push(value);
+            b
+        };
+        for (name, suppression) in [(1, 1), (0, 1), (1, 0), (0, 0)] {
+            let b = block(name, suppression, 1);
+            assert!(suppressed(&b, 0, b.len()), "{name} {suppression}");
+            assert!(!suppressed(&b, 0, b.len() - 1), "cut before the value");
+            let b = block(name, suppression, 0);
+            assert!(!suppressed(&b, 0, b.len()), "{name} {suppression}");
+        }
+        for (name, suppression) in [(2, 1), (1, 2)] {
+            let b = block(name, suppression, 1);
+            assert!(!suppressed(&b, 0, b.len()), "{name} {suppression}");
+        }
     }
 
     #[test]

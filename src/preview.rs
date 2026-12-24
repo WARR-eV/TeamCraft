@@ -36,7 +36,9 @@ use crate::{
 /// database are computed from these meshes. 3: Inventor files with
 /// Zstandard segments (#271), cached as failed before. 4: Creo parts in
 /// millimetres (inch parts were 25.4 times too small), turned Creo parts.
-pub const CACHE_VERSION: u32 = 4;
+/// 5: hollows inside STEP solids (`BREP_WITH_VOIDS`): the shell the file
+/// turns over is turned, so its volume is taken off (it was added).
+pub const CACHE_VERSION: u32 = 5;
 
 /// The most conversions `TEAMCRAFT_PREVIEW_PARALLEL` may run at the same time.
 pub const MAX_PARALLEL: usize = 64;
@@ -392,6 +394,26 @@ impl PreviewFormat {
         )
     }
 
+    /// The format of a stored file: by its format id, or by its name while
+    /// the file is not classified yet.
+    pub fn of_file(format_id: &str, filename: &str) -> Option<PreviewFormat> {
+        Self::of_format(format_id).or_else(|| Self::of(filename))
+    }
+
+    /// How a file of this format is exported as STL; `None` for assemblies
+    /// (no part of their own), point clouds and simulation results.
+    pub fn stl_source(self) -> Option<StlSource> {
+        match self {
+            PreviewFormat::Step => Some(StlSource::Tessellated),
+            PreviewFormat::SwAssembly
+            | PreviewFormat::InvAssembly
+            | PreviewFormat::CatiaProduct
+            | PreviewFormat::CreoAssembly => None,
+            _ if self.is_point_cloud() || self.is_result() => None,
+            _ => Some(StlSource::Preview),
+        }
+    }
+
     pub fn is_point_cloud(self) -> bool {
         matches!(
             self,
@@ -411,6 +433,32 @@ impl PreviewFormat {
         }
     }
 }
+
+/// Where the triangles of an STL export come from ([`PreviewFormat::stl_source`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StlSource {
+    /// Tessellated anew from the exact geometry, with a chosen deviation.
+    Tessellated,
+    /// The triangles of the 3D preview: those the file stores. A deviation
+    /// does not apply to them.
+    Preview,
+}
+
+/// How an STL file is made ([`run_stl_job`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StlSettings {
+    /// Chord deviation in millimetres, for a STEP part; `None` writes the
+    /// mesh as it is read.
+    pub deviation_mm: Option<f64>,
+    /// Millimetres per length unit of the file; `None`: as a STEP file says,
+    /// otherwise millimetres.
+    pub unit_mm: Option<f64>,
+}
+
+/// STL files kept per blob: every deviation is a file of its own, and who
+/// exports chooses it.
+const STL_KEPT: usize = 4;
 
 /// Converts the file at `input` (tests and tools).
 pub fn convert_file(format: PreviewFormat, input: &Path) -> anyhow::Result<Vec<u8>> {
@@ -494,6 +542,45 @@ pub fn run_job(
     if let Some(path) = mass {
         std::fs::write(path, serde_json::to_vec(&mass_outcome(&mesh))?)?;
     }
+    Ok(mesh)
+}
+
+/// One STL export of the preview process (`teamcraft preview-mesh --stl`):
+/// writes the part at `input` to `output` as binary STL in millimetres. With
+/// a deviation `input` is a STEP part, tessellated anew; without one it is
+/// read like for the preview ([`CACHED_MESH`]: a cached preview mesh).
+/// Returns the mesh (the CLI prints its size).
+pub fn run_stl_job(
+    format: &str,
+    input: &Path,
+    output: &Path,
+    settings: StlSettings,
+    max_input_bytes: u64,
+) -> anyhow::Result<crate::mesh::Mesh> {
+    use std::io::Write;
+    let (mesh, unit_mm) = match settings.deviation_mm {
+        Some(deviation_mm) => {
+            if format != PreviewFormat::Step.as_str() {
+                anyhow::bail!("a deviation applies to STEP files, not to the format '{format}'");
+            }
+            check_size(input, max_input_bytes)?;
+            let data = std::fs::read(input)?;
+            let (mesh, unit_mm) =
+                crate::mesh::read_step_part(&data, deviation_mm, settings.unit_mm)?;
+            mesh.check()?;
+            (mesh, unit_mm)
+        }
+        None => (
+            run_job(format, input, None, None, None, max_input_bytes)?,
+            settings.unit_mm.unwrap_or(1.0),
+        ),
+    };
+    if mesh.is_point_cloud() {
+        anyhow::bail!("The file has no triangles for an STL file.");
+    }
+    let mut out = std::io::BufWriter::new(std::fs::File::create(output)?);
+    crate::mesh::write_stl(&mesh, unit_mm, &mut out)?;
+    out.flush()?;
     Ok(mesh)
 }
 
@@ -633,6 +720,9 @@ pub struct Previews {
     renders: Arc<Semaphore>,
     /// One render per cache entry at a time.
     turns: Turns,
+    /// STL exports at the same time: half of the slots, so that the previews
+    /// go on beside long exports.
+    exports: Semaphore,
 }
 
 impl Previews {
@@ -655,6 +745,7 @@ impl Previews {
             running: Mutex::new(HashMap::new()),
             renders: Arc::new(Semaphore::new(MAX_RENDERS)),
             turns: Turns::default(),
+            exports: Semaphore::new((limits.parallel / 2).max(1)),
         }
     }
 
@@ -802,6 +893,7 @@ impl Previews {
                 output: None,
                 signature: None,
                 mass: Some(tmp.clone()),
+                stl: None,
                 time_limit: Duration::from_secs(60),
                 max_input_bytes: u64::MAX,
                 memory_bytes: self.limits.max_memory_bytes,
@@ -829,6 +921,117 @@ impl Previews {
                     "the mass properties could not be read back"
                 )))
             })
+        })
+        .await
+    }
+
+    /// The cached STL export of a blob and the reason why there is none.
+    fn stl_paths(&self, sha256: &str, key: &str) -> AppResult<(PathBuf, PathBuf)> {
+        let (mesh, _) = self.paths(sha256)?;
+        let name =
+            |ext: &str| mesh.with_file_name(format!("{sha256}.stl-{key}.v{CACHE_VERSION}.{ext}"));
+        Ok((name("stl"), name("err")))
+    }
+
+    /// The STL file of a single part in millimetres (`services::stl_export`):
+    /// from the cache, or made in the isolated preview process – a STEP part
+    /// from the file with the chord deviation `deviation_um` (micrometres),
+    /// the others from their preview mesh, to which no deviation applies.
+    /// `unit_mm`: millimetres per unit of the file, `None` = as the STEP file
+    /// says. Failures are cached like failed previews.
+    pub async fn stl(
+        &self,
+        vault: &Vault,
+        sha256: &str,
+        format: PreviewFormat,
+        deviation_um: u32,
+        unit_mm: Option<f64>,
+    ) -> AppResult<PathBuf> {
+        let Some(source) = format.stl_source() else {
+            return Err(AppError::BadRequest(
+                "Only single parts with a 3D preview are exported as STL.".into(),
+            ));
+        };
+        let tessellated = source == StlSource::Tessellated;
+        let deviation_um = tessellated.then_some(deviation_um);
+        let key = stl_key(deviation_um, unit_mm);
+        let (path, err_path) = self.stl_paths(sha256, &key)?;
+        // the file itself, or its preview mesh (converted first if needed)
+        let input = if tessellated {
+            self.check_size(vault, sha256, format, &err_path).await?;
+            vault.object_path(sha256)?
+        } else {
+            self.mesh(vault, sha256, format).await?
+        };
+        if let Some(found) = cached(&path, &err_path).await? {
+            return Ok(found);
+        }
+        if !vault.exists(sha256).await {
+            return Err(AppError::not_found(
+                "The file content is missing in the vault.",
+            ));
+        }
+        let dir = path.parent().unwrap_or(&self.dir).to_path_buf();
+        tokio::fs::create_dir_all(&dir).await.map_err(|e| {
+            AppError::Other(anyhow::anyhow!("cannot create {}: {e}", dir.display()))
+        })?;
+        self.exclusive(format!("{sha256}.stl-{key}"), async {
+            if let Some(found) = cached(&path, &err_path).await? {
+                return Ok(found);
+            }
+            let _export = self
+                .exports
+                .acquire()
+                .await
+                .map_err(|e| AppError::Other(anyhow::anyhow!("export queue closed: {e}")))?;
+            let _slot = self.slot().await?;
+            let tmp = dir.join(format!(
+                "{sha256}.{}.stl.tmp",
+                uuid::Uuid::new_v4().simple()
+            ));
+            let settings = StlSettings {
+                deviation_mm: deviation_um.map(|um| f64::from(um) / 1000.0),
+                unit_mm,
+            };
+            let job = Job {
+                format: if tessellated {
+                    format.as_str()
+                } else {
+                    CACHED_MESH
+                },
+                input,
+                output: None,
+                signature: None,
+                mass: None,
+                stl: Some((tmp.clone(), settings)),
+                time_limit: format.time_limit(),
+                max_input_bytes: if tessellated {
+                    self.limits.max_bytes(format)
+                } else {
+                    u64::MAX
+                },
+                memory_bytes: self.limits.max_memory_bytes,
+            };
+            let outcome = match &self.worker {
+                Some(exe) => run_worker(exe, &job).await,
+                None => run_in_process(&job).await,
+            };
+            match outcome {
+                Ok(()) => {
+                    tokio::fs::rename(&tmp, &path).await.map_err(|e| {
+                        AppError::Other(anyhow::anyhow!("cannot store the STL file: {e}"))
+                    })?;
+                    trim_exports(&dir, sha256, &path).await;
+                    Ok(path.clone())
+                }
+                Err(message) => {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    let message = stl_failure(message);
+                    let _ = tokio::fs::write(&err_path, &message).await;
+                    trim_exports(&dir, sha256, &err_path).await;
+                    Err(AppError::BadRequest(message))
+                }
+            }
         })
         .await
     }
@@ -907,6 +1110,7 @@ impl Previews {
                 output: None,
                 signature: Some(tmp.clone()),
                 mass: None,
+                stl: None,
                 time_limit: Duration::from_secs(60),
                 max_input_bytes: u64::MAX,
                 memory_bytes: self.limits.max_memory_bytes,
@@ -1047,6 +1251,7 @@ impl Previews {
             output: Some(tmp.clone()),
             signature: (!format.is_point_cloud()).then(|| sig_tmp.clone()),
             mass: None,
+            stl: None,
             time_limit: format.time_limit(),
             max_input_bytes: self.limits.max_bytes(format),
             memory_bytes: self.limits.max_memory_bytes,
@@ -1086,6 +1291,58 @@ impl Previews {
     }
 }
 
+/// The part of the name of a cached STL export that says how it was made.
+fn stl_key(deviation_um: Option<u32>, unit_mm: Option<f64>) -> String {
+    let deviation = deviation_um.map_or_else(|| "p".to_string(), |um| format!("d{um}"));
+    let unit = unit_mm.map_or_else(String::new, |mm| {
+        format!("u{}", (mm * 1000.0).round() as u64)
+    });
+    deviation + &unit
+}
+
+/// A failure of the preview process in the words of an STL export.
+fn stl_failure(message: String) -> String {
+    if message.starts_with("The model is too complex to preview")
+        || message.starts_with("The preview needs more memory")
+    {
+        return "The STL file cannot be made within the time and memory limits of the server – \
+                a larger deviation needs less."
+            .into();
+    }
+    message
+}
+
+/// Removes the oldest exports of a blob beyond [`STL_KEPT`]; `made` is the
+/// newest one.
+async fn trim_exports(dir: &Path, sha256: &str, made: &Path) {
+    let prefix = format!("{sha256}.stl-");
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return;
+    };
+    let mut others = Vec::new();
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        let ours = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.starts_with(&prefix));
+        if !ours || path == made {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .await
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::UNIX_EPOCH);
+        others.push((modified, path));
+    }
+    others.sort();
+    let excess = others.len().saturating_sub(STL_KEPT - 1);
+    for (_, path) in others.into_iter().take(excess) {
+        let _ = tokio::fs::remove_file(path).await;
+    }
+}
+
 /// The cached mesh, or the cached reason why there is none.
 async fn cached(mesh_path: &Path, err_path: &Path) -> AppResult<Option<PathBuf>> {
     if tokio::fs::metadata(mesh_path).await.is_ok() {
@@ -1117,13 +1374,16 @@ async fn read_mass(path: &Path) -> Option<AppResult<massprops::Geometry>> {
     }
 }
 
-/// One run of the preview process (see [`run_job`]).
+/// One run of the preview process (see [`run_job`], with `stl`
+/// [`run_stl_job`]).
 struct Job {
     format: &'static str,
     input: PathBuf,
     output: Option<PathBuf>,
     signature: Option<PathBuf>,
     mass: Option<PathBuf>,
+    /// An STL export instead: where to, and how.
+    stl: Option<(PathBuf, StlSettings)>,
     time_limit: Duration,
     /// Largest input the process opens (the process checks it again).
     max_input_bytes: u64,
@@ -1152,6 +1412,15 @@ async fn run_worker(exe: &Path, job: &Job) -> Result<(), String> {
     }
     if let Some(mass) = &job.mass {
         command.arg("--mass-properties").arg(mass);
+    }
+    if let Some((stl, settings)) = &job.stl {
+        command.arg("--stl").arg(stl);
+        if let Some(mm) = settings.deviation_mm {
+            command.arg("--deviation").arg(mm.to_string());
+        }
+        if let Some(mm) = settings.unit_mm {
+            command.arg("--unit-mm").arg(mm.to_string());
+        }
     }
     let child = command
         .env_clear()
@@ -1199,15 +1468,21 @@ pub(crate) fn forward_sandbox_warnings(child: &str, stderr: &[u8]) {
 
 /// The job on a blocking thread (tests and unusual installations).
 async fn run_in_process(job: &Job) -> Result<(), String> {
-    let (format, input, output, signature, mass, max_input) = (
+    let (format, input, output, signature, mass, stl, max_input) = (
         job.format,
         job.input.clone(),
         job.output.clone(),
         job.signature.clone(),
         job.mass.clone(),
+        job.stl.clone(),
         job.max_input_bytes,
     );
     let task = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        if let Some((stl, settings)) = stl {
+            return run_stl_job(format, &input, &stl, settings, max_input)
+                .map(drop)
+                .map_err(|e| e.to_string());
+        }
         run_job(
             format,
             &input,
@@ -1244,7 +1519,8 @@ pub enum CacheEntry<'a> {
 
 /// Classifies a file name of the preview cache: the meshes and failures of
 /// this module (`<sha256>.v<N>.tcm|err`), their shape signatures
-/// (`<sha256>.v<N>.s<M>.json`) and the thumbnails of [`crate::thumbnail`]
+/// (`<sha256>.v<N>.s<M>.json`), the STL exports
+/// (`<sha256>.stl-<key>.v<N>.stl|err`) and the thumbnails of [`crate::thumbnail`]
 /// (`<sha256>.thumb.v<N>.png|bmp|jpg|none`); every temporary name ends in
 /// `.tmp`.
 pub fn cache_entry(name: &str) -> CacheEntry<'_> {
@@ -1267,6 +1543,23 @@ pub fn cache_entry(name: &str) -> CacheEntry<'_> {
     if let Some((key, tail)) = rest.strip_prefix("asm-").and_then(|r| r.split_once('.')) {
         if !key.is_empty() && key.bytes().all(|b| b.is_ascii_hexdigit()) {
             if let Some(n) = tail.strip_prefix('v').and_then(|t| t.strip_suffix(".tcm")) {
+                if n == CACHE_VERSION.to_string() {
+                    return CacheEntry::Current(sha256);
+                }
+                if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) {
+                    return CacheEntry::Stale;
+                }
+            }
+        }
+    }
+    // STL exports: `stl-<key>.v<N>.stl|err`
+    if let Some((key, tail)) = rest.strip_prefix("stl-").and_then(|r| r.split_once('.')) {
+        if !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            let version = tail
+                .strip_suffix(".stl")
+                .or_else(|| tail.strip_suffix(".err"))
+                .and_then(|t| t.strip_prefix('v'));
+            if let Some(n) = version {
                 if n == CACHE_VERSION.to_string() {
                     return CacheEntry::Current(sha256);
                 }
@@ -1561,6 +1854,86 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    #[tokio::test]
+    async fn stl_exports_are_cached_per_deviation_and_trimmed() {
+        let root = std::env::temp_dir().join(format!("teamcraft-preview-{}", uuid::Uuid::new_v4()));
+        let vault = Vault::open(&root).await.unwrap();
+        let previews = Previews::new(&vault, PreviewLimits::default());
+        let cube = vault
+            .store_bytes(include_bytes!("../tests/fixtures/cube.step"))
+            .await
+            .unwrap();
+        let step = PreviewFormat::Step;
+        let mut made = Vec::new();
+        // one more than is kept
+        for um in 10..=14 {
+            let path = previews
+                .stl(&vault, &cube.sha256, step, um, None)
+                .await
+                .unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            let mesh = crate::mesh::read("stl", &bytes).unwrap();
+            assert_eq!(bytes.len(), 84 + 50 * mesh.triangle_count());
+            assert!(
+                (mesh.bounds()[3] - 10.0).abs() < 1e-3,
+                "{:?}",
+                mesh.bounds()
+            );
+            made.push(path);
+            // the age decides which one goes
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!made[0].exists(), "the oldest export is gone");
+        assert!(made[1..].iter().all(|p| p.exists()));
+        // the unit set for the file scales the export
+        let inches = previews
+            .stl(&vault, &cube.sha256, step, 14, Some(25.4))
+            .await
+            .unwrap();
+        let mesh = crate::mesh::read("stl", &std::fs::read(&inches).unwrap()).unwrap();
+        assert!(
+            (mesh.bounds()[3] - 254.0).abs() < 1e-2,
+            "{:?}",
+            mesh.bounds()
+        );
+
+        // a mesh is exported as it is, whatever the deviation
+        let mesh = vault
+            .store_bytes(b"solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n")
+            .await
+            .unwrap();
+        let export = |um| previews.stl(&vault, &mesh.sha256, PreviewFormat::Stl, um, None);
+        let first = export(10).await.unwrap();
+        assert_eq!(first, export(500).await.unwrap());
+        assert_eq!(std::fs::metadata(&first).unwrap().len(), 84 + 50);
+
+        // no part of its own, no triangles, a damaged file (remembered)
+        for format in [
+            PreviewFormat::InvAssembly,
+            PreviewFormat::Las,
+            PreviewFormat::Frd,
+        ] {
+            assert!(format.stl_source().is_none());
+            let refused = previews.stl(&vault, &cube.sha256, format, 10, None).await;
+            assert!(matches!(refused, Err(AppError::BadRequest(_))));
+        }
+        let bad = vault.store_bytes(b"this is no STEP file").await.unwrap();
+        let refused = previews.stl(&vault, &bad.sha256, step, 10, None).await;
+        assert!(matches!(refused, Err(AppError::BadRequest(_))));
+        let (_, err_path) = previews.stl_paths(&bad.sha256, "d10").unwrap();
+        assert!(err_path.exists());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn stl_failures_speak_of_the_export() {
+        let time = "The model is too complex to preview (no result within 180 s).".to_string();
+        assert!(stl_failure(time).contains("larger deviation"));
+        let memory = describe_failure(true, "", 64 * MIB);
+        assert!(stl_failure(memory).contains("larger deviation"));
+        assert_eq!(stl_failure("Not a STEP file.".into()), "Not a STEP file.");
+    }
+
     #[test]
     fn conversions_follow_the_cores_but_one() {
         // #574: a 4-core server converts three parts at a time, not two
@@ -1603,12 +1976,16 @@ mod tests {
             running: Mutex::new(HashMap::new()),
             renders: Arc::new(Semaphore::new(1)),
             turns: Turns::default(),
+            exports: Semaphore::new(1),
         };
         let (mesh, err) = previews.paths(&sha).unwrap();
         let asm = previews.assembly_path(&sha, "0123abcd").unwrap();
         let sig = previews.signature_path(&sha).unwrap();
         let mass = previews.mass_path(&sha).unwrap();
-        for path in [&mesh, &err, &sig, &asm, &mass] {
+        let (stl, stl_err) = previews
+            .stl_paths(&sha, &stl_key(Some(10), Some(25.4)))
+            .unwrap();
+        for path in [&mesh, &err, &sig, &asm, &mass, &stl, &stl_err] {
             let name = path.file_name().unwrap().to_str().unwrap();
             assert_eq!(cache_entry(name), CacheEntry::Current(&sha), "{name}");
         }
@@ -1624,12 +2001,15 @@ mod tests {
             format!("{sha}.v{CACHE_VERSION}.m{}.json", massprops::VERSION + 7),
             format!("{sha}.thumb.v{old}.png"),
             format!("{sha}.asm-0123abcd.v{old}.tcm"),
+            format!("{sha}.stl-d10u25400.v{old}.stl"),
+            format!("{sha}.stl-p.v{old}.err"),
         ] {
             assert_eq!(cache_entry(&name), CacheEntry::Stale, "{name}");
         }
         for name in [
             format!("{sha}.0123abcd.tmp"),
             format!("{sha}.0123abcd.sig.tmp"),
+            format!("{sha}.0123abcd.stl.tmp"),
             format!("{sha}.thumb.v{CACHE_VERSION}.png.4711.tmp"),
         ] {
             assert_eq!(cache_entry(&name), CacheEntry::Temporary, "{name}");
@@ -1639,6 +2019,8 @@ mod tests {
             format!("{}.v2.tcm", "AB".repeat(32)),
             format!("{sha}v2.tcm"),
             format!("{sha}.notes.txt"),
+            format!("{sha}.stl-../x.v{CACHE_VERSION}.stl"),
+            format!("{sha}.stl-d10.stl"),
             format!("{}.v2.tcm", "ab".repeat(31)),
             "é".repeat(40),
         ] {

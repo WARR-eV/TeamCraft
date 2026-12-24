@@ -207,7 +207,8 @@ export function toolGroup(name, buttons) {
 /**
  * "More ▾": the rare actions of a tab in a menu at the end of the toolbar.
  * items: { label, icon, run, disabled, title, danger, shortcut, sync }; `sync(button)`
- * is called each time the menu opens, to refresh an entry from the page.
+ * is called each time the menu opens, to refresh an entry from the page – with
+ * the class `hidden` on its button the entry is not there, for the keys either.
  * `opts.split`: the drop-down half of a split button (#513 T8) – a chevron
  * only, named by `opts.label`, placed right after its main button.
  * Keyboard: Enter, Space or ↓ open it on the first item, ↑ on the last;
@@ -241,6 +242,7 @@ export function moreMenu(items, opts) {
     return b;
   });
   function isOpen() { return !menu.classList.contains("hidden"); }
+  function shown() { return entries.filter(function (b) { return !b.classList.contains("hidden"); }); }
   function onDoc(e) { if (!wrap.contains(e.target)) close(false); }
   function open(focusIndex, instant) {
     if (isOpen()) return;
@@ -249,8 +251,8 @@ export function moreMenu(items, opts) {
     menu.classList.remove("hidden");
     trigger.setAttribute("aria-expanded", "true");
     document.addEventListener("pointerdown", onDoc, true);
-    var i = focusIndex < 0 ? entries.length - 1 : focusIndex;
-    if (entries[i]) entries[i].focus();
+    var list = shown(), i = focusIndex < 0 ? list.length - 1 : focusIndex;
+    if (list[i]) list[i].focus();
   }
   function close(refocus) {
     if (!isOpen()) return;
@@ -268,12 +270,12 @@ export function moreMenu(items, opts) {
     else if (e.key === "ArrowUp") { e.preventDefault(); open(-1, true); }
   });
   menu.addEventListener("keydown", function (e) {
-    var i = entries.indexOf(document.activeElement);
-    var n = entries.length;
-    if (e.key === "ArrowDown") { e.preventDefault(); entries[(i + 1) % n].focus(); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); entries[(i - 1 + n) % n].focus(); }
-    else if (e.key === "Home") { e.preventDefault(); entries[0].focus(); }
-    else if (e.key === "End") { e.preventDefault(); entries[n - 1].focus(); }
+    var list = shown(), i = list.indexOf(document.activeElement);
+    var n = list.length;
+    if (e.key === "ArrowDown") { e.preventDefault(); list[(i + 1) % n].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); list[(i - 1 + n) % n].focus(); }
+    else if (e.key === "Home") { e.preventDefault(); list[0].focus(); }
+    else if (e.key === "End") { e.preventDefault(); list[n - 1].focus(); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); }
     else if (e.key === "Tab") { close(false); }
   });

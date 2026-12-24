@@ -1,16 +1,30 @@
 // SPDX-License-Identifier: MPL-2.0
 // TeamCraft Desktop – live suggestions under the search field of the title
 // bar (#583): as the user types, the items whose number, name or file name
-// match – with their picture – and items with a similar number or name open
-// with a click or ↑/↓ and Enter. Enter without a chosen row, or the last row,
-// runs the full search in the Search view as before. The rules (rows, keys,
-// texts) are in js/quick-search-rules.js; js/shell.js starts it.
+// match – with their picture –, people (#608) and items with a similar number
+// or name open with a click or ↑/↓ and Enter. Enter without a chosen row, or
+// the last row, runs the full search in the Search view as before. The rules
+// (rows, keys, texts) are in js/quick-search-rules.js; js/shell.js starts it.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, badge, focusReturn, h } from "./core.js";
+import { $, api, badge, enc, focusReturn, h } from "./core.js";
 import { pickerThumb, suggestItems } from "./bom-lines.js";
 import { openRevision } from "./revision.js";
+import { openPerson } from "./person.js";
+import { personInitials } from "./person-rules.js";
 import { QUICK_DEBOUNCE_MS, quickEnter, quickHint, quickMove, quickQuery, quickRows, quickStatus } from "./quick-search-rules.js";
+
+/** The items wait at most this long (ms) for the people of the same text. */
+var PEOPLE_WAIT_MS = 1000;
+
+/** The people of the text `q`. The items never wait in vain for them: an
+ *  error, a slow answer – or a server from before #608 without the route –
+ *  finds nobody. */
+function suggestPeople(q) {
+  var found = api("GET", "/users/suggest?q=" + enc(q)).then(function (r) { return (r && r.people) || []; }, function () { return []; });
+  var late = new Promise(function (resolve) { setTimeout(function () { resolve([]); }, PEOPLE_WAIT_MS); });
+  return Promise.race([found, late]);
+}
 
 export function initQuickSearch() {
   var input = $("search-input");
@@ -45,6 +59,9 @@ export function initQuickSearch() {
     if (action.open) {
       openRevision(action.open.number, action.open.latest_code);
       input.blur();
+    } else if (action.person) {
+      openPerson(action.person.id, action.person.display_name);
+      input.blur();
     } else {
       asked = ""; // the full search; typing again looks up again
       form.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -66,23 +83,36 @@ export function initQuickSearch() {
       ])
     ]);
   }
-  function render(items, q) {
+  function personRow(person, i) {
+    return h("li.picker-option.quick-person", {
+      id: "search-suggestion-" + i, role: "option", "aria-selected": "false",
+      on: { mousedown: function (e) { e.preventDefault(); choose(i); } }
+    }, [
+      h("span.quick-avatar", { "aria-hidden": "true", text: personInitials(person) }),
+      h("span.picker-main", null, [
+        h("span", { text: person.display_name }),
+        h("span.hint", { text: person.username })
+      ])
+    ]);
+  }
+  function render(items, q, people) {
     list.replaceChildren();
-    rows = quickRows(items, q);
+    rows = quickRows(items, q, people);
     els = [];
     active = -1;
     input.removeAttribute("aria-activedescendant");
     if (!items.length) list.appendChild(h("li.picker-empty", { role: "presentation", text: "No item matches yet." }));
     rows.forEach(function (row, i) {
       if (row.first_similar) list.appendChild(h("li.quick-heading", { role: "presentation", text: "Similar numbers or names" }));
-      var el = row.kind === "item" ? itemRow(row.item, i)
+      if (row.first_person) list.appendChild(h("li.quick-heading", { role: "presentation", text: "People" }));
+      var el = row.kind === "item" ? itemRow(row.item, i) : row.kind === "person" ? personRow(row.person, i)
         : h("li.picker-option.quick-all", { id: "search-suggestion-" + i, role: "option", "aria-selected": "false",
           on: { mousedown: function (e) { e.preventDefault(); choose(i); } } },
         [h("span.quick-all-label", { text: "Search everything for “" + q + "”" }), h("kbd", { text: "Enter" })]);
       list.appendChild(el);
       els.push(el);
     });
-    if (status) status.textContent = quickStatus(items, q);
+    if (status) status.textContent = quickStatus(items, q, people);
     list.classList.remove("hidden");
     input.setAttribute("aria-expanded", "true");
   }
@@ -92,9 +122,9 @@ export function initQuickSearch() {
     asked = q;
     if (!q) { close(); return; }
     var mine = ++seq;
-    suggestItems(q).then(function (items) {
+    Promise.all([suggestItems(q), suggestPeople(q)]).then(function (found) {
       if (mine !== seq || document.activeElement !== input || quickQuery(input.value) !== q) return;
-      render(items, q);
+      render(found[0], q, found[1]);
     }, function () {
       if (mine === seq) close(); // Enter still runs the full search
     });
