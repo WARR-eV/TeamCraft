@@ -45,9 +45,13 @@ namespace TeamCraft.Cad
         /// What this add-in can do for the desktop app beyond showing states,
         /// named in <c>hello</c>: <c>open</c> – open an assembly in a model
         /// state and a design view (<see cref="OpenRequest"/>). The desktop app
-        /// asks only an add-in that names it.
+        /// asks only an add-in that names it. <c>place</c> – put a part or an
+        /// assembly into the active assembly (<see cref="PlaceRequest"/>).
         /// </summary>
-        public static readonly IReadOnlyList<string> Capabilities = new[] { "open" };
+        public static readonly IReadOnlyList<string> Capabilities = new[] { "open", "place" };
+
+        /// <summary>How a taken <c>place</c> ended: the user clicks the spot now, it sits at the origin, or nothing was placed.</summary>
+        public static readonly IReadOnlyList<string> PlaceResults = new[] { "picking", "placed", "failed" };
 
         /// <summary>How an <c>open</c> ended: in the chosen model state and design view, without them, or not at all.</summary>
         public static readonly IReadOnlyList<string> OpenResults = new[] { "as_asked", "plain", "failed" };
@@ -298,6 +302,57 @@ namespace TeamCraft.Cad
             });
         }
 
+        /// <summary>
+        /// The assembly that is being edited now, <c>null</c> when none is.
+        /// Sent only to a desktop app whose <c>welcome</c> names <c>place</c>.
+        /// A path the desktop app would refuse counts as none.
+        /// </summary>
+        public static string Active(string? path) => Write(w =>
+        {
+            w.WriteString("t", "active");
+            if (Usable(path))
+            {
+                w.WriteString("path", path);
+            }
+            else
+            {
+                w.WriteNull("path");
+            }
+        });
+
+        /// <summary>The first answer to a <c>place</c>: taken, or refused with the reason in <paramref name="text"/>.</summary>
+        public static string PlaceAck(long id, bool ok, string text, long window) => Write(w =>
+        {
+            w.WriteString("t", "place_ack");
+            w.WriteNumber("id", id);
+            w.WriteBoolean("ok", ok);
+            w.WriteString("text", text);
+            if (window != 0)
+            {
+                w.WriteNumber("window", window);
+            }
+            else
+            {
+                w.WriteNull("window");
+            }
+        });
+
+        /// <summary>The second answer to a taken <c>place</c> (<see cref="PlaceResults"/>).</summary>
+        public static string PlaceDone(long id, string result, string text)
+        {
+            if (!PlaceResults.Contains(result))
+            {
+                throw new ArgumentException($"unknown result {result}", nameof(result));
+            }
+            return Write(w =>
+            {
+                w.WriteString("t", "place_done");
+                w.WriteNumber("id", id);
+                w.WriteString("result", result);
+                w.WriteString("text", text);
+            });
+        }
+
         /// <summary>Is the desktop app still there? It answers <c>pong</c>.</summary>
         public static string Ping() => Write(w => w.WriteString("t", "ping"));
 
@@ -341,6 +396,11 @@ namespace TeamCraft.Cad
                             Json.Str(root, "project"),
                             Json.Str(root, "model_state"),
                             Json.Str(root, "design_view"));
+                    case "place":
+                        return new PlaceRequest(
+                            Json.Int(root, "id") ?? -1,
+                            Json.Str(root, "path") ?? "",
+                            Json.Str(root, "folder") ?? "");
                     case "error":
                         return new ErrorMessage(Json.Str(root, "text") ?? "", Json.Bool(root, "fatal"));
                     case "pong":
