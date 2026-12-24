@@ -258,7 +258,11 @@ export function renderRequest(tab, body, toolbar) {
       var button = e.currentTarget;
       button.disabled = true; // a second click would add it twice
       run("Adding the comment", function () { return api("POST", "/change-requests/" + enc(r.number) + "/comments", { body: text.value }); }, requestInputs(r))
-        .then(function () { reloadActive(); }, function () { button.disabled = false; });
+        .then(function () { reloadActive(); }, function () {
+          button.disabled = false;
+          // a disabled button loses the focus: give it back for the next try
+          if (document.activeElement === document.body) button.focus();
+        });
     } } }, "Add comment")])
   ]));
 
