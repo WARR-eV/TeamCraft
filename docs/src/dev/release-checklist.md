@@ -259,13 +259,161 @@ in `desktop/src/update.rs` (`verify_digest`, the checksum list parser).
 Manually, check only that a broken network during the download ends in an
 error message with *Report…* and leaves no partial file in *Downloads*.
 
-**Policies.** On one Windows computer with the ADMX template
-([Deploying the desktop app](../admin/desktop-deployment.md)):
-`CheckForUpdates = 0` disables the switch (*Set by your organization*), shows
-no pill and refuses *Help → Check for Updates…*.
+**Policies.** While the previous release is still installed on one computer,
+set `CheckForUpdates` to `0`
+([Desktop policy and silent install test](#desktop-policy-and-silent-install-test)):
+no pill appears.
 
 Write down what failed in the release notes or as an issue; a failure that
 blocks the update is fixed in a fix release (0.3.1).
+
+## Desktop policy and silent install test
+
+Run this once on each operating system, and again for a release that changes
+`desktop/src/policy.rs`, `deploy/desktop-policies/` or the installers (#474).
+[Deploying the desktop app](../admin/desktop-deployment.md) describes the
+policies. Use a test computer or a virtual machine and a test server: the
+steps need administrator rights and write system-wide settings. Note any
+TeamCraft policies that are already set and put them back afterwards. Take the
+templates from `teamcraft-desktop-policies-<version>.zip` of the release.
+
+The app reads the policies **once, at start**: quit and start it after every
+change.
+
+### What to check
+
+Set these values (`https://plm.example.org` stands for the test server's
+address; the folder is one that exists or can be created):
+
+| Policy | Value | Expected in the app |
+|---|---|---|
+| `ServerUrl` | the test server | the connect screen is prefilled and read-only; no *Switch server…* in *Settings* |
+| `AllowOtherServers` | `0` | no other server can be added or switched to |
+| `CheckForUpdates` | `0` | switch off and disabled; no update pill; *Help → Check for Updates…* refuses with *This setting is set by your organization.* |
+| `CrashReportPrompt` | `0` | switch off and disabled |
+| `UsageStatistics` | `0` | switch off and disabled |
+| `ShowDonateTag` | `0` | no Ko-fi tag at start; switch off and disabled |
+| `ReportUrl` | `https://helpdesk.example.org/issues/new` | *Settings* shows the address, disabled; *Report a problem* opens it |
+| `OrganizationName` | `Prüflabor Ω` | *Managed by Prüflabor Ω* in *Settings* and *About*, umlaut and Ω as written |
+| `WorkspaceRoot` | a folder with an umlaut, e.g. `D:\Prüfstände` | with a fresh settings folder, *Getting started* shows this folder as a line, and a new working folder is created in it |
+| `CadAddins` | `0` | `cad-link.json` holds `"cad_addins": false` (Windows: `%LOCALAPPDATA%\TeamCraft`); the Inventor add-in says *Your organization turned off the TeamCraft add-ins …* |
+
+*Settings* marks each fixed setting *Set by your organization*. Then, on each
+system:
+
+- [ ] Every row of the table is as expected.
+- [ ] A wrong type counts as not set: give `CheckForUpdates` the text `"0"`
+  instead of the number – the switch can be used again.
+- [ ] Remove all values and start again: no *Managed by*, every setting can be
+  changed and shows the user's earlier choice.
+
+### Windows: registry
+
+- [ ] In an elevated PowerShell:
+
+  ```powershell
+  $k = 'HKLM\Software\Policies\TeamCraft'
+  reg add $k /v ServerUrl /t REG_SZ /d https://plm.example.org /f
+  reg add $k /v ReportUrl /t REG_SZ /d https://helpdesk.example.org/issues/new /f
+  reg add $k /v OrganizationName /t REG_SZ /d 'Prüflabor Ω' /f
+  reg add $k /v WorkspaceRoot /t REG_SZ /d 'D:\Prüfstände' /f
+  foreach ($n in 'AllowOtherServers','CheckForUpdates','CrashReportPrompt','UsageStatistics','ShowDonateTag','CadAddins') {
+    reg add $k /v $n /t REG_DWORD /d 0 /f
+  }
+  ```
+
+- [ ] Run the checks above.
+- [ ] The computer wins: set `OrganizationName` to `User` below
+  `HKCU\Software\Policies\TeamCraft` – the app still names the computer's.
+  Delete the value below `HKLM` – it now names `User`.
+- [ ] `reg delete HKLM\Software\Policies\TeamCraft /f` and the same below
+  `HKCU`.
+
+### Windows: ADMX (Group Policy and Intune)
+
+- [ ] Copy `TeamCraft.admx` to `%SystemRoot%\PolicyDefinitions`,
+  `en-US\TeamCraft.adml` to its `en-US` folder and `de-DE\TeamCraft.adml` to
+  its `de-DE` folder.
+- [ ] `gpedit.msc` (Windows Pro or Enterprise): *Computer Configuration* and
+  *User Configuration → Administrative Templates → TeamCraft Desktop* each
+  list ten settings, without an error message when the editor opens. With a
+  German display language the texts are German.
+- [ ] Enable the text settings with the values of the table and *Disable* the
+  switches (under *Computer Configuration*), leave *Allow other servers* not
+  configured, run `gpupdate /force` and `reg query
+  HKLM\Software\Policies\TeamCraft`: the texts are `REG_SZ`, the switches
+  `REG_DWORD` `0x0`. Run the checks above.
+- [ ] Set every setting back to *Not configured*, run `gpupdate /force` and
+  check that the key holds no values.
+- [ ] Intune, where a tenant is available: *Devices → Configuration → Import
+  ADMX* with `TeamCraft.admx` and `en-US\TeamCraft.adml` alone ends as
+  *Available*; a profile from it with two settings reaches a test computer and
+  the app shows them.
+
+### macOS: configuration profile
+
+While releases have no `.dmg` (see [How releases are
+built](#how-releases-are-built)), build the app from the release tag
+(`cargo tauri build --config '{"bundle":{"active":true}}'` in `desktop/`).
+
+- [ ] Copy `macos/teamcraft-policies.mobileconfig`, set the values of the
+  table (folder `/Users/Shared/Prüfstände`), give both `PayloadUUID`s new ones
+  (`uuidgen`) and check it with `plutil -lint`.
+- [ ] Deploy it with the MDM, or double-click it and install it under *System
+  Settings → General → Device Management*.
+- [ ] `plutil -p "/Library/Managed Preferences/io.github.rudalabs.teamcraft.plist"`
+  (or the file of that name in the folder of the user below) lists the values.
+  If neither file exists, the app cannot see the profile: that is a finding.
+- [ ] Run the checks above (no Inventor add-in here: only `cad-link.json`, in
+  the folder of the add-in socket).
+- [ ] Remove the profile: the file is gone and the app is unmanaged.
+
+### Linux: `policies.json`
+
+Use the `.deb`, `.rpm` or AppImage.
+
+- [ ] Copy `linux/policies.json`, set the values of the table (folder
+  `/srv/Prüfstände`) and install it with
+  `sudo install -D -m 644 -o root -g root policies.json /etc/teamcraft/policies.json`.
+- [ ] Run the checks above (no Inventor add-in here: only `cad-link.json`, in
+  the folder of the add-in socket).
+- [ ] A broken file (delete the closing `}`) counts as no policies: the app
+  starts unmanaged.
+- [ ] `sudo rm /etc/teamcraft/policies.json`.
+
+### Windows: silent install for all users
+
+On a computer (or a fresh virtual machine) without TeamCraft, with a second,
+non-administrator user account. In an elevated PowerShell, in the folder with
+the downloaded `.msi`:
+
+- [ ] Install; the exit code is `0` (or `3010`, restart needed) and no window
+  appears:
+
+  ```powershell
+  $msi = (Resolve-Path .\TeamCraft_<version>_x64_en-US.msi).Path
+  $p = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', 'install.log' -Wait -PassThru
+  $p.ExitCode
+  ```
+
+- [ ] The program is in `C:\Program Files\TeamCraft`, not below `AppData`, and
+  `Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq TeamCraft`
+  lists it with the release's version. The app was not started.
+- [ ] The second user finds *TeamCraft* in the Start menu, starts it and gets
+  the connect screen, with the policies of `HKLM` if any are set.
+- [ ] Without WebView2 (only on a virtual machine that has none): the same
+  install downloads the runtime and the app starts.
+- [ ] Upgrade: with the previous release installed this way, install the new
+  `.msi` with the same command – one entry under *Installed apps*, with the
+  new version, and the user's settings are kept.
+- [ ] Uninstall: the same command with `/x` instead of `/i` ends with exit
+  code `0`, removes the program, the Start menu entry and the list entry. The
+  users' settings and working folders stay.
+- [ ] Without elevation, `msiexec /i … /qn` ends with another exit code (such
+  as `1603`) and installs nothing.
+
+Note the date, the release, the operating system versions and what failed in
+#474 (or the release notes).
 
 ## Mixed versions of server and desktop
 

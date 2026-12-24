@@ -402,12 +402,24 @@ are the same as in 0.3.0 – read the 0.3.0 notes below for what changed since
   made. It now asks again every 5 seconds for up to a minute before it fails.
   The release checklist says how to finish such a release: re-run the failed
   jobs of the tag's run, without a new tag.
+- Desktop policies on Windows: umlauts and other non-ASCII characters in
+  `OrganizationName`, `WorkspaceRoot` and the other texts from the registry
+  were garbled, so the app showed a wrong name or used a wrong folder.
+- Desktop policy templates: the German Group Policy text said that the update
+  check runs daily (it runs hourly), and `TeamCraft.admx` named Microsoft's
+  `Windows.admx` without using it, which an Intune import would ask for first.
+  The deployment guide no longer calls a per-machine MSI open (the `.msi`
+  installs for all users) and says that the Flatpak does not read
+  `/etc/teamcraft/policies.json`.
 
 ### Changed
 
 - Docs: the repository administrator may bypass the ruleset *Protect* on
   `main` for an urgent merge; everyone else needs a green *CI result*
   (*Checks, CI and merging*, "Merging").
+- Docs: the release checklist has the manual test of the desktop policies on
+  Windows (registry, ADMX), macOS and Linux and of the silent MSI install for
+  all users, step by step (#474).
 
 ## [0.3.0] - 2026-12-19
 

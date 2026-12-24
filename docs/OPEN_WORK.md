@@ -204,8 +204,10 @@ says so in its notes, and nothing moves to the next stage with an open blocker.
 - [x] Desktop: managed deployment policies (#378) – Windows registry with ADMX/ADML templates, macOS configuration
   profile, `/etc/teamcraft/policies.json`; fixed server, updates, crash prompts, working folder, organisation name,
   `UsageStatistics` (read for #383), `ReportUrl` (the problem-report tracker, #381), `ShowDonateTag` (the Ko-fi tag,
-  #403), English and German ADML. Left: a manual test per OS (Group Policy, Intune, an MDM profile),
-  a per-machine MSI checked for silent installs
+  #403), English and German ADML; the manual test per OS and of the silent per-machine MSI is written down
+  (*Desktop policy and silent install test* in docs/src/dev/release-checklist.md, #474). Left: run it once (Group
+  Policy, Intune, an MDM profile, the silent install); policies in the Flatpak, whose sandbox hides the computer's
+  `/etc` (needs the permission `host-etc:ro` or stays unsupported)
 - [x] Desktop: optional *Support us on Ko-fi* tag (#403) – once per start in the status bar, fixed link
   `https://ko-fi.com/warr_ev`, *Settings → Support TeamCraft*, policy `ShowDonateTag`, English and German texts. Left:
   a manual check on each OS that the click opens the system browser; the web UI has no such link (open question of the
