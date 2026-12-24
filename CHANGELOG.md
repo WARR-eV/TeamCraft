@@ -81,6 +81,12 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop, dialogs on a small screen:** the buttons of a long dialog (*New
+  item*, *Settings*) were below the edge of the window. They stay in view while
+  the dialog scrolls, and an error is scrolled into view.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its
