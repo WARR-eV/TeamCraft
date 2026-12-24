@@ -145,13 +145,16 @@ When a STEP preview shows only part of the model, the line below the viewer
 says **partial preview: N of M faces** – the missing faces use geometry the
 kernel cannot tessellate. Details: [STEP in the 3D preview](../reference/formats.md#step-in-the-3d-preview).
 
-The preview of an assembly shows at most 8 million triangles. When all parts
-together have more, the parts with the fewest triangles are shown first, and
-the line below the viewer says **N of M parts shown – the assembly is too large
-for the preview**. Parts whose file could not be converted are counted there
-too (**N parts could not be converted**). Both counts cover the components
-found in TeamCraft; components that are not in TeamCraft are not counted. *Export STL* then contains only the
-parts shown.
+The preview of an assembly takes every part once and draws it wherever it is
+used. The different parts together may have 8 million triangles, and all
+occurrences together 30 million. Above that, the parts with the fewest
+triangles are shown first, and the line below the viewer says **N of M parts
+shown – the assembly is too large for the preview**. Parts whose file could not
+be converted are counted there too (**N parts could not be converted**). Both
+counts cover the components found in TeamCraft; components that are not in
+TeamCraft are not counted. *Export STL* writes every occurrence shown; it is
+not offered above 15 million triangles. A desktop app of an older version gets
+every occurrence written out and shows at most 8 million triangles in all.
 
 Point clouds with more than 3 million points are thinned out evenly (over all
 scans of an E57 file); the line below the viewer then says **thinned for the

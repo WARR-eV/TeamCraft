@@ -196,12 +196,15 @@ see the notices in the README.
 
 - **Large assemblies lost parts in the 3D preview without a word:** once the
   next part would have gone over 8 million triangles, it and every part after
-  it were missing – also depending on the design view. Now the parts with the
-  fewest triangles are placed first, and the viewer (browser and desktop app)
-  says *N of M parts shown – the assembly is too large for the preview*, and
-  separately how many parts could not be converted. An *Export STL* of such a
-  preview says that it is incomplete. Assembly previews are composed again on
-  their next view; an older desktop app shows them without the note.
+  it were missing – also depending on the design view. The viewer (browser and
+  desktop app) now gets every part once and draws it wherever it is used: 8
+  million triangles count for the different parts only, all occurrences may
+  have 30 million. Beyond that, the parts with the fewest triangles are placed
+  first and the viewer says *N of M parts shown – the assembly is too large for
+  the preview*, and separately how many parts could not be converted. *Export
+  STL* writes the occurrences out, mirrored ones with their faces turned
+  outwards. Assembly previews are composed again on their next view. An older
+  desktop app gets the written-out mesh as before, up to 8 million triangles.
 - **Archived items free their file names (#653):** an item in the CAD archive
   no longer counts where TeamCraft looks for a file by its name. The duplicate
   check of new files, the upload guard and *Move to…* let another item have
