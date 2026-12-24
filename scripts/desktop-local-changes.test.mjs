@@ -456,16 +456,14 @@ test("a file of my check-out moved by hand is checked in – the check-in moves 
 
 // ------------------------------------------------ Get all outdated files
 
-test("the start gets outdated files once, with a settled folder, not in the run of the first sign-in", () => {
-  const session = { workspace_confirmed: true, get_at_start: true };
+test("the start gets outdated files once, not in the run of the first sign-in", () => {
+  const session = { get_at_start: true };
   const ctx = { signedInAtStart: true, done: false };
   assert.equal(getsAtStart(session, ctx), true);
   assert.equal(getsAtStart(session, { signedInAtStart: false, done: false }), false, "signed in just now");
   assert.equal(getsAtStart(session, { signedInAtStart: null, done: false }), false);
   assert.equal(getsAtStart(session, { signedInAtStart: true, done: true }), false, "once per start");
-  assert.equal(getsAtStart({ workspace_confirmed: false, get_at_start: true }, ctx), false);
-  assert.equal(getsAtStart({ get_at_start: true }, ctx), false, "nothing known about the folder");
-  assert.equal(getsAtStart({ workspace_confirmed: true, get_at_start: false }, ctx), false, "switched off");
+  assert.equal(getsAtStart({ get_at_start: false }, ctx), false, "switched off");
   assert.equal(getsAtStart(null, ctx), false);
 });
 
