@@ -27,6 +27,26 @@
       "line": {"t": "intent", "id": 7, "action": "check_out", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt"}
     },
     {
+      "name": "check out several",
+      "kind": "intent",
+      "line": {"t": "intent", "id": 9, "action": "check_out_many", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt", "paths": ["C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt", "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\wheel.ipt"]}
+    },
+    {
+      "name": "check in all",
+      "kind": "intent",
+      "line": {"t": "intent", "id": 10, "action": "check_in_all", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt"}
+    },
+    {
+      "name": "get outdated",
+      "kind": "intent",
+      "line": {"t": "intent", "id": 11, "action": "get_outdated", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\chassis.iam"}
+    },
+    {
+      "name": "new item",
+      "kind": "intent",
+      "line": {"t": "intent", "id": 12, "action": "new_item", "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\new-part.ipt"}
+    },
+    {
       "name": "ping",
       "kind": "ping",
       "line": {"t": "ping"}
@@ -62,7 +82,12 @@
     {"name": "an empty path", "line": "{\"t\":\"watch\",\"add\":[\"\"],\"remove\":[]}", "error": "empty path", "fatal": false},
     {"name": "not JSON", "line": "{", "error": "not JSON", "fatal": false},
     {"name": "an answer to an open without id", "line": "{\"t\":\"open_ack\",\"ok\":true}", "error": "no id", "fatal": false},
-    {"name": "an unknown result of an open", "line": "{\"t\":\"open_done\",\"id\":3,\"result\":\"exploded\"}", "error": "unknown result", "fatal": false}
+    {"name": "an unknown result of an open", "line": "{\"t\":\"open_done\",\"id\":3,\"result\":\"exploded\"}", "error": "unknown result", "fatal": false},
+    {"name": "a check-out of several without paths", "line": "{\"t\":\"intent\",\"id\":1,\"action\":\"check_out_many\",\"path\":\"C:\\\\x.ipt\"}", "error": "no paths", "fatal": false},
+    {"name": "a check-out of several with an empty list", "line": "{\"t\":\"intent\",\"id\":1,\"action\":\"check_out_many\",\"path\":\"C:\\\\x.ipt\",\"paths\":[]}", "error": "no paths", "fatal": false},
+    {"name": "more than 64 files in one request", "line": "{\"t\":\"intent\",\"id\":1,\"action\":\"check_out_many\",\"path\":\"C:\\\\x.ipt\",\"paths\":[\"C:\\\\x.ipt\",\"C:\\\\1.ipt\",\"C:\\\\2.ipt\",\"C:\\\\3.ipt\",\"C:\\\\4.ipt\",\"C:\\\\5.ipt\",\"C:\\\\6.ipt\",\"C:\\\\7.ipt\",\"C:\\\\8.ipt\",\"C:\\\\9.ipt\",\"C:\\\\10.ipt\",\"C:\\\\11.ipt\",\"C:\\\\12.ipt\",\"C:\\\\13.ipt\",\"C:\\\\14.ipt\",\"C:\\\\15.ipt\",\"C:\\\\16.ipt\",\"C:\\\\17.ipt\",\"C:\\\\18.ipt\",\"C:\\\\19.ipt\",\"C:\\\\20.ipt\",\"C:\\\\21.ipt\",\"C:\\\\22.ipt\",\"C:\\\\23.ipt\",\"C:\\\\24.ipt\",\"C:\\\\25.ipt\",\"C:\\\\26.ipt\",\"C:\\\\27.ipt\",\"C:\\\\28.ipt\",\"C:\\\\29.ipt\",\"C:\\\\30.ipt\",\"C:\\\\31.ipt\",\"C:\\\\32.ipt\",\"C:\\\\33.ipt\",\"C:\\\\34.ipt\",\"C:\\\\35.ipt\",\"C:\\\\36.ipt\",\"C:\\\\37.ipt\",\"C:\\\\38.ipt\",\"C:\\\\39.ipt\",\"C:\\\\40.ipt\",\"C:\\\\41.ipt\",\"C:\\\\42.ipt\",\"C:\\\\43.ipt\",\"C:\\\\44.ipt\",\"C:\\\\45.ipt\",\"C:\\\\46.ipt\",\"C:\\\\47.ipt\",\"C:\\\\48.ipt\",\"C:\\\\49.ipt\",\"C:\\\\50.ipt\",\"C:\\\\51.ipt\",\"C:\\\\52.ipt\",\"C:\\\\53.ipt\",\"C:\\\\54.ipt\",\"C:\\\\55.ipt\",\"C:\\\\56.ipt\",\"C:\\\\57.ipt\",\"C:\\\\58.ipt\",\"C:\\\\59.ipt\",\"C:\\\\60.ipt\",\"C:\\\\61.ipt\",\"C:\\\\62.ipt\",\"C:\\\\63.ipt\",\"C:\\\\64.ipt\"]}", "error": "more than 64", "fatal": false},
+    {"name": "an unusable path among several", "line": "{\"t\":\"intent\",\"id\":1,\"action\":\"check_out_many\",\"path\":\"C:\\\\x.ipt\",\"paths\":[\"C:\\\\x.ipt\",\"\"]}", "error": "empty path", "fatal": false},
+    {"name": "a path that is not among its paths", "line": "{\"t\":\"intent\",\"id\":1,\"action\":\"check_out_many\",\"path\":\"C:\\\\x.ipt\",\"paths\":[\"C:\\\\y.ipt\"]}", "error": "not among the paths", "fatal": false}
   ],
   "states": [
     {
@@ -247,14 +272,19 @@
     }
   ],
   "desktop_sends": [
-    {"name": "welcome, signed in", "line": {"t": "welcome", "schema": "teamcraft.cad", "version": 1, "signed_in": true, "user": "Sam Example", "server_reachable": true}},
-    {"name": "welcome, not signed in", "line": {"t": "welcome", "schema": "teamcraft.cad", "version": 1, "signed_in": false, "user": null, "server_reachable": false}},
+    {"name": "welcome, signed in", "line": {"t": "welcome", "schema": "teamcraft.cad", "version": 1, "signed_in": true, "user": "Sam Example", "server_reachable": true, "capabilities": ["check_out_many", "check_in_all", "get_outdated", "new_item"]}},
+    {"name": "welcome, not signed in", "line": {"t": "welcome", "schema": "teamcraft.cad", "version": 1, "signed_in": false, "user": null, "server_reachable": false, "capabilities": ["check_out_many", "check_in_all", "get_outdated", "new_item"]}},
     {"name": "intent taken", "line": {"t": "intent_ack", "id": 7, "ok": true, "text": "Confirm the check-out in the TeamCraft window."}},
     {"name": "intent refused", "line": {"t": "intent_ack", "id": 8, "ok": false, "text": "sketch.ipt is not in your TeamCraft working folder."}},
     {"name": "fatal error", "line": {"t": "error", "text": "This add-in speaks protocol version 2 – update TeamCraft.", "fatal": true}},
     {"name": "pong", "line": {"t": "pong"}},
     {"name": "open an assembly in a model state and a design view", "line": {"t": "open", "id": 3, "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\chassis.iam", "folder": "C:\\Users\\sam\\Documents\\TeamCraft", "project": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\Rover.ipj", "model_state": "Lightweight", "design_view": "Without covers"}},
-    {"name": "open an assembly in a design view, no project file", "line": {"t": "open", "id": 4, "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\chassis.iam", "folder": "C:\\Users\\sam\\Documents\\TeamCraft", "project": null, "model_state": null, "design_view": "Without covers"}}
+    {"name": "open an assembly in a design view, no project file", "line": {"t": "open", "id": 4, "path": "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\chassis.iam", "folder": "C:\\Users\\sam\\Documents\\TeamCraft", "project": null, "model_state": null, "design_view": "Without covers"}},
+    {"name": "check-out of several taken", "line": {"t": "intent_ack", "id": 9, "ok": true, "text": "Confirm the check-out in the TeamCraft window."}},
+    {"name": "check in all taken", "line": {"t": "intent_ack", "id": 10, "ok": true, "text": "Confirm Check in all in the TeamCraft window."}},
+    {"name": "get outdated taken", "line": {"t": "intent_ack", "id": 11, "ok": true, "text": "Confirm getting the latest files in the TeamCraft window."}},
+    {"name": "new item taken", "line": {"t": "intent_ack", "id": 12, "ok": true, "text": "Fill in the new item in the TeamCraft window."}},
+    {"name": "new item refused", "line": {"t": "intent_ack", "id": 13, "ok": false, "text": "bracket.ipt is in TeamCraft already."}}
   ],
   "open_names": {
     "about": "Names of a model state or design view in an open: the ones both sides pass on, and the ones they refuse (empty, control characters, < and > – they would change the full document name; more than 512 bytes, tested in code)",

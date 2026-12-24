@@ -211,6 +211,9 @@ jobs:
       # when there is a choice, what one click opens, what is remembered
       - name: Test the model state and design view rules
         run: node scripts/desktop-cad-open-rules.test.mjs
+      # requests of a CAD add-in: what each asks the user about, and for which files
+      - name: Test the CAD add-in request rules
+        run: node scripts/desktop-cad-addin.test.mjs
       # files dropped on the window (#418): New, Add files… or a refusal
       - name: Test the drop routing
         run: node scripts/desktop-drop-route.test.mjs

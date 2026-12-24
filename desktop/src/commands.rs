@@ -1001,7 +1001,7 @@ pub async fn workspace_download(
 ) -> CmdResult<workspace::Downloaded> {
     let api = signed_in_api(&state)?;
     let (cancel, mut progress) = progress_events(&app, &state);
-    workspace::download_revision(
+    let done = workspace::download_revision(
         &api,
         &workspace_root(&app, &state),
         project.as_deref(),
@@ -1011,7 +1011,9 @@ pub async fn workspace_download(
         &cancel,
         &mut progress,
     )
-    .await
+    .await;
+    state.cad_link.revision_changed(&item, &code);
+    done
 }
 
 /// *Discard my changes* (#559): puts the server version (the base the file
@@ -2522,6 +2524,8 @@ pub async fn upload_files(
         let root = workspace_root(&app, &state);
         let _ =
             workspace::record_uploaded(&api, &root, project.as_deref(), &item, &code, &files).await;
+        // a new file is from TeamCraft now (src/cadlink.rs)
+        state.cad_link.files_changed();
     }
     Ok(result)
 }
