@@ -169,7 +169,10 @@ see the notices in the README.
 
 <!-- 682 -->
 
-<!-- 684 -->
+- **Desktop app on Windows: a file another program keeps to itself is named.**
+  *Workspace*, *Check in…* and the check-in stopped with "The process cannot
+  access the file because it is being used by another process" and left open
+  which one; the message names the file and says to close it there.
 
 <!-- 686 -->
 
