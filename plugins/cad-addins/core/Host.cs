@@ -138,7 +138,7 @@ namespace TeamCraft.Cad
         /// <summary>Start the TeamCraft desktop app.</summary>
         StartDesktop,
 
-        /// <summary>Save the files the warning names as still unsaved (<see cref="Warning.Unsaved"/>).</summary>
+        /// <summary>Save the ticked ones of <see cref="Warning.Unsaved"/> (<see cref="Answer.Paths"/>; <c>null</c>: all but <see cref="Warning.Unticked"/>).</summary>
         SaveOthers,
     }
 
@@ -156,7 +156,7 @@ namespace TeamCraft.Cad
         /// <summary>The button.</summary>
         public Choice Choice { get; }
 
-        /// <summary>The files to check out; <c>null</c> for all the warning allows.</summary>
+        /// <summary>The files to check out or to save; <c>null</c> for all the warning preselects.</summary>
         public IReadOnlyList<string>? Paths { get; }
 
         /// <summary>Do not show this again for these files while the CAD program is open.</summary>
@@ -235,8 +235,11 @@ namespace TeamCraft.Cad
         /// <summary>Offer <see cref="Choice.CheckOut"/>.</summary>
         public bool OfferCheckOut => Files.Any(f => f.CanCheckOut);
 
-        /// <summary>Files a cancelled save may have been about to write; offer <see cref="Choice.SaveOthers"/> when there are any.</summary>
+        /// <summary>Changed files still unsaved after a save ended early that may be saved now; offer <see cref="Choice.SaveOthers"/> when there are any.</summary>
         public IReadOnlyList<string> Unsaved { get; set; } = Array.Empty<string>();
+
+        /// <summary>Those of <see cref="Unsaved"/> not to tick beforehand, each with the reason.</summary>
+        public IReadOnlyDictionary<string, string> Unticked { get; set; } = new Dictionary<string, string>();
 
         /// <summary>Offer <see cref="Choice.StartDesktop"/>.</summary>
         public bool OfferStart { get; }

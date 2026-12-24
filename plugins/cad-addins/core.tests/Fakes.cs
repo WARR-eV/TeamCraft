@@ -52,9 +52,13 @@ namespace TeamCraft.Cad.Tests
 
         public bool IsReadOnly(string path) => ReadOnly.Contains(path);
 
+        /// <summary>What happens while the dialog is open.</summary>
+        public Action? WhileWarning { get; set; }
+
         public Answer Warn(Warning warning)
         {
             Warnings.Add(warning);
+            WhileWarning?.Invoke();
             return Answers.Count > 0 ? Answers.Dequeue() : new Answer(Choices.Count > 0 ? Choices.Dequeue() : Choice.Continue);
         }
 

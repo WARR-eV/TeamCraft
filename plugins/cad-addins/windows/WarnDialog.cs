@@ -17,6 +17,7 @@ namespace TeamCraft.Cad.Windows
         private readonly Warning warning;
         private readonly HashSet<string> selected;
         private readonly Button? checkOut;
+        private readonly Button? save;
         private readonly CheckBox mute;
         private Choice choice = Choice.Continue;
 
@@ -25,9 +26,11 @@ namespace TeamCraft.Cad.Windows
         {
             warning = w;
             selected = new HashSet<string>(DialogRules.Preselected(w.Files), StringComparer.Ordinal);
+            selected.UnionWith(w.Unsaved.Where(p => !w.Unticked.ContainsKey(p)));
+            var several = w.Files.Count > 1 || w.Unsaved.Count > 0;
             var room = Room(owner);
             var pad = Px(16);
-            var width = Math.Min(Px(w.Files.Count > 1 ? 600 : 480), room.Width - (2 * pad) - Px(16));
+            var width = Math.Min(Px(several ? 600 : 480), room.Width - (2 * pad) - Px(16));
 
             var bold = new Font(Font.FontFamily, Font.SizeInPoints * 1.3f, FontStyle.Bold);
             var icon = new PictureBox
@@ -47,7 +50,7 @@ namespace TeamCraft.Cad.Windows
             text.Location = new Point(textLeft, title.Bottom + Px(6));
             Controls.AddRange(new Control[] { icon, title, text });
             var below = text.Bottom;
-            var rest = DialogRules.Remainder(w.Files);
+            var rest = w.Unsaved.Count > 0 ? null : DialogRules.Remainder(w.Files);
             if (rest != null)
             {
                 var line = Line(rest, textWidth, color: Muted);
@@ -57,12 +60,19 @@ namespace TeamCraft.Cad.Windows
             }
             var top = Math.Max(below, icon.Bottom) + Px(12);
 
-            var cancel = Push("Continue");
+            var cancel = Push(w.Unsaved.Count > 0 ? "Not now" : "Continue");
             cancel.Click += (_, _) => Finish(Choice.Continue);
             var buttons = new List<Button>();
+            if (w.Unsaved.Count > 0)
+            {
+                save = Push(DialogRules.SaveLabel(w.Unsaved.Count(selected.Contains)), true);
+                save.Enabled = w.Unsaved.Any(selected.Contains);
+                save.Click += (_, _) => Finish(Choice.SaveOthers);
+                buttons.Add(save);
+            }
             if (w.OfferCheckOut)
             {
-                checkOut = Push(DialogRules.CheckOutLabel(w.Kind, selected.Count, w.Files.Count), true);
+                checkOut = Push(DialogRules.CheckOutLabel(w.Kind, Ticked(), w.Files.Count), w.Unsaved.Count == 0);
                 checkOut.Click += (_, _) => Finish(Choice.CheckOut);
                 buttons.Add(checkOut);
             }
@@ -71,12 +81,6 @@ namespace TeamCraft.Cad.Windows
                 var start = Push("Start TeamCraft", !w.OfferCheckOut);
                 start.Click += (_, _) => Finish(Choice.StartDesktop);
                 buttons.Add(start);
-            }
-            if (w.Unsaved.Count > 0)
-            {
-                var others = Push(w.Unsaved.Count == 1 ? "Save the other file" : $"Save the other {w.Unsaved.Count} files", !w.OfferCheckOut && !w.OfferStart);
-                others.Click += (_, _) => Finish(Choice.SaveOthers);
-                buttons.Add(others);
             }
             buttons.Add(cancel);
             var row = ButtonRow(width, buttons.ToArray());
@@ -90,7 +94,7 @@ namespace TeamCraft.Cad.Windows
             var caption = SystemInformation.CaptionHeight + Px(8);
             FileList? list = null;
             var bottom = top - Px(12);
-            if (w.Files.Count > 1)
+            if (several)
             {
                 list = new FileList(this, main, byCad, width, Math.Max(Px(64), room.Height - caption - top - footer - Px(12)));
                 list.Location = new Point(pad, top);
@@ -145,7 +149,7 @@ namespace TeamCraft.Cad.Windows
             return dialog.Answer;
         }
 
-        internal Answer Answer => DialogRules.Reply(choice, warning.Files, selected, mute.Checked);
+        internal Answer Answer => DialogRules.Reply(choice, warning.Files, selected, mute.Checked, warning.Unsaved);
 
         private void Finish(Choice c)
         {
@@ -154,13 +158,23 @@ namespace TeamCraft.Cad.Windows
             Close();
         }
 
+        // the ticked files that a check-out is asked for
+        private int Ticked() => warning.Files.Count(f => f.CanCheckOut && selected.Contains(f.Path));
+
         private void SelectionChanged()
         {
+            if (save != null)
+            {
+                var n = warning.Unsaved.Count(selected.Contains);
+                save.Text = DialogRules.SaveLabel(n);
+                save.AccessibleName = save.Text;
+                save.Enabled = n > 0;
+            }
             if (checkOut != null)
             {
-                checkOut.Text = DialogRules.CheckOutLabel(warning.Kind, selected.Count, warning.Files.Count);
+                checkOut.Text = DialogRules.CheckOutLabel(warning.Kind, Ticked(), warning.Files.Count);
                 checkOut.AccessibleName = checkOut.Text;
-                checkOut.Enabled = selected.Count > 0;
+                checkOut.Enabled = Ticked() > 0;
             }
         }
 
@@ -174,6 +188,7 @@ namespace TeamCraft.Cad.Windows
             private readonly ToolTip tips = new ToolTip();
             private readonly CheckBox? all;
             private readonly LinkLabel? fold;
+            private readonly Label? cannot;
             private readonly int limit;
             private readonly int fullWidth;
             private bool open;
@@ -193,11 +208,22 @@ namespace TeamCraft.Cad.Windows
                 AccessibleRole = AccessibleRole.List;
                 dialog.DarkScroll(this);
 
-                if (main.Count(f => f.CanCheckOut) > 3)
+                if (main.Count(f => f.CanCheckOut) + dialog.warning.Unsaved.Count > 3)
                 {
                     all = new CheckBox { Font = Font, Text = "Select all", AccessibleName = "Select all", AutoSize = true, ThreeState = false };
                     all.CheckedChanged += (_, _) => ToggleAll();
                     Controls.Add(all);
+                }
+                var unsaved = dialog.warning.Unsaved;
+                foreach (var p in unsaved)
+                {
+                    var why = dialog.warning.Unticked.TryGetValue(p, out var note) ? note : "Not saved yet.";
+                    Add(new WarnedFile(p, why, false, true), false, true);
+                }
+                if (unsaved.Count > 0 && main.Count > 0)
+                {
+                    cannot = new Label { Font = Font, AutoSize = true, Text = "Not saved by this button, and why:", UseMnemonic = false };
+                    Controls.Add(cannot);
                 }
                 foreach (var f in main)
                 {
@@ -225,10 +251,10 @@ namespace TeamCraft.Cad.Windows
 
             public event Action<int>? HeightChanged;
 
-            private void Add(WarnedFile f, bool folded)
+            private void Add(WarnedFile f, bool folded, bool offered = false)
             {
-                var row = new Row { File = f, Folded = folded };
-                if (f.CanCheckOut)
+                var row = new Row { File = f, Folded = folded, Offered = offered };
+                if (f.CanCheckOut || offered)
                 {
                     var box = new CheckBox
                     {
@@ -352,6 +378,7 @@ namespace TeamCraft.Cad.Windows
                     y += all.PreferredSize.Height + dialog.Px(4);
                 }
                 var foldPlaced = false;
+                var cannotPlaced = false;
                 foreach (var r in rows)
                 {
                     if (r.Folded && !foldPlaced)
@@ -359,6 +386,12 @@ namespace TeamCraft.Cad.Windows
                         fold!.Location = new Point(0, y + gap);
                         y = fold.Top + fold.PreferredSize.Height + gap;
                         foldPlaced = true;
+                    }
+                    if (cannot != null && !cannotPlaced && !r.Offered && !r.Folded)
+                    {
+                        cannot.Location = new Point(0, y + gap);
+                        y = cannot.Top + cannot.PreferredSize.Height + dialog.Px(4);
+                        cannotPlaced = true;
                     }
                     var visible = !r.Folded || open;
                     r.Name.Visible = r.Why.Visible = visible;
@@ -395,6 +428,7 @@ namespace TeamCraft.Cad.Windows
                 public Label Why = null!;
                 public CheckBox? Box;
                 public bool Folded;
+                public bool Offered;
             }
         }
     }

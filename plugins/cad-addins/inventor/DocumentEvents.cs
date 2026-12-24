@@ -45,10 +45,27 @@ namespace TeamCraft.InventorAddIn
         }
 
         private void OnCommand(string commandName, Inv.NameValueMap context) =>
-            WindowsHost.Guard("command", () => session.CommandStarted(commandName));
+            WindowsHost.Guard("command", () =>
+            {
+                LogSaveCommand("started", commandName);
+                session.CommandStarted(commandName);
+            });
 
         private void OnCommandEnd(string commandName, Inv.NameValueMap context) =>
-            WindowsHost.Guard("command end", () => session.CommandEnded(commandName));
+            WindowsHost.Guard("command end", () =>
+            {
+                LogSaveCommand("ended", commandName);
+                session.CommandEnded(commandName);
+            });
+
+        // which events a save fires is only partly measured; name and time, no paths
+        private static void LogSaveCommand(string what, string commandName)
+        {
+            if (commandName.Contains("Save"))
+            {
+                Log.Write($"command {what}: {commandName}");
+            }
+        }
 
         /// <summary>Tracks every document open now and the active one.</summary>
         public void SyncAll()
@@ -179,7 +196,9 @@ namespace TeamCraft.InventorAddIn
         {
             handlingCode = Inv.HandlingCodeEnum.kEventNotHandled;
             // a copy under another name leaves the document as it is
-            if (Has(context, "SaveCopyAsFileName"))
+            var copy = false;
+            WindowsHost.Guard("save context", () => copy = Has(context, "SaveCopyAsFileName"));
+            if (copy)
             {
                 return;
             }
@@ -196,7 +215,9 @@ namespace TeamCraft.InventorAddIn
                 {
                     var target = SaveTarget(doc, context);
                     Log.Write($"before save of {doc.FullFileName} to {target} (with {Text(context, "TopLevelSaveFileName")})");
-                    proceed = session.BeforeSave(target, Text(context, "TopLevelSaveFileName"));
+                    // an unchanged document saved over itself: see BeforeSave
+                    var changed = !string.Equals(target, doc.FullFileName, StringComparison.OrdinalIgnoreCase) || doc.Dirty;
+                    proceed = session.BeforeSave(target, Text(context, "TopLevelSaveFileName"), changed);
                 });
                 if (!proceed)
                 {
