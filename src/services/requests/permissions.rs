@@ -102,7 +102,7 @@ pub(super) fn ensure_may_triage(
 ) -> AppResult<()> {
     if !sees_all(actor, projects) {
         return Err(AppError::Forbidden(
-            "You can no longer see all affected items of this request.".into(),
+            "You cannot see all affected items of this request.".into(),
         ));
     }
     if !may_triage(actor, projects) {

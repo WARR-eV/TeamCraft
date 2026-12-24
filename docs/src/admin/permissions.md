@@ -399,7 +399,9 @@ TeamCraft refuses others – also when an item is added later to a change
 with reviewers or to a request with an assignee. Triaging, assigning, deciding and reopening a
 change request and creating or linking its change order need the same, also
 from administrators: the requester or assignee who lost membership can still read
-it (and the requester withdraw it), but not decide blind. Submitting, reviewing and reopening a change
+it (and the requester withdraw it before the
+decision), but not decide blind; a group manager of the affected group can add
+them to it. Submitting, reviewing and reopening a change
 needs the same – an author or reviewer who lost membership can still
 withdraw or cancel, but not approve blind. Adding a reviewer, assigning a
 request and the reviewer suggestions need it as well: whether somebody can
