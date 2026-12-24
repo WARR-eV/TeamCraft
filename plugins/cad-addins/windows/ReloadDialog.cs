@@ -77,10 +77,14 @@ namespace TeamCraft.Cad.Windows
             var inner = files.Count * line > limit ? width - SystemInformation.VerticalScrollBarWidth : width;
             var right = files.Any(f => f.Unsaved) ? TextRenderer.MeasureText("Unsaved changes", Font).Width + Px(8) : 0;
             var y = 0;
+            var tips = new ToolTip();
+            Disposed += (_, _) => tips.Dispose();
             foreach (var f in files)
             {
-                var name = new Label { Text = f.Name, UseMnemonic = false, AutoEllipsis = true, AccessibleName = f.Unsaved ? f.Name + ", unsaved changes" : f.Name };
+                var shortName = FileNames.Middle(f.Name, Font, inner - right - Px(6));
+                var name = new Label { Text = shortName, UseMnemonic = false, AutoEllipsis = true, AccessibleName = f.Unsaved ? f.Name + ", unsaved changes" : f.Name };
                 name.SetBounds(0, y, inner - right, line);
+                tips.SetToolTip(name, f.Path);
                 panel.Controls.Add(name);
                 if (f.Unsaved)
                 {
@@ -90,7 +94,10 @@ namespace TeamCraft.Cad.Windows
                 }
                 y += line;
             }
-            panel.Height = Math.Min(y, limit);
+            // when the files do not fit, the list ends in the middle of a row:
+            // one sees that it goes on, also where the scroll bar is faint
+            var half = line * 3 / 5;
+            panel.Height = y <= limit ? y : ((limit - half) / line * line) + half;
             panel.TabStop = y > limit;
             return panel;
         }

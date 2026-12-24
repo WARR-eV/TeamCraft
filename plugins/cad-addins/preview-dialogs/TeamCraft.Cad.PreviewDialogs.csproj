@@ -14,6 +14,7 @@
     <Compile Include="..\core\Host.cs" Link="core\Host.cs" />
     <Compile Include="..\windows\DialogBase.cs" Link="windows\DialogBase.cs" />
     <Compile Include="..\windows\DialogRules.cs" Link="windows\DialogRules.cs" />
+    <Compile Include="..\windows\FileNames.cs" Link="windows\FileNames.cs" />
     <Compile Include="..\windows\WarnDialog.cs" Link="windows\WarnDialog.cs" />
     <Compile Include="..\windows\ReloadDialog.cs" Link="windows\ReloadDialog.cs" />
     <Compile Include="..\windows\PickFilesDialog.cs" Link="windows\PickFilesDialog.cs" />

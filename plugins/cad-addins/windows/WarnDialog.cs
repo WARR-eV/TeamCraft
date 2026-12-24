@@ -412,6 +412,8 @@ namespace TeamCraft.Cad.Windows
                     var nameTop = r.Box == null ? y + dialog.Px(1) : y;
                     r.Name.SetBounds(indent, nameTop, nameWidth - indent, lineHeight);
                     r.Why.SetBounds(whyLeft, y + dialog.Px(1), whyWidth, height);
+                    // the box in front of the name takes its part of the width
+                    r.Name.Text = FileNames.Middle(r.File.Name, Font, r.Name.Width - (r.Box == null ? dialog.Px(6) : boxWidth));
                     y += height + dialog.Px(2);
                 }
                 return y;
