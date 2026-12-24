@@ -87,7 +87,8 @@ audits it (`user.idp_logout`) and notes the time, which the report of *SSO
 users without sign-in* shows (see [Leavers removed only at the identity
 provider](#leavers-removed-only-at-the-identity-provider)). The token must
 name the user (`sub`); tokens with only a session id (`sid`) are refused,
-and so is a token more than five minutes old. A refused token is answered
+and so is a token more than five minutes old, one without an id (`jti`) or one
+that was used before. A refused token is answered
 with 400 and logged; an unknown subject with 200. Keys the cache does not
 know yet are fetched again (key rotation), at most once a minute. API and
 desktop tokens are not touched, and the account stays active – deactivate

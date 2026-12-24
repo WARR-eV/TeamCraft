@@ -977,7 +977,8 @@ async fn the_identity_provider_ends_the_sessions_over_the_back_channel() {
     assert_eq!(sessions(&app).await, 3);
 
     // the provider logs the SSO user out: both sessions end, the local user stays
-    let r = backchannel_logout(&app, &provider.logout_token("u-4711")).await;
+    let token = provider.logout_token("u-4711");
+    let r = backchannel_logout(&app, &token).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
     assert_eq!(sessions(&app).await, 1);
     for cookie in [&first, &second] {
@@ -1001,6 +1002,12 @@ async fn the_identity_provider_ends_the_sessions_over_the_back_channel() {
             .await
             .unwrap();
     assert_eq!(details["sessions"], 2, "{details}");
+
+    // the same token again: refused, the new session stays
+    let again = sso_sign_in(&app, &provider).await;
+    let r = backchannel_logout(&app, &token).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
+    assert_eq!(app.get_page("/", Some(&again)).await.status, StatusCode::OK);
     app.teardown().await;
 }
 

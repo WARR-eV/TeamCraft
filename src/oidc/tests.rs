@@ -180,7 +180,7 @@ fn logout_claims(now: i64) -> Value {
     })
 }
 
-fn check(token: &str, keys: &[Jwk], now: i64) -> Result<String, TokenError> {
+fn check(token: &str, keys: &[Jwk], now: i64) -> Result<LogoutToken, TokenError> {
     verify_logout_token(token, keys, ISS, "teamcraft", now)
 }
 
@@ -191,7 +191,12 @@ fn a_signed_logout_token_names_its_subject() {
     let header = json!({ "alg": "ES256", "kid": "k1", "typ": "logout+jwt" });
     let token = sign(&pair, &header, &logout_claims(now));
     let keys = [jwk];
-    assert_eq!(check(&token, &keys, now), Ok("u-4711".to_string()));
+    let expected = LogoutToken {
+        subject: "u-4711".into(),
+        jti: "j-1".into(),
+        remember_until: now + 600,
+    };
+    assert_eq!(check(&token, &keys, now), Ok(expected));
 
     // another key with the same id, an unknown key id
     let (other, mut other_jwk) = es256_key("k1");
@@ -235,6 +240,8 @@ fn logout_token_claims_are_checked() {
     assert!(refused(&|c| c["events"] = json!({})));
     assert!(refused(&|c| c["nonce"] = json!("n")));
     assert!(refused(&|c| c["sub"] = json!("")));
+    assert!(refused(&|c| c["jti"] = json!("")));
+    assert!(refused(&|c| c["jti"] = json!(7)));
     // a list audience is fine
     let mut claims = logout_claims(now);
     claims["aud"] = json!(["other", "teamcraft"]);
