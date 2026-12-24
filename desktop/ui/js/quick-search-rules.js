@@ -74,3 +74,9 @@ export function quickStatus(items, q) {
   if (similar) parts.push(similar + " similar");
   return parts.join(", ") + " – ↑/↓ and Enter open one";
 }
+
+/** The line above the results of the full search; the server sends only the first ones of many. */
+export function resultCount(total, shown, q) {
+  var text = total + " result" + (total === 1 ? "" : "s") + " for “" + q + "”";
+  return total > shown && shown > 0 ? text + " – the first " + shown + " are shown, add a word to find fewer" : text;
+}

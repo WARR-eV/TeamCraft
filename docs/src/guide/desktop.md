@@ -781,8 +781,7 @@ group is kept on this computer.
   it) is **New item here**: the *New* dialog opens with the group and that
   folder filled in. The folder with an arrow on a file row is
   **Move to…** (see below);
-* *All items*: every item in one list, the name first (the first 500 by
-  number);
+* *All items*: every item in one list, the name first;
 * *Structure*: the assemblies with their parts.
 
 **Pictures in the rows** (#420). In all three views and in the search, a

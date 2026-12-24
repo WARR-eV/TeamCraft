@@ -20,13 +20,14 @@ import { openRequest } from "./requests.js";
 import { newItemDialog } from "./dialogs.js";
 import { createPlanned, newFilesStep, noticeMissingNewFiles, planNewItems } from "./checkin-new.js";
 import { creationOrder } from "./checkin-new-rules.js";
-import { getProjectsDialog } from "./group-sync.js";
+import { getProjectsDialog, projectItems } from "./group-sync.js";
 import { formatKinds, importFolderDialog } from "./folder-import.js";
 import { renderFiles } from "./browser.js";
 import { additionPrompt, ageText, batchSummary, companionNote, newFolderText } from "./new-files.js";
 import { checkedOutClass, favouriteKey, isMineLock, normalizeFavourite, suggestionKey } from "./files-view.js";
 import { cutLevel, describeNode, normalizeMode, pathKey, quantityText, rootNodes, usageBadge } from "./structure.js";
 import { thumbIco } from "./list-thumbs.js";
+import { resultCount } from "./quick-search-rules.js";
 import { emptyActionLabel, emptyGroupHint, noGroupsHint, noNewFilesHint, worklistHint } from "./empty-rules.js";
 import { t } from "/static/shared/js/i18n.js";
 import { addArchiveSections, scanArchivedLocal } from "./archive.js";
@@ -373,14 +374,15 @@ export function loadProjectItems(p, ul, count, opts) {
   clear(ul);
   ul.appendChild(h("li.loading", { text: "Loading" }));
   if (navMode() === "structure") return loadStructureRoots(p, ul, count);
-  return api("GET", "/items?project=" + enc(p.code) + "&limit=500").then(function (r) {
+  // all of them: the list is sorted here, and the newest items come last by number
+  return projectItems(p.code).then(function (all) {
     clear(ul);
-    count.textContent = r.total > r.items.length ? r.items.length + " of " + r.total : String(r.total);
-    if (!r.items.length) {
+    count.textContent = String(all.length);
+    if (!all.length) {
       ul.appendChild(emptyHint(emptyGroupHint(canEditProject(p.id), canEdit()), { project: p.code, tag: "li" }));
       return;
     }
-    var items = opts.sort ? sortItems(r.items, opts.sort) : r.items;
+    var items = opts.sort ? sortItems(all, opts.sort) : all;
     items.forEach(function (it) { ul.appendChild(itemNode(it, opts)); });
   }, function (err) {
     clear(ul);
@@ -1356,7 +1358,7 @@ export function renderSearch() {
     state.searchShown = r.items.slice(0, 25).map(function (it) { return it.number; });
     assistantContextChanged();
     nav.appendChild(navHead("Search"));
-    nav.appendChild(h("p.small.muted", { text: r.total + " result" + (r.total === 1 ? "" : "s") + " for “" + q + "”" }));
+    nav.appendChild(h("p.small.muted", { text: resultCount(r.total, r.items.length, q) }));
     if (r.items.length) {
       nav.appendChild(h("ul.tree", null, r.items.map(function (it) { return itemNode(it); })));
     } else if (r.similar && r.similar.length) {

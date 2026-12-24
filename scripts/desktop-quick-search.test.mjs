@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/quick-search-rules.js");
 const src = fs.readFileSync(file, "utf8");
-const { QUICK_MIN_CHARS, quickEnter, quickHint, quickMove, quickQuery, quickRows, quickStatus } = await import(
+const { QUICK_MIN_CHARS, quickEnter, quickHint, quickMove, quickQuery, quickRows, quickStatus, resultCount } = await import(
   "data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
@@ -75,6 +75,13 @@ test("the status counts matches and similar items", () => {
   assert.equal(quickStatus([item("PRT-1"), item("PRT-2"), item("PRT-9", { similar: true })], "prt"),
     "2 matches, 1 similar – ↑/↓ and Enter open one");
   assert.match(quickStatus([], "zz"), /No item matches “zz” – Enter searches everything/);
+});
+
+test("the full search says when it shows only the first results", () => {
+  assert.equal(resultCount(0, 0, "zz"), "0 results for “zz”");
+  assert.equal(resultCount(1, 1, "prt"), "1 result for “prt”");
+  assert.equal(resultCount(200, 200, "prt"), "200 results for “prt”");
+  assert.equal(resultCount(381, 200, "e"), "381 results for “e” – the first 200 are shown, add a word to find fewer");
 });
 
 console.log(`${n} tests passed`);
