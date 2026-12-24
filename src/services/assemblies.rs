@@ -156,6 +156,9 @@ pub struct Plan {
     pub parts: Vec<(String, nxasm::Component)>,
     /// Component names that were not found (or could not be read).
     pub missing: Vec<String>,
+    /// Occurrences whose shape in the chosen model state cannot be read;
+    /// they are drawn in the shape last saved.
+    pub other_state: usize,
     /// Hex key of everything used (for the cache).
     pub key: String,
     /// The preview format of the parts.
@@ -413,6 +416,7 @@ pub async fn plan(
     let mut plan = Plan {
         parts: Vec::new(),
         missing: Vec::new(),
+        other_state: 0,
         key: String::new(),
         part_format: family.part_format(),
     };
@@ -751,11 +755,12 @@ fn compose(
             None => failed += 1,
         }
     }
-    if too_large + failed > 0 {
+    if too_large + failed + plan.other_state > 0 {
         scene.left_out = Some(LeftOut {
             total: plan.parts.len() as u32,
             too_large: too_large as u32,
             failed: failed as u32,
+            other_state: plan.other_state as u32,
         });
     }
     if scene.instances.is_empty() {
@@ -814,6 +819,7 @@ mod tests {
                 .map(|name| (name.to_string(), nxasm::identity()))
                 .collect(),
             missing: Vec::new(),
+            other_state: 0,
             key: String::new(),
             part_format: PreviewFormat::InvPart,
         };
@@ -839,7 +845,8 @@ mod tests {
             Some(LeftOut {
                 total: 4,
                 too_large: 1,
-                failed: 0
+                failed: 0,
+                other_state: 0
             })
         );
         // the same parts in another order: the same choice
@@ -859,7 +866,8 @@ mod tests {
             Some(LeftOut {
                 total: 3,
                 too_large: 1,
-                failed: 1
+                failed: 1,
+                other_state: 0
             })
         );
         // nothing to show: no preview
@@ -874,6 +882,7 @@ mod tests {
                 .map(|p| (p.to_string(), nxasm::identity()))
                 .to_vec(),
             missing: Vec::new(),
+            other_state: 0,
             key: "0123abcd".into(),
             part_format: PreviewFormat::InvPart,
         };
@@ -897,6 +906,7 @@ mod tests {
         let plan = Plan {
             parts: vec![("screw".into(), nxasm::identity()), ("screw".into(), moved)],
             missing: Vec::new(),
+            other_state: 0,
             key: String::new(),
             part_format: PreviewFormat::InvPart,
         };

@@ -46,6 +46,9 @@ pub struct LeftOut {
     pub too_large: u32,
     /// Left out because their file could not be converted.
     pub failed: u32,
+    /// Drawn, but in the shape last saved: their shape in the chosen model
+    /// state cannot be read.
+    pub other_state: u32,
 }
 
 /// Fields a mesh carries at most (the viewer offers them in a selector).
@@ -281,7 +284,7 @@ impl Mesh {
     ///     f32 min, f32 max, f32 × vertices (NaN = no value)
     /// with flag 8, after that: u64 points in the file (the cloud was thinned)
     /// with flag 16, after that: u32 placed parts, u32 left out as too large,
-    ///     u32 left out as not converted
+    ///     u32 left out as not converted, u32 drawn in another state's shape
     /// with flag 4, the last 8 bytes of the file: u32 faces shown, u32 faces in the file
     /// ```
     ///
@@ -353,7 +356,7 @@ impl Mesh {
             out.extend_from_slice(&total.to_le_bytes());
         }
         if let Some(left) = self.left_out {
-            for v in [left.total, left.too_large, left.failed] {
+            for v in [left.total, left.too_large, left.failed, left.other_state] {
                 out.extend_from_slice(&v.to_le_bytes());
             }
         }
@@ -454,6 +457,7 @@ impl Mesh {
                 total: u(end)? as u32,
                 too_large: u(end + 4)? as u32,
                 failed: u(end + 8)? as u32,
+                other_state: u(end + 12)? as u32,
             };
             end += 12;
             Some(left)
@@ -545,6 +549,7 @@ mod tests {
             total: 9,
             too_large: 2,
             failed: 1,
+            other_state: 3,
         });
         let bytes = mesh.encode();
         assert_eq!(flags(&bytes), 16);

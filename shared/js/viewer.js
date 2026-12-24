@@ -58,8 +58,8 @@
   }
 
   /**
-   * What an assembly preview does not show (`left`: total, tooLarge, failed
-   * from the mesh), or "" when it is complete. `count` writes a number.
+   * What an assembly preview does not show as it is (`left`: total, tooLarge,
+   * failed, otherState from the mesh), or "" when it shows everything. `count` writes a number.
    */
   function leftOutNote(left, count) {
     if (!left) return "";
@@ -71,7 +71,16 @@
     if (left.failed) {
       notes.push(count(left.failed) + (left.failed === 1 ? " part" : " parts") + " could not be converted.");
     }
+    if (left.otherState) {
+      notes.push(count(left.otherState) + (left.otherState === 1 ? " part is" : " parts are") +
+        " shown as last saved – the shape in this model state cannot be read.");
+    }
     return notes.join(" ");
+  }
+
+  /** Whether parts of an assembly are missing from its preview. */
+  function incomplete(left) {
+    return !!(left && (left.tooLarge || left.failed));
   }
 
   /**
@@ -231,8 +240,8 @@
     var leftOut = null;
     if (flags & 16) {
       at = Math.ceil(at / 4) * 4;
-      if (at + 12 <= buffer.byteLength) {
-        leftOut = { total: dv.getUint32(at, true), tooLarge: dv.getUint32(at + 4, true), failed: dv.getUint32(at + 8, true) };
+      if (at + 16 <= buffer.byteLength) {
+        leftOut = { total: dv.getUint32(at, true), tooLarge: dv.getUint32(at + 4, true), failed: dv.getUint32(at + 8, true), otherState: dv.getUint32(at + 12, true) };
       }
     }
     // flag 4: partial preview, face counts in the last 8 bytes (after the fields)
@@ -292,8 +301,8 @@
     var leftOut = null;
     if (flags & 16) {
       at = Math.ceil(at / 4) * 4;
-      if (at + 12 <= buffer.byteLength) {
-        leftOut = { total: dv.getUint32(at, true), tooLarge: dv.getUint32(at + 4, true), failed: dv.getUint32(at + 8, true) };
+      if (at + 16 <= buffer.byteLength) {
+        leftOut = { total: dv.getUint32(at, true), tooLarge: dv.getUint32(at + 4, true), failed: dv.getUint32(at + 8, true), otherState: dv.getUint32(at + 12, true) };
       }
     }
     return {
@@ -404,7 +413,7 @@
   function stlBytes(mesh) {
     var p = mesh.positions, idx = mesh.indices, count = triangleCount(mesh);
     var buffer = new ArrayBuffer(84 + count * 50), dv = new DataView(buffer);
-    var header = "TeamCraft STL export" + (mesh.leftOut ? " (incomplete assembly)" : "");
+    var header = "TeamCraft STL export" + (incomplete(mesh.leftOut) ? " (incomplete assembly)" : "");
     for (var h = 0; h < header.length; h++) dv.setUint8(h, header.charCodeAt(h));
     dv.setUint32(80, count, true);
     var o = 84;
@@ -1301,7 +1310,7 @@
         // *Export STL* applies (null) or why not (#526)
         var left = leftOutNote(mesh.leftOut, function (n) { return n.toLocaleString(locale().language()); });
         if (options.onReady) {
-          options.onReady({ stlBlocker: stlExportBlocker(mesh), stlNote: left ? "The STL is incomplete: " + left : "" });
+          options.onReady({ stlBlocker: stlExportBlocker(mesh), stlNote: incomplete(mesh.leftOut) ? "The STL is incomplete: " + left : "" });
         }
         redraw();
       })

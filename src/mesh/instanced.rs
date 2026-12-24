@@ -151,7 +151,8 @@ impl Instanced {
     ///     N × (u32 part, f32 × 9 rotation rows, f32 × 3 translation), grouped by part
     ///     f32 × 3·vertices, u32 × indices (counted from the part's first vertex),
     ///     u8 × 3·vertices (colours, padded to 4 bytes)
-    ///     with flag 16: u32 placed parts, u32 left out as too large, u32 not converted
+    ///     with flag 16: u32 placed parts, u32 left out as too large, u32 not converted,
+    ///                   u32 drawn in the shape of another model state
     /// ```
     ///
     /// A new magic, not a flag: a viewer that knows only `TCMESH01` would
@@ -226,7 +227,7 @@ impl Instanced {
             out.push(0);
         }
         if let Some(left) = self.left_out {
-            for v in [left.total, left.too_large, left.failed] {
+            for v in [left.total, left.too_large, left.failed, left.other_state] {
                 out.extend_from_slice(&v.to_le_bytes());
             }
         }
@@ -307,6 +308,7 @@ impl Instanced {
                 total: u(end)? as u32,
                 too_large: u(end + 4)? as u32,
                 failed: u(end + 8)? as u32,
+                other_state: u(end + 12)? as u32,
             })
         } else {
             None
@@ -369,6 +371,7 @@ mod tests {
             total: 4,
             too_large: 0,
             failed: 1,
+            other_state: 0,
         });
         scene.check().unwrap();
         let bytes = scene.encode();
