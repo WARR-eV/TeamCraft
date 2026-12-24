@@ -17,6 +17,8 @@ namespace TeamCraft.Cad
 
         public const int MaxLine = 65536;
 
+        public const int MaxBatch = 64;
+
         public static bool Usable(string path) => path.Length > 0;
     }
 
