@@ -6446,7 +6446,7 @@ fn with_model_states(assembly: Vec<u8>, states: &[(&str, &[u32])], active: usize
         .iter()
         .map(|(_, ids)| ids.iter().map(|&id| (id, None)).collect())
         .collect();
-    let states: Vec<(&str, &[(u32, Option<&str>)])> = states
+    let states: Vec<StateSays> = states
         .iter()
         .zip(&said)
         .map(|((name, _), said)| (*name, said.as_slice()))
@@ -6454,13 +6454,12 @@ fn with_model_states(assembly: Vec<u8>, states: &[(&str, &[u32])], active: usize
     with_component_states(assembly, &states, active)
 }
 
-/// [`with_model_states`] with what a state says about an occurrence: `None`
-/// suppresses it, a name is the model state of its component.
-fn with_component_states(
-    assembly: Vec<u8>,
-    states: &[(&str, &[(u32, Option<&str>)])],
-    active: usize,
-) -> Vec<u8> {
+/// A model state and what it says about occurrences by their id: `None`
+/// suppresses one, a name is the model state of its component.
+type StateSays<'a> = (&'a str, &'a [(u32, Option<&'a str>)]);
+
+/// [`with_model_states`] with the states of the components.
+fn with_component_states(assembly: Vec<u8>, states: &[StateSays], active: usize) -> Vec<u8> {
     use std::io::{Read, Seek, SeekFrom, Write};
     let text16 = |s: &str| {
         let units: Vec<u16> = s.encode_utf16().collect();
