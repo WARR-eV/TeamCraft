@@ -10,7 +10,7 @@ import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { t } from "/static/shared/js/i18n.js";
 import { checkServerVersion, showConnect, showServerVersion } from "./connect.js";
 import { failedStart } from "./connect-rules.js";
-import { drawWorklist, navHead, redrawWorklist, selectView } from "./navigator.js";
+import { drawWorklist, homeView, navHead, redrawWorklist, refreshHome, selectView } from "./navigator.js";
 import { activeTab, closeTab, reloadActive, renderActive, renderTabs, tabShortcut } from "./tabs.js";
 import { agent, agentProfiles, applyAiPolicy, localAgentsAllowed, openAgent, schedulePaint, updateAgentControls } from "./agent.js";
 import { openRevision } from "./revision.js";
@@ -35,8 +35,9 @@ import { askCheckInAll } from "./checkin-all.js";
 import { checkedInText } from "./checkin-all-rules.js";
 import { initQuickSearch } from "./quick-search.js";
 import { archiveCounts } from "./archive-rules.js";
+import { startArchivedPrompt } from "./archive.js";
 import { POLL_MS, changedTabs, focusDue, frontAction, shouldCheck, stampIds } from "./live-tabs.js";
-import { GATHER_MS, freshlyLoaded, gatherTabs, planLive, staleTabs } from "./live-rules.js";
+import { GATHER_MS, freshlyLoaded, gatherLists, gatherTabs, listDelay, listTouched, planLive, staleTabs } from "./live-rules.js";
 
 // ======================================================================
 // Shell
@@ -167,6 +168,8 @@ export function enterShell() {
       checkTokenStorage();
       checkUpdate();
       checkDonateTag();
+      // archived items still on this computer (#652)
+      startArchivedPrompt();
     });
   }).catch(function (err) {
     var step = failedStart(err, state.session.signed_in);
@@ -1088,15 +1091,39 @@ function tabChanged(t, front) {
 /** Live updates (#603): the app's Rust side holds the server's event stream
  *  and sends `live` = {reset, subjects} when the feed names changes
  *  (desktop/src/live.rs). What follows is planned by live-rules.js: lock
- *  marks at once; the open tabs, the worklist and the bell after GATHER_MS,
- *  so that a burst (Check in all) is one round; the user's own check-outs
- *  released elsewhere make their files in the working folder read-only
- *  again (the Workspace status, as after a check-in in this app). */
+ *  marks at once; the open tabs, the list on the left, the worklist and the
+ *  bell after GATHER_MS, so that a burst (Check in all) is one round; the
+ *  user's own check-outs released elsewhere make their files in the working
+ *  folder read-only again (the Workspace status, as after a check-in in this
+ *  app). */
 var liveSoon = {};
 var liveStale = { changes: [], requests: [], reset: false };
-function gather(key, fn) {
+/** The changes waiting for the next load of the list on the left (`any`,
+ *  `rows`: live-rules.js listTouched), and the load on its way. */
+var liveLists = { any: false, rows: [], lastAt: 0, busy: false };
+function gather(key, fn, wait) {
   if (liveSoon[key]) return;
-  liveSoon[key] = setTimeout(function () { liveSoon[key] = null; fn(); }, GATHER_MS);
+  liveSoon[key] = setTimeout(function () { liveSoon[key] = null; fn(); }, wait || GATHER_MS);
+}
+/** The list on the left follows the changes gathered: one load at a time;
+ *  what changes meanwhile waits for the next one. */
+function followLists() {
+  var mine = liveLists;
+  if (mine.busy || !(mine.any || mine.rows.length)) return;
+  gather("lists", function () {
+    if (mine !== liveLists || mine.busy || !state.me) return;
+    var due = { any: mine.any, rows: mine.rows };
+    mine.any = false;
+    mine.rows = [];
+    // another view: Home loads its list when it is opened
+    if (!listTouched(due, homeView())) return;
+    mine.busy = true;
+    mine.lastAt = Date.now();
+    refreshHome().then(function () {
+      mine.busy = false;
+      if (mine === liveLists) followLists();
+    });
+  }, listDelay(mine.lastAt, Date.now()));
 }
 /** A sign-out (forgetWorklist): the live rounds still waiting are dropped,
  *  so the next user's first changes start a round of their own. */
@@ -1106,6 +1133,7 @@ function forgetLive() {
     liveSoon[k] = null;
   });
   liveStale = { changes: [], requests: [], reset: false };
+  liveLists = { any: false, rows: [], lastAt: 0, busy: false };
 }
 export function onLive(event) {
   if (!state.me) return;
@@ -1124,6 +1152,8 @@ export function onLive(event) {
   plan.lost.forEach(function (l) {
     call("workspace_status", { project: l.project, item: l.item, code: l.code }).catch(function () {});
   });
+  gatherLists(liveLists, plan);
+  followLists();
   if (plan.stamps) gather("stamps", function () { checkLiveTabs(false, true); });
   if (plan.worklist) gather("worklist", function () {
     if (session === scanSession && state.me) refreshWorklistCount().catch(function () {});

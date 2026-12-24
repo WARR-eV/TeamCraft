@@ -70,6 +70,13 @@ export function checkedOutClass(e) {
   return e && e.checked_out_by_name ? ".checked-out" : "";
 }
 
+/** The class of an archived row (issue #652: managers and administrators may
+ *  show them): greyed out. `""` for every other row, and for the rows of a
+ *  server that does not tell. */
+export function archivedClass(e) {
+  return e && e.archived_at ? ".archived" : "";
+}
+
 /** The preview image of a row (#420), `{ id, sha }` for GET /files/{id}/thumbnail
  *  and the cache, or null: a Files row (folders.rs Entry: `thumbnail`, `file_id`,
  *  `sha256`) or a row of All items, the search and the structure (the main
@@ -87,6 +94,7 @@ export function entryTitle(e, labelOf) {
   if (e.filename) parts.push(e.format_label || "file");
   else parts.push("no files yet");
   if (e.state) parts.push(labelOf ? labelOf(e.state) : e.state);
+  if (e.archived_at) parts.push("archived, read-only");
   if (e.checked_out_by_name) parts.push("checked out by " + e.checked_out_by_name);
   return parts.join(" · ");
 }

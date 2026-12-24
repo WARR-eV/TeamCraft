@@ -92,6 +92,8 @@ test("a tab that failed to open names what it shows (#471)", () => {
   assert.deepEqual(reportInputs(tabInputs({ kind: "change", number: "CHG-000002" })), [["change", "CHG-000002"]]);
   assert.deepEqual(reportInputs(tabInputs({ kind: "request", number: "ECR-000004" })), [["request", "ECR-000004"]]);
   assert.deepEqual(reportInputs(tabInputs({ kind: "locks", code: "ROVER" })), [["group", "ROVER"], ["view", "check-outs"]]);
+  // the page of a person: not whose (#608)
+  assert.deepEqual(reportInputs(tabInputs({ kind: "person", person: "u1", title: "Structures lead" })), [["view", "person"]]);
   assert.deepEqual(reportInputs(tabInputs({ kind: "revision", number: "PRT-000042", code: "B", sub: "files" })),
     [["item", "PRT-000042"], ["revision", "B"], ["sub-tab", "files"]]);
   assert.deepEqual(reportInputs(tabInputs({ kind: "revision", number: "PRT-000042", code: "B" })),
