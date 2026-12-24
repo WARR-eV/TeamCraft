@@ -239,7 +239,8 @@ revision afterwards.
 
 * The **star** next to the title of a revision page keeps the item in **Vault → Favorites**.
   Favorites are personal.
-* **Saved searches:** filter the item list, then *Save this search* – the
+* **Saved searches:** filter the item list, then *Save this search* – all
+  its filters are kept (also *Archive* and the simulation results), and the
   named search appears above the list for one-click reuse.
 * **More → Save as…** on a revision page creates a new item from it: the attributes
   and, optionally, the current files and the BOM. The new item starts with

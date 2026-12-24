@@ -267,7 +267,10 @@ see the notices in the README.
   A table with only two columns (`name;value`) and decimal commas is read at
   all: the comma counted as the separator before.
 
-<!-- 727 -->
+- **Saved searches keep every filter:** *Save this search* dropped the filters
+  *Archive* and *Result* of the item list, so the saved search listed other
+  items. With only these filters set there was no button.
+  `POST /api/v1/searches` takes them too.
 
 <!-- 729 -->
 
