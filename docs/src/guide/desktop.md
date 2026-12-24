@@ -1351,7 +1351,7 @@ local changes*, *name clash*). Cancelling leaves no partial file. **Add files.**
 ▾* of a revision) takes
 files from a file picker, checks the revision out first if you have not,
 and **copies** them into its working folder – the originals are never moved
-or changed. New files go into the revision's main folder (for a revision
+or changed, and the copy can be saved also when the original is read-only. New files go into the revision's main folder (for a revision
 without files yet: the item's folder) or a sub-folder of it. A file with the name of an existing file becomes its next version and
 asks first (unticked files are not added). The copies appear as *new*
 files in *Check in…* – also files with an unrelated name, which TeamCraft
