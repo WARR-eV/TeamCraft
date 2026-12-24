@@ -156,8 +156,14 @@ fn decode_text(bytes: &[u8]) -> String {
 }
 
 /// `;` (German Excel), tab or `,` – whichever one line of the first 30 has
-/// most of (a title line above the header has none).
+/// most of (a title line above the header has none). In a tie the header
+/// decides: `name;value` above `Stress;0,35` is separated by `;`.
 fn sniff_delimiter(text: &str) -> u8 {
+    let header = text
+        .lines()
+        .take(30)
+        .find(|l| l.contains([';', '\t', ',']))
+        .unwrap_or("");
     let most = |d: u8| {
         text.lines()
             .take(30)
@@ -169,7 +175,7 @@ fn sniff_delimiter(text: &str) -> u8 {
     b";\t,"
         .iter()
         .copied()
-        .max_by_key(|d| most(*d))
+        .max_by_key(|d| (most(*d), header.matches(*d as char).count()))
         .unwrap_or(b',')
 }
 

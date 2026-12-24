@@ -52,6 +52,8 @@ see the notices in the README.
 - **Thousands separators in imported simulation results:** `1.250` in a CSV
   table with decimal commas was read as 1.25, so a value above its limit could pass.
   It is now 1250; the same goes for `1,250` in a table with decimal points.
+  A table with only two columns (`name;value`) and decimal commas is read at
+  all: the comma counted as the separator before.
 - **Desktop app: *Add files… → Check in now* (#612)** opens the check-in
   dialog on the first click. It stopped with "Cannot read properties of null
   (reading 'rev')".
