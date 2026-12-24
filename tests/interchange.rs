@@ -315,6 +315,70 @@ async fn alternates_and_supersession() {
     app.teardown().await;
 }
 
+/// The CAD archive: an archived item does not come into an assembly by a
+/// replacement, and the BOM of an archived assembly stays as it is.
+#[tokio::test]
+async fn replace_leaves_the_archive_alone() {
+    let app = app_or_skip!();
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROCKET"]).await;
+    let (_, admin) = app.user("root", Role::Admin).await;
+    let old = new_item(&app, &erika, "part", "ROCKET").await;
+    let new = new_item(&app, &erika, "part", "ROCKET").await;
+    let gone = new_item(&app, &erika, "part", "ROCKET").await;
+    checkin(&app, &erika, &gone).await;
+    let current = new_item(&app, &erika, "assembly", "ROCKET").await;
+    add_line(&app, &erika, &current, &old, 2.0).await;
+    checkin(&app, &erika, &current).await;
+    let shelved = new_item(&app, &erika, "assembly", "ROCKET").await;
+    add_line(&app, &erika, &shelved, &old, 3.0).await;
+    checkin(&app, &erika, &shelved).await;
+    for number in [&gone, &shelved] {
+        let r = app
+            .api(
+                Method::POST,
+                &format!("/api/v1/items/{number}/trash"),
+                &admin,
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    }
+    let path = format!("/api/v1/items/{old}/replace");
+
+    // the archived part: neither the preview nor the replacement
+    let r = app
+        .api(Method::GET, &format!("{path}?with={gone}"), &erika, None)
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text());
+    let with = |number: &str| Some(json!({ "with": number }));
+    let r = app.api(Method::POST, &path, &erika, with(&gone)).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text());
+    assert!(r.text().contains("is archived"), "{}", r.text());
+
+    // the archived assembly is not in the plan and keeps its line
+    let r = app.api(Method::POST, &path, &erika, with(&new)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let plan = r.json();
+    assert_eq!(plan["replaced"], 1, "{plan}");
+    let rows = plan["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{plan}");
+    assert_eq!(rows[0]["parent_number"], current.as_str());
+    let still = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM bom_lines bl
+         JOIN revisions r ON r.id = bl.parent_revision_id
+         JOIN items p ON p.id = r.item_id
+         JOIN items c ON c.id = bl.child_item_id
+         WHERE p.number = $1 AND c.number = $2",
+    )
+    .bind(&shelved)
+    .bind(&old)
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(still, 1, "the BOM of the archived assembly");
+    app.teardown().await;
+}
+
 #[tokio::test]
 async fn replace_in_assemblies() {
     let app = app_or_skip!();

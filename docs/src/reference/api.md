@@ -766,6 +766,9 @@ item search return `attributes` (object by key) and `classification`.
 | `GET /items/{number}/replace?with=NUMBER`       | preview: `rows` (one per BOM line of the latest parent revisions, with `action`), `replaced`, `hidden` |
 | `POST /items/{number}/replace`                  | `{with}` – applies the rows with `action = replace` in one transaction; `409` if there are none        |
 
+Both `replace` routes leave archived assemblies out and answer `409` when
+`with` is archived.
+
 `action` is `replace`, `checked_out` (by somebody else), `no_permission`,
 `in_review`, `needs_revision` (released) or `cycle`. Linked items in groups
 the caller cannot read are left out; a successor there is a placeholder with

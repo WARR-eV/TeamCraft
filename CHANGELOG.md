@@ -256,7 +256,10 @@ see the notices in the README.
   They are now left out, as in *Files* and *All items*. A part that only
   archived assemblies use is listed at the top level.
 
-<!-- 722 -->
+- ***Replace in assemblies* and the CAD archive:** the replacement could put an
+  archived item into an assembly, and it changed the BOM of archived
+  assemblies. An archived item is now refused, as for a new BOM line, and
+  archived assemblies are left out.
 
 <!-- 724 -->
 
