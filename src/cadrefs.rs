@@ -13,6 +13,14 @@
 //! names; `services::references` matches them against the files in the
 //! vault.
 //!
+//! An Inventor assembly is a compound file, whose streams may lie in the
+//! file in scattered sectors: a name that crosses a sector boundary is torn
+//! apart for the scan of the raw bytes. The names of its file descriptor
+//! table (`invasm`, stream `UFRxDoc`, read as one piece) are added to those
+//! of the scan. Drawings are read the same way where they hold such a table
+//! (not verified with a real `.idw`); the other streams of these files, and
+//! compound files of other programs, are only scanned as raw bytes.
+//!
 //! Two containers are read by their structure instead: NX parts
 //! (`nxpart`: only the reference streams) and SOLIDWORKS 2015+ files
 //! (`swpart`: the component tree of an assembly, otherwise the document
@@ -417,7 +425,20 @@ pub fn find(content: &[u8], own_name: &str) -> Vec<String> {
     if let Ok(Some(data)) = crate::swpart::reference_data(std::io::Cursor::new(content), MAX_SCAN) {
         return from_sw_sections(data, own_name);
     }
-    finish(raw_names(content), own_name)
+    with_descriptor_names(std::io::Cursor::new(content), raw_names(content), own_name)
+}
+
+/// The names of an Inventor file descriptor table, then those of the raw
+/// scan; only the scan's when there is no table or it cannot be read.
+fn with_descriptor_names<R: Read + Seek>(
+    reader: R,
+    scanned: Vec<String>,
+    own_name: &str,
+) -> Vec<String> {
+    let mut names = crate::invasm::referenced_files(reader, MAX_SCAN);
+    names.retain(|n| n.len() <= MAX_NAME);
+    names.extend(scanned);
+    finish(names, own_name)
 }
 
 /// SOLIDWORKS 2015+ files: the component files of an assembly's component
@@ -719,8 +740,11 @@ fn names_in_file(path: &Path, own: &str) -> std::io::Result<Vec<String>> {
     }
     let mut content = Vec::new();
     file.seek(std::io::SeekFrom::Start(0))?;
-    file.take(MAX_SCAN).read_to_end(&mut content)?;
-    Ok(find(&content, own))
+    (&mut file).take(MAX_SCAN).read_to_end(&mut content)?;
+    // from the file, not from `content`: the table of an assembly larger
+    // than MAX_SCAN is found too
+    file.seek(std::io::SeekFrom::Start(0))?;
+    Ok(with_descriptor_names(file, raw_names(&content), own))
 }
 
 #[cfg(test)]
@@ -1483,6 +1507,77 @@ mod tests {
         assert_eq!(back, refs);
         assert!(serde_json::from_str::<Vec<FileRef>>("not json").is_err());
         assert!(serde_json::from_str::<Vec<FileRef>>("[{\"name\":1}]").is_err());
+    }
+
+    /// A compound file stores a stream in sectors of 4096 bytes here; the
+    /// sector chain is turned round, so that a path across the boundary is
+    /// not in one piece in the file.
+    fn torn_assembly(path: &str) -> Vec<u8> {
+        let probe = crate::invasm::test_assembly(&[(path, false, 1)]);
+        // where the path starts within the stream
+        let at = {
+            let mut cfb = cfb::CompoundFile::open(std::io::Cursor::new(&probe)).unwrap();
+            let mut data = Vec::new();
+            let mut stream = cfb.open_stream(crate::invasm::DESCRIPTOR_STREAM).unwrap();
+            stream.read_to_end(&mut data).unwrap();
+            let needle = utf16(path);
+            data.windows(needle.len())
+                .position(|w| w == needle)
+                .unwrap()
+        };
+        // two streams grown in turns: their sectors alternate in the file
+        let mut table = vec![0u8; 4096 - at - utf16(path).len() / 2];
+        {
+            let mut cfb = cfb::CompoundFile::open(std::io::Cursor::new(&probe)).unwrap();
+            let mut stream = cfb.open_stream(crate::invasm::DESCRIPTOR_STREAM).unwrap();
+            stream.read_to_end(&mut table).unwrap();
+        }
+        table.resize(3 * 4096, 0);
+        let mut cfb = cfb::CompoundFile::create(std::io::Cursor::new(Vec::new())).unwrap();
+        cfb.create_stream(crate::invasm::DESCRIPTOR_STREAM).unwrap();
+        cfb.create_stream("/other").unwrap();
+        for (i, chunk) in table.chunks(4096).enumerate() {
+            for (name, data) in [
+                (crate::invasm::DESCRIPTOR_STREAM, chunk.to_vec()),
+                ("/other", vec![0u8; 4096]),
+            ] {
+                let mut stream = cfb.open_stream(name).unwrap();
+                stream.set_len((i as u64 + 1) * 4096).unwrap();
+                stream
+                    .seek(std::io::SeekFrom::Start(i as u64 * 4096))
+                    .unwrap();
+                std::io::Write::write_all(&mut stream, &data).unwrap();
+                std::io::Write::flush(&mut stream).unwrap();
+            }
+        }
+        cfb.flush().unwrap();
+        cfb.into_inner().into_inner()
+    }
+
+    #[test]
+    fn a_name_torn_apart_by_the_sectors_is_found() {
+        let name = "Synthetic spacer ring 13 TEST.ipt";
+        let path = format!("C:\\Work\\Demo\\{name}");
+        let content = torn_assembly(&path);
+        // the premise: the raw bytes do not hold the name in one piece
+        assert!(!raw_names(&content).iter().any(|n| n == name));
+        assert!(find(&content, "top.iam").iter().any(|n| n == name));
+
+        let dir = std::env::temp_dir().join(format!("teamcraft-torn-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stored = dir.join("object");
+        std::fs::write(&stored, &content).unwrap();
+        let names = names_in_file(&stored, "top.iam").unwrap();
+        assert!(names.iter().any(|n| n == name), "{names:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_broken_compound_file_is_still_scanned_as_bytes() {
+        let whole = torn_assembly("C:\\Work\\Demo\\Part.ipt");
+        let mut content = whole.get(..600).unwrap().to_vec();
+        content.extend_from_slice(b"'Bracket.ipt'");
+        assert_eq!(find(&content, "top.iam"), ["Bracket.ipt"]);
     }
 
     /// The synchronous scan both the `scan-refs` child and the in-process
