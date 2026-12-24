@@ -53,7 +53,7 @@ namespace TeamCraft.InventorAddIn
 
         public string Tip => "Color the parts of this assembly by their TeamCraft state. Click again to switch the colors off.";
 
-        public string Icon => "action-show";
+        public string Icon => "show-states";
 
         public string? WhyNot()
         {

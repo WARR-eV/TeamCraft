@@ -46,7 +46,7 @@ namespace TeamCraft.InventorAddIn
                 session = new CadSession(host, new PipeTransport(), "inventor", version, Version);
                 host.Loaded = session.Loaded;
                 events = new DocumentEvents(app, session, host);
-                ui = new InventorUi(app, session, ClientId, firstTime);
+                ui = new InventorUi(app, session, host, ClientId, firstTime);
                 events.SyncAll();
                 session.Start();
             });

@@ -32,6 +32,7 @@ namespace TeamCraft.InventorAddIn
         private readonly Inv.Application app;
         private readonly CadSession session;
         private readonly RibbonActions actions;
+        private readonly IReadOnlyList<IRibbonFeature> features;
         private readonly List<Button> buttons = new List<Button>();
         private readonly List<Inv.RibbonTab> tabs = new List<Inv.RibbonTab>();
         private readonly Inv.DockableWindow? window;
@@ -45,7 +46,7 @@ namespace TeamCraft.InventorAddIn
         private Inv.ApplicationEvents? options;
         private string theme;
 
-        public InventorUi(Inv.Application app, CadSession session, string clientId, bool firstTime)
+        public InventorUi(Inv.Application app, CadSession session, InventorHost host, string clientId, bool firstTime)
         {
             this.app = app;
             this.session = session;
@@ -93,7 +94,8 @@ namespace TeamCraft.InventorAddIn
                 "Settings of the TeamCraft add-in.", ShowOptions, () => null);
 
             var model = new List<Button>();
-            foreach (var feature in RibbonFeatures.All(app, session))
+            features = RibbonFeatures.All(app, session, host);
+            foreach (var feature in features)
             {
                 // each on its own: one that fails does not take the others along
                 WindowsHost.Guard("model button", () => model.Add(AddFeature(defs, clientId, feature)));
@@ -392,6 +394,11 @@ namespace TeamCraft.InventorAddIn
         {
             session.Changed -= Changed;
             refresh.Dispose();
+            // before the session goes (AddInServer): features may still use it
+            foreach (var feature in features)
+            {
+                WindowsHost.Guard("feature off " + feature.Id, () => (feature as IDisposable)?.Dispose());
+            }
             WindowsHost.Guard("theme events off", () =>
             {
                 if (options != null)

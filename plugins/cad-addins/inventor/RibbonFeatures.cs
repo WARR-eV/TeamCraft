@@ -11,13 +11,14 @@ namespace TeamCraft.InventorAddIn
     internal static class RibbonFeatures
     {
         /// <summary>
-        /// One line per feature: <c>() =&gt; new XyzFeature(app, session)</c>.
+        /// One line per feature: <c>() =&gt; new XyzFeature(app, session, host)</c>.
         /// A feature that cannot be made is logged and left out; the others stay.
         /// </summary>
-        public static IReadOnlyList<IRibbonFeature> All(Inv.Application app, CadSession session)
+        public static IReadOnlyList<IRibbonFeature> All(Inv.Application app, CadSession session, InventorHost host)
         {
             var makers = new Func<IRibbonFeature>[]
             {
+                () => new StateColorsFeature(app, session, host),
             };
             var features = new List<IRibbonFeature>();
             foreach (var make in makers)
