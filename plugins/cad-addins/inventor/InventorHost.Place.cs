@@ -49,7 +49,7 @@ namespace TeamCraft.InventorAddIn
                     }
                     // API help, CommandManager.ActiveCommand: the one running; the select tool is idle
                     var command = app.CommandManager.ActiveCommand;
-                    var idle = string.IsNullOrEmpty(command) || command.StartsWith("AppSelect", StringComparison.Ordinal);
+                    var idle = ColorSchedule.IsIdle(command);
                     if (!idle)
                     {
                         Log.Write($"place: command {command} is running");
