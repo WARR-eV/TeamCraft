@@ -19,39 +19,6 @@ pub mod anthropic;
 pub mod http;
 pub mod openai;
 
-#[cfg(test)]
-pub(crate) mod testing {
-    use axum::http::{HeaderMap, HeaderName};
-    use serde_json::Value;
-
-    use super::HttpResponse;
-
-    /// A recorded API answer: a bare body (status 200) or
-    /// `{status, headers, body}` for an error.
-    pub fn recorded(text: &str) -> HttpResponse {
-        let v: Value = serde_json::from_str(text).unwrap();
-        if v.get("status").is_none() {
-            return HttpResponse {
-                status: 200,
-                headers: HeaderMap::new(),
-                body: text.to_string(),
-            };
-        }
-        let mut headers = HeaderMap::new();
-        for (k, val) in v["headers"].as_object().unwrap() {
-            headers.insert(
-                HeaderName::from_bytes(k.as_bytes()).unwrap(),
-                val.as_str().unwrap().parse().unwrap(),
-            );
-        }
-        HttpResponse {
-            status: v["status"].as_u64().unwrap() as u16,
-            headers,
-            body: v["body"].to_string(),
-        }
-    }
-}
-
 /// A tool the model may call. `schema` is the JSON Schema of the input.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolSpec {
@@ -299,4 +266,37 @@ pub fn cut(s: &str, max: usize) -> String {
         end -= 1;
     }
     format!("{}… [cut – narrow the request]", &s[..end])
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use axum::http::{HeaderMap, HeaderName};
+    use serde_json::Value;
+
+    use super::HttpResponse;
+
+    /// A recorded API answer: a bare body (status 200) or
+    /// `{status, headers, body}` for an error.
+    pub fn recorded(text: &str) -> HttpResponse {
+        let v: Value = serde_json::from_str(text).unwrap();
+        if v.get("status").is_none() {
+            return HttpResponse {
+                status: 200,
+                headers: HeaderMap::new(),
+                body: text.to_string(),
+            };
+        }
+        let mut headers = HeaderMap::new();
+        for (k, val) in v["headers"].as_object().unwrap() {
+            headers.insert(
+                HeaderName::from_bytes(k.as_bytes()).unwrap(),
+                val.as_str().unwrap().parse().unwrap(),
+            );
+        }
+        HttpResponse {
+            status: v["status"].as_u64().unwrap() as u16,
+            headers,
+            body: v["body"].to_string(),
+        }
+    }
 }

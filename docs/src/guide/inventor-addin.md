@@ -21,11 +21,13 @@ completed **in the TeamCraft window**.
 ## What you see
 
 - A ribbon tab **TeamCraft** on the part, assembly and drawing ribbons, and
-  when no document is open, in three groups:
+  when no document is open, in four groups:
   - *This file*: *Check out*, *Save and check in*, *Get latest*, *Show in
     TeamCraft*, *New item*;
   - *Several files*: *Check in all my files*, *Check out several*, *Get
     outdated*;
+  - *Model*: *Check assembly*, *Show states in the model*, *Update
+    properties*;
   - *View*: *Panel* and *Options*.
 
   A button is grey when it does not apply; its tooltip says why. The icons
@@ -150,6 +152,59 @@ such a file once and save them, so they find it at its new place.
 
 Without a sign-in in the desktop app, TeamCraft only says *sign in first,
 then try again*.
+
+**Inventor asks something while it opens** (for example *Would you like to
+update the assembly now?*). Opening from the desktop app brings Inventor to
+the front; answer the question there – TeamCraft never answers or hides it.
+Until Inventor is done, the desktop app says that Inventor is opening the file
+and may be waiting for an answer, and *Opened* only afterwards. Opening
+another assembly meanwhile says the same and brings Inventor to the front.
+
+## Model, placing and search
+
+**Check assembly.** With an assembly active, choose *Check assembly*.
+*Problems* lists, worst first, each file that needs attention and what to do.
+*Parts list* shows the structure with the quantity per assembly and in total;
+suppressed and reference components do not count, phantom assemblies pass
+their parts up. A file used in more than one model state has one line per
+state, named after it. *Copy parts list* puts it on the clipboard as a table.
+Double-click a line to open the file. The check changes nothing; without
+TeamCraft running, states show as unknown.
+
+**Show states in the model** colors the parts of the active assembly: blue –
+checked out by you; orange – checked out by somebody else; pink – outdated;
+yellow – not in TeamCraft. Free, current parts keep their look, as do library
+and Content Center parts outside TeamCraft. The legend shows how many parts
+each color has; untick an entry to hide that color. Click the button again or
+close the legend to switch the colors off. The colors are display only and are
+not saved with the file. If a color is out of date after replacing components,
+switch the colors off and on again. The legend opens at the top left of the
+drawing area; move it where you like – it opens there again until Inventor is
+closed.
+
+**Update properties** compares Part Number, Revision Number, Description,
+Title and Project of the active document, or all open documents, with
+TeamCraft. Tick what to write; a description, title or project that already
+has a text is not ticked for you. Only files you have checked out and that are
+up to date can be changed. Library parts, iParts, iAssemblies and files with
+several model states are left alone. Nothing is saved: save the files to keep
+the values. *Undo* takes one step per file.
+
+**Place in Inventor.** While an assembly is active in Inventor, parts and
+assemblies in TeamCraft show *Place in Inventor*. TeamCraft gets the files
+that are missing or outdated, then Inventor lets you click the spot. The
+assembly has to be checked out by you (or be new in your working folder), and
+no command or dialog may be open. Where Inventor's Place command is not
+available, the add-in asks and places the file at the origin; one Undo removes
+it.
+
+**Search in the panel.** With ten or more files open, the panel has a search
+box (Ctrl+F while the panel has the focus). It finds file names, TeamCraft
+numbers, names and who has a file checked out. *Mine* lists what you have
+checked out. Double-click or Enter selects the file's components in the active
+assembly; if it is not used there, it shows the file in TeamCraft. The context
+menu also has *Open* and *Open drawing* (an .idw or .dwg of the same name in
+the same folder).
 
 ## Opening an assembly from TeamCraft
 

@@ -1027,27 +1027,17 @@ needs an issue with a reason first (see *Direction*).
   the view each sub-assembly shows, `[Primary]`), applied on the way down in `services/assemblies.rs`;
   `GET /api/v1/files/{id}/design-views`, `?view=` on the mesh routes. Left: files whose records all have a title, views
   that only a member document has, and a check in Inventor of the order "outermost assembly first" (a conclusion).
-  **Model states: not read** (#650). The table in `UFRxDoc` holds per state its name, the model state each occurrence
-  places and the suppressed occurrences – equal to Inventor in a file with four states –, but the bytes between these
-  parts are not written down; the page lists the six things to look up in a file with two or more states. Then: a strict
-  reader, `model_states` and `active_model_state` in the answer (now empty and null; *Open in…* of the desktop app
-  offers the names as soon as they are there), suppressed components left out of BOM and preview, 0 instead of no
-  quantity for a part that is placed but suppressed, BOM, preview and graph per model state (#654). Until then the counts
-  and the preview of an assembly with several states can fit none of them.
+  **Model states: read** (#650, `src/invstates.rs`): preview, `?model_state=`, design-views answer, instance counts.
+  Left (#654): a switch in the 3D viewer, BOM, preview and graph per model state, part numbers per state, and a
+  rescan of the instance counts of files stored before.
   Public prior work (`docs/src/research/inventor-public-readers.md`): design views of releases 2012–2027 are
   described in public (extend the reader to older files from it); model states are not. A comparison of that
   description with #649 to #651 is on the page *Inventor previews from the exact solid*.
-- [ ] Inventor previews from the exact solid (#655), research page *Inventor previews from the exact solid*
-  (`docs/src/research/inventor-exact-solid.md`): **not now** – the project that reads the solid makes no triangles,
-  `truck` can lose faces of its STEP text, the better mesher (`solidcore-tess`) is not on crates.io. Left: the trial on
-  the NIST parts (steps, measurements and pass criteria on the page); look again when a real file turns up whose
-  display mesh is missing or too coarse, or when `solidcore-tess` and `solidcore-step` are published.
-- [ ] STEP from an Inventor part on the server, without Inventor (candidate from #655, needs an issue first): vendor the
-  reader of the solid and the STEP writer of `solidcraft-autodesk-import` (MIT OR Apache-2.0, about 16,000 lines, no
-  kernel), run them in the preview child with `catch_unwind`, limits and a fuzz target; a part is exact or refused
-  with the reason.
-- [ ] Mass, area and volume that Inventor stores in the file (*Design Tracking Properties*, ids 58 to 61): find out
-  which id is what, the units and whether they are up to date at every save, before using them for the mass properties.
+- [ ] The exact solid of Inventor parts beside the preview (#655), research page *Inventor previews from the exact solid*
+  (`docs/src/research/inventor-exact-solid.md`). Done: the reader (`src/mesh/inventor/exact.rs`, vendored
+  `autodesk-brep`) that compares the solid with the display mesh; *Export STEP* without Inventor
+  (`services::step_export`, `GET /api/v1/files/{id}/step`, web and desktop viewer). Left: a check of the results in Inventor itself, the
+  exact solid of a model state other than the one of the file, and exact sizes for other CAD formats.
 - [ ] Move files to other folders without a check-out. Done: desktop *Move to…* (file row icon, `Ctrl/Cmd+click` picks
   several, right-click menu) with the preview of exactly the folder typed, all or nothing, *Undo*, the own working
   folder follows (`desktop/src/follow.rs`), the item folder follows its files (`POST /api/v1/files/move`,
@@ -1103,8 +1093,8 @@ needs an issue with a reason first (see *Direction*).
   whether the working folder really lacks the active group's files (#423)
 - [ ] Responsive pages on large data (1M files, 100k items, 10k-line BOMs – see the scale targets)
 - [ ] Faster opening of large CAD files and assemblies – #574: preview conversions one per CPU core but one
-  (`TEAMCRAFT_PREVIEW_PARALLEL`) and gzip-compressed preview meshes are done; left: instancing in TCMESH (each distinct
-  part once plus its placements, drawn as instances by the viewer) and thinning dense scan meshes for assembly previews
+  (`TEAMCRAFT_PREVIEW_PARALLEL`) and gzip-compressed preview meshes are done, as is instancing (`TCMESH02`: each distinct
+  part once plus its placements, drawn as instances by the viewer); left: thinning dense scan meshes for assembly previews
 - [ ] Configurable lifecycle states and site-specific allowed transitions instead of one built-in state machine
 - [ ] Electrical routing and harness data in the product definition
 - [ ] Repair CAD references after a file is renamed or moved

@@ -94,6 +94,10 @@ jobs:
       # the pure rules of the Files view of Home (orders, labels, pages)
       - name: Test the rules of the Files view
         run: node scripts/desktop-files-view.test.mjs
+      - name: Test the time measuring of the 3D preview
+        run: node scripts/desktop-preview-timing.test.mjs
+      - name: Test the preview parts the app keeps
+        run: node scripts/desktop-preview-parts.test.mjs
       # the menu's shortcuts while the page has the focus: F5 refreshes and
       # never reloads the page; every accelerator of the menu has its key
       - name: Test the menu shortcut rules
@@ -234,6 +238,9 @@ jobs:
       # deviation, the file names, the estimate, the result
       - name: Test the person page rules
         run: node scripts/desktop-person-rules.test.mjs
+      # the components a 3D preview may show in another model state
+      - name: Test the other model state list
+        run: node scripts/desktop-other-state-rules.test.mjs
       # Move to…: the request, the preview texts, the button that only moves
       # what the preview showed, Undo, the local copies that follow
       - name: Test the move rules
@@ -246,10 +253,21 @@ jobs:
       # role), the archived items still on this computer, Delete locally
       - name: Test the CAD archive rules
         run: node scripts/desktop-archive-rules.test.mjs
+      # the 3D preview request ends with its viewer
+      - name: Preview request rules
+        run: node scripts/desktop-preview-request.test.mjs
       # the mesh check of the shared 3D viewer: empty, cut-off or invalid
       # models end in a message, not in an empty canvas (#290)
       - name: Test the 3D viewer's mesh check
         run: node scripts/viewer-mesh.test.mjs
+      - name: Viewer shading, edges and colours (node)
+        run: node scripts/viewer-shading.test.mjs
+      - name: Measuring in the 3D viewer
+        run: node scripts/viewer-pick.test.mjs
+      # what Measure says about the exact surfaces of a CAD file: distances,
+      # angles, diameters, and nothing without a sure surface
+      - name: Test the exact dimensions of the 3D viewer
+        run: node scripts/exact-measure.test.mjs
       # which mouse drag rotates and which pans in each scheme of the
       # viewer's Mouse setting (#459)
       - name: Test the 3D viewer's mouse schemes

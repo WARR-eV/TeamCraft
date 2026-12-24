@@ -153,6 +153,95 @@ fn the_conversion_process_stops_at_its_memory_limit() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// The reader of the exact solid of Inventor parts may panic on damaged data.
+/// In the preview process that is an ordinary error: never a crash, never a
+/// result, and the next file is read as usual.
+#[test]
+fn a_damaged_solid_ends_its_own_process_only() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let part =
+        include_bytes!("fixtures/cad/nist/ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt");
+    let input = dir.join("part.ipt");
+    let output = dir.join("part.step");
+    let run = |bytes: &[u8]| {
+        std::fs::write(&input, bytes).unwrap();
+        let _ = std::fs::remove_file(&output);
+        Command::new(env!("CARGO_BIN_EXE_teamcraft"))
+            .args(["preview-mesh", "--format", "inventor-part", "--input"])
+            .arg(&input)
+            .arg("--step")
+            .arg(&output)
+            .arg("--product=-ring")
+            .args(["--max-memory-bytes", &(1024 * MIB).to_string()])
+            .output()
+            .unwrap()
+    };
+    let whole = run(part);
+    assert!(whole.status.success(), "{whole:?}");
+    let text = std::fs::read_to_string(&output).unwrap();
+    assert!(text.starts_with("ISO-10303-21;") && text.contains("PRODUCT('-ring'"));
+
+    for n in 0..12 {
+        let cut = run(&part[..part.len() * n / 12]);
+        assert_eq!(cut.status.code(), Some(1), "cut at {n}/12: {cut:?}");
+        assert!(String::from_utf8_lossy(&cut.stderr).contains("Error: "));
+        assert_eq!(std::fs::metadata(&output).unwrap().len(), 0);
+    }
+    for n in 0..24 {
+        let mut damaged = part.to_vec();
+        for k in 0..64 {
+            let at = (part.len() * n / 24 + k * 97) % part.len();
+            damaged[at] ^= 0x55;
+        }
+        let out = run(&damaged);
+        match out.status.code() {
+            // bytes the solid does not depend on were hit: a whole file
+            Some(0) => {
+                let text = std::fs::read_to_string(&output).unwrap();
+                assert_eq!(text.matches("=ADVANCED_FACE(").count(), 8, "{n}/24");
+                assert!(text.trim_end().ends_with("END-ISO-10303-21;"), "{n}/24");
+            }
+            code => assert_eq!(code, Some(1), "damaged at {n}/24: {out:?}"),
+        }
+    }
+    assert!(run(part).status.success());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The same for the exact surfaces: whole, or an error and an empty file.
+#[test]
+fn damaged_surfaces_end_their_own_process_only() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let part =
+        include_bytes!("fixtures/cad/nist/ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt");
+    let input = dir.join("part.ipt");
+    let output = dir.join("part.json");
+    let run = |bytes: &[u8]| {
+        std::fs::write(&input, bytes).unwrap();
+        let _ = std::fs::remove_file(&output);
+        Command::new(env!("CARGO_BIN_EXE_teamcraft"))
+            .args(["preview-mesh", "--format", "inventor-part", "--input"])
+            .arg(&input)
+            .arg("--surfaces")
+            .arg(&output)
+            .args(["--max-memory-bytes", &(1024 * MIB).to_string()])
+            .output()
+            .unwrap()
+    };
+    assert!(run(part).status.success());
+    let whole = std::fs::read(&output).unwrap();
+    let found: teamcraft::mesh::Surfaces = serde_json::from_slice(&whole).unwrap();
+    assert_eq!(found.faces.len(), 8);
+    for n in 0..12 {
+        let cut = run(&part[..part.len() * n / 12]);
+        assert_eq!(cut.status.code(), Some(1), "cut at {n}/12: {cut:?}");
+        assert_eq!(std::fs::metadata(&output).unwrap().len(), 0);
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// The PDF text process (the PDF on stdin, the text on stdout): size cap,
 /// memory limit, bad input.
 #[test]

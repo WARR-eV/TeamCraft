@@ -61,7 +61,8 @@ group below the list, e.g. *2 files in other CAD formats (SolidWorks, Inventor)*
 Meshes, point clouds and STEP models open in a WebGL viewer in the browser
 and in the desktop app. Drag to rotate, wheel or pinch to zoom, arrow keys to
 turn, double-click to reset; the *Z up* toggle switches the convention
-(pressed: Z up, not pressed: Y up).
+(pressed: Z up, not pressed: Y up). A model opens fitted to the view; *Reset
+view*, double-click and *Z up* fit it to the view again.
 **Panning** (moving the model sideways): right or middle drag, Shift or Ctrl +
 drag, both buttons held, two fingers on a touch screen, or Shift + arrow
 keys; *Reset view* centres the model again. Which button rotates and which
@@ -74,14 +75,41 @@ pans is the **mouse setting** below the view, kept per browser and app:
 | *Middle drag rotates · Shift + middle pans* | middle or left drag | Shift + middle drag, right drag        |
 | *Middle drag pans · Shift + middle rotates* | Shift + middle or left drag | middle or right drag           |
 
-Shift or Ctrl + left drag and a drag with both buttons always pan. Below the
-model, *Section X / Y / Z* cuts it open along a plane: the slider moves the
+Shift or Ctrl + left drag and a drag with both buttons always pan.
+
+Rounded faces are shaded smooth, and an edge stays sharp where two triangles
+meet at more than 35°. The first list below the model chooses *Shaded*,
+*Shaded with edges*, *Wireframe* (those sharp edges over a faint body) or
+*Transparent*. Where the preview has colours of the CAD file, a second list
+switches between them and a neutral colour; simulation results keep their
+colour scale. Both choices are kept in the browser, the desktop app has its
+own. The smooth shading and the edges are computed in the browser and appear a
+moment after a large model. Up to 6 million triangles
+(each part counted once) are smoothed; in a larger assembly the parts with very
+many triangles for their size stay flat and without edges, as does the whole
+model when the graphics card cannot take the data. Smoothing pauses while the
+view is moved. The colours can differ from the CAD program: of an Inventor
+file the colours of parts and of single faces are read, not those given in an
+assembly or a design view, nor textures and decals.
+
+Below the model, *Section X / Y / Z* cuts it open along a plane: the slider moves the
 plane through the model (its position is shown in model units), *flip* keeps
 the other side – for a look inside housings and assemblies. *Measure* picks
 two points on the model (click, don't drag) and shows their distance and its
 X, Y and Z parts in model units; the decimal places (0–6) are remembered in
 the browser and apply to the section position too. Measured points are on the
-visible surface, so a section shows inner distances such as wall thickness. *Compare with …* (on the preview page, when
+visible surface, so a section shows inner distances such as wall thickness. The
+face under the pointer lights up, the two picked faces stay lit (orange, then
+violet) and the distance of the two points is written on a line between them in
+the view, marked *(mesh)*; between two parallel flat faces it is their distance.
+Lengths are in millimetres for Inventor files. Finished measurements stay in the
+view and are listed below it, each with *Copy* and *Delete*; *Delete all*
+removes them. *Escape* drops the running selection. Where the exact data of a
+part has them, its edges, corners, edge midpoints and circle centres can be
+picked too. A very large face is
+not lit, only the point is marked. For one picked face of an Inventor part its
+exact size from the CAD file stands at the point, marked *(CAD)*. In an Inventor part *Measure* also knows the
+[exact dimensions](#exact-dimensions-of-inventor-parts). *Compare with …* (on the preview page, when
 there is something to compare)
 lays another version of the file – or the file of the same name in another
 revision of the item – over the model as a translucent red ghost: red shows
@@ -97,8 +125,25 @@ assembly without the components that view hides, also inside sub-assemblies.
 design view the chosen one sets for it, otherwise everything. The BOM does not
 change – design views only change what is visible. Many assemblies of older
 Inventor releases show only the view active at the last save, without the
-list. **Model states** are not read yet: the preview can show components that
-are suppressed in the model state you work with.
+list.
+
+The preview of an Inventor assembly with several **model states** shows the one
+that was active when the file was saved: suppressed components are left out,
+and every component has the state the assembly gives it. The BOM counts the
+same. A list beside the design views switches to another model state (the chosen
+design view stays); it is there only when the file has more than one. The API
+takes `?model_state=` ([API](../reference/api.md)), and **Open in…** of the
+desktop app offers the states too. A part whose shape in its model state cannot
+be read is drawn as last saved. The `[Primary]` shape of a part with several
+states is taken from its main document, which is sure only when the file says
+that `[Primary]` was active at its last save. A sub-assembly may also not offer the state
+asked of it. Where the shape may be wrong, the line below the viewer
+says **N components may be shown in another model state**. Is the table of
+model states of an assembly not readable, the BOM from the CAD file has no
+quantities for it rather than wrong ones.
+In the desktop app, *Which components may be shown in another model state?*
+below the viewer names them, the same ones together (*3 ×*), each with a link
+to its item; at most 100 are listed.
 
 *Add note* pins a note to a point of the model for a design review: click
 the point, write the note. Notes belong to the shown version of the file,
@@ -145,6 +190,17 @@ When a STEP preview shows only part of the model, the line below the viewer
 says **partial preview: N of M faces** – the missing faces use geometry the
 kernel cannot tessellate. Details: [STEP in the 3D preview](../reference/formats.md#step-in-the-3d-preview).
 
+The preview of an assembly takes every part once and draws it wherever it is
+used. The different parts together may have 8 million triangles, and all
+occurrences together 30 million. Above that, the parts with the fewest
+triangles are shown first, and the line below the viewer says **N of M parts
+shown – the assembly is too large for the preview**. Parts whose file could not
+be converted are counted there too (**N parts could not be converted**). Both
+counts cover the components found in TeamCraft; components that are not in
+TeamCraft are not counted. *Export STL* writes every occurrence shown; it is
+not offered above 15 million triangles. A desktop app of an older version gets
+every occurrence written out and shows at most 8 million triangles in all.
+
 Point clouds with more than 3 million points are thinned out evenly (over all
 scans of an E57 file); the line below the viewer then says **thinned for the
 preview from N points**. An E57 file whose page checksums do not match is
@@ -186,6 +242,71 @@ the 3D preview may export the part; the export is a download in the
 [read log](../admin/permissions.md#interface-switches-and-the-read-log-need-to-know-steps-3-and-4)
 of a restricted group.
 
+### Exact dimensions of Inventor parts
+
+The 3D preview consists of flat triangles, so a distance between two clicked
+points is only as good as the clicks. In an Inventor part (`.ipt`) *Measure*
+also names what stands in the CAD file, marked *from the CAD file*:
+
+| Click                         | Shown                                                        |
+|-------------------------------|--------------------------------------------------------------|
+| into a bore, on a pin         | diameter, and the length when both ends are cut off straight |
+| on a fillet, a cone, a ball   | radius, full angle, diameter                                 |
+| on two parallel faces         | their distance                                               |
+| on two parallel bores or pins | the distance of their axes                                   |
+| on a bore and a face          | the distance of the axis from the face                       |
+| on two that are not parallel  | the angle between them (up to 90°)                           |
+
+Edges, corners, edge midpoints and circle centres of the face under the pointer
+can be clicked as well; a mark shows what a click takes. A value from the CAD
+file has up to three decimals unless you chose a number of them; zeros at the
+end are left out.
+
+The distance of the two points follows as before, marked *measured on the
+mesh*. Where there is no exact dimension you see only that one:
+
+* on free-form surfaces, and on strips of a cylinder that are nearly flat (many
+  radii would fit);
+* when the exact shape in the file is not the one of the 3D preview. The line
+  below the view says why. Saving the part again in Inventor often helps;
+* when the dimensions are about another version of the file than the one shown;
+* in other formats than those of Inventor.
+
+The exact dimensions are read when *Measure* is switched on for the first time,
+so showing the part does not wait for them. In an assembly they are read when
+you first click a part, which can take a moment; until then the values are
+those of the mesh.
+
+### Inventor parts as STEP files
+
+*Export STEP* in the viewer (*Export STEP…* in the desktop app) saves an
+Inventor part (`.ipt`) as a STEP file for another CAD program. **Nobody needs
+Inventor for it**: the server reads the exact shape that Inventor stored in the
+file. Cylinders stay cylinders and radii stay exact, unlike in an STL file.
+
+* The file is AP214 in millimetres and holds the solid bodies: no colours,
+  sketches, features or surface bodies.
+* The server compares the exact shape with the 3D preview first, face by face:
+  the surface and its border. When they differ, or when the part has no closed
+  solid, there is **no file but the reason**. So you never get another shape
+  than the one on the screen. Saving the part again in Inventor often helps;
+  otherwise export it there.
+* **Model states:** the preview and the STEP file show the state the part was
+  last saved in. If that was not *[Primary]*, or the file does not say which
+  one it was, a note over the viewer says so (the desktop app shows it after
+  saving), and the file is called `bracket (model state as saved).step`.
+  TeamCraft cannot name the state. To export *[Primary]*, activate it in
+  Inventor and save the part.
+* **The same body twice:** a part can hold one body more than once in exactly
+  the same place, which nobody sees on the screen. The STEP file then has it as
+  often, says so in a note, and is called `bracket (same body more than
+  once).step`: other programs would count its volume more than once.
+* Other formats and assemblies are not exported this way.
+
+Like an STL file it is made in the isolated preview process, kept in the
+cache, and recorded as a download in the read log of a restricted group. REST
+API: [`GET /api/v1/files/{id}/step`](../reference/api.md#an-inventor-part-as-a-step-file).
+
 ## Previews of native CAD files
 
 **At the top of the revision page** (#412) stands the picture of the
@@ -211,7 +332,7 @@ and `GET /api/v1/revisions/{id}/thumbnail` (REST API) – 404 when it has
 none or when the revision is in a project group the caller may not read.
 
 Native CAD files (Inventor, Solid Edge, SolidWorks, NX, Creo, CATIA, …) are
-proprietary; TeamCraft does not read their exact geometry (see
+proprietary; TeamCraft does not build its preview from their exact geometry (see
 [Research: previews of native CAD files](../research/cad-previews.md)).
 The exceptions are **NX**, **SOLIDWORKS**, **Inventor**, **CATIA V5** and **Creo**. The first four save a tessellation
 of every part into the file: NX

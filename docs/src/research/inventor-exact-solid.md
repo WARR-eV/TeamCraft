@@ -12,8 +12,13 @@ reads that solid ([Public readers of Inventor files](inventor-public-readers.md)
 Could TeamCraft use it on the server for better previews, exact volumes, a
 check of the placements in assemblies and a STEP export?
 
-**Short answer:** not now for the preview. Its format description helps with
-design views today, and its STEP writer is worth an issue of its own.
+**Short answer:** yes, but beside the display mesh, not instead of it. The
+display mesh stays what the preview shows. The exact solid says what is under
+it: the diameter of a bore, the angle of a cone, a STEP file without Inventor.
+Both are compared first, and where they differ nothing exact is shown.
+
+The first version of this page (from reading only) said *not now*. The
+[trial](#trial) changed that.
 
 ## What was looked at
 
@@ -23,13 +28,9 @@ design views today, and its STEP writer is worth an issue of its own.
 | [SolidCraft](https://github.com/tangency-labs/solidcraft), the program the project is written for | commit `f009b4f`, read on 2026-12-24 | only the manifests, notices and overview pages of its geometry kernel in `solidcore/`, and the kernel's entry on crates.io |
 | TeamCraft | commit `eb4011e` | `src/mesh/inventor.rs`, `src/mesh/step.rs`, `src/preview.rs` |
 
-Two limits of this page:
-
-* **No trial was run.** The issue asks for one with the NIST files. That
-  needs builds, which were not possible when this page was written. The steps
-  are under [Trial to run](#trial-to-run).
-* The numbers from the project's `docs/RESULTS.md` and its other documents are
-  **its own claims**. They were not checked.
+The [findings](#findings) come from reading the project. The numbers from its
+`docs/RESULTS.md` and its other documents are **its own claims**. The
+[trial](#trial) was run afterwards with commit `517b5d6`, also version 0.5.1.
 
 File names in brackets are files of the project unless TeamCraft is named.
 
@@ -241,82 +242,138 @@ The project reads only the main document of a file. The exact solid of
 another model state would need TeamCraft's own reading of the member
 documents first.
 
+## Trial
+
+2026-12-24, with the command line tool of the project at commit `517b5d6`: the
+two NIST parts of `tests/fixtures/cad/nist` and a local check of 360 parts
+saved by Inventor. Only the reader and the STEP writer were used.
+
+| Question | Result |
+|---|---|
+| How many solids can be read? | 348 of the 356 parts with a solid body |
+| Why not the others? | the solid is not in the stream (5), an edge or corner off its surface or not closed (3) |
+| How long do reading and writing STEP take? | median 8 ms, nine of ten parts under 43 ms, the largest 2.0 s |
+| Do the faces of the display mesh and of the solid belong together? | 30,939 of 31,039 faces (99.7 %) lie on exactly one surface; 48 fit more than one, 52 none |
+| And per part? | all faces in 322 of 339 parts (nine very large ones were left out) |
+| For how many parts is every face accounted for on both sides? | about 332 of 339 |
+| How good is the volume of the preview mesh? | against the exact solid (83 parts) 0.02 % off in the median, 0.23 % at most |
+| Does another program read the STEP files? | SolidCraft read 83 of 86 as a closed solid |
+
+What follows from it:
+
+* The volume and the look of today's preview are good. Replacing the mesh
+  would gain little and could lose faces.
+* What the mesh cannot give is a **size**. A radius measured on triangles is
+  close, but it is not the number in the drawing. The solid has that number,
+  and the faces can be matched almost completely.
+* The solid can differ from the mesh. One part has 126 faces in the mesh and
+  128 in the solid. Without the comparison its STEP file would have been another
+  part than the one shown. (The number of faces in a STEP file says less: the
+  writer cuts a winding face into pieces, and so one part with 10 faces on both
+  sides has 44 there.)
+* **The surface alone is not enough.** A bore in the left wall and one in the
+  right wall can lie on the same cylinder. So the border counts too: the open
+  sides of the triangles of a face have to run along the edges of its partner
+  in the solid, and along all of them. A second run with this rule, one to one
+  between all faces, accepted 320 of the same 339 parts with 0.005 mm for the
+  edges and 328 with 0.05 mm; no face had a choice between two partners at
+  0.005 mm. (Run with a prototype on the STEP files of the first run.)
+* The mesh is far more exact than 0.005 mm. In 22,000 faces that were surely
+  paired, the middle one of the distances of the points was under 0.000005 mm
+  (for each 100 mm of size) in 99 of 100 faces, and that of the angles of the
+  normals under 0.00002 radians in 999 of 1000. So a radius that is 0.004 mm
+  off shows.
+* Spline surfaces are stored as exactly as the others. In 303 paired spline
+  faces the points inside a face were within 0.000005 mm of the net wherever
+  all of them were measured. Only points on the border were up to 0.008 mm off:
+  they lie on a tolerant edge. So a spline face is held to 0.005 mm inside and
+  to its normals, and has the tolerance of an edge on its border only.
+* **A strict rule has to measure well itself.** The first version of the
+  program gave 332 of the 360 parts a STEP file and refused 16 that the
+  comparison by surfaces alone had accepted. One of them is really another
+  part (126 faces in the mesh, 128 in the solid). The other 15 fit:
+  * in most of them a long bent spline edge was replaced by straight pieces
+    that were up to 0.08 mm off it; measured on the curve itself the points of
+    the mesh are within 0.000001 mm;
+  * in three the points on the border of a face lie up to 0.0085 mm off its
+    surface – as far as the solid's own edge there;
+  * in one a point of the mesh lies exactly on a corner of the solid, and the
+    stored curve of the edge ends 0.007 mm beside that corner;
+  * one part has the same body twice in the same place, so every face has two
+    partners that are alike. Its STEP file has the body twice too, and says so.
+* **The count with the program** (2026-12-24, all 360 parts): 344 get a STEP
+  file and exact measures, none only one of the two. In each of them every face
+  shown has its partner. 53,472 of their 56,666 faces have a measure (a
+  diameter, a radius, a plane), in 299 parts all of them; the others are
+  free-form faces for the most part. Of the 16 other parts
+  * seven have no solid where the reader looks for it, and two no body at all;
+  * three have a spline surface the reader does not know or finds damaged;
+  * four differ from the mesh in 1 to 20 faces. One is the part with 126 and
+    128 faces. One fits and is refused all the same: four of its spline
+    surfaces run into a point, where a surface has no sure normal.
+* The numbers Inventor stores for mass and volume (ids 58 and 60) are no
+  help: 239 of the 360 parts have none, and in 36 of the other 121 the volume
+  is more than 2 % off, so it was not updated at the last save. The density (id
+  61) is there in all of them.
+
+**Checked in Inventor** (2026-12-24, five of the parts, two of them with spline
+surfaces): all five STEP files open as closed solids without a message. Volume
+and centre of gravity are those of the original – three volumes to all digits
+shown, the two parts with spline surfaces within 0.004 %. Ten exact measures
+(diameters, radii, distances, the angles of a chamfer and a cone) are the
+numbers Inventor has for the same faces. Colours and the look of threads are
+not in the STEP files.
+
 ## Decision
 
-1. **Preview: not now.** The project has no part that makes triangles. The
-   route that is ready today (STEP text, then `truck`) can lose faces, where
-   the display mesh shows all of them. The better route needs an unpublished
-   mesher and its large kernel. Both need far more code than the display mesh
-   and, by the project's notes, more time and memory, for a gain nobody has
-   seen on a real file yet.
-2. **Use now: its description of design views** for #649 to #651 and for
-   older releases, with the project named as the source (CC-BY-4.0). Only
-   facts are used, no code.
-3. **Worth an issue of its own: STEP from an Inventor part on the server**,
-   with the twelve files of the reader and the STEP writer as a vendored crate.
-   It needs no kernel.
+1. **The display mesh stays the preview.** It has every face, needs no kernel
+   and is there for every part with a body.
+2. **The exact solid is read beside it**, by `src/mesh/inventor/exact.rs` with
+   the reader and the STEP writer of the project as the vendored crate
+   `autodesk-brep` (nine files, no dependency, see `vendor/README.md`).
+3. **Nothing exact without a match.** The solid has to be closed, and every
+   face of the mesh needs exactly one partner in it: the same surface (all
+   points within 0.005 mm, the middle one within 0.0002 mm, the same normals)
+   and the same border. Where the solid's own edge is off the surface, by up to
+   0.05 mm, the points on this edge may be so too. If one face on either side
+   has no partner, there is neither a STEP file nor a single exact measure, but
+   the reason. Several faces that all fit each other – two bodies in the same
+   place, the halves of a ball – are on one surface with one border, so it makes
+   no difference which is which; there only have to be as many on both sides.
+   The upper half of a ball twice is still not taken for both halves: the halves
+   run along their circle in opposite directions, and a closed solid uses every
+   edge once in each direction. So the faces next to them are turned the other
+   way, and do not fit.
+4. **Few words when a measure is not sure.** A nearly flat strip of a cylinder
+   fits many radii; it gets none. Faces on one cylinder are one bore only when
+   they share an edge, so the bores of two lugs are two. A bore has a length
+   only when both ends are cut off straight.
+5. **Model states are said, not detected.** The mesh and the solid of the main
+   document both belong to the state that was active at the last save. They fit
+   each other in every state, so the comparison cannot notice one that is not
+   `[Primary]`. The file mostly says whether `[Primary]` was active
+   ([Model states and design views](inventor-model-states.md)); if not, the
+   preview page and the STEP file carry a note. The number of the state in the
+   file could not be matched with a name in the two parts with several states
+   that were looked at, so the note does not name it.
+6. **Only in the preview process.** The reader indexes without checks, and a
+   damaged file can make it panic or work for long. The child process has the
+   sandbox, the time and the memory limit of every preview, and a panic is
+   caught there. A failure of the exact solid never touches the preview.
 
-The decision on the preview changes when the trial below passes **and** one of
-these is true:
-
-* real files turn up whose display mesh is missing, unreadable or visibly too
-  coarse;
-* the mesher and the STEP reader of `solidcore` are published on crates.io
-  and build with TeamCraft's Rust version, so that no kernel has to be
-  vendored.
-
-If it is built, the fallback works like this:
-
-* The display mesh comes first. The exact solid is used only when the display
-  mesh is missing or unreadable.
-* A complete mesh is never replaced by a partial one.
-* When the exact path fails or runs out of time, the preview says what it
-  says today.
-
-## Trial to run
-
-For a maintainer with a build machine. Nothing of it goes into the
-repository.
-
-1. Collect the files:
-    * the two NIST parts in TeamCraft's `tests/fixtures/cad/nist`:
-      `ctc-01/inventor-2021/INV_nist_ctc_01_asme1_2021.ipt` and
-      `ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt`;
-    * the other nine NIST parts in the project's `tests/fixtures/nist` (public
-      domain);
-    * a few own parts: a spring or hose, a turned part with a tip or a ball, a
-      hollow part, a large part, and any part whose preview looks coarse
-      today.
-2. Build the project's command line tool `autodesk2sc` at commit `023f506`, in
-   a folder outside TeamCraft. Let it write the stored solid of each part as
-   STEP (`--emit step`). Note time, peak memory and the reason of every
-   refusal.
-3. Convert each STEP file and each `.ipt` with TeamCraft's hidden command
-   `teamcraft preview-mesh`, with the normal limits, and let it write the mass
-   properties too.
-4. Note for both: faces shown of all faces, closed or not, bounding box,
-   volume, number of triangles, time, peak memory. Take box and volume from a
-   CAD program as the reference. Put the pictures side by side.
-5. Repeat steps 2 and 3 with damaged copies: cut off at several lengths, and
-   with single bytes changed.
-
-The trial passes when
-
-* every face of all eleven NIST parts is shown and the meshes are closed;
-* box and volume are at least as close to the reference as those of today's
-  preview;
-* no part needs more than 10 s or 512 MiB;
-* a damaged file ends in an error, never in a crash of the server or a hang;
-* at least one real part looks visibly better than today.
+A mesh made from the solid would become interesting when real files turn up
+whose display mesh is missing or visibly too coarse, and a mesher with a
+compatible licence is on crates.io.
 
 ## Open
 
-* Everything the trial measures.
-* How many real parts have a torus that crosses its axis or a loop that is a
-  single point.
+* Whether other CAD programs than Inventor open the STEP files as the same
+  closed solid.
+* Parts saved by Inventor 2008 to 2010, whose body nodes are four bytes
+  longer, are read by the project's description only.
 * Whether the published crate `solidcore` can mesh a solid on its own, and how
   long it takes to build.
-* The meaning of the ids 58 and 60, and of the last byte of `D4DDE1F5`.
+* The meaning of the last byte of `D4DDE1F5`.
 
 ## Sources
 

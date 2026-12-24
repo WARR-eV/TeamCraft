@@ -207,6 +207,8 @@ pub struct Session {
     /// then – the wizard creates no folder (#422).
     pub workspace_exists: bool,
     pub version: &'static str,
+    /// The label of a testing build (`build_label`); `null` in a release.
+    pub build: Option<&'static str>,
     pub device: String,
     /// Zoom factor of the user interface.
     pub zoom: f64,
@@ -265,6 +267,7 @@ pub async fn session(app: AppHandle) -> CmdResult<Session> {
             signed_in: s.token.is_some(),
             skin: s.skin.clone().unwrap_or_else(|| "teamcraft".into()),
             version: env!("CARGO_PKG_VERSION"),
+            build: crate::build_label::build_label(),
             device: crate::device_name(),
             zoom: s.zoom.unwrap_or(1.0),
             local_server_available: localserver::sidecar().is_some(),
@@ -532,14 +535,22 @@ pub async fn server_compat(
     }))
 }
 
+/// What the connected server says it runs.
+#[derive(Serialize)]
+pub struct ServerVersion {
+    pub version: String,
+    /// The label of a testing build; a release and an older server send none.
+    pub build: Option<String>,
+}
+
 /// The version the server says it runs (`GET /api/v1`), for problem reports
 /// (#381); `null` when it does not answer. Needs no sign-in. The UI asks at
 /// every connection (connect.js), so the crash reports of this session name
 /// it too (`crash::set_server_version`).
 #[tauri::command]
-pub async fn server_version(state: State<'_, AppState>) -> CmdResult<Option<String>> {
+pub async fn server_version(state: State<'_, AppState>) -> CmdResult<Option<ServerVersion>> {
     let api = api_of(&state)?;
-    let version = match api.json(Method::GET, "", None).await {
+    let server = match api.json(Method::GET, "", None).await {
         Ok(index) => index["version"]
             .as_str()
             .filter(|v| {
@@ -547,11 +558,17 @@ pub async fn server_version(state: State<'_, AppState>) -> CmdResult<Option<Stri
                     && v.bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
             })
-            .map(str::to_string),
+            .map(|version| ServerVersion {
+                version: version.to_string(),
+                build: index["build"].as_str().and_then(crate::build_label::clean),
+            }),
         Err(_) => None,
     };
-    crate::crash::set_server_version(version.as_deref());
-    Ok(version)
+    crate::crash::set_server_version(
+        server.as_ref().map(|s| s.version.as_str()),
+        server.as_ref().and_then(|s| s.build.as_deref()),
+    );
+    Ok(server)
 }
 
 fn store_token(state: &State<'_, AppState>, token: String) -> CmdResult<()> {
@@ -745,6 +762,9 @@ pub async fn file_bytes(
     kind: String,
     id: String,
     view: Option<String>,
+    model_state: Option<String>,
+    request: Option<u64>,
+    have: Option<Vec<String>>,
 ) -> CmdResult<tauri::ipc::Response> {
     let id: String = id
         .chars()
@@ -765,27 +785,69 @@ pub async fn file_bytes(
         "request-attachment" => format!("/change-request-attachments/{id}/content"),
         _ => return Err(ApiError::local("Unknown file kind.")),
     };
-    let path = mesh_path_in_view(path, &kind, view.as_deref());
-    let bytes = signed_in_api(&state)?.bytes(&path).await?;
+    let path = mesh_path_in_view(path, &kind, view.as_deref(), model_state.as_deref());
+    let api = signed_in_api(&state)?;
+    // the 3D viewer numbers its request and can give it up
+    let bytes = match request {
+        Some(id) => {
+            let have = have.unwrap_or_default();
+            let work = api.bytes_timed(&path, &have);
+            let (bytes, timing) = state.previews.run(id, work).await?;
+            *state
+                .preview_timing
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = timing;
+            bytes
+        }
+        None => api.bytes(&path).await?,
+    };
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-/// The mesh path of `file_bytes` with the design view `view` as `?view=`
-/// (meshes only; an empty name is the active view). Dots are encoded too: a
-/// name like `A..B` must not look like `..` to `api::check_path`.
-fn mesh_path_in_view(path: String, kind: &str, view: Option<&str>) -> String {
-    match view {
-        Some(v) if !v.is_empty() && matches!(kind, "mesh" | "version-mesh") => {
-            let name = crate::workspace::enc(v).replace('.', "%2E");
-            format!("{path}?view={name}")
-        }
-        _ => path,
+/// The times of the last download of the 3D viewer, for measuring
+/// (`ui/js/preview-timing.js`).
+#[tauri::command]
+pub fn preview_timing(state: State<'_, AppState>) -> crate::api::Timing {
+    *state
+        .preview_timing
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// The viewer that asked `file_bytes` for `request` is gone.
+#[tauri::command]
+pub fn preview_cancel(state: State<'_, AppState>, request: u64) {
+    state.previews.give_up(request);
+}
+
+/// The mesh path of `file_bytes` with the design view `view` and the model
+/// state `model_state` as query parameters (meshes only; an empty name is the
+/// one saved as active). Dots are encoded too: a name like `A..B` must not
+/// look like `..` to `api::check_path`.
+fn mesh_path_in_view(
+    path: String,
+    kind: &str,
+    view: Option<&str>,
+    model_state: Option<&str>,
+) -> String {
+    if !matches!(kind, "mesh" | "version-mesh") {
+        return path;
     }
+    // assemblies with every part once (an older server ignores this and sends
+    // the written-out mesh)
+    let mut path = format!("{path}?instances=1");
+    for (key, value) in [("view", view), ("model_state", model_state)] {
+        if let Some(value) = value.filter(|v| !v.is_empty()) {
+            let value = crate::workspace::enc(value).replace('.', "%2E");
+            path.push_str(&format!("&{key}={value}"));
+        }
+    }
+    path
 }
 
 /// Asks for a target file with the native save dialog (from Rust, so the web
 /// view never chooses paths itself). `None` = cancelled.
-async fn ask_save_path(
+pub(crate) async fn ask_save_path(
     app: &AppHandle,
     suggested: &str,
     filter: (&str, &[&str]),
@@ -2084,26 +2146,31 @@ mod tests {
 
     #[test]
     fn a_design_view_goes_into_the_mesh_path_only() {
-        let mesh = mesh_path_in_view("/files/1/mesh".into(), "mesh", Some("Front & Top..1"));
-        assert_eq!(mesh, "/files/1/mesh?view=Front+%26+Top%2E%2E1");
+        let mesh = mesh_path_in_view("/files/1/mesh".into(), "mesh", Some("Front & Top..1"), None);
+        assert_eq!(mesh, "/files/1/mesh?instances=1&view=Front+%26+Top%2E%2E1");
         assert!(crate::api::check_path(&mesh).is_ok(), "{mesh}");
         assert_eq!(
             mesh_path_in_view(
                 "/file-versions/1/mesh".into(),
                 "version-mesh",
-                Some("Ansicht")
+                Some("Ansicht"),
+                None
             ),
-            "/file-versions/1/mesh?view=Ansicht"
+            "/file-versions/1/mesh?instances=1&view=Ansicht"
         );
         assert_eq!(
-            mesh_path_in_view("/files/1/mesh".into(), "mesh", Some("")),
-            "/files/1/mesh",
+            mesh_path_in_view("/files/1/mesh".into(), "mesh", Some(""), None),
+            "/files/1/mesh?instances=1",
             "an empty name: the active view"
         );
         assert_eq!(
-            mesh_path_in_view("/files/1/content".into(), "file", Some("Front")),
+            mesh_path_in_view("/files/1/content".into(), "file", Some("Front"), None),
             "/files/1/content",
             "never on other kinds"
+        );
+        assert_eq!(
+            mesh_path_in_view("/files/1/mesh".into(), "mesh", None, Some("No cover")),
+            "/files/1/mesh?instances=1&model_state=No+cover"
         );
     }
 
@@ -2124,10 +2191,13 @@ mod tests {
         "agent_stop",
         "assistant_cancel",
         "cad_export_cancel",
+        "cad_place_target",
         "cancel_package",
         "cancel_sign_in",
         "cancel_upload",
         "dismiss_update",
+        "preview_cancel",
+        "preview_timing",
         "problem_report",
         "quit_app",
         "server_url_insecure",
@@ -3050,11 +3120,17 @@ pub async fn workspace_open_cad(
         let hub = &state.cad_link;
         let chosen = cadlink::open_chosen(hub, program, any_version, &path, &root, choice).await;
         match chosen {
-            cadlink::Chosen::Taken { other, note } => {
+            cadlink::Chosen::Taken {
+                other,
+                note,
+                pending,
+            } => {
                 plan.reused_by(other);
+                plan.pending = pending;
                 plan.note = cadlaunch::join_notes(&got_project, &note);
                 return Ok(plan);
             }
+            cadlink::Chosen::Failed(why) => return Err(ApiError::local(why)),
             cadlink::Chosen::Without(note) => {
                 got_project = cadlaunch::join_notes(&got_project, &note);
             }

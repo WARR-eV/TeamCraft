@@ -6,8 +6,10 @@
 //! Every function hands the bytes to the reader(s) and ignores the result:
 //! an error is a correct answer to a damaged file. What counts is that no
 //! reader panics through to here, hangs or allocates what the file only
-//! claims. Two readers catch panics of a library on purpose (the STEP
-//! kernel `truck` in `mesh::step`, `gltf-json` in `mesh::gltf`); libFuzzer
+//! claims. Four readers catch panics of a library on purpose (the STEP
+//! kernel `truck` in `mesh::step`, `gltf-json` in `mesh::gltf`,
+//! `autodesk-brep` in `mesh::inventor::exact` and `autodesk-appearance` in
+//! `mesh::inventor::appearance`); libFuzzer
 //! would abort on those too, so the fuzz targets run through [`guarded`]
 //! with [`quiet_panics`] instead of libFuzzer's own panic hook.
 //!
@@ -68,10 +70,12 @@ pub fn swpart(data: &[u8]) {
 }
 
 /// Inventor files: the segments of the part graphics and the assembly
-/// placements walked, the 3D preview of a part, the components of an
-/// assembly.
+/// placements walked, the 3D preview of a part, its exact solid (compared
+/// with the preview, written as STEP), the components of an assembly.
 pub fn invpart(data: &[u8]) {
     let _ = crate::mesh::read("inventor-part", data);
+    let _ = crate::mesh::inventor_surfaces("", data);
+    let _ = crate::mesh::inventor_step("", data, "part");
     let _ = crate::invplace::components(data);
     if let Some(views) = crate::invplace::design_views_of(data) {
         for view in views.views.iter().take(4) {

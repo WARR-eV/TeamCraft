@@ -89,6 +89,9 @@ namespace TeamCraft.Cad
         /// <summary>A request without an answer is given up after this time.</summary>
         public static readonly TimeSpan AnswerTime = TimeSpan.FromSeconds(20);
 
+        /// <summary>The hint to answer in the TeamCraft window ends by itself after this time.</summary>
+        public static readonly TimeSpan HintTime = TimeSpan.FromMinutes(2);
+
         /// <summary>Files TeamCraft replaced within this time are offered for loading again in one question.</summary>
         public static readonly TimeSpan ReloadDelay = TimeSpan.FromMilliseconds(1200);
 
@@ -191,11 +194,43 @@ namespace TeamCraft.Cad
         private string? noticePath;
         private string? noticeFrom;
 
+        // the request whose "… in the TeamCraft window" the notice shows: the
+        // desktop app does not say how the user answered, so the files say it
+        private Pending? waiting;
+        private IDisposable? hint;
+
         private void Tell(string? text, string? path = null)
         {
+            waiting = null;
+            unsavedNamed = null;
+            hint?.Dispose();
+            hint = null;
             notice = text;
-            noticePath = path;
+            noticePath = string.IsNullOrEmpty(path) ? null : path;
             noticeFrom = active;
+        }
+
+        // the files the notice calls unsaved, and what of it stays true once
+        // they all are saved
+        private HashSet<string>? unsavedNamed;
+        private string? afterSaved;
+
+        private void TellUnsaved(string text, string about, IEnumerable<string> unsaved, string? stays = null)
+        {
+            Tell(text, about);
+            unsavedNamed = new HashSet<string>(unsaved, paths);
+            afterSaved = stays;
+        }
+
+        // one of them was saved, or left the program: true when the notice changed
+        private bool Settled(string path)
+        {
+            if (unsavedNamed == null || !unsavedNamed.Remove(path) || unsavedNamed.Count > 0)
+            {
+                return false;
+            }
+            Tell(afterSaved, noticePath);
+            return true;
         }
 
         private bool Same(string? a, string? b) => a != null && b != null && paths.Equals(a, b);
@@ -333,6 +368,8 @@ namespace TeamCraft.Cad
                     break;
                 case IntentAck ack:
                     string? about = null;
+                    var earlier = waiting;
+                    Pending? taken = null;
                     if (intents.TryGetValue(ack.Id, out var pending))
                     {
                         intents.Remove(ack.Id);
@@ -342,8 +379,13 @@ namespace TeamCraft.Cad
                             GiveUp(pending);
                         }
                         WatchAnswers();
+                        taken = ack.Ok ? pending : null;
                     }
                     Tell(ack.Text, about);
+                    if (taken != null)
+                    {
+                        AwaitAnswer(taken, earlier);
+                    }
                     Raise();
                     break;
                 case OpenRequest o:
@@ -420,7 +462,7 @@ namespace TeamCraft.Cad
                 d.LastUnsafe = d.State?.WarnOnChange ?? d.LastUnsafe;
                 d.State = null;
             }
-            if (noticePath != null)
+            if (noticePath != null || waiting != null)
             {
                 Tell(null);
             }
@@ -468,7 +510,9 @@ namespace TeamCraft.Cad
             doc.LastUnsafe = false;
             // the request the notice is about was done (checked out, checked
             // in, got): the notice has had its say
-            if (noticePath != null && paths.Equals(noticePath, doc.Path) && before != null && Moved(before, s))
+            // (a request about several files waits for all of them, see Done)
+            if (waiting?.Action != "get_outdated" && waiting?.Action != "check_out_many" && waiting?.Action != "check_in_all"
+                && noticePath != null && paths.Equals(noticePath, doc.Path) && before != null && Moved(before, s))
             {
                 Tell(null);
             }
@@ -501,6 +545,11 @@ namespace TeamCraft.Cad
             {
                 // checked in: nothing of the user's is left to check in
                 doc.Changed = false;
+                if ((waiting?.Action == "check_in" || waiting?.Action == "check_in_all") && waiting.Paths.Contains(doc.Path, paths))
+                {
+                    // checked in and kept checked out
+                    Tell(null);
+                }
             }
             MaybeSaveNow(doc);
             Raise();
@@ -512,11 +561,16 @@ namespace TeamCraft.Cad
         private void OnOpen(OpenRequest o)
         {
             var refusal = opening
-                ? $"{FileName(o.Path)} has to wait: another assembly is still opening."
+                ? $"{FileName(o.Path)} has to wait: Inventor is still opening another assembly. It may be waiting for an answer."
                 : OpenRules.Refusal(o, host.ActiveProject);
             if (refusal != null)
             {
-                transport.Send(Protocol.OpenAck(o.Id, false, refusal, 0));
+                if (opening)
+                {
+                    // the user clicked again: show them what Inventor waits for
+                    host.ToFront();
+                }
+                transport.Send(Protocol.OpenAck(o.Id, false, refusal, 0, busy: opening));
                 return;
             }
             opening = true;
@@ -524,6 +578,8 @@ namespace TeamCraft.Cad
             var remark = docs.ContainsKey(o.Path)
                 ? $"{FileName(o.Path)} was open in Inventor already – it may still show another model state or design view."
                 : "";
+            // before it loads: a question it asks while loading is then in front
+            host.ToFront();
             transport.Send(Protocol.OpenAck(o.Id, true, remark, host.MainWindow));
             host.Post(() =>
             {
@@ -714,6 +770,66 @@ namespace TeamCraft.Cad
             });
         }
 
+        // What the user decides in the TeamCraft window: the hint to do so ends
+        // once the open files show it was done, and by itself after a while –
+        // a cancelled question changes nothing
+        private void AwaitAnswer(Pending asked, Pending? earlier)
+        {
+            IEnumerable<string> files = asked.Paths;
+            switch (asked.Action)
+            {
+                case "check_in_all":
+                    files = order.Where(d => d.State?.LockMe == true).Select(d => d.Path).ToList();
+                    break;
+                case "check_out_many":
+                    // several requests for many files: one hint for all of them
+                    if (earlier?.Action == asked.Action)
+                    {
+                        files = earlier.Paths.Concat(asked.Paths);
+                    }
+                    break;
+                case "get_latest":
+                    // an assembly may be asked for because of parts that are not
+                    // open: then only the time ends the hint
+                    files = asked.Paths.Where(p => docs.TryGetValue(p, out var d) && d.State != null && Advice.Behind(d.State)).ToList();
+                    break;
+                case "check_out":
+                case "check_in":
+                case "get_outdated":
+                case "new_item":
+                    break;
+                default:
+                    return;
+            }
+            waiting = new Pending(asked.Action, files.ToList());
+            hint = host.Schedule(HintTime, () =>
+            {
+                Tell(null);
+                Raise();
+            });
+        }
+
+        // closed files count as done: the hint is about what is open
+        private bool Done(Pending asked)
+        {
+            bool All(Func<DocState, bool> done) => asked.Paths.All(p => !docs.TryGetValue(p, out var d) || (d.State != null && done(d.State)));
+            switch (asked.Action)
+            {
+                case "get_outdated":
+                    return OutdatedCount == 0;
+                case "get_latest":
+                    return asked.Paths.Count > 0 && All(s => !Advice.Behind(s));
+                case "check_out":
+                case "check_out_many":
+                    return All(s => s.LockMe);
+                case "new_item":
+                    return All(s => s.Managed);
+                default:
+                    // the check-outs of files that are not open are unknown here
+                    return asked.Paths.Count > 0 && All(s => !s.LockMe);
+            }
+        }
+
         // a change the user asked for: the check-out, the lifecycle state, a stale file got
         private static bool Moved(DocState before, DocState now) =>
             before.LockMe != now.LockMe
@@ -877,14 +993,16 @@ namespace TeamCraft.Cad
             resaved?.Add(path);
             SaveEnded(path, true);
             Stamp(path);
+            var told = Settled(path);
             if (docs.TryGetValue(path, out var doc))
             {
                 SendEvent("saved", path);
-                if (doc.NotSaved)
-                {
-                    doc.NotSaved = false;
-                    Raise();
-                }
+                told |= doc.NotSaved;
+                doc.NotSaved = false;
+            }
+            if (told)
+            {
+                Raise();
             }
         }
 
@@ -951,6 +1069,7 @@ namespace TeamCraft.Cad
             {
                 return false;
             }
+            Settled(path);
             docs.Remove(path);
             order.Remove(d);
             QueueWatch(d.Path, false);
@@ -1138,8 +1257,13 @@ namespace TeamCraft.Cad
         /// <summary><em>Check in all my files</em>: saves every open file the user has checked out, then TeamCraft opens its dialog for all check-outs.</summary>
         public bool CheckInAll()
         {
-            if (!Offered("check_in_all", "check in everything at once", out var about))
+            // about every check-out, also of files that are not open: the active
+            // or first file from TeamCraft only places the request
+            var about = Active?.State?.Managed == true ? active! : order.FirstOrDefault(d => d.State != null && d.State.Managed)?.Path ?? "";
+            if (!Offers("check_in_all"))
             {
+                Tell(Link != LinkState.Connected ? NotConnected : NotOffered("check in everything at once"));
+                Raise();
                 return false;
             }
             // only what the user's check-outs use: a scratch part of its own is
@@ -1408,6 +1532,7 @@ namespace TeamCraft.Cad
             retry?.Dispose();
             flush?.Dispose();
             overdue?.Dispose();
+            hint?.Dispose();
             reload?.Dispose();
             saveTimer?.Dispose();
             saveWhenMineTimer?.Dispose();
@@ -1423,7 +1548,14 @@ namespace TeamCraft.Cad
             d.NotSaved,
             d.OldInCad);
 
-        private void Raise() => Changed?.Invoke();
+        private void Raise()
+        {
+            if (waiting != null && Done(waiting))
+            {
+                Tell(null);
+            }
+            Changed?.Invoke();
+        }
 
         private sealed class Doc
         {

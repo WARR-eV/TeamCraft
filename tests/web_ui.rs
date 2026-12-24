@@ -228,7 +228,9 @@ async fn three_d_preview_pages_and_meshes() {
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
     let html = r.text();
-    assert!(html.contains(&format!("data-src=\"/file-versions/{v2}/mesh\"")));
+    assert!(html.contains(&format!(
+        "data-src=\"/file-versions/{v2}/mesh?instances=1\""
+    )));
     assert!(!html.contains("older version"));
     let csp = r.header("content-security-policy").unwrap();
     assert!(

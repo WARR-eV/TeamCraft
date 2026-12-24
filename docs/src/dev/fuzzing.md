@@ -16,7 +16,7 @@ allocate what a file only claims.
 | Corpus test                  | `tests/parser_corpus.rs`                                                                                                                           | every `cargo test` (stable): seeds and matching fixtures whole, cut and with a few bytes corrupted |
 | Damage test                  | `tests/parser_robustness.rs`                                                                                                                       | every `cargo test`: small hand-made samples, every prefix and hundreds of corruptions              |
 
-The targets are `stepbom`, `swpart`, `nxpart`, `invpart` (Inventor segments, part meshes and assembly placements),
+The targets are `stepbom`, `swpart`, `nxpart`, `invpart` (Inventor segments, part meshes, the exact solid and assembly placements),
 `creopart` (the Creo B-rep container, tagged format and tessellation), `cadrefs`, `bomtable`,
 `thumbnail`, `scdesign` (SolidCraft designs: document, linked designs, thumbnail), `textindex`, `htmltext` (HTML reports and the charset detection of text files), `mesh` (STL, OBJ, PLY, OFF,
 3MF, AMF, glTF, 3DS,
@@ -29,10 +29,12 @@ format detection over a file's first 1024 bytes) and `resultscan` (the
 extraction templates and the exchange file) and `solversummary` (the solver
 summary of Fluent, Nastran and STAR-CCM+ output), `simmesh` (the VTK and FRD readers directly, so the fuzzer spends all its time there) and `pdftext` (the text layer of PDF reports through `pdf_oxide`).
 
-Two readers catch panics of a library on purpose: the STEP kernel in
+Four readers catch panics of a library on purpose: the STEP kernel in
 `mesh::step` (its preview conversion also runs in a child process with a
-time limit) and `gltf-json` in `mesh::gltf`. libFuzzer's own panic hook
-would abort on those too. The targets therefore run through
+time limit), `gltf-json` in `mesh::gltf` and the vendored `autodesk-brep` in
+`mesh::inventor::exact` (also only in the child process) and the vendored
+`autodesk-appearance` in `mesh::inventor::appearance` (with the mesh reader). libFuzzer's own panic
+hook would abort on those too. The targets therefore run through
 `fuzz_harness::guarded` with a hook that only prints. A panic counts as a
 crash only when it reaches the harness.
 

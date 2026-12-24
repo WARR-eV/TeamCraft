@@ -27,7 +27,7 @@ internal static class IconCheck
         Check(IconPictures.Size(32, 288) == 64, "largest size");
         Check(IconPictures.Picture("light", "action-none", 16) == null, "unknown name");
 
-        var names = new[] { "check-out", "check-in", "get-latest", "get-all-outdated", "show", "new-item", "panel" };
+        var names = new[] { "check-out", "check-in", "get-latest", "get-all-outdated", "show", "new-item", "panel", "check-assembly", "show-states", "update-properties" };
         foreach (var folder in new[] { "light", "dark" })
         {
             foreach (var name in names)

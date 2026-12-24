@@ -25,7 +25,10 @@
 //!
 //! The other way round this app asks for one thing: `open` – open an
 //! assembly of the working folder in a chosen model state and design view
-//! (#656, [`open_chosen`]), only of an add-in whose `hello` names it.
+//! (#656, [`open_chosen`]), only of an add-in whose `hello` names it. And
+//! `place` – put a part or assembly into the assembly being edited
+//! ([`cad_place`]), likewise only of an add-in that names it and has said
+//! which assembly that is (`active`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -71,8 +74,13 @@ pub const ACTIONS: [&str; 8] = [
 ];
 /// The actions newer than protocol version 1 began with, named in `welcome`:
 /// an add-in sends one only to an app that names it.
-pub const APP_CAPABILITIES: [&str; 4] =
-    ["check_out_many", "check_in_all", "get_outdated", "new_item"];
+pub const APP_CAPABILITIES: [&str; 5] = [
+    "check_out_many",
+    "check_in_all",
+    "get_outdated",
+    "new_item",
+    CAN_PLACE,
+];
 /// Files of one `check_out_many`.
 pub const MAX_INTENT_PATHS: usize = 64;
 /// What an add-in reports.
@@ -87,6 +95,14 @@ pub const EVENTS: [&str; 6] = [
 /// What an add-in names in its `hello` when it opens an assembly in a
 /// model state and a design view.
 pub const CAN_OPEN: &str = "open";
+/// Named by an add-in in its `hello` (it can `place`) and by this app in its
+/// `welcome` (it wants to hear which assembly is `active`).
+pub const CAN_PLACE: &str = "place";
+/// How a `place` ended: the user clicks the spot now, it sits at the origin,
+/// or nothing was placed.
+pub const PLACE_RESULTS: [&str; 3] = ["picking", "placed", "failed"];
+/// The files that can be placed into an assembly.
+const PLACEABLE: [&str; 2] = [".ipt", ".iam"];
 /// Capabilities read from one `hello`.
 const MAX_CAPABILITIES: usize = 16;
 /// Longest name of a model state or design view (bytes).
@@ -97,6 +113,9 @@ pub const OPEN_RESULTS: [&str; 3] = ["as_asked", "plain", "failed"];
 /// CAD program loads the file, so no answer means that the program is busy –
 /// and takes the request as soon as it is free.
 const OPEN_WAIT: Duration = Duration::from_secs(8);
+/// How long the app then waits for `open_done` before it says that the file
+/// is still opening; a later `open_done` is told when it comes.
+const DONE_WAIT: Duration = Duration::from_secs(3);
 /// Every watched file is looked at again this often.
 const FULL_REFRESH: Duration = Duration::from_secs(60);
 /// Longest wait for the server per revision.
@@ -145,6 +164,8 @@ pub enum Incoming {
     },
     /// The answer to an `open`, before the CAD program loads the file.
     OpenAck {
+        /// Refused because an earlier file is still opening.
+        busy: bool,
         id: u64,
         ok: bool,
         text: String,
@@ -154,6 +175,23 @@ pub enum Incoming {
     /// The CAD program is done with the file of an `open`
     /// ([`OPEN_RESULTS`]).
     OpenDone {
+        id: u64,
+        result: String,
+        text: String,
+    },
+    /// The assembly being edited now, if any.
+    Active {
+        path: Option<String>,
+    },
+    /// The first answer to a `place`.
+    PlaceAck {
+        id: u64,
+        ok: bool,
+        text: String,
+        window: Option<i64>,
+    },
+    /// The second answer to a taken `place` ([`PLACE_RESULTS`]).
+    PlaceDone {
         id: u64,
         result: String,
         text: String,
@@ -296,7 +334,13 @@ pub fn parse(line: &str) -> Result<Incoming, Refused> {
             if !ACTIONS.contains(&action) {
                 return Err(refused(format!("unknown action {action:?}")));
             }
-            let path = path_of(&v["path"])?;
+            // *Check in all* is about every check-out: with no file of the
+            // working folder open, the add-in has none to name
+            let path = if action == "check_in_all" && v["path"] == "" {
+                String::new()
+            } else {
+                path_of(&v["path"])?
+            };
             let paths = if action == "check_out_many" {
                 intent_paths(&v["paths"], &path)?
             } else {
@@ -310,6 +354,7 @@ pub fn parse(line: &str) -> Result<Incoming, Refused> {
             })
         }
         "open_ack" => Ok(Incoming::OpenAck {
+            busy: v["busy"].as_bool().unwrap_or(false),
             id: v["id"].as_u64().ok_or_else(|| refused("no id"))?,
             ok: v["ok"].as_bool().unwrap_or(false),
             text: short(&v["text"], 400),
@@ -322,6 +367,30 @@ pub fn parse(line: &str) -> Result<Incoming, Refused> {
                 return Err(refused(format!("unknown result {result:?}")));
             }
             Ok(Incoming::OpenDone {
+                id,
+                result: result.into(),
+                text: short(&v["text"], 400),
+            })
+        }
+        "active" => Ok(Incoming::Active {
+            path: match &v["path"] {
+                Value::Null => None,
+                p => Some(path_of(p)?),
+            },
+        }),
+        "place_ack" => Ok(Incoming::PlaceAck {
+            id: v["id"].as_u64().ok_or_else(|| refused("no id"))?,
+            ok: v["ok"].as_bool().unwrap_or(false),
+            text: short(&v["text"], 400),
+            window: v["window"].as_i64(),
+        }),
+        "place_done" => {
+            let id = v["id"].as_u64().ok_or_else(|| refused("no id"))?;
+            let result = v["result"].as_str().unwrap_or("");
+            if !PLACE_RESULTS.contains(&result) {
+                return Err(refused(format!("unknown result {result:?}")));
+            }
+            Ok(Incoming::PlaceDone {
                 id,
                 result: result.into(),
                 text: short(&v["text"], 400),
@@ -659,6 +728,17 @@ pub fn open_message(id: u64, want: &OpenWish) -> Value {
     })
 }
 
+/// Asks an add-in to place a file into the assembly being edited.
+pub fn place_message(id: u64, path: &str, folder: &str, into: &str) -> Value {
+    json!({ "t": "place", "id": id, "path": path, "folder": folder, "into": into })
+}
+
+/// The file name ends like a part or an assembly.
+fn placeable(path: &str) -> bool {
+    let name = file_name(path).to_lowercase();
+    PLACEABLE.iter().any(|e| name.ends_with(e))
+}
+
 /// What the add-in says after this app took an intent.
 pub fn taken_text(action: &str) -> &'static str {
     match action {
@@ -835,6 +915,7 @@ pub fn check_intent(
                 Ok(r)
             }
         },
+        "check_in_all" if path.is_empty() => Ok(request(None, Vec::new())),
         "check_in_all" | "get_outdated" => {
             let of = match locate(root, state, path) {
                 Located::Outside => return Err(outside()),
@@ -970,7 +1051,15 @@ struct Client {
     version: String,
     /// Takes an `open` ([`CAN_OPEN`]).
     can_open: bool,
+    /// Takes a `place` ([`CAN_PLACE`]).
+    can_place: bool,
+    /// The assembly being edited there.
+    assembly: Option<String>,
+    /// When it said so last: the newest assembly takes a `place`.
+    assembly_at: u64,
     greeted: bool,
+    /// The add-in's process, as the pipe names it (Windows).
+    process: Option<u32>,
     watched: BTreeSet<String>,
     /// The last `state` line sent per path: only changes are sent again.
     sent: HashMap<String, String>,
@@ -979,10 +1068,26 @@ struct Client {
 /// An `open` an add-in was asked for and has not finished.
 struct Opening {
     client: u64,
+    /// A `place`, not an `open`.
+    place: bool,
     /// The file name, for messages.
     file: String,
-    /// Who waits for the answer ([`Hub::open`]), until it came.
+    /// Who waits for the answer ([`Hub::open_to_end`]), until it came.
     answer: Option<oneshot::Sender<OpenAnswer>>,
+    /// Who waits for `open_done`; nobody any more: the user is told then.
+    done: Option<oneshot::Sender<Ended>>,
+    /// The chosen words, when the user picked them, and the add-in's remark:
+    /// what is said once the file is open as asked.
+    words: Option<String>,
+    remark: String,
+}
+
+/// How an `open` ended, with what to tell the user.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ended {
+    /// One of [`OPEN_RESULTS`].
+    pub result: String,
+    pub text: String,
 }
 
 /// The first answer to an `open`.
@@ -991,6 +1096,7 @@ struct OpenAnswer {
     ok: bool,
     text: String,
     window: Option<i64>,
+    busy: bool,
 }
 
 /// What came of asking an add-in to open a file.
@@ -1009,10 +1115,41 @@ pub enum Asked {
     Busy { version: String },
     /// The add-in does not open it: why.
     Refused(String),
+    /// The CAD program is still opening an earlier file: nothing is to be
+    /// opened now.
+    StillOpening(String),
+}
+
+/// The assembly a *Place in Inventor* goes into.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PlaceTarget {
+    /// The assembly's file name.
+    pub name: String,
+    /// Its path as the add-in spells it: `into` of the `place`.
+    pub path: String,
+    /// The CAD program (`inventor`).
+    pub program: String,
+    /// The add-in's connection.
+    pub connection: u64,
+}
+
+/// What came of asking an add-in to place a file.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Placed {
+    /// No connected add-in has an assembly being edited.
+    NoTarget,
+    /// The add-in places it; the CAD program's main window.
+    Taken { window: Option<i64> },
+    /// The CAD program is busy; it places the file once it is free.
+    Busy,
+    /// The add-in does not: why.
+    Refused(String),
 }
 
 #[derive(Default)]
 struct Inner {
+    /// Counts the `active` messages.
+    activations: u64,
     next_id: u64,
     next_open: u64,
     openings: HashMap<u64, Opening>,
@@ -1048,6 +1185,13 @@ pub enum Step {
         text: String,
         failed: bool,
     },
+    /// The assembly a `place` would go into may be another one now.
+    PlacesChanged,
+    /// Tell the user what became of a `place`.
+    PlaceEnded {
+        text: String,
+        failed: bool,
+    },
     /// Send this and end the connection.
     Close(Value),
     Nothing,
@@ -1076,6 +1220,20 @@ fn opener(clients: &BTreeMap<u64, Client>, want: &OpenWish) -> Option<u64> {
         .map(|(id, _)| *id)
 }
 
+/// The add-in a `place` goes to: the one that named its assembly last, of
+/// those that edit `into` when one is given.
+fn place_client<'a>(
+    clients: &'a BTreeMap<u64, Client>,
+    into: Option<&str>,
+) -> Option<(u64, &'a Client)> {
+    clients
+        .iter()
+        .filter(|(_, c)| c.greeted && c.can_place && c.assembly.is_some())
+        .filter(|(_, c)| into.is_none() || c.assembly.as_deref() == into)
+        .max_by_key(|(_, c)| c.assembly_at)
+        .map(|(id, c)| (*id, c))
+}
+
 impl Hub {
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().expect("cad link lock")
@@ -1096,7 +1254,11 @@ impl Hub {
                 program: String::new(),
                 version: String::new(),
                 can_open: false,
+                can_place: false,
+                assembly: None,
+                assembly_at: 0,
                 greeted: false,
+                process: None,
                 watched: BTreeSet::new(),
                 sent: HashMap::new(),
             },
@@ -1111,46 +1273,139 @@ impl Hub {
         inner.openings.retain(|_, o| o.client != id);
     }
 
+    /// The process of the add-in of connection `id`.
+    pub fn set_process(&self, id: u64, process: u32) {
+        if let Some(c) = self.lock().clients.get_mut(&id) {
+            c.process = Some(process);
+        }
+    }
+
+    /// [`Hub::open_to_end`] for who does not wait for the file to load.
+    #[cfg(test)]
+    pub async fn open(&self, want: &OpenWish, wait: Duration) -> Asked {
+        self.open_to_end(want, wait).await.0
+    }
+
     /// Asks an add-in to open an assembly in a model state and a design view
     /// and waits for its answer, at most `wait` – not for the file to load.
-    pub async fn open(&self, want: &OpenWish, wait: Duration) -> Asked {
-        let (version, answer) = {
+    /// For a taken one, the receiver hears how it ended; dropped or closed,
+    /// the user is told instead ([`Step::OpenEnded`]).
+    pub async fn open_to_end(
+        &self,
+        want: &OpenWish,
+        wait: Duration,
+    ) -> (Asked, Option<oneshot::Receiver<Ended>>) {
+        let (version, answer, end) = {
             let mut guard = self.lock();
             let inner = &mut *guard;
             let Some(client) = opener(&inner.clients, want) else {
-                return Asked::NoAddin;
+                return (Asked::NoAddin, None);
             };
             inner.next_open += 1;
             let id = inner.next_open;
             let line = open_message(id, want).to_string();
             if line.len() >= MAX_LINE {
-                return Asked::Refused("the path is too long.".into());
+                return (Asked::Refused("the path is too long.".into()), None);
             }
             let c = &inner.clients[&client];
+            // the user just clicked: the add-in's program may come to the
+            // front, with whatever it asks while it opens the file
+            if let Some(process) = c.process {
+                cadlaunch::allow_foreground(process);
+            }
             if c.tx.try_send(line).is_err() {
                 // not reading any more
-                return Asked::NoAddin;
+                return (Asked::NoAddin, None);
             }
             let (tx, rx) = oneshot::channel();
+            let (done, end) = oneshot::channel();
             let opening = Opening {
                 client,
+                place: false,
                 file: file_name(&want.path).to_string(),
                 answer: Some(tx),
+                done: Some(done),
+                words: want.choice.picked.then(|| want.choice.words()),
+                remark: String::new(),
             };
             let version = c.version.clone();
             inner.openings.insert(id, opening);
-            (version, rx)
+            (version, rx, end)
         };
-        match tokio::time::timeout(wait, answer).await {
-            Ok(Ok(a)) if a.ok => Asked::Taken {
-                version,
-                window: a.window,
-                remark: a.text,
-            },
+        let asked = match tokio::time::timeout(wait, answer).await {
+            Ok(Ok(a)) if a.ok => {
+                let taken = Asked::Taken {
+                    version,
+                    window: a.window,
+                    remark: a.text,
+                };
+                return (taken, Some(end));
+            }
+            Ok(Ok(a)) if a.busy => Asked::StillOpening(a.text),
             Ok(Ok(a)) => Asked::Refused(a.text),
             // the CAD program or its add-in went away
             Ok(Err(_)) => Asked::NoAddin,
             Err(_) => Asked::Busy { version },
+        };
+        (asked, None)
+    }
+
+    /// The add-in and the assembly a `place` goes to: of those that can, the
+    /// one that named its assembly last.
+    pub fn place_target(&self) -> Option<PlaceTarget> {
+        place_client(&self.lock().clients, None).map(|(id, c)| PlaceTarget {
+            name: file_name(c.assembly.as_deref().unwrap_or("")).to_string(),
+            path: c.assembly.clone().unwrap_or_default(),
+            program: c.program.clone(),
+            connection: id,
+        })
+    }
+
+    /// Asks the add-in that edits the assembly `into` (the one the user saw,
+    /// [`PlaceTarget::path`]) to place the file `path` of the working folder
+    /// `folder` there, and waits for its answer, at most `wait`.
+    pub async fn place(&self, path: &str, folder: &str, into: &str, wait: Duration) -> Placed {
+        let answer = {
+            let mut guard = self.lock();
+            let inner = &mut *guard;
+            let Some((client, c)) = place_client(&inner.clients, Some(into)) else {
+                return match place_client(&inner.clients, None) {
+                    Some((_, other)) => Placed::Refused(format!(
+                        "{} was meant for {}, but {} is active in Inventor now. Nothing was placed.",
+                        file_name(path),
+                        file_name(into),
+                        file_name(other.assembly.as_deref().unwrap_or(""))
+                    )),
+                    None => Placed::NoTarget,
+                };
+            };
+            inner.next_open += 1;
+            let id = inner.next_open;
+            let line = place_message(id, path, folder, into).to_string();
+            if line.len() >= MAX_LINE {
+                return Placed::Refused("The path is too long.".into());
+            }
+            if c.tx.try_send(line).is_err() {
+                return Placed::NoTarget;
+            }
+            let (tx, rx) = oneshot::channel();
+            let opening = Opening {
+                client,
+                place: true,
+                file: file_name(path).to_string(),
+                answer: Some(tx),
+                done: None,
+                words: None,
+                remark: String::new(),
+            };
+            inner.openings.insert(id, opening);
+            rx
+        };
+        match tokio::time::timeout(wait, answer).await {
+            Ok(Ok(a)) if a.ok => Placed::Taken { window: a.window },
+            Ok(Ok(a)) => Placed::Refused(a.text),
+            Ok(Err(_)) => Placed::NoTarget,
+            Err(_) => Placed::Busy,
         }
     }
 
@@ -1238,6 +1493,8 @@ impl Hub {
                 client.program = cad;
                 client.version = cad_version;
                 client.can_open = capabilities.iter().any(|c| c == CAN_OPEN);
+                client.can_place = capabilities.iter().any(|c| c == CAN_PLACE);
+                client.assembly = None;
                 client.watched.clear();
                 client.sent.clear();
                 Step::Welcome
@@ -1301,12 +1558,16 @@ impl Hub {
                 }
             }
             Incoming::OpenAck {
+                busy,
                 id: open,
                 ok,
                 text,
                 window,
             } => {
-                let opening = inner.openings.get_mut(&open).filter(|o| o.client == id);
+                let opening = inner
+                    .openings
+                    .get_mut(&open)
+                    .filter(|o| o.client == id && !o.place);
                 let Some(opening) = opening else {
                     return Step::Nothing;
                 };
@@ -1315,7 +1576,11 @@ impl Hub {
                     ok,
                     text: text.clone(),
                     window,
+                    busy,
                 };
+                if ok {
+                    opening.remark = text.clone();
+                }
                 let heard = opening
                     .answer
                     .take()
@@ -1339,17 +1604,104 @@ impl Hub {
                 result,
                 text,
             } => {
-                if inner.openings.get(&open).is_none_or(|o| o.client != id) {
+                if inner
+                    .openings
+                    .get(&open)
+                    .is_none_or(|o| o.client != id || o.place)
+                {
                     return Step::Nothing;
                 }
-                inner.openings.remove(&open);
-                if result == "as_asked" {
+                let Some(opening) = inner.openings.remove(&open) else {
+                    return Step::Nothing;
+                };
+                let text = match (result.as_str(), &opening.words) {
+                    ("as_asked", _) if !opening.remark.is_empty() => {
+                        format!("Inventor opened {}. {}", opening.file, opening.remark)
+                    }
+                    ("as_asked", Some(words)) => {
+                        format!("Inventor opened {} as chosen: {words}.", opening.file)
+                    }
+                    ("as_asked", None) => format!("Inventor opened {}.", opening.file),
+                    _ => text,
+                };
+                let failed = result == "failed";
+                let waited = opening.done.is_some_and(|tx| {
+                    tx.send(Ended {
+                        result,
+                        text: text.clone(),
+                    })
+                    .is_ok()
+                });
+                if waited {
                     Step::Nothing
                 } else {
-                    Step::OpenEnded {
-                        text,
-                        failed: result == "failed",
-                    }
+                    Step::OpenEnded { text, failed }
+                }
+            }
+            Incoming::Active { path } => {
+                let assembly = path.filter(|p| p.to_lowercase().ends_with(".iam"));
+                inner.activations += 1;
+                client.assembly_at = inner.activations;
+                if client.assembly == assembly {
+                    return Step::Nothing;
+                }
+                client.assembly = assembly;
+                Step::PlacesChanged
+            }
+            Incoming::PlaceAck {
+                id: place,
+                ok,
+                text,
+                window,
+            } => {
+                let opening = inner.openings.get_mut(&place);
+                let Some(opening) = opening.filter(|o| o.client == id && o.place) else {
+                    return Step::Nothing;
+                };
+                let file = opening.file.clone();
+                let answer = OpenAnswer {
+                    ok,
+                    text: text.clone(),
+                    window,
+                    busy: false,
+                };
+                let heard = opening
+                    .answer
+                    .take()
+                    .is_some_and(|tx| tx.send(answer).is_ok());
+                if ok {
+                    return Step::Nothing;
+                }
+                inner.openings.remove(&place);
+                if heard {
+                    Step::Nothing
+                } else {
+                    // some reasons of the add-in begin that way themselves
+                    let start = format!("{file} was not placed");
+                    let text = if text.starts_with(&start) {
+                        text
+                    } else {
+                        format!("{start}: {text}")
+                    };
+                    Step::PlaceEnded { text, failed: true }
+                }
+            }
+            Incoming::PlaceDone {
+                id: place,
+                result,
+                text,
+            } => {
+                if inner
+                    .openings
+                    .get(&place)
+                    .is_none_or(|o| o.client != id || !o.place)
+                {
+                    return Step::Nothing;
+                }
+                inner.openings.remove(&place);
+                Step::PlaceEnded {
+                    text,
+                    failed: result == "failed",
                 }
             }
             Incoming::Ping => Step::Reply(json!({ "t": "pong" })),
@@ -1451,10 +1803,24 @@ pub trait Desk: Clone + Send + Sync + 'static {
     fn open_ended(&self, text: &str, failed: bool);
     /// The add-in of this connection is gone.
     fn gone(&self, _connection: u64) {}
+    /// The assembly a `place` would go into changed.
+    fn places_changed(&self) {}
+    /// What became of a `place`.
+    fn place_ended(&self, _text: &str, _failed: bool) {}
 }
 
 /// One add-in, until it goes or breaks the protocol.
+#[cfg(any(unix, test))]
 pub async fn connection<S, D>(hub: Arc<Hub>, desk: D, stream: S)
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+    D: Desk,
+{
+    connection_of(hub, desk, stream, None).await;
+}
+
+/// [`connection`] of an add-in whose process is known.
+async fn connection_of<S, D>(hub: Arc<Hub>, desk: D, stream: S, process: Option<u32>)
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
     D: Desk,
@@ -1466,6 +1832,9 @@ where
         let _ = write.write_all(format!("{line}\n").as_bytes()).await;
         return;
     };
+    if let Some(process) = process {
+        hub.set_process(id, process);
+    }
     let writer = tokio::spawn(async move {
         while let Some(line) = rx.recv().await {
             let mut bytes = line.into_bytes();
@@ -1493,6 +1862,14 @@ where
             Step::Reply(v) => v,
             Step::OpenEnded { text, failed } => {
                 desk.open_ended(&text, failed);
+                continue;
+            }
+            Step::PlacesChanged => {
+                desk.places_changed();
+                continue;
+            }
+            Step::PlaceEnded { text, failed } => {
+                desk.place_ended(&text, failed);
                 continue;
             }
             Step::Welcome => desk.welcome().await,
@@ -1582,6 +1959,83 @@ impl Desk for App {
     fn gone(&self, connection: u64) {
         let _ = self.0.emit("cad-gone", connection);
     }
+
+    fn places_changed(&self) {
+        let _ = self.0.emit("cad-places", ());
+    }
+
+    fn place_ended(&self, text: &str, failed: bool) {
+        let _ = self
+            .0
+            .emit("cad-place-ended", json!({ "text": text, "failed": failed }));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Placing a part or an assembly into the assembly being edited
+// ---------------------------------------------------------------------------
+
+/// Where *Place in Inventor* would put a file now; `None`: no button.
+#[tauri::command]
+pub fn cad_place_target(state: tauri::State<'_, crate::AppState>) -> Option<PlaceTarget> {
+    state.cad_link.place_target()
+}
+
+/// *Place in Inventor*: asks the add-in to put the part or assembly `file`
+/// of a revision into the assembly being edited. The user interface gets the
+/// file first; nothing is checked out. Returns what to tell the user.
+#[tauri::command]
+pub async fn cad_place(
+    app: AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+    project: Option<String>,
+    item: String,
+    code: String,
+    file: String,
+    into: String,
+) -> Result<String, crate::api::ApiError> {
+    use crate::api::ApiError;
+    if !placeable(&file) {
+        return Err(ApiError::local(format!(
+            "{file} is not an Inventor part or assembly."
+        )));
+    }
+    let api = crate::commands::signed_in_api(&state)?;
+    let root = crate::commands::workspace_root(&app, &state);
+    let (_, found) =
+        crate::workspace::locate(&api, &root, project.as_deref(), &item, &code, &file).await?;
+    let Some(path) = found.filter(|p| p.is_file()) else {
+        return Err(ApiError::local(format!(
+            "{file} is not in the working folder – get the files first."
+        )));
+    };
+    let (Some(path), Some(folder)) = (path_text(&path), path_text(&root)) else {
+        return Err(ApiError::local("The path is too long."));
+    };
+    match state.cad_link.place(&path, &folder, &into, OPEN_WAIT).await {
+        Placed::NoTarget => Err(ApiError::local(
+            "No assembly is active in an Inventor with the TeamCraft add-in.",
+        )),
+        Placed::Refused(why) => Err(ApiError::local(why)),
+        Placed::Busy => {
+            Ok("Inventor is busy – it places the file if it gets free within 20 seconds.".into())
+        }
+        Placed::Taken { window } => {
+            if let Some(window) = window {
+                // the user clicks the spot there
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Some(p) = cadlaunch::installed()
+                        .iter()
+                        .find(|p| p.family == "inventor")
+                    {
+                        cadlaunch::raise_window(p, window);
+                    }
+                })
+                .await;
+            }
+            Ok(format!("Placing {file} in Inventor …"))
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1593,7 +2047,15 @@ impl Desk for App {
 pub enum Chosen {
     /// The add-in of a running Inventor opens the file. `other`: the version
     /// that does when it is not the planned one ("Inventor 2025").
-    Taken { other: String, note: String },
+    /// `pending` is empty once the file is open; else it is what to say
+    /// instead of "Opened": the CAD program is still at it.
+    Taken {
+        other: String,
+        note: String,
+        pending: String,
+    },
+    /// Nothing was opened, and nothing else is to be: why.
+    Failed(String),
     /// Open the file as always, and say this (empty = nothing).
     Without(String),
 }
@@ -1666,12 +2128,19 @@ pub async fn open_chosen(
             format!("{} {running}", cadlaunch::short_name(&program.family))
         }
     };
-    match hub.open(&want, OPEN_WAIT).await {
+    let still = format!(
+        "Inventor is opening {}. It may be waiting for an answer – look at Inventor.",
+        file_name(&want.path)
+    );
+    let (asked, end) = hub.open_to_end(&want, OPEN_WAIT).await;
+    match asked {
         Asked::NoAddin => without("that needs the TeamCraft add-in in a running Inventor."),
         Asked::Refused(why) => without(&why),
+        Asked::StillOpening(why) => Chosen::Failed(why),
         Asked::Busy { version } => Chosen::Taken {
             other: other(&version),
-            note: "Inventor is busy – it opens the file as soon as it is free.".into(),
+            note: String::new(),
+            pending: still,
         },
         Asked::Taken {
             version,
@@ -1687,16 +2156,46 @@ pub async fn open_chosen(
             }
             // the add-in's remark: the assembly was open already, so it may
             // show another model state or design view
-            let note = if !choice.picked {
+            let mut note = if !choice.picked {
                 String::new()
             } else if remark.is_empty() {
                 format!("As chosen: {words}.")
             } else {
                 remark
             };
+            let mut pending = String::new();
+            let ended = match end {
+                Some(mut end) => match tokio::time::timeout(DONE_WAIT, &mut end).await {
+                    Ok(Ok(ended)) => Some(ended),
+                    // the CAD program or its add-in went: no `open_done` comes
+                    Ok(Err(_)) => {
+                        return Chosen::Failed(format!(
+                            "Inventor closed before {} was open.",
+                            file_name(&want.path)
+                        ));
+                    }
+                    Err(_) => {
+                        // from here on a late `open_done` is told by itself;
+                        // one that came just now is still here
+                        end.close();
+                        end.try_recv().ok()
+                    }
+                },
+                None => None,
+            };
+            match ended {
+                Some(e) if e.result == "as_asked" => {}
+                Some(e) if e.result == "failed" => return Chosen::Failed(e.text),
+                Some(e) => note = e.text,
+                None => {
+                    note = String::new();
+                    pending = still;
+                }
+            }
             Chosen::Taken {
                 other: other(&version),
                 note,
+                pending,
             }
         }
     }
@@ -1945,7 +2444,13 @@ async fn serve(app: App, hub: Arc<Hub>) -> std::io::Result<()> {
         let current = std::mem::replace(&mut server, windows::create(&name, &sid, false)?);
         match connected {
             Ok(()) => {
-                tauri::async_runtime::spawn(connection(hub.clone(), app.clone(), current));
+                let process = windows::client_process(&current);
+                tauri::async_runtime::spawn(connection_of(
+                    hub.clone(),
+                    app.clone(),
+                    current,
+                    process,
+                ));
             }
             // a client that went at once does not end the link
             Err(e) => eprintln!("CAD add-in not accepted: {e}"),
@@ -2079,6 +2584,23 @@ pub mod windows {
         }
     }
 
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetNamedPipeClientProcessId(pipe: *mut c_void, process_id: *mut u32) -> i32;
+    }
+
+    /// The process at the other end of a connected pipe.
+    pub fn client_process(server: &NamedPipeServer) -> Option<u32> {
+        use std::os::windows::io::AsRawHandle;
+        let mut process = 0u32;
+        // SAFETY: the handle is the server's own open pipe; `process` is a
+        // plain value the call writes.
+        let ok = unsafe {
+            GetNamedPipeClientProcessId(server.as_raw_handle().cast::<c_void>(), &mut process)
+        };
+        (ok != 0 && process != 0).then_some(process)
+    }
+
     /// One instance of the pipe; `first` fails when the name exists already
     /// (another TeamCraft window, or someone squatting it).
     pub fn create(name: &str, sid: &str, first: bool) -> std::io::Result<NamedPipeServer> {
@@ -2137,6 +2659,9 @@ mod tests {
                 Incoming::Intent { .. } => "intent",
                 Incoming::OpenAck { .. } => "open_ack",
                 Incoming::OpenDone { .. } => "open_done",
+                Incoming::Active { .. } => "active",
+                Incoming::PlaceAck { .. } => "place_ack",
+                Incoming::PlaceDone { .. } => "place_done",
                 Incoming::Ping => "ping",
                 Incoming::Other(_) => "other",
             };
@@ -2152,7 +2677,7 @@ mod tests {
         ));
         let hello = parse(&vectors()["add_in_sends"][0]["line"].to_string()).unwrap();
         assert!(
-            matches!(&hello, Incoming::Hello { capabilities, .. } if *capabilities == [CAN_OPEN]),
+            matches!(&hello, Incoming::Hello { capabilities, .. } if *capabilities == [CAN_OPEN, CAN_PLACE]),
             "{hello:?}"
         );
         // an older add-in names nothing it can do
@@ -2299,7 +2824,17 @@ mod tests {
             intent_ack(13, false, "bracket.ipt is in TeamCraft already."),
             sends[12]["line"]
         );
-        assert_eq!(sends.as_array().unwrap().len(), 13);
+        assert_eq!(APP_CAPABILITIES[4], CAN_PLACE);
+        assert_eq!(
+            place_message(
+                5,
+                "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\bracket.ipt",
+                "C:\\Users\\sam\\Documents\\TeamCraft",
+                "C:\\Users\\sam\\Documents\\TeamCraft\\ROVER\\chassis.iam"
+            ),
+            sends[13]["line"]
+        );
+        assert_eq!(sends.as_array().unwrap().len(), 14);
     }
 
     #[tokio::test]
@@ -2476,6 +3011,28 @@ mod tests {
             assert!(err.contains(why), "{bad}: {err}");
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn check_in_all_needs_no_open_file() {
+        let line = |action: &str| {
+            json!({"t": "intent", "id": 1, "action": action, "path": ""}).to_string()
+        };
+        assert!(matches!(
+            parse(&line("check_in_all")),
+            Ok(Incoming::Intent { path, .. }) if path.is_empty()
+        ));
+        for action in ["get_outdated", "check_in", "new_item"] {
+            assert!(parse(&line(action)).is_err(), "{action}");
+        }
+        let r = check_intent(
+            Path::new("/no/such/folder"),
+            &layout::State::default(),
+            &intent("check_in_all", ""),
+            "inventor",
+        )
+        .unwrap();
+        assert_eq!((r.action.as_str(), r.file.as_str()), ("check_in_all", ""));
     }
 
     #[test]
@@ -3087,13 +3644,18 @@ mod tests {
             let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
             let ack = json!({"t": "open_ack", "id": line["id"], "ok": true, "text": ""});
             addin.step(id, &ack.to_string());
+            let done =
+                json!({"t": "open_done", "id": line["id"], "result": "as_asked", "text": ""});
+            // the one who asked waits for it: not told a second time
+            assert_eq!(addin.step(id, &done.to_string()), Step::Nothing);
             (line, rx)
         });
         assert_eq!(
             open_chosen(&hub, &inventor, true, &path, root, &choice).await,
             Chosen::Taken {
                 other: "Inventor 2025".into(),
-                note: "As chosen: model state Lightweight and design view Without covers.".into()
+                note: "As chosen: model state Lightweight and design view Without covers.".into(),
+                pending: String::new(),
             }
         );
         let (line, mut rx) = answered.await.unwrap();
@@ -3107,13 +3669,67 @@ mod tests {
             let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
             let ack = json!({"t": "open_ack", "id": line["id"], "ok": true, "text": "Open."});
             addin.step(id, &ack.to_string());
+            let done =
+                json!({"t": "open_done", "id": line["id"], "result": "as_asked", "text": ""});
+            addin.step(id, &done.to_string());
             rx
         });
         assert!(matches!(
             open_chosen(&hub, &inventor, true, &path, root, &choice).await,
             Chosen::Taken { note, .. } if note == "Open."
         ));
+        let mut rx = answered.await.unwrap();
+        // no open_done in time (Inventor asks something): not "opened" yet
+        let addin = hub.clone();
+        let answered = tokio::spawn(async move {
+            let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+            let ack = json!({"t": "open_ack", "id": line["id"], "ok": true, "text": ""});
+            addin.step(id, &ack.to_string());
+            (line["id"].clone(), rx)
+        });
+        assert!(matches!(
+            open_chosen(&hub, &inventor, true, &path, root, &choice).await,
+            Chosen::Taken { pending, .. } if pending.contains("may be waiting for an answer")
+        ));
+        let (open, mut rx) = answered.await.unwrap();
+        // … and the user hears it once it is open
+        let done = json!({"t": "open_done", "id": open, "result": "as_asked", "text": ""});
+        assert_eq!(
+            hub.step(id, &done.to_string()),
+            Step::OpenEnded {
+                text: "Inventor opened chassis.iam as chosen: model state Lightweight and design view Without covers.".into(),
+                failed: false
+            }
+        );
+        // still opening an earlier one: nothing is opened beside it
+        let addin = hub.clone();
+        let answered = tokio::spawn(async move {
+            let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+            let ack = json!({"t": "open_ack", "id": line["id"], "ok": false, "text": "waiting", "busy": true});
+            addin.step(id, &ack.to_string());
+            rx
+        });
+        assert_eq!(
+            open_chosen(&hub, &inventor, true, &path, root, &choice).await,
+            Chosen::Failed("waiting".into())
+        );
         let _rx = answered.await.unwrap();
+        // the add-in goes before open_done: nothing more would come
+        let (tx, mut gone) = mpsc::channel(16);
+        let other = hub.connect(tx).unwrap();
+        greet(&hub, other, "2026.2", &[CAN_OPEN]);
+        let addin = hub.clone();
+        let answered = tokio::spawn(async move {
+            let line: Value = serde_json::from_str(&gone.recv().await.unwrap()).unwrap();
+            let ack = json!({"t": "open_ack", "id": line["id"], "ok": true, "text": ""});
+            addin.step(other, &ack.to_string());
+            addin.disconnect(other);
+        });
+        assert_eq!(
+            open_chosen(&hub, &inventor, true, &path, root, &choice).await,
+            Chosen::Failed("Inventor closed before chassis.iam was open.".into())
+        );
+        answered.await.unwrap();
         // the group asks for 2026: an Inventor 2025 is not asked
         assert!(matches!(
             open_chosen(&hub, &inventor, false, &path, root, &choice).await,
@@ -3125,6 +3741,91 @@ mod tests {
             open_chosen(&hub, &inventor, true, &path, root, &choice).await,
             Chosen::Without(why) if why.contains("cannot be passed on")
         ));
+    }
+
+    #[tokio::test]
+    async fn a_file_goes_to_the_add_in_whose_assembly_was_named_last() {
+        let hub = Arc::new(Hub::default());
+        let now = Duration::from_millis(5);
+        let (tx, mut rx) = mpsc::channel(16);
+        let id = hub.connect(tx).unwrap();
+        greet(&hub, id, "2026.2", &[CAN_PLACE]);
+        let (tx, _rx) = mpsc::channel(16);
+        let older = hub.connect(tx).unwrap();
+        greet(&hub, older, "2026.2", &[CAN_OPEN]);
+        let active = |path: &str| json!({"t": "active", "path": path}).to_string();
+        // an add-in that cannot place offers no target
+        assert_eq!(hub.step(older, &active("/w/old.iam")), Step::PlacesChanged);
+        assert_eq!(hub.place_target(), None);
+        assert_eq!(
+            hub.place("/w/a.ipt", "/w", "/w/old.iam", now).await,
+            Placed::NoTarget
+        );
+        // a part is no assembly
+        assert_eq!(hub.step(id, &active("/w/a.ipt")), Step::Nothing);
+        assert_eq!(hub.step(id, &active("/w/top.iam")), Step::PlacesChanged);
+        assert_eq!(hub.step(id, &active("/w/top.iam")), Step::Nothing);
+        assert_eq!(
+            hub.place_target().map(|t| (t.name, t.connection)),
+            Some(("top.iam".to_string(), id))
+        );
+        // the user saw another assembly than the one that is active now
+        assert!(matches!(
+            hub.place("/w/a.ipt", "/w", "/w/arm.iam", now).await,
+            Placed::Refused(why) if why.contains("arm.iam") && why.contains("top.iam")
+        ));
+        let asking = hub.clone();
+        let asked =
+            tokio::spawn(async move { asking.place("/w/a.ipt", "/w", "/w/top.iam", SOON).await });
+        let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+        assert_eq!(line, place_message(1, "/w/a.ipt", "/w", "/w/top.iam"));
+        // neither another add-in nor an answer to an `open` counts
+        let ack = json!({"t": "place_ack", "id": 1, "ok": true, "text": "", "window": 7});
+        assert_eq!(hub.step(older, &ack.to_string()), Step::Nothing);
+        let wrong = json!({"t": "open_ack", "id": 1, "ok": false, "text": "no"});
+        assert_eq!(hub.step(id, &wrong.to_string()), Step::Nothing);
+        assert_eq!(hub.step(id, &ack.to_string()), Step::Nothing);
+        assert_eq!(asked.await.unwrap(), Placed::Taken { window: Some(7) });
+        let done = json!({"t": "place_done", "id": 1, "result": "picking", "text": "Click."});
+        assert_eq!(
+            hub.step(id, &done.to_string()),
+            Step::PlaceEnded {
+                text: "Click.".into(),
+                failed: false
+            }
+        );
+        assert_eq!(hub.step(id, &done.to_string()), Step::Nothing);
+        // the assembly is closed: no target any more
+        assert_eq!(
+            hub.step(id, r#"{"t":"active","path":null}"#),
+            Step::PlacesChanged
+        );
+        assert_eq!(hub.place_target(), None);
+        assert!(placeable("C:\\w\\A.IPT") && placeable("/w/b.iam"));
+        assert!(!placeable("/w/b.idw") && !placeable("/w/ipt"));
+    }
+
+    #[tokio::test]
+    async fn a_late_refusal_of_a_place_names_the_file_once() {
+        let hub = Arc::new(Hub::default());
+        let (tx, mut rx) = mpsc::channel(16);
+        let id = hub.connect(tx).unwrap();
+        greet(&hub, id, "2026.2", &[CAN_PLACE]);
+        hub.step(id, r#"{"t":"active","path":"/w/top.iam"}"#);
+        for (n, reason) in [(1, "busy."), (2, "a.ipt was not placed: busy.")] {
+            let wait = Duration::from_millis(5);
+            let placed = hub.place("/w/a.ipt", "/w", "/w/top.iam", wait).await;
+            assert_eq!(placed, Placed::Busy);
+            rx.recv().await.unwrap();
+            let no = json!({"t": "place_ack", "id": n, "ok": false, "text": reason});
+            assert_eq!(
+                hub.step(id, &no.to_string()),
+                Step::PlaceEnded {
+                    text: "a.ipt was not placed: busy.".into(),
+                    failed: true
+                }
+            );
+        }
     }
 
     #[tokio::test]
@@ -3148,10 +3849,14 @@ mod tests {
         let ack = json!({"t": "open_ack", "id": open["id"], "ok": true, "text": ""});
         let done = json!({"t": "open_done", "id": open["id"], "result": "failed", "text": "gone"});
         write
-            .write_all(format!("{ack}\n{done}\n").as_bytes())
+            .write_all(format!("{ack}\n").as_bytes())
             .await
             .unwrap();
         assert!(matches!(asked.await.unwrap(), Asked::Taken { .. }));
+        write
+            .write_all(format!("{done}\n").as_bytes())
+            .await
+            .unwrap();
         // the add-in goes: every line before that was read
         drop((write, lines));
         task.await.unwrap();

@@ -1,5 +1,7 @@
 //! Revision page: attributes, lifecycle actions, files.
 
+use std::collections::HashSet;
+
 use axum::{
     body::Body,
     extract::{multipart::MultipartError, Multipart, Path, Query, State},
@@ -24,6 +26,7 @@ use crate::{
     },
     error::{AppError, AppResult},
     httprange,
+    mesh::{read_part_key, Instanced, PartKey},
     models::{AttributeDef, FileRecord, Revision},
     preview::PreviewFormat,
     services::{
@@ -414,6 +417,11 @@ pub async fn show(
     // check-in step (e.g. an assembly whose parts are not in TeamCraft yet)
     let bom_structure =
         rev.checked_out_by == Some(me.id) && bom_references::has_structure(&st.db, rev.id).await?;
+    let cad_differences = if lines.is_empty() {
+        None
+    } else {
+        bom_references::differences(&st, me, id).await?
+    };
     let files_hint = domain::files_hint(
         state,
         rev.checked_out_by,
@@ -526,6 +534,7 @@ pub async fn show(
             "similar": similar_parts,
             "lines": lines,
             "cad_structure": cad_structure,
+            "cad_differences": cad_differences,
             "bom_structure": bom_structure,
             "where_used": where_used,
             "interchange": interchange,
@@ -1337,13 +1346,23 @@ async fn rendered_thumbnail(
             .await?
             .map_err(store_failed);
     }
-    let Some(mesh_path) =
-        crate::services::assemblies::mesh(st, me, file.revision_id, &sha256, &file.format, None)
-            .await?
+    let Some(mesh_path) = crate::services::assemblies::mesh(
+        st,
+        me,
+        file.revision_id,
+        &sha256,
+        &file.format,
+        None,
+        None,
+        true,
+        true,
+    )
+    .await?
     else {
         return Ok(None);
     };
-    let png = mesh_path.with_extension("png");
+    // the picture's own version, so that a new way of drawing replaces it
+    let png = mesh_path.with_extension(format!("t{}.png", thumbnail::CACHE_VERSION));
     let stored = |bytes| thumbnail::Thumbnail {
         content_type: "image/png",
         bytes,
@@ -1376,7 +1395,7 @@ async fn rendered_thumbnail(
 /// assemblies and drawings) or rendered from the 3D preview (NX parts,
 /// SOLIDWORKS parts and assemblies).
 /// Shared with the REST API.
-/// An `If-None-Match` with the image's ETag (`"<sha256>-thumb"`) answers
+/// An `If-None-Match` with the image's ETag (`"<sha256>-thumb<N>"`) answers
 /// 304 without reading or rendering the image again – except for formats
 /// whose picture may be composed from component parts (assemblies).
 pub(crate) async fn thumbnail_response(
@@ -1391,7 +1410,7 @@ pub(crate) async fn thumbnail_response(
             "Files of this type have no embedded preview image.",
         ));
     }
-    let etag = format!("\"{}-thumb\"", f.sha256);
+    let etag = format!("\"{}-thumb{}\"", f.sha256, thumbnail::CACHE_VERSION);
     // An assembly's picture may be put together from its parts' previews
     // (`services::assemblies`): it changes with a component while the
     // assembly file – and so its ETag – stays the same. Only a picture that
@@ -1499,7 +1518,7 @@ pub async fn preview(
 ) -> AppResult<Response> {
     let file = files::get(&st.db, &ctx.me, id).await?;
     let current = file.version;
-    preview_page(&st, &ctx, file, current, query.view).await
+    preview_page(&st, &ctx, file, current, query).await
 }
 
 /// The where-used warning of a file before it is removed: the readable CAD
@@ -1590,7 +1609,7 @@ pub async fn preview_version(
 ) -> AppResult<Response> {
     let (version, _) = files::get_version(&st.db, &ctx.me, id).await?;
     let file = files::get(&st.db, &ctx.me, version.file_id).await?;
-    preview_page(&st, &ctx, file, version.version, query.view).await
+    preview_page(&st, &ctx, file, version.version, query).await
 }
 
 fn no_preview() -> AppError {
@@ -1607,8 +1626,9 @@ async fn preview_page(
     ctx: &WebCtx,
     file: FileRecord,
     version: i32,
-    view: Option<String>,
+    query: MeshQuery,
 ) -> AppResult<Response> {
+    let view = query.view;
     let format = preview_of(&file).ok_or_else(no_preview)?;
     let (versions, rev) = tokio::try_join!(
         files::versions(&st.db, &ctx.me, file.id),
@@ -1641,6 +1661,29 @@ async fn preview_page(
         (Some(v), Some(c)) if c != v.default_view() => Some(c.clone()),
         _ => None,
     };
+    // its model states, likewise; which one was active cannot always be told
+    let states = crate::services::assemblies::model_states(st, &shown.sha256, &file.format)
+        .await?
+        .filter(|s| s.states.len() > 1);
+    let chosen_state = states.as_ref().and_then(|s| {
+        query
+            .model_state
+            .as_deref()
+            .filter(|name| s.has(name))
+            .or(s.active())
+            .map(str::to_string)
+    });
+    let state_param = chosen_state.clone().filter(|c| {
+        states
+            .as_ref()
+            .is_some_and(|s| s.active() != Some(c.as_str()))
+    });
+    // an Inventor part that may show another model state than [Primary]
+    let state_note = if format.has_exact_solid() {
+        crate::services::step_export::state_note(st, &shown.sha256).await?
+    } else {
+        None
+    };
     // start the conversion while the browser loads the page (with the
     // shape signature, unless it is a point cloud)
     if format.is_point_cloud() {
@@ -1663,6 +1706,10 @@ async fn preview_page(
             "is_brep": format.is_brep(),
             "is_points": format.is_point_cloud(),
             "is_result": format.is_result(),
+            "exact_solid": format.has_exact_solid(),
+            // Measure asks for the dimensions of the part that was clicked
+            "exact_parts": format == crate::preview::PreviewFormat::InvAssembly,
+            "state_note": state_note,
             "design_views": views.as_ref().map(|v| v.views.iter().map(|d| json!({
                 "name": d.name,
                 "hidden": d.hidden_components(),
@@ -1670,6 +1717,10 @@ async fn preview_page(
             "active_view": views.as_ref().and_then(|v| v.active.clone()),
             "chosen_view": chosen,
             "view_param": view_param,
+            "model_states": states.as_ref().map(|s| s.states.iter().map(|m| &m.name).collect::<Vec<_>>()),
+            "active_state": states.as_ref().and_then(|s| s.active()),
+            "chosen_state": chosen_state,
+            "state_param": state_param,
         }),
     )
 }
@@ -1685,20 +1736,26 @@ async fn preview_page(
 ///
 /// `view`: an Inventor design view other than the active one (`?view=`,
 /// [`MeshQuery`]); refused for every other file.
+///
+/// A viewer that names parts it kept (`X-Teamcraft-Have`,
+/// [`Instanced::without_parts`]) gets an assembly without their meshes. The
+/// assembly is planned for this request and user all the same.
 pub(crate) async fn mesh_response(
     st: &AppState,
     me: &Actor,
     file: &FileRecord,
     sha256: &str,
-    gzip: bool,
-    view: Option<&str>,
+    headers: &HeaderMap,
+    query: &MeshQuery,
 ) -> AppResult<Response> {
+    let view = query.view.as_deref();
+    let state = query.model_state.as_deref();
     let format = preview_of(file).ok_or_else(no_preview)?;
-    // another design view of an Inventor assembly: always composed
-    let direct = match view {
-        None => st.previews.mesh(&st.vault, sha256, format).await,
-        Some(_) => Err(AppError::BadRequest(
-            "Design views are read from Inventor assemblies only.".into(),
+    // another design view or model state of an Inventor assembly: composed
+    let direct = match (view, state) {
+        (None, None) => st.previews.mesh(&st.vault, sha256, format).await,
+        _ => Err(AppError::BadRequest(
+            "Design views and model states are read from Inventor assemblies only.".into(),
         )),
     };
     let path = match direct {
@@ -1711,34 +1768,91 @@ pub(crate) async fn mesh_response(
             sha256,
             format.as_str(),
             view,
+            state,
+            query.instances,
+            false,
         )
         .await?
         .ok_or(e)?,
         Err(e) => return Err(e),
     };
-    let handle = tokio::fs::File::open(&path)
-        .await
-        .map_err(|e| AppError::Other(anyhow::anyhow!("cannot open the preview: {e}")))?;
-    let size = handle
-        .metadata()
-        .await
-        .map(|m| m.len())
-        .map_err(|e| AppError::Other(anyhow::anyhow!("cannot read the preview: {e}")))?;
+    // an assembly the viewer has parts of: placements and the other parts
+    let have = if query.instances {
+        parts_the_client_has(headers)
+    } else {
+        HashSet::new()
+    };
+    // only so many such answers at once: any other gets the whole mesh
+    let permit = match have.is_empty() {
+        true => None,
+        false => PARTIAL_ANSWERS.try_acquire().ok(),
+    };
+    let partial = match permit {
+        None => None,
+        Some(permit) => {
+            let path = path.clone();
+            tokio::task::spawn_blocking(move || {
+                let file = std::fs::File::open(path).ok()?;
+                let len = file.metadata().ok()?.len();
+                Instanced::without_parts(file, len, &have)
+                    .map(|partial| (partial.len(), Held(partial, permit)))
+            })
+            .await
+            .map_err(|e| AppError::Other(anyhow::anyhow!("reading the preview failed: {e}")))?
+        }
+    };
     let builder = Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header(header::CACHE_CONTROL, "private, no-cache")
-        .header(header::VARY, "accept-encoding")
+        .header(header::VARY, "accept-encoding, x-teamcraft-have")
         .header("x-content-sha256", sha256);
-    let built = if gzip {
-        builder
-            .header(header::CONTENT_ENCODING, "gzip")
-            .body(gzip_body(handle.into_std().await))
+    let gzip = accepts_gzip(headers);
+    let builder = match gzip {
+        true => builder.header(header::CONTENT_ENCODING, "gzip"),
+        false => builder,
+    };
+    let built = if let Some((len, partial)) = partial {
+        match gzip {
+            true => builder.body(gzip_body(partial)),
+            false => builder
+                .header(header::CONTENT_LENGTH, len)
+                .body(blocking_body(partial)),
+        }
     } else {
-        builder
-            .header(header::CONTENT_LENGTH, size)
-            .body(Body::from_stream(ReaderStream::new(handle)))
+        let handle = tokio::fs::File::open(&path)
+            .await
+            .map_err(|e| AppError::Other(anyhow::anyhow!("cannot open the preview: {e}")))?;
+        match gzip {
+            true => builder.body(gzip_body(handle.into_std().await)),
+            false => {
+                let size = handle.metadata().await.map(|m| m.len()).map_err(|e| {
+                    AppError::Other(anyhow::anyhow!("cannot read the preview: {e}"))
+                })?;
+                builder
+                    .header(header::CONTENT_LENGTH, size)
+                    .body(Body::from_stream(ReaderStream::new(handle)))
+            }
+        }
     };
     built.map_err(|e| AppError::Other(anyhow::anyhow!("building the mesh response failed: {e}")))
+}
+
+/// Part keys taken from a request at most.
+const MAX_PARTS_HAD: usize = 4_000;
+
+/// The parts of assemblies the client says it kept (`X-Teamcraft-Have`,
+/// keys of 16 hex digits, comma separated, in one header or several). Only
+/// makes the answer smaller: what is placed comes from the plan made for
+/// this request and its user. Anything else in the header is ignored.
+fn parts_the_client_has(headers: &HeaderMap) -> HashSet<PartKey> {
+    headers
+        .get_all("x-teamcraft-have")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .take(MAX_PARTS_HAD)
+        .filter_map(|key| read_part_key(key.trim()))
+        .collect()
 }
 
 /// Whether the client takes a gzip-compressed answer: `gzip` (or `*`) in
@@ -1762,23 +1876,38 @@ pub(crate) fn accepts_gzip(headers: &HeaderMap) -> bool {
         })
 }
 
+/// Answers without the parts the client has, sent at the same time.
+static PARTIAL_ANSWERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+
+/// A reader that holds its place among [`PARTIAL_ANSWERS`] until it is done.
+struct Held<R>(R, #[allow(dead_code)] tokio::sync::SemaphorePermit<'static>);
+
+impl<R: std::io::Read> std::io::Read for Held<R> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(out)
+    }
+}
+
 /// `file` gzip-compressed while it is sent: a blocking thread compresses
 /// (fast level – the time goes into the network, not the CPU) into a small
 /// pipe the response reads from. Memory stays at a few hundred KiB, also for
 /// a mesh of 100 MB and more; a client that goes away stops the thread.
-fn gzip_body(file: std::fs::File) -> Body {
-    use std::io::Read;
+pub(super) fn gzip_body(file: impl std::io::Read + Send + 'static) -> Body {
+    blocking_body(flate2::read::GzEncoder::new(
+        std::io::BufReader::with_capacity(1024 * 1024, file),
+        flate2::Compression::fast(),
+    ))
+}
+
+/// What `source` yields, read on a blocking thread in pieces as they are sent.
+fn blocking_body(mut source: impl std::io::Read + Send + 'static) -> Body {
     use tokio::io::AsyncWriteExt;
     let (reader, mut writer) = tokio::io::duplex(256 * 1024);
     let runtime = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
-        let mut encoder = flate2::read::GzEncoder::new(
-            std::io::BufReader::with_capacity(1024 * 1024, file),
-            flate2::Compression::fast(),
-        );
         let mut buf = vec![0u8; 128 * 1024];
         loop {
-            match encoder.read(&mut buf) {
+            match source.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
                     // the client went away: the reading half is gone
@@ -1788,7 +1917,7 @@ fn gzip_body(file: std::fs::File) -> Body {
                 }
                 Err(e) => {
                     // ends the body early: the client sees a cut-off answer, never a wrong mesh
-                    tracing::warn!("compressing a preview mesh failed: {e}");
+                    tracing::warn!("sending a preview mesh failed: {e}");
                     return;
                 }
             }
@@ -1798,11 +1927,22 @@ fn gzip_body(file: std::fs::File) -> Body {
     Body::from_stream(ReaderStream::new(reader))
 }
 
-/// `?view=` of the preview mesh routes: the Inventor design view to show
-/// instead of the active one.
+/// `?view=` and `?model_state=` of the preview mesh routes: the Inventor
+/// design view and model state to show instead of the active ones.
 #[derive(Debug, Default, Deserialize)]
 pub struct MeshQuery {
     pub view: Option<String>,
+    pub model_state: Option<String>,
+    /// `?instances=1`: assemblies as `TCMESH02`, every part once with its
+    /// placements. Without it (older desktop apps, API clients): `TCMESH01`.
+    #[serde(default, deserialize_with = "flag")]
+    pub instances: bool,
+}
+
+/// `1` or `true` switches a query parameter on.
+fn flag<'de, D: serde::Deserializer<'de>>(value: D) -> Result<bool, D::Error> {
+    let value = String::deserialize(value)?;
+    Ok(value == "1" || value == "true")
 }
 
 /// Preview mesh of the current version of a file.
@@ -1815,8 +1955,7 @@ pub async fn mesh(
 ) -> AppResult<Response> {
     let file = files::get(&st.db, &me, id).await?;
     let sha = file.sha256.clone();
-    let gzip = accepts_gzip(&headers);
-    let mut response = mesh_response(&st, &me, &file, &sha, gzip, query.view.as_deref()).await?;
+    let mut response = mesh_response(&st, &me, &file, &sha, &headers, &query).await?;
     // "current version" changes with every check-in
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -1835,16 +1974,7 @@ pub async fn mesh_version(
 ) -> AppResult<Response> {
     let (version, _) = files::get_version(&st.db, &me, id).await?;
     let file = files::get(&st.db, &me, version.file_id).await?;
-    let gzip = accepts_gzip(&headers);
-    mesh_response(
-        &st,
-        &me,
-        &file,
-        &version.sha256,
-        gzip,
-        query.view.as_deref(),
-    )
-    .await
+    mesh_response(&st, &me, &file, &version.sha256, &headers, &query).await
 }
 
 #[derive(Deserialize)]

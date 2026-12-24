@@ -17,6 +17,7 @@
 //! shows the report and the user can open a prefilled GitHub issue, copy the
 //! text or discard it.
 
+use crate::build_label;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -169,8 +170,8 @@ pub fn end_session() {
 /// did not answer. Every report of this session names it, and so does the
 /// session marker: a session that ends unexpectedly is reported with the
 /// server it was connected to.
-pub fn set_server_version(version: Option<&str>) {
-    let clean = version.map(clean_version).filter(|v| !v.is_empty());
+pub fn set_server_version(version: Option<&str>, build: Option<&str>) {
+    let clean = version.and_then(|v| server_text(v, build));
     *SERVER_VERSION.lock().unwrap_or_else(|e| e.into_inner()) = clean.clone();
     if let (Some(marker), Some(started)) = (SESSION.get(), SESSION_STARTED.get()) {
         let _ = fs::write(marker, marker_text(started, clean.as_deref()));
@@ -182,6 +183,13 @@ fn server_version_now() -> Option<String> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
+}
+
+/// The server's version and, for a testing build, its label, cleaned.
+fn server_text(version: &str, build: Option<&str>) -> Option<String> {
+    let version = clean_version(version);
+    let build = build.and_then(build_label::clean);
+    (!version.is_empty()).then(|| build_label::display(&version, build.as_deref()))
 }
 
 /// A version as a report may show it: letters, digits and `.-+`, at most 32.
@@ -196,7 +204,7 @@ fn clean_version(v: &str) -> String {
 fn marker_text(started: &str, server: Option<&str>) -> String {
     format!(
         "Started: {started}\nVersion: {}\n{}\n",
-        env!("CARGO_PKG_VERSION"),
+        build_label::version_text(),
         server_line(server)
     )
 }
@@ -215,8 +223,10 @@ fn marker_server(marker: &str) -> Option<String> {
         .lines()
         .find_map(|l| l.strip_prefix("Server version: "))
         .filter(|v| !v.starts_with("not known"))
-        .map(clean_version)
-        .filter(|v| !v.is_empty())
+        .and_then(|line| match line.split_once(build_label::SEPARATOR) {
+            Some((version, build)) => server_text(version, Some(build)),
+            None => server_text(line, None),
+        })
 }
 
 fn touch(marker: &Path) {
@@ -444,7 +454,7 @@ fn write_named(
     let text = format!(
         "TeamCraft Desktop crash report\nKind: {kind}\nTime: {}\nDesktop version: {}\n{}\nSystem: {} ({})\n\n{title}\n\n{}\n",
         iso_time(now_secs()),
-        env!("CARGO_PKG_VERSION"),
+        build_label::version_text(),
         server_line(server),
         std::env::consts::OS,
         std::env::consts::ARCH,
@@ -684,6 +694,15 @@ mod tests {
             None,
             "a marker of an older app names no server"
         );
+    }
+
+    #[test]
+    fn a_testing_server_is_named_as_one() {
+        let text = server_text("0.3.1", Some("Testing build, <24 Dec 2026>")).unwrap();
+        assert_eq!(text, "0.3.1 · Testing build, 24 Dec 2026");
+        let marker = marker_text("t", Some(&text));
+        assert_eq!(marker_server(&marker), Some(text));
+        assert_eq!(server_text("", Some("Testing")), None);
     }
 
     #[test]

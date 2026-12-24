@@ -101,9 +101,14 @@ fn deviation_um(raw: Option<&str>) -> AppResult<u32> {
     }
 }
 
-/// The name of the STL file: the file's name with the ending `.stl`; the
-/// version number Creo appends goes as well (`bracket.prt.3`).
+/// The name of the STL file: the file's name with the ending `.stl`.
 fn stl_name(filename: &str) -> String {
+    format!("{}.stl", stem(filename))
+}
+
+/// A file name without its ending; the version number Creo appends goes as
+/// well (`bracket.prt.3`).
+pub(crate) fn stem(filename: &str) -> &str {
     let name = match filename.rsplit_once('.') {
         Some((name, version))
             if name.contains('.')
@@ -114,11 +119,10 @@ fn stl_name(filename: &str) -> String {
         }
         _ => filename,
     };
-    let stem = match name.rsplit_once('.') {
+    match name.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem,
         _ => name,
-    };
-    format!("{stem}.stl")
+    }
 }
 
 #[cfg(test)]

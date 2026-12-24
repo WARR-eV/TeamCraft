@@ -13,6 +13,7 @@ css/components.css small components of both apps (the help tip "?" next to a ter
                    the "archived" badge of the CAD archive)
 fonts/             Montserrat, Oswald (variable WOFF2) and their SIL OFL texts
 js/viewer.js       3D preview (WebGL2, TCMESH01), still a classic script
+js/exact-measure.js  what Measure says about the exact surfaces of a CAD file (classic script, loaded before viewer.js)
 js/assistant.js    "Ask TeamCraft" sidebar: ES module, mount(host, {api, getContext, link, …}) – no fetch, no invoke
 js/format.js       label, fmtNum, fmtFixed, fmtSize, fmtAge, fmtDate – the Rust filters' rules
 js/locale.js       decimal separator and date locale of the page's language (classic script and module, #477)

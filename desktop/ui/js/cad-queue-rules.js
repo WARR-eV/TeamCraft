@@ -4,7 +4,8 @@
 // Tested by scripts/desktop-cad-queue.test.mjs.
 
 /** How long a request that started and shows no dialog yet counts as on its
- *  way: the same one asked again meanwhile is not taken. */
+ *  way at most: the same one asked again meanwhile is not taken. One whose
+ *  `start` promise settled is over at once. */
 export var PENDING_MS = 30000;
 /** How often the row looks whether the next one can start. */
 export var QUEUE_TICK_MS = 500;
@@ -37,6 +38,9 @@ function ticket(r, now) {
     seen: false,
     /** It is not to be shown any more. */
     dropped: false,
+    /** It is over: it showed what it had to, or ended with a word only. */
+    ended: false,
+    end: function () { t.ended = true; },
     attached: false, open: 0, onHeld: null, onExpired: null,
     /** Whether it waited too long at `now`; the first time, the user is told. */
     expired: function (now) {
@@ -82,7 +86,8 @@ function ticket(r, now) {
 
 /**
  * The row of requests. `env`: `busy()` – a dialog is open –, `now()`,
- * `start(ticket)` – runs a request –, `waiting(request)` – tells the user one
+ * `start(ticket)` – runs a request; the promise it returns settles once its
+ * dialog is on the screen or it is over without one –, `waiting(request)` – tells the user one
  * waits –, `expired(request)` – tells them one waited too long. `add(request)` takes one, `pump()` starts the next once no dialog is
  * open, `tick()` – every QUEUE_TICK_MS while some wait – does so once no dialog was
  * open twice in a row (a next step of the same flow goes first), also after a
@@ -92,7 +97,7 @@ function ticket(r, now) {
 export function requestQueue(env) {
   var waiting = [], started = [], idle = false;
   function same(t, now) {
-    return !t.dropped && (t.open > 0 || (!t.attached && now - t.since < PENDING_MS));
+    return !t.dropped && (t.open > 0 || (!t.attached && !t.ended && now - t.since < PENDING_MS));
   }
   function pump() {
     var now = env.now();
@@ -100,7 +105,9 @@ export function requestQueue(env) {
       var t = waiting.shift();
       if (t.expired(now)) continue;
       started.push(t);
-      env.start(t);
+      var over = env.start(t);
+      // an error stays unhandled: crash.js puts it into the crash report
+      if (over) over.then(t.end, function (e) { t.end(); throw e; });
       return; // one at a time: the next once this one's dialog is closed
     }
   }

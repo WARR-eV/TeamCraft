@@ -97,6 +97,12 @@ namespace TeamCraft.Cad.Windows
         /// <summary>The state is known.</summary>
         public bool Known { get; private set; }
 
+        /// <summary>Who has it checked out (also the user); <c>null</c> when nobody does.</summary>
+        public string? LockedBy { get; private set; }
+
+        /// <summary>The project group.</summary>
+        public string? Project { get; private set; }
+
         /// <summary>Checked out by the user.</summary>
         public bool Mine { get; private set; }
 
@@ -122,6 +128,8 @@ namespace TeamCraft.Cad.Windows
             d.Known = true;
             d.Offline = s.Offline;
             d.Mine = s.Managed && s.LockMe;
+            d.LockedBy = s.LockBy;
+            d.Project = s.Project;
             d.Behind = s.Managed && Advice.Behind(s);
             d.Headline = Advice.Headline(s);
             d.Subtitle = s.Managed ? string.Join(" · ", new[] { s.Label, s.Name }.Where(x => !string.IsNullOrEmpty(x))) : "";

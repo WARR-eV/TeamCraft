@@ -75,4 +75,31 @@ test("without onError (the web UI) mount() does not throw", () => {
   assert.doesNotThrow(() => mount(canvas()));
 });
 
+test("closing a view is no lost context: nothing is reported or remembered", () => {
+  // a WebGL 2 context in which every call succeeds and returns a thing
+  const gl = new Proxy({}, { get: (_, k) => k === "getShaderParameter" || k === "getProgramParameter" ? () => true
+    : k === "getExtension" ? () => ({ loseContext() {} }) : /^[A-Z0-9_]+$/.test(String(k)) ? 1 : () => ({}) });
+  const listeners = {}, calls = [];
+  const c = canvas();
+  c.getContext = () => gl;
+  c.addEventListener = (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); };
+  c.parentNode = element();
+  sandbox.window.addEventListener = sandbox.window.removeEventListener = () => {};
+  sandbox.window.devicePixelRatio = 1;
+  sandbox.window.setTimeout = () => 0;
+  sandbox.window.clearTimeout = () => {};
+  sandbox.window.matchMedia = () => ({ matches: false, addEventListener() {} });
+  sandbox.getComputedStyle = () => ({ getPropertyValue: () => "", position: "static" });
+  sandbox.requestAnimationFrame = () => 0;
+  const v = mount(c, { overlayEl: element(), onError: (t) => calls.push(t), load: () => new Promise(() => {}) });
+  // (a listener that goes on also asks for the context back)
+  let handled = 0;
+  const lost = () => (listeners.webglcontextlost || []).forEach((fn) => fn({ preventDefault() { handled++; } }));
+  assert.ok(listeners.webglcontextlost, "the view started");
+  v.dispose();
+  lost();
+  assert.equal(handled, 0);
+  assert.deepEqual(calls, []);
+});
+
 console.log(`${n} tests passed`);

@@ -2,7 +2,7 @@
 // TeamCraft Desktop – The main window: rail, navigator, status bar, update notice, notifications, long operations.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, ICONS, api, append, badge, call, clear, confirmDialog, dialog, enc, errorText, h, invoke, rememberError, reportLink, run, setStatus, state, svgIcon, toast, tool, transfer } from "./core.js";
+import { $, ICONS, api, append, badge, call, clear, confirmDialog, dialog, enc, errorText, h, invoke, rememberError, reportLink, run, setStatus, state, svgIcon, toast, tool, transfer, withBuild } from "./core.js";
 import { checkInAllFailure } from "./report-inputs.js";
 import { bomBoxLabel, bomBoxTitle, bomCheckins, checkinBomText } from "./checkin-bom.js";
 import { installText, misfitQuestion, releasePageArgs, releasePageLabel, serverNote, transferBusy, updateAction } from "./update-rules.js";
@@ -285,7 +285,7 @@ export function openUpdateWindow(version) {
   var actions = h("div.row");
   var server = h("p.notice.hidden", { role: "note" });
   var body = h("div.stack", null, [
-    h("p", { text: "TeamCraft " + version + " is available – you have " + state.session.version + "." }),
+    h("p", { text: "TeamCraft " + version + " is available – you have " + withBuild(state.session.version, state.session.build) + "." }),
     server, notes, how, actions, progress
   ]);
   // which desktop version the connected server needs (#468); read at each
@@ -900,7 +900,7 @@ export function checkInAll(guard) {
   var checkouts = (state.worklist && state.worklist.checkouts) || [];
   // the check-outs are held from the click to the last release (tasks.js):
   // a Get or discard of one of them waits, the others go on
-  withScope({ title: "Check in all", key: "checkin-all", lane: "upload",
+  return withScope({ title: "Check in all", key: "checkin-all", lane: "upload",
     scope: revsScope(checkouts.map(function (r) { return { item: r.item_number, code: r.code }; })),
     describe: function (line) { return line || ""; } }, function (hold) {
     // the check-outs as they are now: one released while this waited (Cancel

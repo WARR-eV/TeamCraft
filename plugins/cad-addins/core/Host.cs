@@ -80,6 +80,13 @@ namespace TeamCraft.Cad
         long MainWindow { get; }
 
         /// <summary>
+        /// Brings the CAD program to the front, with the question it waits for
+        /// when one is open. Only after a click of the user in the desktop app,
+        /// which allows this program to do it; never answers the question.
+        /// </summary>
+        void ToFront();
+
+        /// <summary>
         /// Opens a file and makes it the active document: in
         /// <paramref name="modelState"/> and <paramref name="designView"/>,
         /// <c>null</c> for what the CAD program chooses itself. Returns when it

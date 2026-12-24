@@ -56,12 +56,15 @@ function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
 export function checkinBomText(bom) {
   if (!bom) return "";
   var added = bom.added || [], updated = bom.updated || [], refused = bom.refused || [];
-  if (!added.length && !updated.length && !refused.length) return "";
+  var differs = bom.differs || [];
+  if (!added.length && !updated.length && !refused.length && !differs.length && !bom.being_read) return "";
   var changes = [];
   if (added.length) changes.push(plural(added.length, "line", "lines") + " added");
   if (updated.length) changes.push(plural(updated.length, "quantity", "quantities") + " changed");
   var parts = [changes.length ? "BOM: " + changes.join(", ") : "BOM unchanged"];
   if (refused.length) parts.push("refused (circular): " + refused.map(function (r) { return r.child; }).join(", "));
+  if (differs.length) parts.push("several lines differ from the CAD file: " + differs.join(", ") + " (left as they are)");
+  if (bom.being_read) parts.push("quantities not compared: CAD files are still being read");
   if ((bom.not_in_teamcraft || []).length) parts.push("not in TeamCraft: " + bom.not_in_teamcraft.join(", "));
   if ((bom.kept_not_in_cad || []).length) parts.push("no longer in the CAD file: " + bom.kept_not_in_cad.join(", ") + " (kept)");
   return parts.join(" · ");

@@ -15,6 +15,7 @@ import { openChange } from "./change.js";
 import { openRequest, requestChangeDialog } from "./requests.js";
 import { bomFromCadDialog, importBomDialog } from "./bom-import.js";
 import { addLineDialog, quantityInput, removeLineButton } from "./bom-lines.js";
+import { placeButton } from "./cad-addin.js";
 import { cadTargetChip, groupDefault, mainCadFile, openInEntry, openWithCad } from "./cad-open.js";
 import { incompleteGet, notOpenedText } from "./get-rules.js";
 import { revisionInputs } from "./report-inputs.js";
@@ -266,7 +267,7 @@ export function renderRevision(tab, body, toolbar) {
   d.localChangesFresh = false;
   append(toolbar, [
     toolGroup("Lock", lock),
-    toolGroup("Open", cadOpen),
+    toolGroup("Open", cadOpen.concat([placeButton(rev, d.files)])),
     toolGroup("Work", [
       act("edit", "Edit attributes", "edit", function () { editDialog(tab); }, "Edit the attributes (name, description, material, mass …) under your check-out"),
       tool("Get…", "download", function () { getStructureDialog(rev); }, { title: "Copy this item and everything it consists of (BOM, referenced CAD files) into your working folder" }),
@@ -744,7 +745,7 @@ export function revStructure(tab, el) {
     var rows = [{
       cells: [
         h("span", null, [h("span.ico", { text: typeIcon(rev.item_type) + " " }), h("strong.mono", { text: tree.root_item_number + "/" + tree.root.code })]),
-        tree.root.name, badge(tree.root.state), "", "",
+        h("div.bom-text", { text: tree.root.name }), badge(tree.root.state), "", "",
         fmtNum(tree.total_mass_kg, 3) + " kg" + (tree.mass_complete ? "" : " ⚠"),
         fmtNum(tree.total_cost, 2) + " €" + (tree.cost_complete ? "" : " ⚠")
       ].concat(mine ? [""] : []),
@@ -766,11 +767,11 @@ export function revStructure(tab, el) {
         rows.push({
           cells: [
             h("span", null, [indent, twisty, h("span.mono", { text: String(n.find_number) + "  " }), h("span.mono", { text: n.item_number + (r ? "/" + r.code : "") })]),
-            n.restricted ? h("span.muted", { text: "Restricted item – in a project group you are not a member of" })
-              : r ? r.name : h("span.warn-text", { text: "no " + (rule === "released" ? "released " : "") + "revision" }),
+            h("div.bom-text", null, n.restricted ? h("span.muted", { text: "Restricted item – in a project group you are not a member of" })
+              : r ? r.name : h("span.warn-text", { text: "no " + (rule === "released" ? "released " : "") + "revision" })),
             r ? badge(r.state) : "",
             editable ? h("span.nowrap", null, [quantityInput(n), " " + n.unit]) : fmtNum(n.quantity, 6) + " " + n.unit,
-            n.notes || "",
+            n.notes ? h("div.bom-text.bom-notes", { text: n.notes }) : "",
             fmtNum(n.total_mass_kg, 3) + " kg" + (n.mass_complete ? "" : " ⚠"),
             fmtNum(n.total_cost, 2) + " €" + (n.cost_complete ? "" : " ⚠")
           ].concat(mine ? [editable ? removeLineButton(n) : ""] : []),
@@ -780,7 +781,10 @@ export function revStructure(tab, el) {
       });
     }
     walk(tree.children, 1);
-    panel.appendChild(table(["Find no. / item", "Name", "State", "Qty", "Notes", "Mass", "Cost"].concat(mine ? [""] : []), rows, { numeric: [3, 5, 6] }));
+    panel.appendChild(table(["Find no. / item", "Name", "State", "Qty", "Notes", "Mass", "Cost"].concat(mine ? [""] : []), rows,
+      // every column but name and notes is as narrow as its text and stays on
+      // one line: squeezed columns wrapped word by word and made very tall rows
+      { numeric: [3, 5, 6], nowrap: [0, 2, 3, 5, 6, 7] }));
     panel.appendChild(h("p.hint", { text: tree.line_count + " lines" + (tree.unresolved_count ? " · " + tree.unresolved_count + " without a matching revision" : "") +
       (tree.restricted_lines ? " · mass and cost exclude " + tree.restricted_lines + " restricted line" + (tree.restricted_lines === 1 ? "" : "s") : "") +
       " · double-click a line to open it · ⚠ = incomplete mass or cost" }));

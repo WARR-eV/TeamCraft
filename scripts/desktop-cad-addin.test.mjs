@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const js = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js");
 const load = (name) => import("data:text/javascript;base64," + fs.readFileSync(path.join(js, name)).toString("base64"));
-const { cadProgramName, checkOutPicks, newFileTarget, watchedGets } = await load("cad-addin-rules.js");
+const { cadProgramName, checkOutPicks, newFileTarget, placeFile, watchedGets } = await load("cad-addin-rules.js");
 const { outdatedGets, planLocalChanges } = await load("local-changes.js");
 const { KEY_GUARD_MS, keyGuard } = await load("key-guard-rules.js");
 
@@ -28,6 +28,18 @@ test("the CAD program by its name", () => {
   assert.equal(cadProgramName("inventor"), "Inventor");
   assert.equal(cadProgramName(""), "The CAD program");
   assert.equal(cadProgramName("nx"), "Nx");
+});
+
+test("Place in Inventor only with an active assembly and an Inventor part or assembly", () => {
+  const files = (...names) => names.map((filename) => ({ filename }));
+  const target = { name: "chassis.iam", program: "inventor", connection: 1 };
+  assert.equal(placeFile(null, files("a.ipt")), null);
+  assert.equal(placeFile(undefined, files("a.ipt")), null);
+  assert.equal(placeFile(target, files("a.stp", "a.idw")), null);
+  assert.equal(placeFile(target, undefined), null);
+  assert.equal(placeFile(target, files("a.idw", "Bracket.IPT")), "Bracket.IPT");
+  assert.equal(placeFile(target, files("a.ipt", "z.iam", "b.iam")), "b.iam");
+  assert.equal(placeFile(target, files("Chassis.iam")), null);
 });
 
 test("a check-out of several lists each revision once", () => {

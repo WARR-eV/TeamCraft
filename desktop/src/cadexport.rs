@@ -83,7 +83,7 @@ fn write_log(dir: &Path, program: CadProgram, input: &Path, output: &str) -> Opt
     let path = dir.join(format!("{now}-{name}.log"));
     let mut text = format!(
         "TeamCraft Desktop {}\nProgram: {}\nFile: {}\n\n{}",
-        env!("CARGO_PKG_VERSION"),
+        crate::build_label::version_text(),
         program.label(),
         input.display(),
         output

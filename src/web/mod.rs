@@ -21,6 +21,7 @@ mod branding;
 mod changes;
 mod dashboard;
 mod desktop;
+mod exact_surfaces;
 mod explorer;
 mod formats;
 mod imports;
@@ -36,6 +37,7 @@ mod requests;
 mod revisions;
 mod season;
 mod simulations;
+mod step_export;
 mod uploads;
 mod usage;
 mod webhooks;
@@ -44,6 +46,7 @@ mod webhooks;
 pub(crate) use auth_pages::oidc_backchannel_logout;
 pub(crate) use bom::{package_response, package_rule};
 pub(crate) use branding::image as branding_image;
+pub(crate) use exact_surfaces::surfaces_response;
 pub(crate) use imports::{options_from as import_options, receive as receive_import};
 pub(crate) use requests::{attachment_response, receive_attachment};
 pub(crate) use revisions::{
@@ -51,6 +54,8 @@ pub(crate) use revisions::{
     revision_thumbnail_response, take_session_uploads, thumbnail_response, upload_files,
     version_response, warm_previews, MeshQuery, Received,
 };
+
+pub(crate) use step_export::step_response;
 
 use axum::{
     extract::{DefaultBodyLimit, FromRequestParts, Request, State},
@@ -198,6 +203,11 @@ pub fn router(state: &AppState) -> Router<AppState> {
             get(revisions::preview_version),
         )
         .route("/file-versions/{id}/mesh", get(revisions::mesh_version))
+        .route("/file-versions/{id}/step", get(step_export::version_step))
+        .route(
+            "/file-versions/{id}/surfaces",
+            get(exact_surfaces::version_surfaces),
+        )
         .route(
             "/file-versions/{id}/annotations",
             get(revisions::annotations).post(revisions::add_annotation),
@@ -972,7 +982,8 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
         // *Copy details* (#381): what a bug report needs, nothing more
         "path": path,
         "time": chrono::Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string(),
-        "version": env!("CARGO_PKG_VERSION"),
+        // not `version`: the footer adds `build` to that one itself
+        "report_version": crate::build_label::version_text(),
         // the `x-request-id` of this answer: matches the server log line
         "request_id": request_id,
         "report_details": offers_bug_report(info.status),
@@ -996,12 +1007,13 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
     }
 }
 
-/// Paths whose errors stay JSON: the viewer fetches preview meshes itself and
-/// shows the JSON error message; so do the chunked upload of app.js (a 401
+/// Paths whose errors stay JSON: the viewer fetches preview meshes and exact
+/// surfaces itself and shows the JSON error message; so do the chunked upload of app.js (a 401
 /// too, it then asks to sign in), the assistant and the live updates
 /// (static/live.js stops at a 401 instead of reading the login page).
 fn keeps_json_errors(path: &str) -> bool {
     path.ends_with("/mesh")
+        || path.ends_with("/surfaces")
         || path == "/uploads"
         || path.starts_with("/uploads/")
         || path.starts_with("/assistant/")

@@ -31,6 +31,11 @@ namespace TeamCraft.Cad.Tests
                 ["open refused"] = l => Protocol.OpenAck(4, false, (string)l["text"]!, 0),
                 ["opened as chosen"] = _ => Protocol.OpenDone(3, "as_asked", ""),
                 ["opened without the choice"] = l => Protocol.OpenDone(5, "plain", (string)l["text"]!),
+                ["an assembly is being edited"] = l => Protocol.Active((string)l["path"]!),
+                ["no assembly is being edited"] = _ => Protocol.Active(null),
+                ["place taken"] = _ => Protocol.PlaceAck(5, true, "", 132456),
+                ["place refused"] = l => Protocol.PlaceAck(6, false, (string)l["text"]!, 0),
+                ["the user clicks the spot"] = l => Protocol.PlaceDone(5, "picking", (string)l["text"]!),
             };
             var cases = Vectors.All["add_in_sends"]!.AsArray().Select(c => c!.AsObject()).ToList();
             Assert.Equal(make.Keys.OrderBy(k => k), cases.Select(c => (string)c["name"]!).OrderBy(k => k));
@@ -67,6 +72,9 @@ namespace TeamCraft.Cad.Tests
                 ["an unusable path among several"] = () => Assert.Throws<ArgumentException>(() => Protocol.CheckOutMany(1, new[] { "C:\\x.ipt", "" })),
                 ["a path that is not among its paths"] = () => Assert.Contains((string)many["path"]!, Texts(many["paths"]!)),
                 ["an unknown result of an open"] = () => Assert.Throws<ArgumentException>(() => Protocol.OpenDone(3, "exploded", "")),
+                ["an answer to a place without id"] = () => Assert.NotNull(JsonNode.Parse(Protocol.PlaceAck(1, true, "", 0))!["id"]),
+                ["an unknown result of a place"] = () => Assert.Throws<ArgumentException>(() => Protocol.PlaceDone(5, "exploded", "")),
+                ["an empty path of the active assembly"] = () => Assert.Null(JsonNode.Parse(Protocol.Active(""))!["path"]),
             };
             Assert.Equal(covered.Keys.OrderBy(k => k), names.OrderBy(k => k));
             foreach (var check in covered.Values)
@@ -111,7 +119,7 @@ namespace TeamCraft.Cad.Tests
             Assert.True(signedIn.SignedIn && signedIn.ServerReachable);
             Assert.Equal("Sam Example", signedIn.User);
             Assert.Equal(1, signedIn.Version);
-            Assert.Equal(Protocol.Actions.Skip(4), signedIn.Capabilities);
+            Assert.Equal(Protocol.Actions.Skip(4).Append("place"), signedIn.Capabilities);
             var nobody = Assert.IsType<Welcome>(Protocol.Parse(sends[1]));
             Assert.False(nobody.SignedIn);
             Assert.Null(nobody.User);
@@ -139,9 +147,14 @@ namespace TeamCraft.Cad.Tests
             Assert.Null(view.ModelState);
             Assert.Equal("Without covers", view.DesignView);
             Assert.Null(OpenRules.Refusal(view, null));
-            var acks = sends.Skip(8).Select(l => Assert.IsType<IntentAck>(Protocol.Parse(l))).ToList();
+            var acks = sends.Skip(8).Take(5).Select(l => Assert.IsType<IntentAck>(Protocol.Parse(l))).ToList();
             Assert.Equal(new long[] { 9, 10, 11, 12, 13 }, acks.Select(a => a.Id));
             Assert.Equal(new[] { true, true, true, true, false }, acks.Select(a => a.Ok));
+            var place = Assert.IsType<PlaceRequest>(Protocol.Parse(sends[13]));
+            Assert.Equal(5, place.Id);
+            Assert.EndsWith("\\ROVER\\bracket.ipt", place.Path);
+            Assert.EndsWith("\\TeamCraft", place.Folder);
+            Assert.EndsWith("\\ROVER\\chassis.iam", place.Into);
             // an older desktop app names no capabilities
             Assert.Empty(Assert.IsType<Welcome>(Protocol.Parse("{\"t\":\"welcome\",\"version\":1}")).Capabilities);
         }

@@ -31,6 +31,7 @@ mod earcut;
 mod f3d;
 mod gltf;
 mod helpers;
+mod instanced;
 mod inventor;
 mod jt;
 mod jt10;
@@ -55,9 +56,38 @@ mod three_mf;
 
 pub(crate) use e57::seal_pages as seal_e57_pages;
 pub(crate) use helpers::*;
-pub use model::{color_map, Field, Mesh, MAX_FIELDS, MAX_POINTS, MAX_TRIANGLES};
+pub use instanced::{part_key, read_part_key, Instance, Instanced, PartKey, MAX_DRAWN_TRIANGLES};
+pub use inventor::exact::{
+    EdgeKind, EdgeLine, Round, Shape, Surfaces, TWICE as BODY_TWICE, VERSION as EXACT_VERSION,
+};
+pub use model::{color_map, Field, LeftOut, Mesh, Paint, MAX_FIELDS, MAX_POINTS, MAX_TRIANGLES};
+pub(crate) use model::{read_face_sizes, read_paint, write_face_sizes, write_paint};
 pub use step::{read_part as read_step_part, MAX_STEP_BYTES};
 pub use stl::write as write_stl;
+
+/// The mesh of an Inventor part in the model state stored at `document`
+/// (see `invstates::part_states`).
+pub fn read_inventor_state(document: &str, data: &[u8]) -> Result<Mesh> {
+    let mesh = inventor::read_document(data, document)?;
+    mesh.check()?;
+    Ok(mesh)
+}
+
+/// The exact surfaces under the preview of an Inventor part, in the document
+/// `document` (empty: the file itself, see [`read_inventor_state`]). Runs
+/// third-party code that can panic on damaged files (caught): only for the
+/// isolated preview process.
+pub fn inventor_surfaces(document: &str, data: &[u8]) -> Result<Surfaces> {
+    inventor::exact::surfaces(data, document)
+}
+
+/// An Inventor part as a STEP file with the product name `name` (and
+/// [`BODY_TWICE`] behind it where that is so); refused when the exact solid
+/// is not what the preview shows. For the isolated preview process, like
+/// [`inventor_surfaces`].
+pub fn inventor_step(document: &str, data: &[u8], name: &str) -> Result<String> {
+    inventor::exact::step(data, document, name)
+}
 
 /// Mesh formats the readers understand (ids as in `cadformat`).
 pub fn read(format: &str, data: &[u8]) -> Result<Mesh> {

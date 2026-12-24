@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using TeamCraft.Cad.Windows;
 using Xunit;
@@ -10,6 +11,26 @@ namespace TeamCraft.Cad.Tests
     /// <summary>What the add-in's dialogs decide.</summary>
     public class DialogRulesTests
     {
+        [Fact]
+        public void A_window_beside_the_model_opens_inside_the_drawing_area_and_stays_where_it_was_put()
+        {
+            var view = new Rectangle(200, 150, 900, 600);
+            var screen = new Rectangle(0, 0, 1920, 1040);
+            var window = new Size(240, 190);
+            Point At(Rectangle area, Size? chosen, bool inside = true) => DialogRules.BesideModel(area, window, chosen, inside, screen, 12);
+
+            Assert.Equal(new Point(212, 162), At(view, null));
+            // too small for the margin, or for the window: the area's corner
+            Assert.Equal(new Point(205, 150), At(new Rectangle(200, 150, 245, 190), null));
+            Assert.Equal(new Point(200, 150), At(new Rectangle(200, 150, 100, 80), null));
+            // where the user put it, kept inside an area that shrank
+            Assert.Equal(new Point(700, 450), At(view, new Size(500, 300)));
+            Assert.Equal(new Point(360, 260), At(new Rectangle(200, 150, 400, 300), new Size(300, 250)));
+            // put outside the drawing area: there, but on the screen
+            Assert.Equal(new Point(1500, 100), At(view, new Size(1300, -50), false));
+            Assert.Equal(new Point(1680, 0), At(view, new Size(5000, -500), false));
+        }
+
         private static WarnedFile File(string name, bool canCheckOut = true, bool byUser = true, string reason = "Not checked out.") =>
             new WarnedFile("C:\\Work\\" + name, reason, canCheckOut, byUser);
 

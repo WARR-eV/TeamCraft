@@ -85,7 +85,8 @@ namespace TeamCraft.Cad.Windows
             buttons.Add(cancel);
             var row = ButtonRow(width, buttons.ToArray());
 
-            mute = new CheckBox { Font = Font, Text = DialogRules.MuteLabel, AccessibleName = DialogRules.MuteLabel, UseMnemonic = false, AutoSize = true, ForeColor = Muted };
+            var muteText = w.Files.Count + w.Unsaved.Count(p => w.Files.All(f => f.Path != p)) == 1 ? DialogRules.MuteOneLabel : DialogRules.MuteLabel;
+            mute = new CheckBox { Font = Font, Text = muteText, AccessibleName = muteText, UseMnemonic = false, AutoSize = true, ForeColor = Muted };
             mute.MaximumSize = new Size(width, 0);
             mute.Size = mute.GetPreferredSize(new Size(width, 0));
 

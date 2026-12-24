@@ -45,21 +45,24 @@ export function bomFromCadDialog(rev) {
   var base = "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/bom/from-references";
   var result = h("div.stack.bom-plan", null, [h("p.loading", { text: "Reading the CAD files of " + rev.item_number + "/" + rev.code })]);
   var boxes = [];
+  var removals = [];
   var applyButton = null;
   var handle = dialog("Quantities from CAD – " + rev.item_number + "/" + rev.code, h("div.stack", null, [
-    h("p.hint", { text: "How often the assembly places each part, counted in its CAD files (SOLIDWORKS 2015+, NX, STEP assemblies with external part files). Other formats (Inventor, Solid Edge, …) do not tell – their quantity stays as it is." }),
+    h("p.hint", { text: "How often the assembly places each part, counted in its CAD files (SOLIDWORKS 2015+, NX, Inventor, SolidCraft, STEP assemblies with external part files). Other formats (Solid Edge, …) do not tell – their quantity stays as it is. Lines the CAD files count as 0 are listed to remove; nothing of that is ticked." }),
     result
   ]), [
     { label: "Cancel", onClick: function (d) { d.close(); } },
     {
       label: "Apply", primary: true, submit: true, onClick: function (d) {
         var children = boxes.filter(function (b) { return b.box.checked; }).map(function (b) { return b.child.item_number; });
-        if (!children.length) { d.fail("Tick at least one line."); return; }
+        var remove = removals.filter(function (b) { return b.box.checked; }).map(function (b) { return { line_id: b.line.line_id, state: b.line.state }; });
+        if (!children.length && !remove.length) { d.fail("Tick at least one line."); return; }
         applyButton.disabled = true;
-        api("POST", base, { children: children, update_quantities: true }).then(function (r) {
+        api("POST", base, { children: children, update_quantities: true, remove: remove }).then(function (r) {
           d.close();
           var n = function (list, one, many) { return list.length ? list.length + " " + (list.length === 1 ? one : many) : null; };
           toast([n(r.added, "line added", "lines added"), n(r.updated, "quantity corrected", "quantities corrected"),
+            n(r.removed || [], "line removed", "lines removed"), n(r.changed || [], "line changed meanwhile, kept", "lines changed meanwhile, kept"),
             n(r.refused, "refused (circular)", "refused (circular)")].filter(Boolean).join(" · ") || "Nothing changed");
           var tab = activeTab();
           if (tab && tab.kind === "revision" && tab.number === rev.item_number && tab.code === rev.code) { tab.sub = "structure"; reloadActive(); }
@@ -71,25 +74,42 @@ export function bomFromCadDialog(rev) {
   applyButton.disabled = true;
   api("GET", base).then(function (p) {
     clear(result);
-    if (!p.children.length) {
+    if (!p.children.length && !(p.to_remove || []).length) {
       result.appendChild(h("p.notice", { text: "The CAD files of this revision lead to no BOM lines." }));
       return;
     }
     var rows = p.children.map(function (c) {
-      var box = h("input", { type: "checkbox", checked: cadPlanSelected(c), disabled: c.status === "circular" || c.status === "already_in_bom" });
+      var box = h("input", { type: "checkbox", checked: cadPlanSelected(c) && !c.by_hand, disabled: c.status === "circular" || c.status === "already_in_bom" || !!c.by_hand });
       boxes.push({ box: box, child: c });
       return {
         cells: [
           box,
           h("span.mono", { text: c.item_number }),
           c.item_name,
-          h("span", { title: c.quantity_label, text: c.quantity_text + (c.quantity_source === "assumed" ? " (assumed)" : "") }),
+          h("span", { title: c.quantity_label, text: c.quantity_text + (c.quantity_source === "assumed" ? (p.being_read ? " (still being read)" : " (assumed)") : "") }),
           c.bom_quantity_text == null ? "–" : c.bom_quantity_text,
-          c.status_label
+          c.status_label + (c.by_hand ? " (" + c.bom_lines + " lines: change by hand)" : "")
         ]
       };
     });
+    (p.to_remove || []).forEach(function (l) {
+      var box = h("input", { type: "checkbox", checked: false, title: "Remove line " + l.find_number });
+      removals.push({ box: box, line: l });
+      rows.push({
+        cells: [
+          box,
+          h("span.mono", { text: l.item_number }),
+          l.item_name,
+          "0",
+          l.bom_quantity_text,
+          "remove line " + l.find_number + (l.model_states ? " – " + l.model_states : "")
+        ]
+      });
+    });
     result.appendChild(table(["", "Number", "Name", "CAD", "BOM", "Status"], rows, { numeric: [3, 4] }));
+    if (p.being_read) {
+      result.appendChild(h("p.hint", { text: "CAD files of this revision are still being read: the quantities may be out of date, and no line is changed." }));
+    }
     if (p.not_in_teamcraft.length) {
       result.appendChild(h("p.hint", { text: p.not_in_teamcraft.length + " referenced files are not in TeamCraft: " +
         p.not_in_teamcraft.slice(0, 5).map(function (u) { return u.name; }).join(", ") + (p.not_in_teamcraft.length > 5 ? ", …" : "") }));

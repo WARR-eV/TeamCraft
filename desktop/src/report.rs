@@ -43,6 +43,9 @@ pub struct Problem {
     /// The version of the server the app is connected to, if known.
     #[serde(default)]
     pub server_version: Option<String>,
+    /// The label of the server's testing build, if it is one.
+    #[serde(default)]
+    pub server_build: Option<String>,
     /// Recent error messages of this session (the "log" attachment), when
     /// the user ticked it.
     #[serde(default)]
@@ -111,12 +114,18 @@ pub fn body(p: &Problem, home: Option<&str>) -> String {
     }
     out.push_str(&format!(
         "**Versions:** TeamCraft Desktop {} on {} ({}), server {}\n\n",
-        env!("CARGO_PKG_VERSION"),
+        crate::build_label::version_text(),
         std::env::consts::OS,
         std::env::consts::ARCH,
         p.server_version
             .as_deref()
-            .map_or("unknown".to_string(), |v| clean(v, home))
+            .map_or("unknown".to_string(), |v| crate::build_label::display(
+                &clean(v, home),
+                p.server_build
+                    .as_deref()
+                    .and_then(crate::build_label::clean)
+                    .as_deref(),
+            ))
     ));
     if !p.answer.trim().is_empty() {
         out.push_str(&format!(
@@ -187,6 +196,7 @@ mod tests {
             ],
             answer: String::new(),
             server_version: Some("0.2.11".into()),
+            server_build: None,
             log: None,
         }
     }

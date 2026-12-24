@@ -55,6 +55,18 @@ export function newFileTarget(newFiles, file) {
   return addition ? { addition: addition } : null;
 }
 
+/** The file of a revision that *Place in Inventor* puts into the assembly
+ *  `target` (`cad_place_target`): its Inventor assembly, else its part, by
+ *  name. null – no button – without a target (no add-in, no active
+ *  assembly), without such a file, and for the target assembly itself. */
+export function placeFile(target, files) {
+  if (!target) return null;
+  var rank = function (f) { return /\.iam$/i.test(f.filename) ? 0 : /\.ipt$/i.test(f.filename) ? 1 : 2; };
+  var file = (files || []).filter(function (f) { return f && f.filename && rank(f) < 2; })
+    .sort(function (a, b) { return rank(a) - rank(b) || a.filename.localeCompare(b.filename); })[0];
+  return file && key(file.filename) !== key(target.name) ? file.filename : null;
+}
+
 /** A request that waited, without what is done with meanwhile; null when
  *  nothing is left. `mine`: the revisions (`PRT-1/A`) checked out by the
  *  user now. */

@@ -72,7 +72,7 @@
 //!
 //! Sub-assemblies are files of their own; `services::assemblies` resolves
 //! them and composes the placements, applying the overrides and the design
-//! views on the way down ([`Override::pose`], [`Override::passed_down`],
+//! views on the way down ([`Overrides::pose`], [`Overrides::passed_down`],
 //! [`ViewRules::passed_down`]).
 #![deny(
     clippy::unwrap_used,
@@ -87,6 +87,7 @@ use std::io::{self, Read, Seek};
 use std::path::Path;
 
 use crate::invpart::{self, f64_at, u16_at, u32_at};
+use crate::invstates::{self, ModelStates};
 use crate::nxasm::{Component, Kind};
 
 /// The segment with the occurrence placements.
@@ -99,6 +100,11 @@ const OVERRIDE_SET: u32 = 0xF17A_4562;
 const OVERRIDE: u32 = 0x2238_DCC5;
 /// The override kind that re-poses a child of a flexible sub-assembly.
 const REPOSE: u32 = 2;
+/// Overrides of one file at most; a file with more is not shown in previews
+/// (no component would surely be where it belongs).
+const MAX_OVERRIDES: usize = 100_000;
+/// Longer override paths lead below every level a preview walks into.
+const MAX_OVERRIDE_PATH: usize = 32;
 /// The segment with the design views (view representations).
 const DESIGN_VIEWS: &str = "DesignViewSegment";
 /// The list of design views, with the name of the active one.
@@ -169,6 +175,9 @@ struct Record {
 /// A placed occurrence of an Inventor assembly.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Occurrence {
+    /// The model state the occurrence shows of its component in the state of
+    /// its assembly; empty: the component's `[Primary]`.
+    pub state: String,
     /// The occurrence id (paths of overrides use it).
     pub id: u32,
     /// The persistent key (overrides of a parent name the child by it).
@@ -188,6 +197,14 @@ pub struct Occurrence {
 pub struct ViewRules {
     pub entries: Vec<ViewEntry>,
     pub links: Vec<ViewLink>,
+}
+
+impl ViewRules {
+    /// The size of the rules, in records.
+    pub fn weight(&self) -> usize {
+        let links = self.links.iter().map(|l| 1 + l.view.len() / 256);
+        self.entries.len() + links.sum::<usize>()
+    }
 }
 
 /// A component a design view hides, or shows although the view of an
@@ -276,38 +293,79 @@ pub struct Override {
     pub translation: [f64; 3],
 }
 
-impl Override {
-    /// The local placement of `child` with the first override for it (the
-    /// outermost assembly's, as they come first).
-    pub fn pose(overrides: &[Override], child: &Component) -> Component {
-        let key = child.occurrence.as_ref().map(|o| o.key);
-        match overrides
-            .iter()
-            .find(|o| o.path.is_empty() && Some(o.key) == key)
-        {
-            Some(o) => Component {
-                rotation: o.rotation,
-                translation: o.translation,
-                ..child.clone()
-            },
-            None => child.clone(),
+/// The overrides of one assembly, looked up per component: the place each
+/// re-poses, and those that lead further down, both in the order given.
+#[derive(Debug, Default)]
+pub struct Overrides<'a> {
+    /// The first override for each child of the current level.
+    poses: HashMap<u32, &'a Override>,
+    /// Those that lead through a sub-assembly, by its occurrence id.
+    below: HashMap<u32, Vec<&'a Override>>,
+}
+
+impl<'a> Overrides<'a> {
+    pub fn new(overrides: &'a [Override]) -> Self {
+        let mut out = Overrides::default();
+        for o in overrides {
+            match o.path.first() {
+                None => {
+                    out.poses.entry(o.key).or_insert(o);
+                }
+                Some(&id) => out.below.entry(id).or_default().push(o),
+            }
         }
+        out
+    }
+
+    /// The local placement of `child` with the first override for it (the
+    /// outermost assembly's, as they come first): the placement only, without
+    /// what the occurrence carries.
+    pub fn pose(&self, child: &Component) -> Component {
+        let found = child
+            .occurrence
+            .as_ref()
+            .and_then(|occurrence| self.poses.get(&occurrence.key));
+        let (rotation, translation) = found.map_or((child.rotation, child.translation), |o| {
+            (o.rotation, o.translation)
+        });
+        Component {
+            name: child.name.clone(),
+            rotation,
+            translation,
+            layer: child.layer,
+            occurrence: None,
+            document: child.document.clone(),
+        }
+    }
+
+    /// Those that lead through the occurrence `id`, as its children see them.
+    fn passed_on(&self, id: u32) -> Vec<Override> {
+        self.below
+            .get(&id)
+            .into_iter()
+            .flatten()
+            .map(|o| Override {
+                path: o.path.get(1..).unwrap_or_default().to_vec(),
+                ..(*o).clone()
+            })
+            .collect()
+    }
+
+    /// How many overrides [`Overrides::passed_down`] gives for `child`.
+    pub fn count_below(&self, child: &Component) -> usize {
+        child.occurrence.as_ref().map_or(0, |occurrence| {
+            let above = self.below.get(&occurrence.id).map_or(0, Vec::len);
+            above + occurrence.overrides.len()
+        })
     }
 
     /// The overrides for the children of the sub-assembly `child`: those of
     /// the levels above that lead through it, then its own.
-    pub fn passed_down(overrides: &[Override], child: &Component) -> Vec<Override> {
+    pub fn passed_down(&self, child: &Component) -> Vec<Override> {
         let Some(occurrence) = child.occurrence.as_ref() else {
             return Vec::new();
         };
-        let mut out: Vec<Override> = overrides
-            .iter()
-            .filter(|o| o.path.first() == Some(&occurrence.id))
-            .map(|o| Override {
-                path: o.path.get(1..).unwrap_or_default().to_vec(),
-                ..o.clone()
-            })
-            .collect();
+        let mut out = self.passed_on(occurrence.id);
         out.extend(occurrence.overrides.iter().cloned());
         out
     }
@@ -394,13 +452,17 @@ impl DesignViews {
 /// ([`ViewRules::is_hidden`]): the design view of an assembly above can show
 /// them.
 pub fn kind_in_view(path: &Path, view: Option<&str>) -> io::Result<Kind> {
-    let file = io::BufReader::new(std::fs::File::open(path)?);
-    let Ok(mut ole) = cfb::CompoundFile::open(file) else {
-        return Ok(Kind::Other);
-    };
-    Ok(match components_in(&mut ole, view)? {
-        Some(c) if !c.is_empty() => Kind::Assembly(c),
-        _ => Kind::Other,
+    kind_in(path, view, None).map(|(kind, _)| kind)
+}
+
+/// [`kind_in_view`] in the model state `state` (`None`: the one active at
+/// the last save; empty: `[Primary]`), and whether that state is what is
+/// shown: `false` when the file does not offer it, or has states that cannot
+/// be read – the components are then those of the last save.
+pub fn kind_in(path: &Path, view: Option<&str>, state: Option<&str>) -> io::Result<(Kind, bool)> {
+    Ok(match Stored::open(path)? {
+        Some(stored) if !stored.too_large() => stored.kind(view, state),
+        _ => (Kind::Other, true),
     })
 }
 
@@ -413,7 +475,10 @@ pub fn components(data: &[u8]) -> Option<Vec<Component>> {
 /// [`components`] as the design view `view` shows them.
 pub fn components_in_view(data: &[u8], view: Option<&str>) -> Option<Vec<Component>> {
     let mut ole = cfb::CompoundFile::open(io::Cursor::new(data)).ok()?;
-    let mut components = components_in(&mut ole, view).ok().flatten()?;
+    let mut components = components_in(&mut ole, view, None)
+        .ok()
+        .flatten()?
+        .components;
     components.retain(|c| c.occurrence.as_ref().is_some_and(|o| !o.rules.is_hidden()));
     Some(components)
 }
@@ -443,6 +508,12 @@ struct Assembly {
     overrides: Vec<Override>,
     files: Vec<FileRef>,
     occurrences: Vec<Record>,
+    /// An occurrence section could not be read: some occurrence is missing.
+    skipped: bool,
+    /// The model states of a file that has several.
+    states: Option<ModelStates>,
+    /// There are more overrides than are read ([`MAX_OVERRIDES`]).
+    cut: bool,
 }
 
 impl Assembly {
@@ -459,13 +530,16 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
     let Some(segment) = invpart::segment(ole, PLACEMENTS, MAX_SEGMENT)? else {
         return Ok(None);
     };
-    let (placements, overrides) = placements(&segment)?;
+    let (placements, overrides, skipped) = placements(&segment)?;
+    let cut = overrides.is_none();
+    let overrides = overrides.unwrap_or_default();
     let Ok(doc) = invpart::read_stream(ole, Path::new("/UFRxDoc"), MAX_DOC) else {
         return Ok(None);
     };
     let Some((files, end)) = file_table(&doc) else {
         return Ok(None);
     };
+    let states = invstates::read(&doc).and_then(|s| s.complete(|id| placements.contains_key(&id)));
     let known: HashSet<u32> = placements.keys().copied().collect();
     let occurrences = occurrences(&doc, end, &files, &known);
     Ok(Some(Assembly {
@@ -473,6 +547,9 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
         overrides,
         files,
         occurrences,
+        skipped,
+        states,
+        cut,
     }))
 }
 
@@ -499,60 +576,329 @@ fn views_of<F: Read + Seek>(
     Some(views)
 }
 
-/// The components of an assembly that are not suppressed, hidden ones marked
-/// by their rules (see [`kind_in_view`]).
-fn components_in<F: Read + Seek>(
-    ole: &mut cfb::CompoundFile<F>,
-    view: Option<&str>,
-) -> io::Result<Option<Vec<Component>>> {
+/// Where one file of an assembly's table is placed, over all its model states.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FileUse {
+    /// The file has an occurrence, suppressed or not.
+    pub placed: bool,
+    /// In how many model states an occurrence of it is not suppressed; 0 for
+    /// a file with one state.
+    pub states: usize,
+}
+
+/// Where the files of an assembly's table are placed (see [`file_uses`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileUses {
+    /// The name of the model state active at the last save, where it can be
+    /// told.
+    pub saved: Option<String>,
+    /// The file has several model states.
+    pub several: bool,
+    /// Every occurrence of every state is known with its file.
+    pub complete: bool,
+    /// By the file's lookup key (`cadrefs::count_key`).
+    pub files: HashMap<String, FileUse>,
+}
+
+fn uses_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Option<FileUses>> {
+    let several = !invstates::member_keys(ole).is_empty();
     let Some(assembly) = assembly_in(ole)? else {
         return Ok(None);
     };
-    let untitled = assembly.untitled();
-    // what the view shown says about every occurrence, by its id
-    let mut said = views_of(ole, &assembly)
-        .map(|views| views.rules(view))
-        .unwrap_or_default()
-        .by_component();
-    let Assembly {
-        placements,
-        overrides,
-        files,
-        occurrences,
-    } = assembly;
-    let names: HashMap<u32, &str> = files.iter().map(|f| (f.id, file_name(&f.path))).collect();
-    let mut out = Vec::new();
-    for o in occurrences {
-        let (Some(name), Some(p)) = (names.get(&o.file), placements.get(&o.id)) else {
-            continue;
-        };
-        if o.suppressed || name.is_empty() {
-            continue;
-        }
-        let mut rules = said.remove(&o.id).unwrap_or_default();
-        if !untitled && !o.flag {
-            rules.entries.push(ViewEntry {
-                path: Vec::new(),
-                hidden: true,
-            });
-        }
-        let mut c = component(name, &p.matrix);
-        c.occurrence = Some(Occurrence {
-            id: o.id,
-            key: p.key,
-            overrides: overrides
-                .iter()
-                .filter(|v| v.path.first() == Some(&o.id))
-                .map(|v| Override {
-                    path: v.path.get(1..).unwrap_or_default().to_vec(),
-                    ..v.clone()
-                })
-                .collect(),
-            rules,
-        });
-        out.push(c);
+    let doc = invpart::read_stream(ole, Path::new("/UFRxDoc"), MAX_DOC)?;
+    // every state, also those that cannot be drawn from the main document
+    let states = invstates::read(&doc);
+    if states.is_none() && several {
+        return Ok(None);
     }
-    Ok(Some(out))
+    let mut complete = !assembly.skipped
+        && assembly.occurrences.len() >= assembly.placements.len()
+        && assembly.occurrences.iter().all(|o| o.file != 0)
+        && states.as_ref().is_none_or(|s| {
+            s.clone()
+                .complete(|id| assembly.placements.contains_key(&id))
+                .is_some_and(|c| c.states.len() == s.states.len())
+        });
+    let mut of_file: HashMap<u32, Vec<u32>> = HashMap::new();
+    for o in &assembly.occurrences {
+        of_file.entry(o.file).or_default().push(o.id);
+    }
+    let mut files: HashMap<String, FileUse> = HashMap::new();
+    for f in &assembly.files {
+        let own = of_file.get(&f.id).map_or(&[][..], Vec::as_slice);
+        let used = states.as_ref().map_or(0, |s| {
+            s.states
+                .iter()
+                .filter(|state| own.iter().any(|&id| !state.suppresses(id)))
+                .count()
+        });
+        let entry = files
+            .entry(crate::cadrefs::count_key(file_name(&f.path)))
+            .or_default();
+        entry.placed |= !own.is_empty();
+        entry.states = entry.states.max(used);
+    }
+    // the file table also says how often each file is placed: one it places
+    // and no occurrence was found for is not known to be unused
+    complete &= crate::invasm::descriptor_counts(&doc)
+        .iter()
+        .filter(|(_, count)| *count > 0)
+        .all(|(name, _)| {
+            files
+                .get(&crate::cadrefs::count_key(name))
+                .is_some_and(|f| f.placed)
+        });
+    Ok(Some(FileUses {
+        saved: states.as_ref().and_then(|s| s.active().map(str::to_string)),
+        several: states.is_some(),
+        complete,
+        files,
+    }))
+}
+
+/// Where the files of an assembly are placed over all its model states, so
+/// that a part the saved state does not count is not taken for unused. `None`
+/// for other files and where it cannot be told.
+pub fn file_uses(path: &Path) -> io::Result<Option<FileUses>> {
+    let file = io::BufReader::new(std::fs::File::open(path)?);
+    let Ok(mut ole) = cfb::CompoundFile::open(file) else {
+        return Ok(None);
+    };
+    uses_in(&mut ole)
+}
+
+/// What [`components_in`] reads.
+struct Found {
+    components: Vec<Component>,
+    /// The model state asked for is what is shown.
+    exact: bool,
+    /// The assembly is empty because everything in it is suppressed.
+    all_suppressed: bool,
+}
+
+/// An assembly file as read once: every design view and model state is shown
+/// from this without reading the file again.
+pub struct Stored {
+    assembly: Assembly,
+    views: Option<DesignViews>,
+    has_members: bool,
+}
+
+impl Stored {
+    fn read<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Option<Self>> {
+        let Some(mut assembly) = assembly_in(ole)? else {
+            return Ok(None);
+        };
+        let views = views_of(ole, &assembly);
+        // what is kept: the placements of the occurrences alone
+        let used: HashSet<u32> = assembly.occurrences.iter().map(|o| o.id).collect();
+        assembly.placements.retain(|id, _| used.contains(id));
+        assembly.placements.shrink_to_fit();
+        Ok(Some(Stored {
+            views,
+            has_members: !invstates::member_keys(ole).is_empty(),
+            assembly,
+        }))
+    }
+
+    /// The file at `path`; `None` when it is no Inventor assembly.
+    pub fn open(path: &Path) -> io::Result<Option<Self>> {
+        let file = io::BufReader::new(std::fs::File::open(path)?);
+        match cfb::CompoundFile::open(file) {
+            Ok(mut ole) => Stored::read(&mut ole),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// Too much in the file to show it: nothing of it may be placed.
+    pub fn too_large(&self) -> bool {
+        self.assembly.cut
+    }
+
+    /// The size of what is kept, in records.
+    pub fn weight(&self) -> usize {
+        let views = self.views.as_ref().map_or(0, |views| {
+            views
+                .views
+                .iter()
+                .map(|v| 1 + v.name.len() / 256 + v.rules.weight())
+                .sum()
+        });
+        let files = self.assembly.files.iter().map(|f| 1 + f.path.len() / 256);
+        let states = self.assembly.states.as_ref().map_or(0, ModelStates::weight);
+        self.assembly.occurrences.len()
+            + self.assembly.placements.len()
+            + files.sum::<usize>()
+            + self.assembly.overrides.len()
+            + states
+            + views
+    }
+
+    /// The records looked at to show the design view `view`.
+    pub fn cost(&self, view: Option<&str>) -> usize {
+        let rules = self
+            .views
+            .as_ref()
+            .map_or(0, |views| views.rules(view).weight());
+        self.assembly.occurrences.len() + self.assembly.overrides.len() + rules
+    }
+
+    /// What the file is in the design view `view` and the model state
+    /// `state`, and whether that state is what is shown.
+    pub fn kind(&self, view: Option<&str>, state: Option<&str>) -> (Kind, bool) {
+        let found = self.shown(view, state);
+        if !found.components.is_empty() || found.all_suppressed {
+            (Kind::Assembly(found.components), found.exact)
+        } else {
+            (Kind::Other, found.exact)
+        }
+    }
+
+    /// The components that are not suppressed, hidden ones marked by their
+    /// rules.
+    fn shown(&self, view: Option<&str>, state: Option<&str>) -> Found {
+        let assembly = &self.assembly;
+        let untitled = assembly.untitled();
+        // what the view shown says about every occurrence, by its id
+        let mut said = self
+            .views
+            .as_ref()
+            .map(|views| views.rules(view))
+            .unwrap_or_default()
+            .by_component();
+        let (state, exact) = match &assembly.states {
+            Some(s) => {
+                let asked = s.shown(state);
+                (asked.or_else(|| s.shown(None)), asked.is_some())
+            }
+            // no table: one state, or several that cannot be read
+            None => (
+                None,
+                state.is_none_or(invstates::is_primary) && !self.has_members,
+            ),
+        };
+        let names: HashMap<u32, &str> = assembly
+            .files
+            .iter()
+            .map(|f| (f.id, file_name(&f.path)))
+            .collect();
+        let moved = Overrides::new(&assembly.overrides);
+        let mut out = Vec::new();
+        let (mut suppressed, mut unread) = (false, false);
+        for o in &assembly.occurrences {
+            if state.map_or(o.suppressed, |s| s.suppresses(o.id)) {
+                suppressed = true;
+                continue;
+            }
+            let (Some(name), Some(p)) = (names.get(&o.file), assembly.placements.get(&o.id)) else {
+                unread = true;
+                continue;
+            };
+            if name.is_empty() {
+                unread = true;
+                continue;
+            }
+            let mut rules = said.remove(&o.id).unwrap_or_default();
+            if !untitled && !o.flag {
+                rules.entries.push(ViewEntry {
+                    path: Vec::new(),
+                    hidden: true,
+                });
+            }
+            let mut c = component(name, &p.matrix);
+            c.occurrence = Some(Occurrence {
+                id: o.id,
+                key: p.key,
+                overrides: moved.passed_on(o.id),
+                rules,
+                state: state.map_or("", |s| s.component_state(o.id)).to_string(),
+            });
+            out.push(c);
+        }
+        Found {
+            all_suppressed: out.is_empty() && suppressed && !unread,
+            components: out,
+            exact,
+        }
+    }
+}
+
+/// The components of an assembly (see [`Stored`]); `None` when it is no
+/// Inventor assembly.
+fn components_in<F: Read + Seek>(
+    ole: &mut cfb::CompoundFile<F>,
+    view: Option<&str>,
+    state: Option<&str>,
+) -> io::Result<Option<Found>> {
+    Ok(Stored::read(ole)?.map(|stored| stored.shown(view, state)))
+}
+
+/// The model states of an assembly that the preview can show; `None` for
+/// other files and files with one state.
+pub fn model_states(path: &Path) -> io::Result<Option<ModelStates>> {
+    let file = io::BufReader::new(std::fs::File::open(path)?);
+    let Ok(mut ole) = cfb::CompoundFile::open(file) else {
+        return Ok(None);
+    };
+    Ok(assembly_in(&mut ole)?.and_then(|a| a.states))
+}
+
+/// How often an assembly with several model states places each file of its
+/// table in the state active at the last save, suppressed occurrences left
+/// out (a file with only those counts 0); `None` for other files. An empty
+/// list: the file has several states, but what the saved one suppresses
+/// cannot be told – its counts are not known.
+pub fn state_counts(path: &Path) -> io::Result<Option<Vec<(String, u32)>>> {
+    let file = io::BufReader::new(std::fs::File::open(path)?);
+    let Ok(mut ole) = cfb::CompoundFile::open(file) else {
+        return Ok(None);
+    };
+    // with member documents, never the old flags instead of the states
+    let several = !invstates::member_keys(&ole).is_empty();
+    let unknown = several.then(Vec::new);
+    let assembly = match assembly_in(&mut ole) {
+        Ok(Some(assembly)) => assembly,
+        Ok(None) => return Ok(unknown),
+        Err(e) => return unknown.map(Some).ok_or(e),
+    };
+    let Some(state) = assembly.states.as_ref().and_then(|s| s.shown(None)) else {
+        return Ok(unknown);
+    };
+    if assembly.skipped || assembly.occurrences.len() < assembly.placements.len() {
+        return Ok(Some(Vec::new()));
+    }
+    // a record without a file places one that cannot be told: then no file
+    // is known to be placed nowhere
+    let unnamed = assembly.occurrences.iter().any(|o| o.file == 0);
+    Ok(Some(
+        assembly
+            .files
+            .iter()
+            .filter_map(|f| {
+                let n = assembly
+                    .occurrences
+                    .iter()
+                    .filter(|o| o.file == f.id && !state.suppresses(o.id))
+                    .count();
+                let n = u32::try_from(n).unwrap_or(u32::MAX);
+                (n > 0 || !unnamed).then(|| (file_name(&f.path).to_string(), n))
+            })
+            .collect(),
+    ))
+}
+
+/// The file names of an assembly's file table (`UFRxDoc`), the files it
+/// references now; `None` without a readable table.
+pub(crate) fn table_names<R: Read + Seek>(reader: R) -> Option<Vec<String>> {
+    let mut ole = cfb::CompoundFile::open(reader).ok()?;
+    let doc = invpart::read_stream(&mut ole, Path::new("/UFRxDoc"), MAX_DOC).ok()?;
+    let (files, _) = file_table(&doc)?;
+    Some(
+        files
+            .iter()
+            .map(|f| file_name(&f.path).to_string())
+            .collect(),
+    )
 }
 
 /// The `u32` values of an array.
@@ -565,9 +911,11 @@ fn words(a: invpart::Array) -> Vec<u32> {
 
 /// The design views of `DesignViewSegment`, the primary one first; `None`
 /// when the segment does not have the known shape (no list of views with the
-/// name of the active one) or its views say more than [`MAX_VIEW_DATA`].
+/// name of the active one), cannot be read to its end or its views say more
+/// than [`MAX_VIEW_DATA`].
 fn read_views(segment: &invpart::Segment) -> Option<DesignViews> {
-    let sections: Vec<invpart::Section> = segment.sections().map_while(Result::ok).collect();
+    // half a list could show parts a view hides
+    let sections: Vec<invpart::Section> = segment.sections().collect::<Result<_, _>>().ok()?;
     // the list of views: refs to the views, then the name of the active one
     let active = sections
         .iter()
@@ -718,8 +1066,10 @@ fn pose(m: &[[f64; 4]; 4]) -> ([[f64; 3]; 3], [f64; 3]) {
     (rotation, [t(0), t(1), t(2)])
 }
 
-/// Placements by occurrence id, and overrides by path from this assembly.
-type Placements = (HashMap<u32, Placement>, Vec<Override>);
+/// Placements by occurrence id, overrides by path from this assembly
+/// (`None`: more than [`MAX_OVERRIDES`]), and whether an occurrence section
+/// could not be read.
+type Placements = (HashMap<u32, Placement>, Option<Vec<Override>>, bool);
 
 /// The placement of every occurrence id of the segment, and the overrides
 /// it gives components further down (paths from this assembly).
@@ -728,6 +1078,7 @@ fn placements(segment: &invpart::Segment) -> io::Result<Placements> {
     // section index -> (child key, kind, matrix)
     let mut poses: HashMap<usize, (u32, u32, [[f64; 4]; 4])> = HashMap::new();
     let mut sets: Vec<(Vec<u32>, Vec<u32>)> = Vec::new();
+    let mut skipped = false;
     for section in segment.sections() {
         let s = section?;
         let p = s.payload;
@@ -757,9 +1108,11 @@ fn placements(segment: &invpart::Segment) -> io::Result<Placements> {
             at += 4;
         }
         let Some((m, end)) = matrix(p, at) else {
+            skipped = true;
             continue;
         };
         if p.len().checked_sub(end) != Some(TAIL) {
+            skipped = true;
             continue;
         }
         if let (Some(id), Some(key)) = (u32_at(p, end + 112), u32_at(p, end + 120)) {
@@ -768,7 +1121,7 @@ fn placements(segment: &invpart::Segment) -> io::Result<Placements> {
     }
     let mut overrides = Vec::new();
     for (path, refs) in sets {
-        if path.is_empty() {
+        if path.is_empty() || path.len() > MAX_OVERRIDE_PATH {
             continue;
         }
         for r in refs {
@@ -781,6 +1134,9 @@ fn placements(segment: &invpart::Segment) -> io::Result<Placements> {
             if kind != REPOSE {
                 continue;
             }
+            if overrides.len() >= MAX_OVERRIDES {
+                return Ok((out, None, skipped));
+            }
             let (rotation, translation) = pose(&m);
             overrides.push(Override {
                 path: path.clone(),
@@ -790,7 +1146,7 @@ fn placements(segment: &invpart::Segment) -> io::Result<Placements> {
             });
         }
     }
-    Ok((out, overrides))
+    Ok((out, Some(overrides), skipped))
 }
 
 /// A packed matrix at `at` and where it ends.
@@ -860,7 +1216,7 @@ fn file_record(d: &[u8], at: usize) -> Option<(FileRef, usize)> {
     let id = u32_at(d, at)?;
     let flags = u32_at(d, at + 12)?;
     let mut end = at + 16;
-    if flags & 0x20 != 0 {
+    if crate::invasm::record_flags(flags).member {
         // an iPart / iAssembly member: its name and the factory's file id
         let (_, e) = text(d, end, MAX_TEXT)?;
         end = e + 4;
@@ -1178,6 +1534,177 @@ mod tests {
     }
 
     #[test]
+    fn a_file_suppressed_in_the_saved_state_counts_the_states_that_use_it() {
+        let mut d = doc(
+            &[
+                (1, r"C:\a\Used.ipt"),
+                (2, r"C:\a\Other.ipt"),
+                (3, r"C:\a\Spare.ipt"),
+            ],
+            &[(1, 1, "Used:1", true), (2, 2, "Other:1", true)],
+        );
+        // a state lists only the occurrences it says something about
+        let primary = [(2, true, "")];
+        // the table says once for Spare.ipt and no record places it: unsure
+        let mut unsure = d.clone();
+        unsure.extend(crate::invstates::tests::states_doc(
+            &[("[Primary]", &primary[..]), ("Full", &[])],
+            0,
+        ));
+        // then its flags say it is placed nowhere
+        let spare = file_rec(3, r"C:\a\Spare.ipt");
+        let at = d.windows(spare.len()).position(|w| w == spare).unwrap();
+        let flags = at + spare.len() - 4;
+        d[flags..flags + 4].copy_from_slice(&0x10u32.to_le_bytes());
+        d.extend(crate::invstates::tests::states_doc(
+            &[("[Primary]", &primary[..]), ("Full", &[])],
+            0,
+        ));
+        let read = |d: Vec<u8>| {
+            let bytes = assembly(
+                vec![
+                    (0, placement(1, [0.0; 3], true)),
+                    (0, placement(2, [1.0, 0.0, 0.0], false)),
+                ],
+                d,
+            );
+            let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
+            uses_in(&mut ole).unwrap().unwrap()
+        };
+        assert!(!read(unsure).complete);
+        let uses = read(d);
+        assert_eq!(uses.saved.as_deref(), Some("[Primary]"));
+        assert!(uses.several && uses.complete, "{uses:?}");
+        let of = |name: &str| uses.files[name];
+        assert_eq!((of("used.ipt").placed, of("used.ipt").states), (true, 2));
+        assert_eq!((of("other.ipt").placed, of("other.ipt").states), (true, 1));
+        assert_eq!((of("spare.ipt").placed, of("spare.ipt").states), (false, 0));
+    }
+
+    #[test]
+    fn references_are_the_file_table_not_old_names() {
+        let mut d = doc(
+            &[(1, r"C:\a\Used.ipt"), (2, r"C:\a\Spare.ipt")],
+            &[(1, 1, "Used:1", true)],
+        );
+        // the flags of the second file say it is placed nowhere
+        let spare = file_rec(2, r"C:\a\Spare.ipt");
+        let at = d.windows(spare.len()).position(|w| w == spare).unwrap();
+        let flags = at + spare.len() - 4;
+        d[flags..flags + 4].copy_from_slice(&0x10u32.to_le_bytes());
+        // a name the file keeps from its history
+        d.extend(text16(r"C:\a\Former.iam"));
+        let bytes = assembly(vec![(0, placement(1, [0.0; 3], true))], d);
+        let path =
+            std::env::temp_dir().join(format!("tc-table-{}.iam", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&path, bytes).unwrap();
+        let found = crate::cadrefs::scan(&path, "Top.iam", "inventor-assembly");
+        std::fs::remove_file(&path).ok();
+        let found = found.unwrap();
+        let refs: Vec<(&str, Option<u32>)> = found
+            .iter()
+            .map(|r| (r.name.as_str(), r.instances))
+            .collect();
+        assert_eq!(refs, [("Used.ipt", Some(1)), ("Spare.ipt", Some(0))]);
+    }
+
+    #[test]
+    fn of_several_overrides_for_one_place_the_first_counts() {
+        let at = |path: &[u32], key: u32, x: f64| Override {
+            path: path.to_vec(),
+            key,
+            rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            translation: [x, 0.0, 0.0],
+        };
+        let all = [
+            at(&[], 5, 1.0),
+            at(&[7], 5, 2.0),
+            at(&[], 6, 3.0),
+            at(&[], 5, 4.0),
+            at(&[7], 9, 5.0),
+            at(&[8, 7], 5, 6.0),
+            at(&[7, 2], 5, 7.0),
+        ];
+        let moved = Overrides::new(&all);
+        let mut identity = [[0.0; 4]; 4];
+        for (i, row) in identity.iter_mut().enumerate() {
+            row[i] = 1.0;
+        }
+        let mut child = component("Bolt.ipt", &identity);
+        child.occurrence = Some(Occurrence {
+            id: 7,
+            key: 5,
+            overrides: vec![at(&[], 1, 8.0)],
+            rules: ViewRules::default(),
+            state: String::new(),
+        });
+        assert_eq!(moved.pose(&child).translation, [1.0, 0.0, 0.0]);
+        let below = moved.passed_down(&child);
+        let below: Vec<(&[u32], u32, f64)> = below
+            .iter()
+            .map(|o| (o.path.as_slice(), o.key, o.translation[0]))
+            .collect();
+        // the levels above in their order, then the component's own
+        let expected: [(&[u32], u32, f64); 4] =
+            [(&[], 5, 2.0), (&[], 9, 5.0), (&[2], 5, 7.0), (&[], 1, 8.0)];
+        assert_eq!(below, expected);
+        child.occurrence = None;
+        assert_eq!(moved.pose(&child).translation, [0.0; 3]);
+    }
+
+    #[test]
+    fn only_the_placements_of_occurrences_are_kept() {
+        let bytes = assembly(
+            vec![
+                (0, placement(1, [0.0; 3], true)),
+                (0, placement(2, [1.0, 0.0, 0.0], false)),
+            ],
+            doc_with(&[(1, r"C:\ABolt.ipt")], &[(1, 1, "Bolt:1", true)], &[1]),
+        );
+        let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
+        let stored = Stored::read(&mut ole).unwrap().unwrap();
+        assert_eq!(stored.assembly.placements.len(), 1);
+        // one occurrence, its placement, one file
+        assert_eq!(stored.weight(), 3);
+    }
+
+    #[test]
+    fn a_file_with_too_many_overrides_places_nothing() {
+        let refs = vec![2; MAX_OVERRIDES + 1];
+        let bytes = assembly(
+            vec![
+                (0, placement(1, [0.0; 3], true)),
+                (3, override_pose(777, 2, [0.0, 0.0, 9.0], true)),
+                (3, override_pose(778, 2, [0.0; 3], false)),
+                (2, override_set(&[1], &refs)),
+            ],
+            doc_with(&[(1, r"C:\ASub.iam")], &[(1, 1, "Sub:1", true)], &[1]),
+        );
+        let path =
+            std::env::temp_dir().join(format!("tc-over-{}.iam", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&path, bytes).unwrap();
+        let stored = Stored::open(&path);
+        let found = kind_in(&path, None, None);
+        std::fs::remove_file(&path).ok();
+        assert!(stored.unwrap().unwrap().too_large());
+        assert!(matches!(found.unwrap(), (Kind::Other, true)));
+    }
+
+    #[test]
+    fn an_assembly_with_everything_suppressed_is_empty_not_unreadable() {
+        let bytes = assembly(
+            vec![(0, placement(1, [0.0; 3], true))],
+            doc_with(&[(1, r"C:\ABolt.ipt")], &[(1, 1, "Bolt:1", true)], &[1]),
+        );
+        let path =
+            std::env::temp_dir().join(format!("tc-empty-{}.iam", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&path, bytes).unwrap();
+        let found = kind_in(&path, None, None);
+        std::fs::remove_file(&path).ok();
+        assert!(matches!(found.unwrap(), (Kind::Assembly(c), true) if c.is_empty()));
+    }
+
+    #[test]
     fn suppressed_occurrences_are_left_out_and_overrides_go_down() {
         // sections: 0 placement Sub, 1 placement Bolt, 2 placement Bolt,
         // 3 override (key 777, kind 2), 4 override (kind 1), 5 set [1] -> 3, 4
@@ -1221,29 +1748,37 @@ mod tests {
             ],
         );
         child.occurrence = Some(Occurrence {
+            state: String::new(),
             id: 5,
             key: 777,
             overrides: Vec::new(),
             rules: ViewRules::default(),
         });
-        let below = Override::passed_down(&[], sub);
-        assert_eq!(Override::pose(&below, &child).translation, [0.0, 0.0, 90.0]);
+        let below = Overrides::new(&[]).passed_down(sub);
+        assert_eq!(
+            Overrides::new(&below).pose(&child).translation,
+            [0.0, 0.0, 90.0]
+        );
         // other children keep their own placement
         child.occurrence = Some(Occurrence {
+            state: String::new(),
             id: 6,
             key: 9,
             overrides: Vec::new(),
             rules: ViewRules::default(),
         });
-        assert_eq!(Override::pose(&below, &child).translation, [30.0, 0.0, 0.0]);
+        assert_eq!(
+            Overrides::new(&below).pose(&child).translation,
+            [30.0, 0.0, 0.0]
+        );
         // an override two levels down passes through Sub when the path leads there
         let deep = vec![Override {
             path: vec![1, 5],
             ..occurrence.overrides[0].clone()
         }];
-        let through = Override::passed_down(&deep, sub);
+        let through = Overrides::new(&deep).passed_down(sub);
         assert_eq!(through[0].path, vec![5]);
-        assert!(Override::passed_down(&deep, &c[1]).is_empty());
+        assert!(Overrides::new(&deep).passed_down(&c[1]).is_empty());
     }
 
     #[test]
@@ -1390,7 +1925,10 @@ mod tests {
     /// What the active view of the file says about the occurrence `id`.
     fn rules_of(bytes: &[u8], id: u32) -> ViewRules {
         let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
-        let listed = components_in(&mut ole, None).unwrap().unwrap();
+        let listed = components_in(&mut ole, None, None)
+            .unwrap()
+            .unwrap()
+            .components;
         let mut found = listed.into_iter().filter_map(|c| c.occurrence);
         found.find(|o| o.id == id).unwrap().rules
     }
@@ -1650,6 +2188,7 @@ mod tests {
     fn child(id: u32, rules: ViewRules) -> Component {
         let mut c = component("Pin.ipt", &[[0.0; 4]; 4]);
         c.occurrence = Some(Occurrence {
+            state: String::new(),
             id,
             key: id + 100,
             overrides: Vec::new(),

@@ -11,7 +11,7 @@
 //
 // Modules: core.js, skins.js, connect.js, shell.js, navigator.js, tabs.js, tasks.js, task-rules.js, assistant.js, agent.js, revision.js, references.js, workspace.js, change.js, requests.js, dialogs.js, bom-import.js, bom-lines.js, group-sync.js, folder-import.js, settings.js, onboarding-rules.js, onboarding.js, crash.js, drop.js, key-rules.js, submit-rules.js, picture-rules.js, main.js.
 
-import { $, TAURI, call, errorText, h, invoke, setStatus, state, toast } from "./core.js";
+import { $, TAURI, call, errorText, h, invoke, setStatus, state, toast, withBuild } from "./core.js";
 import { applySkin } from "./skins.js";
 import { checkServerVersion, initConnect, showConnect, startLocalServer, tryLocalServer } from "./connect.js";
 import { checkUpdateNow, enterShell, initShell, onLive, onPackageProgress, refreshWorklistCount, uploadLine } from "./shell.js";
@@ -29,7 +29,7 @@ import { loadLanguage } from "/static/shared/js/i18n.js";
 import { reportDialog } from "./report.js";
 import { checkCrashReports, initCrashWatch } from "./crash.js";
 import { onSolidcraftRequest } from "./solidcraft-bridge.js";
-import { onCadGone, onCadRequest } from "./cad-addin.js";
+import { onCadGone, onCadPlaceEnded, onCadPlaces, onCadRequest } from "./cad-addin.js";
 import { initItemMenu } from "./item-menu.js";
 import { initDrop } from "./drop.js";
 import { openOnboarding } from "./onboarding.js";
@@ -57,11 +57,13 @@ export function showZoom() {
 
 /** The version of this app above the logo in the rail, always visible
  *  (#357): which app runs is one look at a screenshot away. */
-function showAppVersion(version) {
+function showAppVersion(version, build) {
   var el = $("rail-version");
   if (!el || !version) return;
   el.textContent = version;
-  el.title = "TeamCraft Desktop " + version;
+  // the rail is narrow: one word there, the whole label in the tooltip
+  if (build) el.appendChild(h("span.rail-testing", { text: "Testing" }));
+  el.title = "TeamCraft Desktop " + withBuild(version, build);
 }
 
 export function initZoom() {
@@ -180,14 +182,18 @@ export function boot() {
   TAURI.event.listen("cad-request", function (e) { onCadRequest(e.payload); });
   // an add-in disconnected: what it asked for and nobody saw yet goes too
   TAURI.event.listen("cad-gone", function (e) { onCadGone(e.payload); });
+  // another assembly is active in a CAD program, or none: *Place in Inventor*
+  // follows; then what became of a place
+  TAURI.event.listen("cad-places", function () { onCadPlaces(); });
+  TAURI.event.listen("cad-place-ended", function (e) { onCadPlaceEnded(e.payload); });
   // a running Inventor or SOLIDWORKS took the file but could not open it
   // (#483, #557): it answered before opening, so the failure comes on its own
   TAURI.event.listen("cad-open-failed", function (e) {
     var p = e.payload || {};
     toast((p.program || "The program") + " could not open " + (p.file || "the file") + (p.reason ? ": " + p.reason : "."), "error", "Opening in a running CAD program", [["program", p.program], ["file", p.file]]);
   });
-  // the add-in could not use the chosen model state or design view (#656,
-  // src/cadlink.rs): it says so after the assembly is loaded
+  // an open through the CAD add-in ended after "… is opening" was shown, or
+  // without the chosen model state or design view (#656, src/cadlink.rs)
   TAURI.event.listen("cad-open-ended", function (e) {
     var p = e.payload || {};
     if (p.text) toast(p.text, p.failed ? "error" : "info", "Opening in a running CAD program");
@@ -200,7 +206,7 @@ export function boot() {
     state.session = s;
     // signed in already: no first-start wizard (onboarding.js)
     state.signedInAtStart = !!s.signed_in;
-    showAppVersion(s.version);
+    showAppVersion(s.version, s.build);
     state.zoom = s.zoom || 1;
     showZoom();
     applySkin(s.skin);

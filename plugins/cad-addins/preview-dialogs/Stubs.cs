@@ -35,5 +35,7 @@ namespace TeamCraft.Cad.Windows
     internal static class Log
     {
         public static string Path => "C:\\Users\\sam\\AppData\\Local\\TeamCraft\\cad-addin.log";
+
+        public static void Error(string what, System.Exception e) => System.Console.WriteLine($"{what}: {e}");
     }
 }

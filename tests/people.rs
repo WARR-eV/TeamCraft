@@ -1,6 +1,6 @@
 //! People in the desktop app (#608): the search by name, the overview of a
 //! person (latest check-ins, check-outs held now) as far as the reader may
-//! see it, and a part as an STL file.
+//! see it, and a part as an STL or STEP file.
 
 mod common;
 
@@ -19,6 +19,9 @@ macro_rules! app_or_skip {
 }
 
 const CUBE: &[u8] = include_bytes!("fixtures/cube.step");
+/// An Inventor part: a disc with a hole, 8 faces.
+const RING: &[u8] =
+    include_bytes!("fixtures/cad/nist/ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt");
 
 async fn get(app: &common::TestApp, token: &str, uri: &str) -> common::Response {
     app.api(Method::GET, uri, token, None).await
@@ -305,12 +308,146 @@ async fn a_part_is_answered_as_an_stl_file() {
     app.teardown().await;
 }
 
+/// The Inventor part `file` with a document of another model state in it; it
+/// does not say which state it was saved in.
+fn with_model_states(file: &[u8]) -> Vec<u8> {
+    let file = std::io::Cursor::new(file.to_vec());
+    let mut ole = cfb::CompoundFile::open(file).unwrap();
+    ole.create_storage_all("/MemberDocs/xOtherState").unwrap();
+    ole.flush().unwrap();
+    ole.into_inner().into_inner()
+}
+
+/// The solid of an Inventor part comes as a STEP file, without Inventor – and
+/// only that of a part, only for people who may see the file.
 #[tokio::test]
-async fn an_stl_export_is_logged_like_a_download() {
+async fn an_inventor_part_is_answered_as_a_step_file() {
+    let app = app_or_skip!();
+    let (_, leo) = app.user_in("leo", Role::Editor, &["ROVER"]).await;
+    let (_, vera) = app.user("vera", Role::Viewer).await;
+    let part = new_part(&app, &leo, "Ring", "ROVER").await;
+    let ring = upload(&app, &leo, &part, "Ring ä.ipt", RING).await;
+    let step = |file: &str| format!("/api/v1/files/{file}/step");
+
+    let r = get(&app, &vera, &step(&ring)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.header("content-type").as_deref(), Some("model/step"));
+    let disposition = r.header("content-disposition").unwrap();
+    assert!(disposition.contains("Ring%20%C3%A4.step"), "{disposition}");
+    let text = r.text();
+    assert!(text.starts_with("ISO-10303-21;"));
+    assert_eq!(text.matches("=ADVANCED_FACE(").count(), 8);
+    assert_eq!(r.header("x-teamcraft-note"), None);
+    // a part that may have been saved in another model state says so: in a
+    // note, in its name and inside
+    let states = upload(&app, &leo, &part, "States.ipt", &with_model_states(RING)).await;
+    let r = get(&app, &vera, &step(&states)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let note = r.header("x-teamcraft-note").unwrap();
+    assert!(note.contains("model state it was last saved in"), "{note}");
+    let disposition = r.header("content-disposition").unwrap();
+    assert!(
+        disposition.contains("States (model state as saved).step"),
+        "{disposition}"
+    );
+    assert!(r.text().contains("'States (model state as saved)'"));
+    // a version by its id, named like its download
+    let versions = get(&app, &vera, &format!("/api/v1/files/{ring}/versions")).await;
+    let version = versions.json()[0]["id"].as_str().unwrap().to_string();
+    let r = get(
+        &app,
+        &vera,
+        &format!("/api/v1/file-versions/{version}/step"),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let disposition = r.header("content-disposition").unwrap();
+    assert!(disposition.contains(".v1.step"), "{disposition}");
+
+    let refused: [(&str, &[u8], &str); 4] = [
+        ("cube.step", CUBE, "only Inventor parts"),
+        ("frame.iam", b"no real assembly", "only Inventor parts"),
+        ("notes.txt", b"torque 12 Nm", "only Inventor parts"),
+        ("broken.ipt", b"no compound file", "no Inventor file"),
+    ];
+    for (filename, content, why) in refused {
+        let file = upload(&app, &leo, &part, filename, content).await;
+        let r = get(&app, &leo, &step(&file)).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{filename}");
+        assert!(r.text().contains(why), "{filename}: {}", r.text());
+    }
+
+    // hidden like a missing file
+    restrict(&app, "ROVER").await;
+    let missing = get(&app, &vera, &step(&Uuid::new_v4().to_string())).await;
+    let hidden = get(&app, &vera, &step(&ring)).await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    assert_eq!(hidden.json()["error"], missing.json()["error"]);
+    let hidden = format!("/api/v1/file-versions/{version}/step");
+    let hidden = get(&app, &vera, &hidden).await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    app.teardown().await;
+}
+
+/// The exact surfaces of an Inventor part for *Measure*: for the triangles of
+/// its preview mesh, for everyone who may see the file and nobody else.
+#[tokio::test]
+async fn the_exact_surfaces_of_a_part_belong_to_its_mesh() {
+    let app = app_or_skip!();
+    let (_, leo) = app.user_in("leo", Role::Editor, &["ROVER"]).await;
+    let (_, vera) = app.user("vera", Role::Viewer).await;
+    let part = new_part(&app, &leo, "Ring", "ROVER").await;
+    let ring = upload(&app, &leo, &part, "ring.ipt", RING).await;
+    let surfaces = |file: &str| format!("/api/v1/files/{file}/surfaces");
+
+    let r = get(&app, &vera, &surfaces(&ring)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("application/json")
+    );
+    let found = r.json();
+    assert_eq!(found["shown"], 8);
+    assert_eq!(found["faces"].as_array().unwrap().len(), 8);
+    assert_eq!(found["edges"].as_array().unwrap().len(), 8);
+    assert_eq!(found["edges"][0]["kind"], "circle");
+    assert_eq!(found["edges_left_out"], 0);
+    let bore = found["shapes"].as_array().unwrap().iter().find(|s| {
+        s["kind"] == "cylinder" && s["hollow"] == true && s["radius"].as_f64() == Some(16.0)
+    });
+    assert!(bore.is_some(), "{found}");
+    let mesh = get(&app, &vera, &format!("/api/v1/files/{ring}/mesh")).await;
+    let indices = u32::from_le_bytes(mesh.body[12..16].try_into().unwrap());
+    assert_eq!(found["triangles"].as_u64(), Some(u64::from(indices / 3)));
+
+    let versions = get(&app, &vera, &format!("/api/v1/files/{ring}/versions")).await;
+    let version = versions.json()[0]["id"].as_str().unwrap().to_string();
+    let of_version = format!("/api/v1/file-versions/{version}/surfaces");
+    assert_eq!(get(&app, &vera, &of_version).await.json(), found);
+
+    let cube = upload(&app, &leo, &part, "cube.step", CUBE).await;
+    let r = get(&app, &leo, &surfaces(&cube)).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(r.text().contains("only Inventor parts"), "{}", r.text());
+
+    // hidden like a missing file
+    restrict(&app, "ROVER").await;
+    let missing = get(&app, &vera, &surfaces(&Uuid::new_v4().to_string())).await;
+    let hidden = get(&app, &vera, &surfaces(&ring)).await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    assert_eq!(hidden.json()["error"], missing.json()["error"]);
+    let hidden = get(&app, &vera, &of_version).await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    app.teardown().await;
+}
+
+#[tokio::test]
+async fn an_stl_or_step_export_is_logged_like_a_download() {
     let app = app_or_skip!();
     let (_, leo) = app.user_in("leo", Role::Editor, &["ROVER"]).await;
     let part = new_part(&app, &leo, "Cube", "ROVER").await;
     let cube = upload(&app, &leo, &part, "cube.step", CUBE).await;
+    let ring = upload(&app, &leo, &part, "ring.ipt", RING).await;
     restrict(&app, "ROVER").await;
     sqlx::query(
         "INSERT INTO project_policies (project_id, read_log)
@@ -320,16 +457,18 @@ async fn an_stl_export_is_logged_like_a_download() {
     .execute(&app.pool)
     .await
     .unwrap();
-    let r = get(&app, &leo, &format!("/api/v1/files/{cube}/stl")).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
-    let logged: Vec<(String, Option<Uuid>)> =
-        sqlx::query_as("SELECT kind, object_id FROM access_log WHERE username = 'leo'")
-            .fetch_all(&app.pool)
-            .await
-            .unwrap();
-    assert_eq!(
-        logged,
-        [("download".to_string(), Some(cube.parse::<Uuid>().unwrap()))]
-    );
+    for uri in [format!("{cube}/stl"), format!("{ring}/step")] {
+        let r = get(&app, &leo, &format!("/api/v1/files/{uri}")).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+        let logged: (String, Option<Uuid>) = sqlx::query_as(
+            "SELECT kind, object_id FROM access_log WHERE username = 'leo'
+             ORDER BY at DESC LIMIT 1",
+        )
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+        let file = uri.split('/').next().unwrap().parse::<Uuid>().unwrap();
+        assert_eq!(logged, ("download".to_string(), Some(file)));
+    }
     app.teardown().await;
 }

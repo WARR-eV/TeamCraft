@@ -1,0 +1,18 @@
+[package]
+name = "autodesk-appearance"
+version = "0.5.1"
+edition = "2021"
+description = "The colour of an Autodesk Inventor part's appearance: three unchanged files of the crate inventor-core of solidcraft-autodesk-import"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/patrickiel/solidcraft-autodesk-import"
+publish = false
+
+# the tests inside the copied files need the project's other crates and samples
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+# under the name the copied `layouts.rs` imports it by
+autodesk_core = { package = "autodesk-brep", path = "../autodesk-brep", version = "0.5.1" }
+serde_json = "1"

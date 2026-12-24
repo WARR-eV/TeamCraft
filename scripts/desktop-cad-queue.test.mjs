@@ -159,6 +159,40 @@ test("a dialog that waited under another one for too long says so as well", () =
   assert.deepEqual(r.expired, ["PRT-1"]);
 });
 
+/** A row whose requests wait for something before they end or show. */
+function pending() {
+  const r = { time: 0, started: [] };
+  r.queue = requestQueue({
+    busy: () => false, now: () => r.time, waiting: () => {}, expired: () => {},
+    start: (ticket) => new Promise((resolve, reject) => r.started.push({ ticket, resolve, reject }))
+  });
+  return r;
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+const outdated = () => ({ action: "get_outdated", connection: 1, items: [{ file: "a.ipt" }] });
+
+{
+  const r = pending();
+  assert.equal(r.queue.add(outdated()), true);
+  r.time = 5000;
+  const whileRunning = r.queue.add(outdated());
+  r.started[0].resolve(); // ended with a toast only: "up to date"
+  await settled();
+  const afterEnd = r.queue.add(outdated());
+  let unhandled = null;
+  process.once("unhandledRejection", (e) => { unhandled = e.message; });
+  r.started[1].reject(new Error("no server"));
+  await settled();
+  const afterError = r.queue.add(outdated());
+  test("the same request is refused while it runs, taken after it ended without a dialog or failed", () => {
+    assert.equal(whileRunning, false);
+    assert.equal(afterEnd, true);
+    assert.equal(afterError, true);
+    assert.equal(unhandled, "no server"); // still reaches the crash report
+    assert.equal(r.started.length, 3);
+  });
+}
+
 test("a dialog of a request goes under an open one, any other on top", () => {
   const root = { children: [], appendChild(el) { this.children.push(el); }, insertBefore(el) { this.children.unshift(el); } };
   Object.defineProperty(root, "firstChild", { get: () => root.children[0] });

@@ -13,12 +13,15 @@
 //! u32 m, m × UTF-16LE   workspace or library ("Workspace", "Content Center Files")
 //! u16                   flags
 //! u32 k, k × UTF-16LE   display name (may be empty)
-//! 6 × 0
+//! u32 k, k × 6 bytes
+//! u32                   a flag word
 //! 2 × 16 bytes          identifiers
-//! u32
-//! u16 0
+//! u32                   id of the file
 //! u16                   occurrences of the file in this assembly
-//! 10 bytes              the next descriptor follows
+//! 6 bytes
+//! u32                   flags: 0x20 iPart member, 0x10 placed nowhere
+//! (0x20 only)           u32 n, n × UTF-16LE member name, u32
+//!                       the next descriptor follows
 //! ```
 //!
 //! The stream also keeps copies of the table from earlier saves (with the
@@ -65,6 +68,8 @@ const TABLE_GAP: usize = 10;
 /// Longest path and longest workspace or display name read, in UTF-16 units.
 const MAX_PATH: usize = 1024;
 const MAX_NAME: usize = 512;
+/// Most 6-byte items of a descriptor.
+const MAX_ITEMS: usize = 10_000;
 
 fn u32_at(data: &[u8], i: usize) -> Option<usize> {
     let bytes: [u8; 4] = data.get(i..i + 4)?.try_into().ok()?;
@@ -110,6 +115,8 @@ struct Descriptor {
     display: String,
     /// Occurrences, suppressed ones included.
     count: u32,
+    /// Referenced, but placed nowhere (`count` is 0 then).
+    not_placed: bool,
     /// Offset after the descriptor.
     end: usize,
 }
@@ -128,6 +135,26 @@ impl Descriptor {
     }
 }
 
+/// What the flag word of a file record says, read the same way by both
+/// readers of the file table (`invplace` too). Behind the last record other
+/// bytes follow: a word of `0x100` or more is no flag word and says nothing.
+pub(crate) struct RecordFlags {
+    /// An iPart/iAssembly member: its member name and factory id follow the
+    /// flags.
+    pub member: bool,
+    /// The file is referenced but placed nowhere (seen: the factory of a
+    /// member); the number in its count field is no occurrence.
+    pub not_placed: bool,
+}
+
+pub(crate) fn record_flags(flags: u32) -> RecordFlags {
+    let flags = if flags < 0x100 { flags } else { 0 };
+    RecordFlags {
+        member: flags & 0x20 != 0,
+        not_placed: flags & 0x10 != 0,
+    }
+}
+
 /// One file descriptor at `i`.
 fn descriptor_at(data: &[u8], i: usize) -> Option<Descriptor> {
     let (path, after_path) = text_at(data, i, 5, MAX_PATH)?;
@@ -138,23 +165,35 @@ fn descriptor_at(data: &[u8], i: usize) -> Option<Descriptor> {
     u32_at(data, after_path)?; // kind of the path
     let (_, after_workspace) = text_at(data, after_path + 4, 0, MAX_NAME)?;
     let (display, after_display) = text_at(data, after_workspace + 2, 0, MAX_NAME)?;
-    if data.get(after_display..after_display + 6)? != [0u8; 6] {
+    // `k` items of 6 bytes, a flag word, two identifiers
+    let items = u32_at(data, after_display)?;
+    if items > MAX_ITEMS {
         return None;
     }
-    let tail = after_display + 6 + 32;
-    u32_at(data, tail)?;
-    if u16_at(data, tail + 4)? != 0 {
+    let id_at = after_display + 4 + 6 * items + 4 + 32;
+    u32_at(data, id_at)?;
+    if u16_at(data, id_at + 2)? != 0 {
         return None;
     }
-    let count = u16_at(data, tail + 6)?;
-    if count == 0 {
-        return None;
+    let mut count = u16_at(data, id_at + 4)?;
+    let mut end = id_at + 6;
+    // the flags lie in the gap before the next descriptor
+    let flags = u32_at(data, id_at + 12).and_then(|f| u32::try_from(f).ok());
+    let flags = record_flags(flags.unwrap_or(0));
+    if flags.not_placed {
+        count = 0;
+    }
+    if flags.member {
+        let (_, after_member) = text_at(data, id_at + 16, 0, MAX_PATH)?;
+        // so that the gap after this end leads to the next descriptor
+        end = after_member + 4 - TABLE_GAP;
     }
     Some(Descriptor {
         name: name.to_string(),
         display,
         count: u32::from(count),
-        end: tail + 8,
+        not_placed: flags.not_placed,
+        end,
     })
 }
 
@@ -164,7 +203,9 @@ fn descriptor_table(data: &[u8]) -> Vec<Descriptor> {
     let mut out = Vec::new();
     let mut i = 0;
     while i + 4 <= data.len() {
-        let Some(first) = descriptor_at(data, i) else {
+        // a table starts with a file that is placed or says it is not: a
+        // stricter sign than the layout alone
+        let Some(first) = descriptor_at(data, i).filter(|d| d.count > 0 || d.not_placed) else {
             i += 1;
             continue;
         };
@@ -177,6 +218,15 @@ fn descriptor_table(data: &[u8]) -> Vec<Descriptor> {
         break;
     }
     out
+}
+
+/// Every file of the descriptor table with the number of its occurrences,
+/// suppressed ones included.
+pub(crate) fn descriptor_counts(data: &[u8]) -> Vec<(String, u32)> {
+    descriptor_table(data)
+        .into_iter()
+        .map(|d| (d.name, d.count))
+        .collect()
 }
 
 /// The tag of a property in an occurrence record: `01 t 01 00 00 00 t`.
@@ -321,6 +371,50 @@ pub(crate) fn test_assembly_with_records(
 mod tests {
     use super::*;
     use std::io::{Cursor, Write};
+
+    /// `UFRxDoc`-like table of descriptors with the given (count, flags).
+    fn flagged(entries: &[(&str, u16, u32)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (path, count, flags) in entries {
+            out.extend(descriptor(path, false, "", *count));
+            out.extend([0x2f, 0, 0, 0, 1, 0]);
+            out.extend(flags.to_le_bytes());
+            if *flags & 0x20 != 0 {
+                out.extend(text("Member-01"));
+                out.extend(3u32.to_le_bytes());
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn members_and_their_factory_do_not_end_the_table() {
+        let data = flagged(&[
+            (r"C:\a\Plate.ipt", 2, 0x1),
+            (r"C:\a\Spacer-08.ipt", 4, 0x21),
+            (r"C:\a\Spacer.ipt", 1, 0x10),
+            (r"C:\a\Lid.ipt", 1, 0x1),
+        ]);
+        let found = occurrence_counts(&data);
+        let counts: Vec<(&str, u32)> = found.iter().map(|(n, c)| (n.as_str(), *c)).collect();
+        assert_eq!(
+            counts,
+            [
+                ("Plate.ipt", 2),
+                ("Spacer-08.ipt", 4),
+                ("Spacer.ipt", 0),
+                ("Lid.ipt", 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn bytes_behind_the_last_descriptor_are_no_flags() {
+        let mut data = flagged(&[(r"C:\a\Lid.ipt", 3, 0x1)]);
+        data.truncate(data.len() - 10);
+        data.extend([0x33u8; 64]);
+        assert_eq!(occurrence_counts(&data), vec![("Lid.ipt".to_string(), 3)]);
+    }
 
     fn text(s: &str) -> Vec<u8> {
         let units: Vec<u16> = s.encode_utf16().collect();
@@ -539,9 +633,9 @@ mod tests {
 
     #[test]
     fn broken_descriptors_are_not_counted() {
-        // padding not zero
+        // an item count that does not fit
         let mut bad = descriptor("C:\\Rover\\Frame.ipt", false, "", 1);
-        let pad = bad.len() - 8 - 32 - 6; // first of the six zero bytes
+        let pad = bad.len() - 8 - 32 - 6; // the item count
         if let Some(b) = bad.get_mut(pad) {
             *b = 1;
         }

@@ -159,6 +159,8 @@ pub fn environment(instance_name: &str) -> Result<Environment<'static>, minijinj
     env.add_filter("link_number", filter_link_number);
     env.add_global("instance_name", instance_name.to_string());
     env.add_global("version", env!("CARGO_PKG_VERSION"));
+    // empty (false in a template) for an official build
+    env.add_global("build", crate::build_label::build_label().unwrap_or(""));
     // cache busting of the embedded stylesheets, scripts and logos
     env.add_global("assets", crate::assets::version());
     Ok(env)
@@ -1061,7 +1063,7 @@ mod tests {
             &env,
             "error.html",
             json!({ "status": 404, "reason": "Not Found", "message": "gone", "flash": null, "local_login": true,
-                    "version": "0.2.12", "path": "/items/x", "report_details": false }),
+                    "report_version": "0.2.12", "path": "/items/x", "report_details": false }),
         );
         assert!(!html.contains("Details for a bug report") && html.contains("class=\"login\""));
         // signed in: the app shell, no big logo (#524)
@@ -1083,7 +1085,7 @@ mod tests {
             "error.html",
             json!({ "status": 500, "reason": "Internal Server Error", "message": "Something went wrong <b>",
                     "flash": null, "local_login": true, "path": "/items/PRT-000042",
-                    "time": "2026-11-22 08:00:00 UTC", "version": "0.2.12",
+                    "time": "2026-11-22 08:00:00 UTC", "report_version": "0.2.12",
                     "request_id": "0b7c6f0e-4d3a-4c1e-9a55-2f1d8e6b7a90", "report_details": true }),
         );
         // (MiniJinja escapes `/` in text as `&#x2f;`; the copied text is decoded)
@@ -1809,7 +1811,9 @@ mod tests {
         );
         assert!(html.contains("coloured by a result field"), "result hint");
         let html = render(&env, "files/preview.html", preview("stl", true));
-        assert!(html.contains(&format!("data-src=\"/file-versions/{ME}/mesh\"")));
+        assert!(html.contains(&format!(
+            "data-src=\"/file-versions/{ME}/mesh?instances=1\""
+        )));
         assert!(!html.contains("viewer-stl"), "no STL export of an STL file");
         assert!(html.contains("/static/shared/v/") && html.contains("/js/viewer.js\""));
         assert!(html.contains("first &lt;draft&gt;"), "comments are escaped");
@@ -1826,6 +1830,22 @@ mod tests {
             "no STL export of a point cloud"
         );
         assert!(!html.contains("viewer-design-view"), "no design views");
+        assert!(!html.contains("Export STEP"), "no exact solid");
+        assert!(!html.contains("exact-measure.js") && !html.contains("data-exact"));
+        let mut part = preview("inventor-part", true);
+        part["exact_solid"] = json!(true);
+        let html = render(&env, "files/preview.html", part);
+        assert!(html.contains(&format!("href=\"/file-versions/{ME}/step\"")));
+        assert!(!html.contains("model states"), "nothing to say about them");
+        assert!(html.contains(&format!("data-exact=\"/file-versions/{ME}/surfaces\"")));
+        assert!(html.contains("/js/exact-measure.js\""));
+        let mut part = preview("inventor-part", true);
+        part["state_note"] = json!(crate::services::step_export::STATE_NOTE);
+        let html = render(&env, "files/preview.html", part);
+        assert!(
+            html.contains("was not last saved in"),
+            "another model state"
+        );
         // design views of an Inventor assembly: a list, the chosen one in the mesh path
         let mut views = preview("inventor-assembly", true);
         let more = json!({
@@ -1835,7 +1855,20 @@ mod tests {
         for (k, v) in more.as_object().unwrap() {
             views[k] = v.clone();
         }
+        let mut states = views.clone();
+        states["model_states"] = json!(["[Primary]", "Without <cover>"]);
+        states["active_state"] = json!("[Primary]");
+        states["chosen_state"] = json!("Without <cover>");
+        states["state_param"] = json!("Without <cover>");
+        let with_states = render(&env, "files/preview.html", states);
+        assert!(with_states.contains("id=\"viewer-model-state\""));
+        assert!(with_states.contains("Without &lt;cover&gt;</option>"));
+        assert!(
+            with_states.contains("&model_state=Without%20%3Ccover%3E\""),
+            "{with_states}"
+        );
         let html = render(&env, "files/preview.html", views);
+        assert!(!html.contains("viewer-model-state"), "no model states");
         assert!(html.contains("id=\"viewer-design-view\""), "{html}");
         assert!(html.contains("Default (active)"));
         assert!(
@@ -1843,7 +1876,7 @@ mod tests {
             "names are escaped"
         );
         assert!(
-            html.contains("/mesh?view=Front%20%26%20%3CTop%3E\""),
+            html.contains("/mesh?instances=1&view=Front%20%26%20%3CTop%3E\""),
             "{html}"
         );
         render(

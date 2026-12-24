@@ -12,6 +12,10 @@ import { reviewerProblem } from "./release-rules.js";
 import { requestChangeDialog } from "./requests.js";
 import { refreshStructure } from "./navigator.js";
 import { fileFamily, openWithCad } from "./cad-open.js";
+import { stateNames } from "./cad-open-rules.js";
+import { previewRequests } from "./preview-request-rules.js";
+import { previewTimer } from "./preview-timing.js";
+import { previewParts } from "./preview-parts.js";
 import { checkoutSummary, downloadParts, downloadSummary, incompleteGet, notOpenedText, unknownCopies, unknownCopiesText } from "./get-rules.js";
 import { dropWaiting, holdScope, queueTask, removeIfWaiting, taskStateOf, whenTasksIdle, withScope } from "./tasks.js";
 import { ALL_SCOPE, isAbort, revScope, revsScope, taskKey } from "./task-rules.js";
@@ -22,6 +26,7 @@ import { goneFiles, goneText } from "./checkin-new-rules.js";
 import { creationOrder, ownItemSuggestion, ownItemTexts } from "./checkin-new-rules.js";
 import { offerBomUpdate, checkinBomText } from "./checkin-bom.js";
 import { revisionInputs } from "./report-inputs.js";
+import { otherStateLine, otherStatePath, otherStateRest } from "./other-state-rules.js";
 import { planStepExports } from "./export-rules.js";
 import { t } from "/static/shared/js/i18n.js";
 import { markLock } from "./browser.js";
@@ -30,7 +35,62 @@ import { tabRevision } from "./lock-rules.js";
 
 // ---------------------------------------------------------------- 3D viewer
 
+// the mesh request of the viewer on screen: given up with the viewer
+var preview = previewRequests(function (command, args) { return invoke(command, args); }, Date.now());
+
+/** Whether the preview of `name` can place parts (as may_be_assembly of the server). */
+function mayBeAssembly(name) {
+  return /\.(iam|sldasm|asm|prt|catproduct)(\.\d+)?$/i.test(name || "");
+}
+
+// the time measuring of a preview load, when switched on (preview-timing.js)
+function timePreview(what) {
+  return previewTimer({
+    storage: window.localStorage,
+    now: function () { return performance.now(); },
+    log: function (text) { console.info(text); },
+    record: window.__previewTiming || (window.__previewTiming = [])
+  }, what);
+}
+
+/**
+ * Follows a measured load until its first picture: the answer is split into
+ * the request to the server (`headers`, `body` from the Rust side) and the
+ * rest (`ipc`), parsing is measured once more by itself, `shown` is parsing
+ * and uploading, `frame` the first picture drawn to the end.
+ */
+function followPreview(timer, canvas, bytes) {
+  return invoke("preview_timing").catch(function () { return null; }).then(function (rust) {
+    if (rust) {
+      timer.note("headers", rust.headers_ms);
+      timer.note("body", rust.body_ms);
+    }
+    timer.note("bytes", bytes.byteLength);
+    var before = performance.now();
+    window.TeamCraftViewer.parseMesh(bytes);
+    timer.note("parse", Math.round(performance.now() - before));
+    timer.skip();
+    var seen = new MutationObserver(function () {
+      var ready = canvas.getAttribute("data-ready");
+      if (!ready) return;
+      seen.disconnect();
+      if (ready !== "true") return;
+      timer.step("shown");
+      requestAnimationFrame(function () {
+        var gl = canvas.getContext("webgl2");
+        // waits until the graphics processor has drawn it
+        if (gl) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        timer.step("frame");
+        timer.done();
+      });
+    });
+    seen.observe(canvas, { attributes: true, attributeFilter: ["data-ready"] });
+    return bytes;
+  });
+}
+
 export function disposeViewer() {
+  preview.abandon();
   if (state.viewer) {
     try { state.viewer.dispose(); } catch (e) { /* already gone */ }
     state.viewer = null;
@@ -55,6 +115,8 @@ export function revViewer(tab, el) {
   var upBtn = h("button.small.viewer-up", { type: "button", title: "Switch between Z-up and Y-up models" }, "Z up");
   // STL export of STEP/3MF/… models (e.g. for 3D printing); saved through a native dialog in Rust.
   var noExport = ["stl", "pts", "xyz", "las", "e57"].indexOf(previewFormat(current)) !== -1;
+  // what an STL of this preview lacks (parts of an assembly left out)
+  var stlNote = "";
   var stlBtn = noExport ? null : h("button.small", {
     type: "button", disabled: true, title: "Save the tessellated model as STL (units as in the file, usually mm)",
     on: {
@@ -63,11 +125,26 @@ export function revViewer(tab, el) {
         var data;
         try { data = new Uint8Array(state.viewer.exportStl()); } catch (e) { toast(errorText(e), "error", "Exporting " + name, previewInputs); return; }
         invoke("save_stl", data, { headers: { "x-file-name": encodeURIComponent(name) } }).then(function (path) {
-          if (path) toast("Saved " + path);
+          if (path) toast("Saved " + path + (stlNote ? " – " + stlNote : ""));
         }, function (e) { toast(errorText(e), "error", "Saving " + name, previewInputs); });
       }
     }
   }, "Export STL…");
+  // the exact shape of an Inventor part, made by the server (desktop/src/stepexport.rs)
+  var stepBtn = previewFormat(current) === "inventor-part" ? h("button.small", {
+    type: "button", title: "Save the exact shape as a STEP file for other CAD programs – the server makes it, Inventor is not needed",
+    on: {
+      click: function () {
+        var name = current.filename.replace(/\.[^.]+$/, "") + ".step";
+        stepBtn.disabled = true;
+        invoke("save_step", { id: tab.viewerVersion || current.id, version: !!tab.viewerVersion, name: name }).then(function (saved) {
+          if (!saved) return;
+          toast("Saved " + saved.path);
+          if (saved.note) toast(saved.note, "info");
+        }, function (e) { toast(errorText(e), "error", "Exporting " + name, previewInputs); }).then(function () { stepBtn.disabled = false; });
+      }
+    }
+  }, "Export STEP…") : null;
   // Inventor assemblies: the design views to switch between (filled in once
   // the server names them; an older server or a file without views: none)
   var viewSel = previewFormat(current) === "inventor-assembly" ? h("select.small", {
@@ -75,24 +152,104 @@ export function revViewer(tab, el) {
     title: "Design view (Inventor): which components are shown. Sub-assemblies show the view the chosen one sets for them.",
     on: { change: function () { tab.viewerView = viewSel.value || null; renderActive(); } }
   }) : null;
-  if (tab.viewerViewOf !== current.id + "/" + (tab.viewerVersion || "")) tab.viewerView = null;
+  // and its model states
+  var stateSel = viewSel ? h("select.small", {
+    hidden: true, "aria-label": "Model state of the assembly",
+    title: "Model state (Inventor): which components are suppressed and which shape parts have.",
+    on: { change: function () { tab.viewerState = stateSel.value || null; renderActive(); } }
+  }) : null;
+  // which components the note "may be shown in another model state" means;
+  // asked for when opened (the server plans the preview once more for it)
+  var otherBody = h("div");
+  var otherAsked = false;
+  var otherBox = h("details.viewer-other.small", { hidden: true, on: { toggle: function () {
+    if (!otherBox.open || otherAsked) return;
+    otherAsked = true;
+    clear(otherBody);
+    otherBody.appendChild(h("p.loading", { text: "Loading" }));
+    api("GET", otherStatePath(tab.viewerVersion, current.id, tab.viewerView, tab.viewerState)).then(function (r) {
+      clear(otherBody);
+      otherBody.appendChild(h("ul", null, ((r && r.parts) || []).map(function (p) {
+        var line = otherStateLine(p);
+        return h("li", null, [line.times,
+          h("button.link.mono", { type: "button", on: { click: function () { setLarge(false); openRevision(p.number, p.code); } } }, line.link),
+          line.text]);
+      })));
+      var rest = otherStateRest(r);
+      if (rest) otherBody.appendChild(h("p.hint", { text: rest }));
+    }, function (e) {
+      otherAsked = false; // closing and opening tries again
+      clear(otherBody);
+      otherBody.appendChild(h("p.hint", { text: errorText(e) }));
+    });
+  } } }, [h("summary", { text: "Which components may be shown in another model state?" }), otherBody]);
+  if (tab.viewerViewOf !== current.id + "/" + (tab.viewerVersion || "")) tab.viewerView = tab.viewerState = null;
   tab.viewerViewOf = current.id + "/" + (tab.viewerVersion || "");
-  el.appendChild(h("div.viewer-layout", null, [
+  // *Large view*: the view and its controls over the whole window, Esc back
+  var largeBtn = h("button.small.viewer-large", { type: "button", title: "Show the model over the whole window (Esc: back)",
+    on: { click: function () { setLarge(!tab.viewerLarge); } } }, "Large view");
+  var main;
+  function setLarge(on) {
+    tab.viewerLarge = on;
+    main.classList.toggle("is-large", on);
+    largeBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    document.removeEventListener("keydown", leaveByKey);
+    document.removeEventListener("focusin", leaveByFocus);
+    if (on) {
+      document.addEventListener("keydown", leaveByKey);
+      document.addEventListener("focusin", leaveByFocus);
+    }
+    if (state.viewer && state.viewer.resized) state.viewer.resized();
+  }
+  function gone() {
+    if (main.isConnected) return false;
+    document.removeEventListener("keydown", leaveByKey);
+    document.removeEventListener("focusin", leaveByFocus);
+    return true;
+  }
+  function leaveByKey(e) {
+    // a dialog on top, or a list that used the Esc itself, comes first
+    if (e.key !== "Escape" || e.defaultPrevented || gone() || $("dialog-root").lastElementChild) return;
+    e.preventDefault();
+    setLarge(false);
+    largeBtn.focus({ preventScroll: true });
+  }
+  // Ctrl+F and the like put the focus behind the large view: give it up
+  function leaveByFocus(e) {
+    if (!gone() && !main.contains(e.target) && !$("dialog-root").contains(e.target)) setLarge(false);
+  }
+  el.appendChild(h("div.viewer-layout" + (files.length === 1 ? ".single" : ""), null, [
     h("div.viewer-files", null, [h("h3", { text: "Models" })].concat(files.map(function (f) {
       return h("button" + (f.id === current.id ? ".active" : ""), {
         type: "button", title: f.filename,
         on: { click: function () { tab.viewerFile = f.id; tab.viewerVersion = null; renderActive(); } }
       }, f.filename + "  v" + f.version);
     }))),
-    h("div", null, [h("div.viewer-stage", null, [canvas, overlay]), h("div.viewer-bar", null, [status, h("div.row", null, [upBtn, resetBtn, viewSel, stlBtn])]),
+    // the lists of an assembly above the view: below it they are outside a small window
+    main = h("div.viewer-main", null, [h("div.row.viewer-selects", null, [stateSel, viewSel, largeBtn]), h("div.viewer-stage", null, [canvas, overlay]),
+      h("div.viewer-bar", null, [status, h("div.row", null, [upBtn, resetBtn, stlBtn, stepBtn])]),
+      otherBox,
       h("p.hint", { text: "Drag to rotate, right-drag or Shift + drag to pan (other buttons: the mouse setting below the view), wheel to zoom, arrow keys to turn, double-click to reset." })])
   ]));
+  largeBtn.setAttribute("aria-pressed", "false");
   // the server converts the file into a mesh (pure Rust) – the app only draws it
   var versionId = tab.viewerVersion;
   if (viewSel) {
     api("GET", versionId ? "/file-versions/" + enc(versionId) + "/design-views" : "/files/" + enc(current.id) + "/design-views").then(function (r) {
+      if (!viewSel.isConnected) return;
+      var states = stateNames(r && r.model_states);
+      if (states.length > 1) {
+        var active = r.active_model_state;
+        var shownState = tab.viewerState || active || "";
+        if (!active) stateSel.appendChild(h("option", { value: "", selected: !shownState, text: "Model state as saved" }));
+        states.forEach(function (name) {
+          stateSel.appendChild(h("option", { value: name === active ? "" : name, selected: name === shownState,
+            text: name + (name === active ? " (active)" : "") }));
+        });
+        stateSel.hidden = false;
+      }
       var views = (r && r.views) || [];
-      if (views.length < 2 || !viewSel.isConnected) return;
+      if (views.length < 2) return;
       var chosen = tab.viewerView || r.active;
       views.forEach(function (v) {
         viewSel.appendChild(h("option", { value: v.name === r.active ? "" : v.name, selected: v.name === chosen,
@@ -112,7 +269,37 @@ export function revViewer(tab, el) {
       overlayEl: overlay,
       resetBtn: resetBtn,
       upBtn: upBtn,
-      onReady: function (info) { window.TeamCraftViewer.showStlButton(stlBtn, info); },
+      shading: previewParts.shading,
+      // Inventor models are in millimetres; of other formats nothing says it
+      unit: /\.(ipt|iam)$/i.test(current.filename) ? "mm" : "",
+      // the exact dimensions of an Inventor part, for *Measure*; in an
+      // assembly those of the part that was picked
+      exactParts: true,
+      exact: stepBtn || /\.iam$/i.test(current.filename) ? function (part) {
+        if (!part && !stepBtn) return Promise.resolve(null);
+        // of one part of an assembly, with what picked the mesh
+        var query = part ? "?part=" + part.index + "&key=" + enc(part.key) +
+          (tab.viewerView ? "&view=" + enc(tab.viewerView) : "") +
+          (tab.viewerState ? "&model_state=" + enc(tab.viewerState) : "") : "";
+        // of the version shown, not of one checked in since; the viewer
+        // compares the mesh as well
+        var shown = versionId ? Promise.resolve(versionId) : api("GET", "/files/" + enc(current.id) + "/versions").then(function (versions) {
+          var found = versions.filter(function (v) { return v.version === current.version; })[0];
+          return found ? found.id : null;
+        });
+        return shown.then(function (id) {
+          return id ? api("GET", "/file-versions/" + enc(id) + "/surfaces" + query) : null;
+        }).catch(function (e) {
+          // an older server does not know them: the mesh is measured as before
+          if (e && e.status === 404) return null;
+          throw new Error(errorText(e));
+        });
+      } : null,
+      onReady: function (info) {
+        stlNote = (info && info.stlNote) || "";
+        otherBox.hidden = !(info && info.otherState);
+        window.TeamCraftViewer.showStlButton(stlBtn, info);
+      },
       // the error on the canvas (parse, graphics memory, driver) offers
       // *Report…* in place (#471)
       onError: function (text) {
@@ -124,8 +311,32 @@ export function revViewer(tab, el) {
         if (link && box) box.append(" ", link);
       },
       load: function () {
-        var view = tab.viewerView || null;
-        return invoke("file_bytes", versionId ? { kind: "version-mesh", id: versionId, view: view } : { kind: "mesh", id: current.id, view: view })
+        // a viewer replaced before its load started asks for nothing
+        if (state.viewer !== viewer) return Promise.reject(new Error("The preview was closed."));
+        var view = tab.viewerView || null, modelState = tab.viewerState || null;
+        var timer = timePreview((view ? "view " : "") + (modelState ? "state " : "") + "mesh");
+        // the parts already here are not sent again (preview-parts.js)
+        var kept = previewParts.request();
+        function ask(have) {
+          return preview.fetch({ kind: versionId ? "version-mesh" : "mesh", id: versionId || current.id, view: view, modelState: modelState, have: have });
+        }
+        // only an assembly has parts to leave out
+        return ask(mayBeAssembly(current.filename) ? kept.have : [])
+          .then(function (answer) {
+            if (timer) { timer.step("answer"); timer.note("received", answer.byteLength); }
+            try {
+              return kept.complete(answer);
+            } catch (e) {
+              // once more, whole
+              previewParts.clear();
+              return ask([]).then(previewParts.request().complete);
+            }
+          })
+          .then(function (bytes) {
+            if (!timer) return bytes;
+            timer.step("parts");
+            return followPreview(timer, canvas, bytes);
+          })
           .catch(function (e) {
             // only while this viewer is still on screen: a late failure of a viewer already
             // replaced or disposed is not about the preview the user sees
@@ -141,6 +352,8 @@ export function revViewer(tab, el) {
     overlay.appendChild(h("span", { text: "The 3D view could not start: " + errorText(err) }));
     status.textContent = errorText(err);
   }
+  // another design view or model state draws anew: stay large
+  if (tab.viewerLarge) setLarge(true);
 }
 
 // ---------------------------------------------------------------- workspace
@@ -775,14 +988,14 @@ function openInText(f) {
  * a time (the upload lane, task-rules.js). A tab without data (it was just
  * reloaded) reads its revision first (#612). */
 export function checkinDialog(tab, park, guard) {
-  tabRevision(tab, loadRevision).then(function (rev) { startCheckin(tab, park, rev, guard); }, function (err) {
+  return tabRevision(tab, loadRevision).then(function (rev) { return startCheckin(tab, park, rev, guard); }, function (err) {
     toast(errorText(err), "error", "Checking in " + tab.number + "/" + tab.code);
   });
 }
 
 function startCheckin(tab, park, rev, guard) {
   // the upload lane: the dialog's Cancel stops the upload started last (desktop cancel_upload)
-  holdScope({ title: (park ? "Park " : "Check in ") + rev.item_number + "/" + rev.code, key: taskKey("checkin", rev.item_number, rev.code),
+  return holdScope({ title: (park ? "Park " : "Check in ") + rev.item_number + "/" + rev.code, key: taskKey("checkin", rev.item_number, rev.code),
     lane: "upload", scope: revScope(rev.item_number, rev.code) }).then(function (hold) {
     // the revision as the tab knows it now: released while this waited (a
     // Cancel check-out before it in the list), there is nothing to check in
@@ -793,7 +1006,7 @@ function startCheckin(tab, park, rev, guard) {
       return;
     }
     // a throw before the dialog's own error handling still frees the revision
-    try { checkinFlow(tab, park, now, hold, guard); } catch (e) { hold.release("failed", errorText(e)); throw e; }
+    try { return checkinFlow(tab, park, now, hold, guard); } catch (e) { hold.release("failed", errorText(e)); throw e; }
   }, function (err) {
     if (!isAbort(err)) toast(errorText(err), "error", "Checking in " + rev.item_number + "/" + rev.code, revisionInputs(rev));
   });
@@ -802,7 +1015,7 @@ function startCheckin(tab, park, rev, guard) {
 /** The check-in dialog of checkinDialog, with the revision held: every way
  *  out releases `hold` (once – release ignores a second call). */
 function checkinFlow(tab, park, rev, hold, guard) {
-  Promise.all([call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }), cadPrograms(),
+  return Promise.all([call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }), cadPrograms(),
     formatKinds().catch(function () { return {}; })]).then(function (r) {
     // #561: new files (New on this computer) that the files to check in use
     // become items first, so *Update the BOM from the CAD file* finds them

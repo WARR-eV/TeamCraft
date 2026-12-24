@@ -100,6 +100,7 @@ pub async fn show(
         .collect();
     let rows_total = rows.len();
     rows.truncate(ROWS_SHOWN);
+    let cad_differences = bom_references::differences(&st, me, id).await?;
     render(
         &st,
         &ctx,
@@ -119,6 +120,7 @@ pub async fn show(
             },
             "rows": rows,
             "rows_total": rows_total,
+            "cad_differences": cad_differences,
             "depth": depth,
             "group": group.as_ref().map(|g| g.code.clone()),
             "groups": groups,
@@ -422,6 +424,18 @@ pub async fn apply_from_references(
             .map(|(_, v)| v.clone())
             .collect(),
         update_quantities: flag("update_quantities"),
+        // `<line id>:<state>`
+        remove: fields
+            .iter()
+            .filter(|(k, _)| k == "remove")
+            .filter_map(|(_, v)| {
+                let (id, state) = v.split_once(':')?;
+                Some(bom_references::RemoveLine {
+                    line_id: Uuid::parse_str(id).ok()?,
+                    state: state.to_string(),
+                })
+            })
+            .collect(),
     };
     let result = async {
         if flag("checkout") {
@@ -441,6 +455,20 @@ pub async fn apply_from_references(
                 ctx.lang,
                 "flash.bom.quantities",
                 &[("count", &r.updated.len())],
+            ));
+        }
+        if !r.removed.is_empty() {
+            message.push_str(&tr(
+                ctx.lang,
+                "flash.bom.lines_removed",
+                &[("count", &r.removed.len())],
+            ));
+        }
+        if !r.changed.is_empty() {
+            message.push_str(&tr(
+                ctx.lang,
+                "flash.bom.lines_changed",
+                &[("count", &r.changed.len())],
             ));
         }
         if !r.refused.is_empty() {

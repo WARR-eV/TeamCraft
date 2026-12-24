@@ -49,8 +49,9 @@ use std::{
 /// segments, which kept their stored image before, #271; 8: Creo parts
 /// rendered from their 3D preview – both branches had used 7; 9: Creo
 /// assemblies rendered from their parts, turned Creo parts without a plane
-/// in the identity frame).
-pub const CACHE_VERSION: u32 = 9;
+/// in the identity frame; 10: rendered views are shaded smooth; 11: Inventor
+/// parts drawn neutral although their preview mesh now has colours).
+pub const CACHE_VERSION: u32 = 11;
 
 const OLE_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
@@ -530,11 +531,26 @@ pub fn rendered(format_id: &str) -> bool {
     )
 }
 
-/// A PNG thumbnail drawn from a cached preview mesh (`TCMESH01`).
+/// A PNG thumbnail drawn from a cached preview mesh (`TCMESH01`, or the
+/// `TCMESH02` of an assembly). Colours of a part's look are not drawn:
+/// these pictures stay neutral for Inventor parts.
 pub fn render_mesh(mesh_bytes: &[u8]) -> Option<Thumbnail> {
-    let mesh = crate::mesh::Mesh::decode(mesh_bytes).ok()?;
-    mesh.check().ok()?;
-    crate::mesh::render::png(&mesh, RENDERED_SIZE).map(|bytes| Thumbnail {
+    let png = if crate::mesh::Instanced::is(mesh_bytes) {
+        let mut scene = crate::mesh::Instanced::decode(mesh_bytes).ok()?;
+        for part in scene.parts.iter_mut().filter(|p| p.look.is_some()) {
+            part.colors.clear();
+        }
+        scene.check().ok()?;
+        crate::mesh::render::png_instanced(&scene, RENDERED_SIZE)
+    } else {
+        let mut mesh = crate::mesh::Mesh::decode(mesh_bytes).ok()?;
+        if mesh.look.is_some() {
+            mesh.colors.clear();
+        }
+        mesh.check().ok()?;
+        crate::mesh::render::png(&mesh, RENDERED_SIZE)
+    };
+    png.map(|bytes| Thumbnail {
         content_type: "image/png",
         bytes,
     })

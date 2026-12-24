@@ -15,11 +15,13 @@
 //!
 //! An Inventor assembly is a compound file, whose streams may lie in the
 //! file in scattered sectors: a name that crosses a sector boundary is torn
-//! apart for the scan of the raw bytes. The names of its file descriptor
-//! table (`invasm`, stream `UFRxDoc`, read as one piece) are added to those
-//! of the scan. Drawings are read the same way where they hold such a table
-//! (not verified with a real `.idw`); the other streams of these files, and
-//! compound files of other programs, are only scanned as raw bytes.
+//! apart for the scan of the raw bytes. An assembly whose file table
+//! (`invplace`, stream `UFRxDoc`, read as one piece) can be read therefore
+//! references exactly what that table lists. Otherwise the names of its file
+//! descriptors (`invasm`) are added to those of the scan, as they are for
+//! drawings that hold such a table (not verified with a real `.idw`); the
+//! other streams of these files, and compound files of other programs, are
+//! only scanned as raw bytes.
 //!
 //! Two containers are read by their structure instead: NX parts
 //! (`nxpart`: only the reference streams) and SOLIDWORKS 2015+ files
@@ -55,7 +57,7 @@ use crate::cadformat::{self, FormatKind};
 /// Bytes scanned per file.
 pub const MAX_SCAN: u64 = 32 * 1024 * 1024;
 /// References kept per file.
-const MAX_REFERENCES: usize = 500;
+pub(crate) const MAX_REFERENCES: usize = 500;
 /// Longest file name accepted.
 const MAX_NAME: usize = 160;
 
@@ -433,11 +435,23 @@ pub fn find(content: &[u8], own_name: &str) -> Vec<String> {
 /// scanned name that is only the end of a table name is left out: the half of
 /// a name torn apart by the sectors.
 fn with_descriptor_names<R: Read + Seek>(
-    reader: R,
+    mut reader: R,
     mut scanned: Vec<String>,
     own_name: &str,
 ) -> Vec<String> {
-    let mut names = crate::invasm::referenced_files(reader, MAX_SCAN);
+    let mut names = crate::invasm::referenced_files(&mut reader, MAX_SCAN);
+    // an assembly with a readable file table references what that lists:
+    // the text elsewhere in the file is history, embedded reports and
+    // names read wrongly. A table that misses a descriptor is not trusted.
+    if count_key(own_name).ends_with(".iam") && reader.rewind().is_ok() {
+        if let Some(mut table) = crate::invplace::table_names(&mut reader) {
+            table.retain(|n| n.len() <= MAX_NAME);
+            let listed: HashSet<String> = table.iter().map(|n| count_key(n)).collect();
+            if names.iter().all(|n| listed.contains(&count_key(n))) {
+                return finish(table, own_name);
+            }
+        }
+    }
     names.retain(|n| n.len() <= MAX_NAME);
     // bounded: the comparison below is scanned names × table names
     names.truncate(MAX_REFERENCES);
@@ -549,7 +563,7 @@ pub struct FileRef {
 
 /// The lookup key of a referenced file name: normalised as [`finish`] does,
 /// lower case.
-fn count_key(name: &str) -> String {
+pub(crate) fn count_key(name: &str) -> String {
     cadformat::normalize_name(&crate::util::nfc(name)).to_lowercase()
 }
 
@@ -565,7 +579,10 @@ fn count_key(name: &str) -> String {
 ///   each external file (`stepbom::external_instance_counts`);
 /// * Inventor assemblies: the occurrences of each referenced file from the
 ///   file descriptor table without the suppressed ones
-///   (`invasm::file_occurrence_counts`; only suppressed ones count 0).
+///   (`invasm::file_occurrence_counts`; only suppressed ones count 0); with
+///   several model states without those the state active at the last save
+///   suppresses (`invplace::state_counts`), and none when its states cannot
+///   be read.
 /// * SolidCraft assemblies: the placements of the components linked to each
 ///   design (`scdesign::linked_designs`).
 ///
@@ -614,8 +631,16 @@ pub fn instance_counts(path: &Path, format: &str) -> Option<HashMap<String, u32>
             }
         }
         "inventor-assembly" => {
-            let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
-            let found = crate::invasm::file_occurrence_counts(file, MAX_SCAN).ok()??;
+            // with several model states: what the one active at the last
+            // save suppresses (#650), an empty list (no counts) when that
+            // cannot be told; else the flags of the occurrences
+            let found = match crate::invplace::state_counts(path) {
+                Ok(Some(found)) => found,
+                _ => {
+                    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+                    crate::invasm::file_occurrence_counts(file, MAX_SCAN).ok()??
+                }
+            };
             if found.is_empty() {
                 return None; // no descriptor table: the counts are not known
             }

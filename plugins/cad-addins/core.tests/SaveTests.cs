@@ -174,6 +174,38 @@ namespace TeamCraft.Cad.Tests
             session.CommandEnded(command);
         }
 
+        [Fact]
+        public void The_not_saved_yet_line_goes_once_every_named_file_is_saved()
+        {
+            ThreeMineOneFree();
+            SaveCommand(CadSession.SaveAllCommand, null, "a.ipt", "free.ipt");
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Contains("not saved yet", session.Notice);
+            session.Saved(P("b.ipt"));
+            session.Saved(P("chassis.iam"));
+            Assert.Contains("not saved yet", session.Notice);
+            session.Closed(P("free.ipt"));
+            Assert.Null(session.Notice);
+        }
+
+        [Fact]
+        public void One_unsaved_file_is_named_once_and_spoken_of_as_one()
+        {
+            Connect();
+            Open("a.ipt", Mine);
+            Open("free.ipt", Free, changed: false);
+            host.Dirty.AddRange(new[] { P("free.ipt"), P("a.ipt") });
+            SaveCommand(CadSession.SaveAllCommand, null, "free.ipt");
+            host.Advance(CadSession.SaveQuiet);
+            var w = Assert.Single(host.Warnings);
+            Assert.Equal("a.ipt", CadSession.FileName(Assert.Single(w.Unsaved)));
+            Assert.Equal("a.ipt is not saved yet", w.Title);
+            Assert.Contains("Your changes to this file are only open in Inventor until it is saved.", w.Text);
+            Assert.Equal("a.ipt is not saved yet.", session.Notice);
+            session.Saved(P("a.ipt"));
+            Assert.Null(session.Notice);
+        }
+
         private void ThreeMineOneFree()
         {
             Connect();
@@ -386,6 +418,54 @@ namespace TeamCraft.Cad.Tests
             Assert.False(Save("old.ipt"));
             host.Advance(CadSession.SaveQuiet);
             Assert.Contains("Saved, but not checked out by you: free.ipt.", Assert.Single(host.Warnings).Text);
+        }
+
+        [Fact]
+        public void Without_a_dialog_the_panel_names_what_was_saved_without_a_check_out()
+        {
+            ThreeMineOneFree();
+            session.SkipUnsafeSaves = false;
+            host.Stamps[P("old.ipt")] = "loaded";
+            Open("old.ipt", Mine);
+            host.Stamps[P("old.ipt")] = "newer";
+            host.Answers.Enqueue(new Answer(Choice.Continue, mute: true));
+            Assert.False(Save("old.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            host.Warnings.Clear();
+            Assert.True(Save("free.ipt"));
+            Assert.False(Save("old.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(host.Warnings);
+            session.Activated(P("old.ipt"));
+            Assert.EndsWith("Saved, but not checked out by you: free.ipt.", session.Notice);
+        }
+
+        [Fact]
+        public void A_muted_saved_anyway_message_leaves_a_line()
+        {
+            Connect();
+            session.SkipUnsafeSaves = false;
+            Open("free.ipt", Free);
+            host.Answers.Enqueue(new Answer(Choice.Continue, mute: true));
+            Assert.True(Save("free.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.True(Save("free.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Single(host.Warnings);
+            session.Activated(P("free.ipt"));
+            Assert.Equal("Saved, but not checked out by you: free.ipt.", session.Notice);
+        }
+
+        [Fact]
+        public void A_save_that_never_ends_is_not_called_saved()
+        {
+            Connect();
+            session.SkipUnsafeSaves = false;
+            Open("free.ipt", Free);
+            Assert.True(session.BeforeSave(P("free.ipt")));
+            host.Advance(TimeSpan.FromMinutes(2));
+            session.Activated(P("free.ipt"));
+            Assert.DoesNotContain("Saved", session.Notice ?? "");
         }
 
         [Fact]
@@ -706,6 +786,25 @@ namespace TeamCraft.Cad.Tests
             Assert.Equal(new[] { P("a.ipt"), P("b.ipt") }, Assert.Single(host.Reloads));
             Assert.Equal(0, session.OutdatedCount);
             Assert.False(session.GetOutdated());
+        }
+
+        [Fact]
+        public void Check_in_all_needs_no_open_file()
+        {
+            Connect();
+            Assert.True(session.CheckInAll());
+            Assert.Equal("", (string)Assert.Single(Intents())["path"]!);
+        }
+
+        [Fact]
+        public void Check_in_all_with_only_a_private_file_open_saves_nothing()
+        {
+            Connect();
+            Open("private.ipt", "outside the working folder");
+            host.Dirty.Add(P("private.ipt"));
+            Assert.True(session.CheckInAll());
+            Assert.Empty(host.Saved);
+            Assert.Equal("", (string)Assert.Single(Intents())["path"]!);
         }
 
         [Fact]

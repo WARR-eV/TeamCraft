@@ -43,10 +43,12 @@ namespace TeamCraft.InventorAddIn
                 var version = app.SoftwareVersion.DisplayVersion;
                 Log.Write($"TeamCraft add-in {Version} in Inventor {version} (first time: {firstTime})");
                 host = new InventorHost(app);
-                session = new CadSession(host, new PipeTransport(), "inventor", version, Version);
+                var place = new PlaceChannel(new PipeTransport(), host, host);
+                session = new CadSession(host, place, "inventor", version, Version);
+                place.Attach(session);
                 host.Loaded = session.Loaded;
                 events = new DocumentEvents(app, session, host);
-                ui = new InventorUi(app, session, ClientId, firstTime);
+                ui = new InventorUi(app, session, host, ClientId, firstTime);
                 events.SyncAll();
                 session.Start();
             });

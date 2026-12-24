@@ -65,6 +65,10 @@ namespace TeamCraft.Cad.Preview
                 Draw(folder, $"reload-unsaved-{t}", new ReloadDialog(dirty, s, null));
                 Draw(folder, $"pick-153-{t}", new PickFilesDialog(Enumerable.Range(1, 153).Select(i => Root + $"frame-segment-{i:000}.ipt").ToArray(), s, null));
                 Draw(folder, $"options-{t}", new OptionsDialog(new CadSession(), s));
+                Draw(folder, $"state-colors-{t}", Legend(s));
+                Draw(folder, $"properties-{t}", Properties(s));
+                Draw(folder, $"properties-written-{t}", Written(s));
+                CheckPreview.Draw(folder, t, s, Draw);
             }
             // very long names, long reasons and many rows
             const string Long = "demo-gearbox-output-shaft-bearing-carrier-left-hand-variant-with-spacer-";
@@ -101,7 +105,81 @@ namespace TeamCraft.Cad.Preview
                 Draw(folder, $"warn-notsaved-{z}", new WarnDialog(notSaved, s, null));
                 Draw(folder, $"reload-unsaved-50-{z}", new ReloadDialog(manyReload, s, null));
                 Draw(folder, $"options-{z}", new OptionsDialog(new CadSession { SkipUnsafeSaves = false }, s));
+                Draw(folder, $"state-colors-{z}", Legend(s));
+                Draw(folder, $"properties-{z}", Properties(s));
+                Draw(folder, $"properties-written-{z}", Written(s));
+                CheckPreview.Draw(folder, $"{z}", s, Draw);
             }
+        }
+
+        // as after "Write": nothing left to write
+        private static PropertyUpdateDialog Written(DialogStyle style)
+        {
+            var dialog = Properties(style);
+            dialog.Shown += (_, _) =>
+            {
+                Find(dialog, "Write ")!.PerformClick();
+                dialog.FinishNow();
+            };
+            return dialog;
+        }
+
+        private static Button? Find(Control control, string start) =>
+            control is Button b && b.Text.StartsWith(start, StringComparison.Ordinal)
+                ? b
+                : control.Controls.Cast<Control>().Select(c => Find(c, start)).FirstOrDefault(found => found != null);
+
+        private static ColorLegendDialog Legend(DialogStyle style)
+        {
+            var legend = new ColorLegendDialog(new[]
+            {
+                ("Checked out by me", Color.FromArgb(0x0A, 0x84, 0xD6)),
+                ("Checked out by others", Color.FromArgb(0xE6, 0x9F, 0x00)),
+                ("Outdated", Color.FromArgb(0xCC, 0x66, 0xA3)),
+                ("Not in TeamCraft", Color.FromArgb(0xF0, 0xE4, 0x42)),
+            }, style);
+            legend.Set(0, 12, true);
+            legend.Set(1, 3, true);
+            legend.Set(2, 1, false);
+            legend.Set(3, 128, true);
+            return legend;
+        }
+
+        private static PropertyUpdateDialog Properties(DialogStyle style)
+        {
+            var plans = new[]
+            {
+                new PropertyPlan(Root + "bracket.ipt", null, new[]
+                {
+                    new PropertyRow(PropertyField.PartNumber, "bracket", "DEMO-000012", true),
+                    new PropertyRow(PropertyField.Revision, "", "B", true),
+                    new PropertyRow(PropertyField.Description, "Halter alt", "Motor mount, left", false),
+                    new PropertyRow(PropertyField.Title, "", "Motor mount, left", true),
+                }),
+                new PropertyPlan(Root + "chassis.iam", "Checked out by Alex Example.", new[]
+                {
+                    new PropertyRow(PropertyField.Revision, "A", "C", true),
+                }),
+                new PropertyPlan(Root + "washer-family.ipt", "iPart: edit its table.", Array.Empty<PropertyRow>()),
+                // enough rows for a scroll bar
+                new PropertyPlan(Root + "axle.ipt", null, new[]
+                {
+                    new PropertyRow(PropertyField.PartNumber, "axle", "DEMO-000013", true),
+                    new PropertyRow(PropertyField.Revision, "", "A", true),
+                    new PropertyRow(PropertyField.Description, "", "Axle", true),
+                    new PropertyRow(PropertyField.Title, "", "Axle", true),
+                }),
+                new PropertyPlan(Root + "hub.ipt", null, new[]
+                {
+                    new PropertyRow(PropertyField.PartNumber, "hub", "DEMO-000014", true),
+                    new PropertyRow(PropertyField.Revision, "", "A", true),
+                    new PropertyRow(PropertyField.Description, "", "Hub", true),
+                    new PropertyRow(PropertyField.Title, "", "Hub", true),
+                }),
+            };
+            var dialog = new PropertyUpdateDialog(true, _ => plans.Select(p => (Func<PropertyPlan?>)(() => p)).ToList(), (_, _) => null, style, null);
+            dialog.FinishNow();
+            return dialog;
         }
 
         private static WarnedFile File(string name, string reason, bool canCheckOut, bool byUser) => new WarnedFile(Root + name, reason, canCheckOut, byUser);
@@ -116,7 +194,8 @@ namespace TeamCraft.Cad.Preview
         private static void FindCut(string name, Control control)
         {
             var wraps = control is Label { AutoEllipsis: false } || control is ButtonBase { } b && b is not CheckBox { AutoEllipsis: true };
-            if (wraps && control.Visible && control.Text.Length > 0)
+            // the tabs of Check assembly draw themselves
+            if (wraps && control.GetType().Name != "Tab" && control.Visible && control.Text.Length > 0)
             {
                 var needed = control.GetPreferredSize(new Size(control.Width, 0));
                 if (needed.Height > control.Height + 1 || (control is ButtonBase && needed.Width > control.Width + 1))

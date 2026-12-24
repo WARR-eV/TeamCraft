@@ -481,6 +481,89 @@ fn inventor_parts_get_a_closed_3d_preview() {
     }
 }
 
+/// The exact solid of an Inventor part names the size of a bore instead of a
+/// length measured on triangles. The diameters are those of the drawing of
+/// CTC-01; the ends of its slots and its fillets are no bores.
+#[test]
+fn inventor_parts_name_their_exact_diameters() {
+    use teamcraft::mesh::Shape;
+    let rel = "ctc-01/inventor-2021/INV_nist_ctc_01_asme1_2021.ipt";
+    let bytes = std::fs::read(fixture(rel)).unwrap();
+    let found = mesh::inventor_surfaces("", &bytes).unwrap();
+    // every face of the preview lies on exactly one surface of the solid
+    assert_eq!((found.shown, found.faces.len()), (139, 139));
+    let preview = mesh::read("inventor-part", &bytes).unwrap();
+    assert_eq!(found.triangles, preview.triangle_count());
+    assert_eq!(found.mesh, preview.fingerprint());
+    // the faces the mesh names are those of the answer, in the same order
+    let named = preview.face_sizes.iter().scan(0, |next, &n| {
+        let first = *next;
+        *next += n as usize;
+        Some((first, n as usize))
+    });
+    let measured = found.faces.iter().map(|&(first, count, _)| (first, count));
+    assert!(named.eq(measured));
+    // and every edge has a length and lies between two of them
+    assert_eq!((found.edges.len(), found.edges_left_out), (370, 0));
+    for edge in &found.edges {
+        assert!(edge.length.is_some_and(|l| l > 0.0), "{edge:?}");
+        assert_eq!(edge.faces.len(), 2, "{edge:?}");
+    }
+    let circles = |diameter: f64| {
+        let circles = found
+            .edges
+            .iter()
+            .filter(|edge| edge.kind == mesh::EdgeKind::Circle);
+        circles
+            .filter_map(|edge| edge.round)
+            .filter(|round| (2.0 * round.radius - diameter).abs() < 1e-6)
+            .count()
+    };
+    assert_eq!([20.0, 25.0, 35.0].map(circles), [4, 8, 8]);
+    let mut bores = Vec::new();
+    for shape in &found.shapes {
+        if let Shape::Cylinder {
+            radius,
+            length: Some(length),
+            turn,
+            hollow: true,
+            ..
+        } = shape
+        {
+            if *turn > 270.0 {
+                bores.push(((2.0 * radius).round(), length.round()));
+                assert!((radius * 2.0 - (radius * 2.0).round()).abs() < 1e-6);
+            }
+        }
+    }
+    bores.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let expected: Vec<(f64, f64)> = [(20.0, 45.0, 2), (25.0, 50.0, 4), (35.0, 100.0, 4)]
+        .iter()
+        .flat_map(|&(diameter, length, count)| vec![(diameter, length); count])
+        .collect();
+    assert_eq!(bores, expected);
+}
+
+/// The STEP file made from the exact solid of an Inventor part is complete:
+/// TeamCraft's own STEP reader finds every face in it, and the volume is that
+/// of the preview.
+#[test]
+fn inventor_parts_become_step_files() {
+    for (rel, faces) in [
+        ("ctc-01/inventor-2021/INV_nist_ctc_01_asme1_2021.ipt", 139),
+        ("ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt", 8),
+    ] {
+        let bytes = std::fs::read(fixture(rel)).unwrap();
+        let text = mesh::inventor_step("", &bytes, "part").unwrap_or_else(|e| panic!("{rel}: {e}"));
+        assert_eq!(text.matches("=ADVANCED_FACE(").count(), faces, "{rel}");
+        let from_step = mesh::read("step", text.as_bytes()).unwrap();
+        let preview = mesh::read("inventor-part", &bytes).unwrap();
+        let volume = |mesh: &mesh::Mesh| teamcraft::shape::compute(mesh).unwrap().volume;
+        let (a, b) = (volume(&from_step), volume(&preview));
+        assert!((a - b).abs() < 0.01 * b, "{rel}: {a} {b}");
+    }
+}
+
 /// A damaged Inventor part is an error, never a panic: bytes all over a
 /// real part are overwritten, and the file is cut short.
 #[test]
@@ -489,6 +572,7 @@ fn damaged_inventor_parts_never_panic() {
     let bytes = std::fs::read(fixture(rel)).unwrap();
     for cut in (0..bytes.len()).step_by(bytes.len() / 40) {
         let _ = mesh::read("inventor-part", &bytes[..cut]);
+        let _ = mesh::inventor_step("", &bytes[..cut], "part");
         let _ = teamcraft::invplace::components(&bytes[..cut]);
     }
     let mut state = 0x2545_f491_4f6c_dd1du64;
@@ -504,6 +588,7 @@ fn damaged_inventor_parts_never_panic() {
         if let Ok(mesh) = mesh::read("inventor-part", &damaged) {
             mesh.check().unwrap();
         }
+        let _ = mesh::inventor_step("", &damaged, "part");
         let _ = teamcraft::invplace::components(&damaged);
     }
 }

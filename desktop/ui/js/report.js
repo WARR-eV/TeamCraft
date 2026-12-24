@@ -20,12 +20,15 @@ export function reportDialog(failure) {
     action: failure.action || "",
     error: failure.error || "",
     inputs: reportInputs(failure.inputs),
-    server_version: state.serverVersion || null
+    server_version: state.serverVersion || null,
+    server_build: state.serverBuild || null
   };
   // the server's version, asked once per app run (null when it does not answer)
-  var versionAsked = state.serverVersion !== undefined ? Promise.resolve() : call("server_version").then(function (v) {
-    state.serverVersion = v || null;
+  var versionAsked = state.serverVersion !== undefined ? Promise.resolve() : call("server_version").then(function (answer) {
+    state.serverVersion = answer ? answer.version : null;
+    state.serverBuild = answer ? answer.build : null;
     problem.server_version = state.serverVersion;
+    problem.server_build = state.serverBuild;
   }, function () { state.serverVersion = null; });
   function rebuild() {
     problem.answer = answer.value;

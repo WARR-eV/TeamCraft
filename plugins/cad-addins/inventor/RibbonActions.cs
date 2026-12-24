@@ -26,9 +26,6 @@ namespace TeamCraft.InventorAddIn
 
         public bool AnyToCheckOut => session.CanCheckOut.Count > 0;
 
-        /// <summary>An open file is checked out by the user.</summary>
-        public bool AnyMine => session.Documents.Any(d => session.ButtonsFor(d.Path).CheckIn);
-
         public bool AnyOutdated => session.OutdatedCount > 0;
 
         /// <summary>Lets the user pick the files (none ticked), then asks for them.</summary>

@@ -1064,6 +1064,10 @@ details.payload pre {
   right: 8px;
   /* one frame: the buttons carry their own border, the group none */
   gap: 4px;
+  /* in a narrow window the lists wrap under the buttons instead of leaving the view */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: calc(100% - 16px);
 }
 .viewer-bar { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .viewer-bar > p { margin: 0; }

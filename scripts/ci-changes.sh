@@ -61,6 +61,8 @@ DENY_DESKTOP='^desktop/Cargo\.(toml|lock)$|^deny\.toml$|^\.github/workflows/ci\.
 # Rust tests read (usage::tests::every_action_has_a_count_site).
 DESKTOP_RUST='^(desktop|shared|media/logos|media/icons|tests/fixtures/cad/nist|plugins/cad-addins/protocol)/'
 DESKTOP_RUST+='|^(clippy\.toml|rustfmt\.toml|\.rustfmt\.toml|rust-toolchain|rust-toolchain\.toml)$|^\.github/workflows/desktop\.yml$'
+# the label of a testing build: the app compiles the server's file
+DESKTOP_RUST+='|^src/build_label\.rs$'
 # cadaddin::tests compare the add-in's file list with its install script
 DESKTOP_RUST+='|^plugins/cad-addins/inventor/install\.ps1$'
 DESKTOP_RUST_NOT='^desktop/ui/|\.md$'
@@ -232,6 +234,7 @@ self_test() {
     check desktop/Cargo.lock server=false desktop_rust=true 'deny=["desktop/Cargo.toml"]' 'codeql=["rust"]'
     check desktop/tauri.conf.json server=false desktop_rust=true desktop_ui=false 'codeql=[]'
     check desktop/README.md server=false desktop_rust=false desktop_ui=false
+    check src/build_label.rs server=true desktop_rust=true
     # server
     check src/lib.rs server=true desktop_rust=false desktop_ui=false guards=false 'codeql=["rust"]' 'deny=[]' docs_site=true
     check tests/web_ui.rs server=true docs_site=false 'codeql=["rust"]'

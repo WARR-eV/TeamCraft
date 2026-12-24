@@ -158,6 +158,34 @@ preview of a part is the display tessellation in `PmGraphicsSegment`
   solid), welded on their exact coordinates and refined along the normals
   like NX parts, and shown in millimetres.
 
+A part is shown in the diffuse colour and opacity of its active appearance
+(`src/mesh/inventor/appearance.rs`, read by the vendored crate
+`autodesk-appearance` from the property sets and `PmAppSegment`); a part whose
+appearance lays an image over its colour gets a colour that stands in for the
+image, for the few images in that module's table (an approximation; the images
+are not in the file), and stays neutral for any other. A face with a colour
+of its own has it in `PmGraphicsSegment`: a list of references (class
+`48EB8607`) in front of the face node names a colour node (class `AF48560F`,
+diffuse colour at byte 36). The colour of a body stands in the node (class
+`48EB8608`) directly behind the node that opens the body. It is used for faces
+without a colour of their own, when the body is a solid, an appearance of the
+file has this colour, it is not the colour of the part's appearance and that
+appearance has no image. The colour of one of Inventor's classic metal styles
+(library key `1:Metal-…`) is not used either: materials bring these styles, and
+the node can hold their colour for a body without an appearance of its own, so
+a body that a user gave such a style stays in the part's colour. Not read: face
+colours that only
+an old render style of the file gives, appearances given in an assembly or a
+design view, textures and decals.
+
+The **exact solid** of a part lies beside it in `PmBRepSegment`
+(`src/mesh/inventor/exact.rs`, read by the vendored crate `autodesk-brep`): one
+section of class `F645595C` with all bodies, and one of class `CC0F7521` per
+body with its kind (byte 10, 0 = solid) and its number (byte 15, `i32`). It is
+compared face by face with the display tessellation, and used only where both
+agree. See
+[Research: Inventor previews from the exact solid](../research/inventor-exact-solid.md).
+
 An assembly is put together from the previews of its part and
 sub-assembly files (`src/invplace.rs`): the referenced files and the
 visibility of each occurrence come from the stream `UFRxDoc`, the
@@ -189,8 +217,16 @@ flag and the place of the path in older releases, the public description
 [solidcraft-autodesk-import](https://github.com/patrickiel/solidcraft-autodesk-import)
 at commit `023f506` (CC-BY-4.0); details in
 [Research: Model states and design views](../research/inventor-model-states.md).
-Not covered: model states (with several of them the preview shows suppressed
-components too), weld beads, drawings and presentations.
+**Model states** (assemblies with two or more) are read from the table in
+`UFRxDoc` (`src/invstates.rs`): suppressed occurrences and the model state
+each occurrence gives its component, applied level by level; a part in a state
+with a member document (`/MemberDocs/<key>/`) is drawn from that document,
+another is drawn as last saved and counted, as are the parts of a
+sub-assembly that does not offer the state asked of it. The BOM counts the
+state of the last save. A table that does not add up is not used, and the
+counts of such a file are then not known. Not covered: features
+suppressed in a part without a member document, part numbers and iProperties
+per model state, weld beads, drawings and presentations.
 
 Creo parts (`.prt.N`, `src/mesh/creo/`) store no display tessellation. The
 3D preview is tessellated from the B-rep in the `VisibGeom` section: the

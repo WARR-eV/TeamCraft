@@ -122,6 +122,35 @@ impl Segment {
         }
     }
 
+    /// Class and payload of every node, in order. From Inventor 2015
+    /// (`tails`) the nodes of `PmAppSegment` carry properties after their
+    /// length, which [`Segment::sections`] refuses. `None` when the framing
+    /// does not check out.
+    pub fn nodes(&self, tails: bool) -> Option<Vec<(u32, &[u8])>> {
+        let data = self.data.as_slice();
+        let mut at = 0usize;
+        let mut nodes = Vec::with_capacity(self.lengths.len());
+        for &len in &self.lengths {
+            let word = u32_at(data, at)?;
+            let start = at.checked_add(4)?;
+            let end = start.checked_add(len)?;
+            let payload = data.get(start..end)?;
+            if usize_at(data, end)? != len {
+                return None;
+            }
+            at = end.checked_add(4)?;
+            if tails {
+                at = after_tail(data, at)?;
+            }
+            let class = usize::try_from(word & 0xFF)
+                .ok()
+                .and_then(|k| self.classes.get(k).copied())
+                .unwrap_or(0);
+            nodes.push((class, payload));
+        }
+        Some(nodes)
+    }
+
     /// Element size of an array element type (`None`: unknown class).
     pub fn element_size(&self, elem: u32) -> Option<usize> {
         match elem {
@@ -149,6 +178,50 @@ impl Segment {
             Some(elem)
         }
     }
+}
+
+/// Where the property tail of a node that starts at `at` ends: `u8 0`, or a
+/// flag, a count and that many named values. Layout as read by
+/// solidcraft-autodesk-import (MIT OR Apache-2.0), `inventor-core`
+/// `container.rs`.
+fn after_tail(data: &[u8], at: usize) -> Option<usize> {
+    let flag = *data.get(at)?;
+    let mut at = at.checked_add(1)?;
+    if flag == 0 {
+        return Some(at);
+    }
+    let count = u32_at(data, at)?;
+    at += 4;
+    if count & 0x8000_0000 != 0 {
+        return Some(at);
+    }
+    // a text with its length, at `at`
+    let text = |at: usize| at.checked_add(4)?.checked_add(usize_at(data, at)?);
+    // every step reads inside `data`, so a wrong count ends at its end
+    for _ in 0..count {
+        at = text(at)?;
+        let kind = u32_at(data, at)?;
+        at += 4;
+        let skip = match kind {
+            1 => 3,
+            3 | 7 => 4,
+            8 | 10 => 6,
+            11 => 10,
+            14 => 6usize.checked_add(usize_at(data, at.checked_add(2)?)?)?,
+            _ => return None,
+        };
+        at = at.checked_add(skip)?;
+    }
+    at = at.checked_add(4)?;
+    let named = u32_at(data, at)?;
+    at += 4;
+    if named > 0 {
+        at = at.checked_add(8)?;
+        for _ in 0..named {
+            at = text(at)?.checked_add(4)?;
+        }
+    }
+    Some(at)
 }
 
 /// Array element class: `f32` point (x, y, z).
@@ -264,7 +337,19 @@ pub fn segment<F: Read + Seek>(
     name: &str,
     limit: u64,
 ) -> io::Result<Option<Segment>> {
-    let metas: Vec<(String, std::path::PathBuf)> = match ole.read_storage("/RSeStorage") {
+    segment_in(ole, "", name, limit)
+}
+
+/// [`segment`] of the document in the storage `document`: `""` the file
+/// itself, else a member document of a model state (`/MemberDocs/<key>`).
+pub fn segment_in<F: Read + Seek>(
+    ole: &mut cfb::CompoundFile<F>,
+    document: &str,
+    name: &str,
+    limit: u64,
+) -> io::Result<Option<Segment>> {
+    let storage = format!("{document}/RSeStorage");
+    let metas: Vec<(String, std::path::PathBuf)> = match ole.read_storage(&storage) {
         Ok(entries) => entries
             .filter(|e| e.is_stream() && e.name().starts_with('M') && e.len() <= MAX_RAW)
             .map(|e| {
@@ -284,7 +369,7 @@ pub fn segment<F: Read + Seek>(
         }
         let body = unpack(&raw, body_at, limit)?;
         let (lengths, classes) = meta_body(&body).ok_or_else(|| bad("damaged meta stream"))?;
-        let data_path = std::path::PathBuf::from(format!("/RSeStorage/B{id}"));
+        let data_path = std::path::PathBuf::from(format!("{storage}/B{id}"));
         let raw = read_stream(ole, &data_path, MAX_RAW)?;
         let data = unpack(&raw, DATA_HEADER, limit)?;
         return Ok(Some(Segment {
@@ -459,6 +544,15 @@ pub(crate) mod tests {
     /// A segment to write: (name, classes, sections as (class index, payload)).
     pub(crate) type SegmentSpec<'a> = (&'a str, &'a [u32], Vec<(u8, Vec<u8>)>);
 
+    /// A segment with these section lengths and data, and no class table.
+    pub(crate) fn bare_segment(lengths: Vec<usize>, data: Vec<u8>) -> Segment {
+        Segment {
+            lengths,
+            classes: Vec::new(),
+            data,
+        }
+    }
+
     /// Writes a minimal Inventor-like compound file with the given segments:
     /// (name, classes, sections as (class index, payload)).
     pub(crate) fn file(segments: &[SegmentSpec], extra: &[(&str, Vec<u8>)]) -> Vec<u8> {
@@ -518,6 +612,9 @@ pub(crate) mod tests {
                 .unwrap();
         }
         for (name, bytes) in extra {
+            if let Some(storage) = std::path::Path::new(name).parent() {
+                ole.create_storage_all(storage).unwrap();
+            }
             ole.create_stream(name).unwrap().write_all(bytes).unwrap();
         }
         ole.flush().unwrap();

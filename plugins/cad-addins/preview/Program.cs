@@ -161,6 +161,10 @@ namespace TeamCraft.Cad.Preview
             {
                 panel.OnlyAttention = true;
             }
+            if (name.StartsWith("large-mine", StringComparison.Ordinal))
+            {
+                panel.OnlyMine = true;
+            }
             form.Controls.Add(panel);
             form.Show();
             panel.Size = new Size(width, height);
@@ -174,6 +178,17 @@ namespace TeamCraft.Cad.Preview
                 Application.DoEvents();
             }
             panel.RefreshNow();
+            if (name.StartsWith("large-search", StringComparison.Ordinal))
+            {
+                panel.Find("kim bear");
+                panel.RefreshNow();
+            }
+            if (name.StartsWith("large-none", StringComparison.Ordinal))
+            {
+                panel.OnlyMine = true;
+                panel.Find("kim");
+                panel.RefreshNow();
+            }
             if (name.StartsWith("selected", StringComparison.Ordinal))
             {
                 panel.Choose(4, 5, 7);
@@ -184,6 +199,16 @@ namespace TeamCraft.Cad.Preview
             panel.DrawToBitmap(bitmap, new Rectangle(Point.Empty, panel.Size));
             bitmap.Save(Path.Combine(folder, name + ".png"), ImageFormat.Png);
             Console.WriteLine($"{name}.png {panel.Width}x{panel.Height}");
+            // the list's right-click menu, with a disabled item when there is one
+            if (name.StartsWith("selected", StringComparison.Ordinal) && panel.Controls.OfType<PanelList>().First().ContextMenuStrip is ContextMenuStrip menu)
+            {
+                menu.Show(new Point(-3000, -3000));
+                Application.DoEvents();
+                using var shot = new Bitmap(menu.Width, menu.Height);
+                menu.DrawToBitmap(shot, new Rectangle(Point.Empty, menu.Size));
+                shot.Save(Path.Combine(folder, "menu-" + name + ".png"), ImageFormat.Png);
+                menu.Close();
+            }
         }
 
         private sealed class Fixed : IPanelSource
@@ -233,6 +258,11 @@ namespace TeamCraft.Cad.Preview
             var many = Enumerable.Range(0, 600)
                 .Select(i => Doc($"Part {i:000}.ipt", 1000 + i, "Plate", i % 7 == 0 ? "outdated" : "up_to_date", checkOut: true))
                 .ToList();
+            var names = new[] { "Plate", "Bolt", "Bearing", "Shaft", "Spacer", "Bracket" };
+            var large = Enumerable.Range(0, 200)
+                .Select(i => Doc($"{names[i % 6]} {i:000}.ipt", 2000 + i, names[i % 6], i % 23 == 0 ? "outdated" : "up_to_date",
+                    lockMe: i % 9 == 1, by: i % 9 == 2 ? "Kim Example" : null, checkOut: i % 9 > 2))
+                .ToList();
             var replaced = open.ToList();
             replaced[1] = Doc("Base plate.ipt", 102, "Base plate", "up_to_date", checkOut: true, oldInCad: true);
             replaced[6] = Doc("Spacer.ipt", 107, "Spacer sleeve with a rather long name", "up_to_date", checkOut: true, oldInCad: true);
@@ -263,6 +293,10 @@ namespace TeamCraft.Cad.Preview
                 ("reload", Model(replaced, "Base plate.ipt", within: "Gripper.iam")),
                 ("selected", Model(open, "Finger right.ipt")),
                 ("many", Model(many, "Part 001.ipt")),
+                ("large", Model(large, "Bolt 001.ipt")),
+                ("large-mine", Model(large, "Bolt 001.ipt")),
+                ("large-search", Model(large, "Bolt 001.ipt")),
+                ("large-none", Model(large, "Bolt 001.ipt")),
             };
         }
 

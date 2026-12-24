@@ -25,7 +25,9 @@ mod notifications_api;
 mod people_api;
 mod projects_api;
 mod references_api;
+mod step_api;
 mod stl_api;
+mod surfaces_api;
 
 use axum::{
     extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
@@ -403,12 +405,21 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/file-versions/{id}/content", get(download_version))
         .route("/files/{id}/mesh", get(file_mesh))
         .route("/files/{id}/stl", get(stl_api::file_stl))
+        .route("/files/{id}/step", get(step_api::file_step))
+        .route("/file-versions/{id}/step", get(step_api::version_step))
+        .route("/files/{id}/surfaces", get(surfaces_api::file_surfaces))
+        .route(
+            "/file-versions/{id}/surfaces",
+            get(surfaces_api::version_surfaces),
+        )
         .route("/file-versions/{id}/mesh", get(version_mesh))
         .route("/files/{id}/design-views", get(file_design_views))
         .route(
             "/file-versions/{id}/design-views",
             get(version_design_views),
         )
+        .route("/files/{id}/other-state", get(file_other_state))
+        .route("/file-versions/{id}/other-state", get(version_other_state))
         .route(
             "/file-versions/{id}/annotations",
             get(version_annotations).post(add_version_annotation),
@@ -587,8 +598,18 @@ async fn not_found() -> AppError {
     AppError::NotFound("Unknown API endpoint. GET /api/v1 lists the available endpoints.".into())
 }
 
+/// `GET /api/v1`: the version, a testing build's label as `build`, the
+/// endpoints.
 async fn index() -> Json<Value> {
-    Json(json!({
+    let mut index = index_body();
+    if let Some(build) = crate::build_label::build_label() {
+        index["build"] = build.into();
+    }
+    Json(index)
+}
+
+fn index_body() -> Value {
+    json!({
         "name": "TeamCraft REST API",
         "version": env!("CARGO_PKG_VERSION"),
         "authentication": "Authorization: Bearer <personal access token>",
@@ -696,8 +717,8 @@ async fn index() -> Json<Value> {
             "GET    /api/v1/projects/{code}/cad-setup                 the group's CAD setup (read-only): default_cad, default_cad_version, project_files (Inventor .ipj of the latest revisions: filename, folder, item_number, code, state), more",
             "POST   /api/v1/projects/{code}/file-check                {files: [{folder, filename, sha256?}]} (1–200) – read-only duplicate check before an item is created: per file the item with a current file at the same place (same_place), files of the same name in other folders (same_name) and with the same content (same_content), at most 20 each",
             "POST   /api/v1/bom-imports                               multipart: file (CSV/Excel BOM or STEP assembly of a CAD program), project, name?, numbers=file|generate, match_existing=true|false, dry_run=true → plan only; creates a new assembly",
-            "GET    /api/v1/items/{number}/revisions/{code}/bom/from-references  the BOM the CAD references lead to: children with instance counts, status (new/already_in_bom/differs/circular), unmatched names, hidden count",
-            "POST   /api/v1/items/{number}/revisions/{code}/bom/from-references  {children: [item numbers], update_quantities?: false} – adds the chosen lines in one transaction (revision checked out by me)",
+            "GET    /api/v1/items/{number}/revisions/{code}/bom/from-references  the BOM the CAD references lead to: children with instance counts, status (new/already_in_bom/differs/circular), to_remove (lines the CAD files count as 0), unmatched names, hidden count",
+            "POST   /api/v1/items/{number}/revisions/{code}/bom/from-references  {children: [item numbers], update_quantities?: false, remove?: [{line_id, state} of to_remove]} – adds the chosen lines and removes the named ones in one transaction (revision checked out by me)",
             "POST   /api/v1/items/{number}/revisions/{code}/bom/import  same multipart fields – imports below the revision (checked out by me)",
             "PATCH  /api/v1/bom-lines/{id}                            {quantity?, find_number?, notes?}",
             "DELETE /api/v1/bom-lines/{id}",
@@ -762,6 +783,11 @@ async fn index() -> Json<Value> {
             "GET    /api/v1/files/{id}/thumbnail                      preview image stored in Inventor, Solid Edge and SolidWorks files (PNG or BMP, 404 if none)",
             "GET    /api/v1/revisions/{id}/thumbnail                  main thumbnail of a revision: the preview image of its main CAD file (assembly > part > model > drawing > JT; ETag, If-None-Match → 304; 404 if none or not readable)",
             "GET    /api/v1/files/{id}/stl?deviation=                 a single part as binary STL in millimetres; deviation = largest distance from the surface in mm (0.001–10, default 0.01), for STEP parts – files with their own triangles are exported as stored; 400 for assemblies and files without a 3D preview",
+            "GET    /api/v1/files/{id}/step                          an Inventor part (.ipt) as STEP (AP214, mm) from its exact solid, without Inventor; 400 with the reason when the solid is missing, open or not what the 3D preview shows",
+            "GET    /api/v1/file-versions/{id}/step",
+            "GET    /api/v1/files/{id}/surfaces                      the exact surfaces under the triangles of the 3D preview of an Inventor part (.ipt): {version, triangles, mesh, shown, faces: [[first triangle, count, shape or null]], shapes, edges, edges_left_out} – diameters, lengths and angles in mm and degrees; mesh = fingerprint of the preview mesh they belong to; 400 with the reason like /step",
+            "GET    /api/v1/files/{id}/surfaces?part=&key=           the same for one part of an assembly preview (TCMESH02): its place and its key there (16 hex digits), with the view and model_state of that mesh; 409 when this part is not in the preview as it is now",
+            "GET    /api/v1/file-versions/{id}/surfaces",
             "GET    /api/v1/files/{id}/versions",
             "POST   /api/v1/files/{id}/restore                        {version}",
             "GET    /api/v1/file-versions/{id}/content           resumable like /files/{id}/content",
@@ -808,7 +834,7 @@ async fn index() -> Json<Value> {
             "GET    /api/v1/webhooks/{id}/deliveries?limit=           latest deliveries with status, attempts, last error",
             "POST   /api/v1/webhook-deliveries/{id}/retry             send a failed delivery again"
         ]
-    }))
+    })
 }
 
 #[derive(Deserialize)]

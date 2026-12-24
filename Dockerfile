@@ -28,6 +28,10 @@ COPY templates templates
 COPY static static
 COPY shared shared
 COPY media media
+# a testing image says so beside its version (src/build_label.rs); empty in
+# a release
+ARG TEAMCRAFT_BUILD_LABEL=""
+ENV TEAMCRAFT_BUILD_LABEL=$TEAMCRAFT_BUILD_LABEL
 # `touch`: COPY keeps the file times, which can be older than the dummy build;
 # build.rs runs again and lists shared/ (empty in the dummy build).
 RUN touch build.rs src/main.rs src/lib.rs \

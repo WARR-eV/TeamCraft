@@ -1,6 +1,6 @@
 # Model states and design views of Inventor files
 
-*2026-12-16, completed 2026-12-24 (#649, #650, #651)*
+*2026-12-16, completed 2026-12-24 (#649, #650, #651, #654)*
 
 ## Question
 
@@ -111,7 +111,7 @@ and 2 pairs): both lists agree for all four.
   suppressed occurrences of this file. So nothing is taken off its counts,
   and they fit no model state.
 * **Not written down in the issues:** the bytes between these parts. See
-  *What is missing*.
+  *The bytes of the table*.
 
 ### Which model state an occurrence places
 
@@ -180,41 +180,91 @@ occurrence.
 
 | What                                                             | Possible?                                                       | Basis                                                                  |
 |------------------------------------------------------------------|-----------------------------------------------------------------|------------------------------------------------------------------------|
-| Names of the model states of a file                              | yes, bytes missing                                              | the table in `UFRxDoc`; content compared with Inventor (#650)          |
-| Suppressed components per model state → BOM per model state      | yes, bytes missing                                              | the list of each state; equal to Inventor in four states (#650)        |
-| Which model state each occurrence places (BOM row = file + state)| yes, bytes missing                                              | the pairs of the table; equal to Inventor, one level down too (#650)   |
+| Names of the model states of a file                              | **done** (2026-12-24)                                           | the table in `UFRxDoc`; content compared with Inventor (#650)          |
+| Suppressed components per model state → BOM per model state      | **done** (preview and instance counts of the saved state)        | the list of each state; equal to Inventor in four states (#650)        |
+| Which model state each occurrence places (BOM row = file + state)| **done**                                                        | the pairs of the table; equal to Inventor, one level down too (#650)   |
 | Part number / iProperties per model state                        | open                                                            | stored somewhere else than the shared iProperty streams; not looked at |
 | Suppressed features of a part per model state (3D preview)       | hard                                                            | the display tessellation is stored for the active state only (likely) |
 | Design views of an assembly: switch in the 3D viewer             | **done** for files with a record without a title                | paths and links in `DesignViewSegment`; switch in the viewer (2026-12-19, sub-assemblies 2026-12-24) |
 | Design views of older files (Inventor 2019–2025)                 | publicly described                                                            | see [Public readers](inventor-public-readers.md)                                                           |
 
-## What is missing: the bytes of the table
+## The bytes of the table (2026-12-24)
 
-The content of the table is known, its layout only for a file with one model
-state and there only in part. A reader written from that would be a guess, so
-TeamCraft has none. Somebody with an assembly that has **two or more model
-states** (best: one with a pair and with suppressed occurrences, one without
-both, one never used) can finish it. Look at the stream `UFRxDoc` from the two
-copies of the class identifier to the end of the entry `___LODFactoryRep`, and
-write down:
+Read off the project's own assemblies with several model states, integers
+little endian, a string as `u32` length + UTF-16LE:
 
-1. what the `u32 1` and the byte `0` before the first name are in this file:
-   the number of states, or something else;
-2. per state: where the name and the 27 characters of the key stand, what a
-   state without a member document has in place of the key, and every field
-   up to the pairs (the `u32 2` *and further fields*);
-3. the pairs: where their number stands, what stands between the id and the
-   name of the state and between two pairs, and what is left without a pair;
-4. what stands between the last pair and the number of suppressed
-   occurrences, and what is left without one;
-5. what stands between the last id and the next state, and how the end of the
-   table is told;
-6. where `___LODFactoryRep` stands, and how the state activated last is told
-   when two states have the same lists.
+```text
+u32 number of states
+per state:
+  u8 2 | name (empty for [Primary] in some files) | u32 0 | u8 4
+  | 16 bytes | u32 0 | u32 entries
+  per entry:  occurrence id in decimal (string) | u8 flags | u16
+              | u16 names | names × string | u16 0
+  4 bytes
+```
 
-The reader must then accept a table only when all of it adds up: the numbers,
-every id decimal text and a known occurrence, every state read up to the end
-of the table. Otherwise everything stays as it is now.
+Flag 1 means suppressed, flag 2 that the component is placed in the state
+named; only such entries have a name. `___LODFactoryRep` is followed by eight
+bytes and a list of the same form: it equals the list of the state active at
+the last save. Compared with what Inventor reports for one assembly in four states
+× four design views (occurrence by occurrence, with the state of each
+component) and for every other assembly of the project (number of visible
+parts).
+
+* Occurrences and their placements come from the **main** document alone.
+  Placements of member documents are not merged: a member can keep components
+  that were deleted since.
+* An older save of one file suppresses occurrences its main document does not
+  place. A state that would show one of them is not offered.
+* The design views of the main document apply in every model state.
+* `[Primary]` is the first state of the table. Its name is empty or
+  `[Primary]` in the files seen; any reserved name in brackets is taken too
+  (assumption: an Inventor in another language may write its own word).
+* A state the file does not offer is never replaced silently: the preview
+  shows what was saved and counts the parts as possibly shown in another
+  model state.
+* A table with more than 150 000 entries over all states is not read; the
+  quantities from it are then "not known", never wrong.
+* The table is searched with a fixed budget of bytes read for the whole file.
+  A state that names an occurrence twice makes the table unreadable.
+* A part's shape in a state other than `[Primary]` is in its member document.
+  Its main document need not be `[Primary]`, so the file has to say which
+  state was active when it was saved (next section). Without that, the
+  preview warns for a `[Primary]` part that has member documents.
+  Comparing the main graphics segment with the members' was tried as a sharper
+  sign and dropped: it does not tell the saved state.
+
+### Which state was active at the last save
+
+In a file with several states, `UFRxDoc` holds once, in front of the package
+appended to it:
+
+```text
+03 00 90 00 00 00 | u32 state id | u32 0 | u32 length | package ("PK…")
+```
+
+Id 1 is `[Primary]`; other states have higher ids, which are not their place
+in the table. TeamCraft only asks whether the id is 1.
+
+Checked (2026-12-24):
+
+* 18 saved versions of three assemblies of one project, each with two to four
+  states. The active state is known without this field, from the list
+  repeated under `___LODFactoryRep`: 8 had `[Primary]` active, all with id 1;
+  10 had another state active, none with id 1.
+* Test files made with Inventor 2027.2: one part saved three times with
+  `[Primary]`, another state and `[Primary]` active (ids 1, 2, 1), and one
+  assembly saved with its second state active (id 2). The part saved with the
+  other state active kept the `[Primary]` shape in its main document.
+* A file whose only other state was deleted has neither the table nor member
+  documents nor the field.
+
+Not checked: which releases wrote the project's files and whether older ones
+write the field (without it the preview warns); deleting one of several
+states; parts from a real project with `[Primary]` active (the two with member
+documents there have other ids).
+
+## Open
 
 A long table moves the list of references that follows it. The preview looks
 for that list in the first 64 KiB of `UFRxDoc` (`TABLE_WITHIN` in

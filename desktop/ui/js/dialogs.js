@@ -46,7 +46,7 @@ export function newItemDialog(opts) {
   // replaced by one
   var asked = !!(opts && opts.guardKeys), mine = asked ? 0 : ++newItemRun;
   setStatus("Loading the project groups …");
-  freshProjects().then(function () {
+  return freshProjects().then(function () {
     if (!asked && mine !== newItemRun) return;
     setStatus("");
     openNewItemDialog(opts);

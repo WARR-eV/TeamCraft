@@ -2,7 +2,8 @@
 // TeamCraft Desktop – Settings, sign-out and About.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { SKINS, TAURI, api, call, confirmDialog, dialog, errorText, field, h, run, state, toast } from "./core.js";
+import { previewParts } from "./preview-parts.js";
+import { SKINS, TAURI, api, call, confirmDialog, dialog, errorText, field, h, run, state, toast, withBuild } from "./core.js";
 import { label } from "/static/shared/js/format.js";
 import { LANGUAGES, negotiate, t } from "/static/shared/js/i18n.js";
 import { applySkin } from "./skins.js";
@@ -456,6 +457,7 @@ function sendThenSignOut(report, park, changeServer, hold) {
 function finishSignOut(changeServer) {
   return call("sign_out").then(function () {
     dropWaiting("Signed out – it did not run");
+    previewParts.clear();
     state.session.signed_in = false;
     state.tabs = [];
     state.active = null;
@@ -481,10 +483,12 @@ export function openAbout() {
   dialog("About TeamCraft", h("div.stack", null, [
     h("img.connect-logo.skin-logo-dark", { src: "/static/media/logos/TeamCraft_Logo_White.svg", alt: "TeamCraft" }),
     h("img.connect-logo.skin-logo-light", { src: "/static/media/logos/TeamCraft_Logo_Blue.svg", alt: "TeamCraft" }),
-    h("p", { text: "TeamCraft Desktop " + state.session.version + " – the rich client of TeamCraft, the open-source product lifecycle management." }),
+    h("p", { text: "TeamCraft Desktop " + withBuild(state.session.version, state.session.build) + " – the rich client of TeamCraft, the open-source product lifecycle management." }),
     h("p.small", { text: "Pre-release: TeamCraft is a work in progress and has no official release yet. It is provided as is, without warranty of any kind (MPL-2.0, sections 6 and 7). Keep backups of your data." }),
     h("p.small.muted", { text: "TeamCraft is open source under the Mozilla Public License 2.0. Font: Montserrat (SIL Open Font License 1.1), text in the system UI face." }),
-    h("p.small.muted", { text: "Server: " + (state.session.server_url || "—") }),
+    h("p.small.muted", { text: "Server: " + (state.session.server_url || "—") +
+      // a testing server is named as one here too
+      (state.serverBuild ? " (" + withBuild(state.serverVersion, state.serverBuild) + ")" : "") }),
     managedText() ? h("p.small.muted", { text: managedText() + " (desktop policies)" }) : null
   ]), [{ label: "Close", primary: true, onClick: function (d) { d.close(); } }]);
 }

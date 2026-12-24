@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 
 namespace TeamCraft.Cad.Windows
@@ -36,6 +37,30 @@ namespace TeamCraft.Cad.Windows
 
         /// <summary>The check box that mutes a warning.</summary>
         public const string MuteLabel = "Don't show again for these files while Inventor is open";
+
+        /// <summary><see cref="MuteLabel"/> for a warning about one file.</summary>
+        public const string MuteOneLabel = "Don't show again for this file while Inventor is open";
+
+        /// <summary>
+        /// Where a small window beside the model opens (screen pixels): top
+        /// left inside the drawing area <paramref name="view"/>, so it covers
+        /// no docked panel and no ribbon; in an area too small for it, at the
+        /// area's corner. <paramref name="chosen"/> is where the user last put
+        /// it, from the area's corner: a place that was inside the area
+        /// (<paramref name="inside"/>) stays inside it also when the area
+        /// shrank, one outside stays on the <paramref name="screen"/>.
+        /// </summary>
+        public static Point BesideModel(Rectangle view, Size window, Size? chosen, bool inside, Rectangle screen, int margin)
+        {
+            var offset = chosen ?? new Size(margin, margin);
+            var area = chosen == null || inside ? view : screen;
+            return new Point(
+                Within(view.Left + offset.Width, area.Left, area.Right - window.Width),
+                Within(view.Top + offset.Height, area.Top, area.Bottom - window.Height));
+        }
+
+        // the start of the area wins when the window does not fit
+        private static int Within(int at, int min, int max) => Math.Max(min, Math.Min(at, max));
 
         /// <summary>Enter or Space is ignored: too soon, or the key is still held down from before.</summary>
         public static bool KeyIgnored(TimeSpan sinceShown, bool repeated) => repeated || sinceShown < KeyGuard;

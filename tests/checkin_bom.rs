@@ -591,3 +591,266 @@ async fn the_web_checkin_form_has_the_box_ticked() {
     assert!(!checked_out(&app, &asm).await);
     app.teardown().await;
 }
+
+#[tokio::test]
+async fn a_line_gone_from_the_cad_file_is_shown_and_removed_only_on_request() {
+    let app = app_or_skip!();
+    let (_, eng) = app.user_in("eng", Role::Editor, &["ROCKET"]).await;
+    let asm = item(&app, &eng, "assembly").await;
+    let mut parts = Vec::new();
+    for name in ["bolt.stp", "nut.stp", "glue.stp"] {
+        let part = item(&app, &eng, "part").await;
+        first(&app, &eng, &part, name, name.as_bytes()).await;
+        parts.push(part);
+    }
+    let (bolt, nut, glue) = (parts[0].clone(), parts[1].clone(), parts[2].clone());
+    let v1 = step_assembly("pump.stp", &[("bolt.stp", 3), ("nut.stp", 2)]);
+    let r = checkin(
+        &app,
+        &eng,
+        &asm,
+        &[("pump.stp", v1.as_slice())],
+        &[("bom_from_references", "true")],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    // a line added by hand, for a part no CAD file names
+    checkout(&app, &eng, &asm).await;
+    add_line(&app, &eng, &asm, &glue, 1.0).await;
+    // a second line of the nut, by hand: both parts now have the line the CAD
+    // file made, the nut one more
+    add_line(&app, &eng, &asm, &nut, 5.0).await;
+    add_line(&app, &eng, &asm, &bolt, 1.0).await;
+    // the bolt line from the CAD file still holds the CAD quantity
+    let v2 = step_assembly("pump.stp", &[("bolt.stp", 3)]);
+    let r = checkin(&app, &eng, &asm, &[("pump.stp", v2.as_slice())], &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+
+    let uri = format!("/api/v1/items/{asm}/revisions/A/bom/from-references");
+    let plan = app.api(Method::GET, &uri, &eng, None).await.json();
+    // only the line made from the CAD file, not the one added by hand
+    let listed = plan["to_remove"].as_array().unwrap().clone();
+    assert_eq!(listed.len(), 1, "{plan}");
+    assert_eq!(listed[0]["item_number"], nut.as_str(), "{plan}");
+    assert_eq!(listed[0]["bom_quantity"], 2.0, "{plan}");
+    // the line added by hand beside the bolt's (1) does not matter
+    let child = &plan["children"][0];
+    assert_eq!(child["status"], "already_in_bom", "{plan}");
+    // one differing line: the nut line that counts 0
+    let cookie = app.login("eng").await;
+    let id = revision_id(&app, &asm).await;
+    for page in [format!("/revisions/{id}"), format!("/revisions/{id}/bom")] {
+        let r = app.get_page(&page, Some(&cookie)).await;
+        assert_eq!(r.status, StatusCode::OK, "{page}: {}", r.text());
+        assert!(
+            r.text().contains("1 line differs from the CAD file"),
+            "{page}"
+        );
+    }
+
+    // a reference that leads to no item may be the part of the noted line
+    // under another name: nothing is offered then
+    checkout(&app, &eng, &asm).await;
+    let v3 = step_assembly("pump.stp", &[("bolt.stp", 3), ("ghost.stp", 1)]);
+    let r = checkin(&app, &eng, &asm, &[("pump.stp", v3.as_slice())], &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let unsure = app.api(Method::GET, &uri, &eng, None).await.json();
+    assert_eq!(unsure["to_remove"], json!([]), "{unsure}");
+    checkout(&app, &eng, &asm).await;
+    let r = checkin(&app, &eng, &asm, &[("pump.stp", v2.as_slice())], &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+
+    checkout(&app, &eng, &asm).await;
+    // the form offers the line, not ticked
+    let page = app
+        .get_page(
+            &format!("/revisions/{id}/bom/from-references"),
+            Some(&cookie),
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text());
+    let value = format!(
+        "name=\"remove\" value=\"{}:{}\" aria-label",
+        listed[0]["line_id"].as_str().unwrap(),
+        listed[0]["state"].as_str().unwrap()
+    );
+    assert!(page.text().contains(&value), "{}", page.text());
+    assert!(page.text().contains("remove line"), "{}", page.text());
+    let remove = json!({ "remove": [
+        { "line_id": listed[0]["line_id"], "state": "0000000000000000" }
+    ] });
+    let r = app.api(Method::POST, &uri, &eng, Some(remove)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        strings(&r.json()["changed"]),
+        std::slice::from_ref(&nut),
+        "changed since shown: kept"
+    );
+    let remove = json!({ "remove": [
+        { "line_id": listed[0]["line_id"], "state": listed[0]["state"] }
+    ] });
+    let r = app.api(Method::POST, &uri, &eng, Some(remove)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(strings(&r.json()["removed"]), std::slice::from_ref(&nut));
+    let mut expected: Vec<(String, f64)> =
+        vec![(bolt.clone(), 3.0), (bolt, 1.0), (nut, 5.0), (glue, 1.0)];
+    expected.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut found = bom(&app, &eng, &asm).await;
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    expected.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    assert_eq!(found, expected, "the line added by hand is kept");
+    app.teardown().await;
+}
+
+/// The line made from the CAD file is what is compared with the CAD count;
+/// without one the sum of the lines is. A check-in never changes a part with
+/// several lines.
+#[tokio::test]
+async fn a_part_with_lines_added_by_hand_is_compared_by_its_cad_line() {
+    let app = app_or_skip!();
+    let (_, eng) = app.user_in("eng", Role::Editor, &["ROCKET"]).await;
+    let bolt = item(&app, &eng, "part").await;
+    first(&app, &eng, &bolt, "bolt.stp", b"ISO-10303-21;\n").await;
+    let four = step_assembly("pump.stp", &[("bolt.stp", 4)]);
+    let update = [("bom_from_references", "true")];
+
+    // CAD 4 and 2 spares by hand: no difference
+    let asm = item(&app, &eng, "assembly").await;
+    first(&app, &eng, &asm, "pump.stp", &four).await;
+    checkout(&app, &eng, &asm).await;
+    let r = checkin(&app, &eng, &asm, &[], &update).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    checkout(&app, &eng, &asm).await;
+    add_line(&app, &eng, &asm, &bolt, 2.0).await;
+    let uri = format!("/api/v1/items/{asm}/revisions/A/bom/from-references");
+    let plan = app.api(Method::GET, &uri, &eng, None).await.json();
+    assert_eq!(plan["children"][0]["status"], "already_in_bom", "{plan}");
+    let r = checkin(&app, &eng, &asm, &[], &update).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["bom"]["updated"], json!([]), "{}", r.text());
+    assert_eq!(r.json()["bom"]["differs"], json!([]), "{}", r.text());
+    let mut found = bom(&app, &eng, &asm).await;
+    found.sort_by(|a, b| a.1.total_cmp(&b.1));
+    assert_eq!(found, [(bolt.clone(), 2.0), (bolt.clone(), 4.0)]);
+
+    // the CAD line says 5: reported at check-in, set to 4 when ticked
+    checkout(&app, &eng, &asm).await;
+    let lines = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/items/{asm}/revisions/A/bom"),
+            &eng,
+            None,
+        )
+        .await
+        .json();
+    let cad_line = lines
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["quantity"] == 4.0)
+        .unwrap()
+        .clone();
+    let r = app
+        .api(
+            Method::PATCH,
+            &format!("/api/v1/bom-lines/{}", cad_line["id"].as_str().unwrap()),
+            &eng,
+            Some(json!({
+                "quantity": 5,
+                "find_number": cad_line["find_number"],
+                "notes": cad_line["notes"],
+            })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let r = checkin(&app, &eng, &asm, &[], &update).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["bom"]["updated"], json!([]), "{}", r.text());
+    assert_eq!(
+        strings(&r.json()["bom"]["differs"]),
+        std::slice::from_ref(&bolt)
+    );
+    checkout(&app, &eng, &asm).await;
+    let plan = app.api(Method::GET, &uri, &eng, None).await.json();
+    assert_eq!(plan["children"][0]["status"], "differs", "{plan}");
+    assert_eq!(plan["children"][0]["bom_quantity"], 5.0, "{plan}");
+    assert_eq!(plan["children"][0]["by_hand"], false, "{plan}");
+    let apply = json!({ "children": [bolt], "update_quantities": true });
+    let r = app.api(Method::POST, &uri, &eng, Some(apply)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(strings(&r.json()["updated"]), std::slice::from_ref(&bolt));
+    let mut found = bom(&app, &eng, &asm).await;
+    found.sort_by(|a, b| a.1.total_cmp(&b.1));
+    assert_eq!(found, [(bolt.clone(), 2.0), (bolt.clone(), 4.0)]);
+
+    // two lines by hand, 1 + 3: their sum is the CAD count
+    let other = item(&app, &eng, "assembly").await;
+    first(&app, &eng, &other, "pump.stp", &four).await;
+    checkout(&app, &eng, &other).await;
+    add_line(&app, &eng, &other, &bolt, 1.0).await;
+    add_line(&app, &eng, &other, &bolt, 3.0).await;
+    let uri = format!("/api/v1/items/{other}/revisions/A/bom/from-references");
+    let plan = app.api(Method::GET, &uri, &eng, None).await.json();
+    assert_eq!(plan["children"][0]["status"], "already_in_bom", "{plan}");
+    let r = checkin(&app, &eng, &other, &[], &update).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["bom"]["differs"], json!([]), "{}", r.text());
+    let mut found = bom(&app, &eng, &other).await;
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    assert_eq!(found, [(bolt.clone(), 1.0), (bolt, 3.0)]);
+    app.teardown().await;
+}
+
+/// While a file waits to be read again, its old counts offer no removal and
+/// change no line.
+#[tokio::test]
+async fn old_counts_of_a_file_still_being_read_remove_and_change_nothing() {
+    let app = app_or_skip!();
+    let (_, eng) = app.user_in("eng", Role::Editor, &["ROCKET"]).await;
+    let bolt = item(&app, &eng, "part").await;
+    first(&app, &eng, &bolt, "bolt.stp", b"ISO-10303-21;\n").await;
+    let asm = item(&app, &eng, "assembly").await;
+    let one = step_assembly("pump.stp", &[("bolt.stp", 1)]);
+    first(&app, &eng, &asm, "pump.stp", &one).await;
+    checkout(&app, &eng, &asm).await;
+    add_line(&app, &eng, &asm, &bolt, 2.0).await;
+    let revision = revision_id(&app, &asm).await;
+    let current = "SELECT fv.id FROM file_versions fv
+                   JOIN files f ON f.id = fv.file_id AND fv.version = f.current_version
+                   WHERE f.revision_id = $1";
+    let uri = format!("/api/v1/items/{asm}/revisions/A/bom/from-references");
+    // what an old reader left behind: a wrong 0
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE file_references SET instances = 0 WHERE file_version_id IN ({current})"
+    )))
+    .bind(revision)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let plan = app.api(Method::GET, &uri, &eng, None).await.json();
+    assert_eq!(plan["to_remove"][0]["item_number"], bolt.as_str(), "{plan}");
+    // to be read again: what migration 0084 does
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE file_versions SET references_scanned = FALSE WHERE id IN ({current})"
+    )))
+    .bind(revision)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let plan = app.api(Method::GET, &uri, &eng, None).await.json();
+    assert_eq!(plan["being_read"], true, "{plan}");
+    assert_eq!(plan["to_remove"], json!([]), "{plan}");
+
+    // the scan reads the file again and replaces the count
+    let vault = app.vault().await;
+    teamcraft::services::files::scan_unscanned_references(&app.pool, &vault)
+        .await
+        .unwrap();
+    let plan = app.api(Method::GET, &uri, &eng, None).await.json();
+    assert_eq!(plan["being_read"], false, "{plan}");
+    assert_eq!(plan["to_remove"], json!([]), "{plan}");
+    assert_eq!(plan["children"][0]["quantity"], 1.0, "{plan}");
+    assert_eq!(bom(&app, &eng, &asm).await, [(bolt, 2.0)]);
+    app.teardown().await;
+}

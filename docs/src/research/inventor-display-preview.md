@@ -75,8 +75,12 @@ elements. The element type names a class of the table: a point (3 ×
   800 × 450 × 150 mm.
 * **Fineness and PN refinement:** the resolution is Inventor's display
   quality, similar to SOLIDWORKS. Every vertex carries the exact surface
-  normal, so the same **PN-triangle refinement** as for NX and SOLIDWORKS
-  applies.
+  normal, so the **PN-triangle refinement** of NX and SOLIDWORKS applies.
+  Only curved edges are cut; flat faces and straight edges stay whole, which
+  makes an assembly of a few hundred parts lighter. Areas, volumes and STL
+  files come from the same mesh, so a part whose area or volume that would
+  change by more than 0.01 % is refined fully. Cutting rounded faces less was
+  rejected for the same reason.
 * **Stored preview image:** the summary information (`\x05Zrxrt4arFafyu34gYa3l3ohgHg`, property 17) holds a PNG of 180
   or
   512 pixels, which TeamCraft already shows.

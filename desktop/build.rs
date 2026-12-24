@@ -81,6 +81,8 @@ fn mirror_shared(from: &Path, to: &Path) {
 }
 
 fn main() {
+    // the label of a testing build (../src/build_label.rs)
+    println!("cargo:rerun-if-env-changed=TEAMCRAFT_BUILD_LABEL");
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("ui")

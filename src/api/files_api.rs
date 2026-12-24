@@ -83,7 +83,8 @@ pub(super) async fn download_version(
     web::version_response(&st, &me, &log, id, &headers).await
 }
 
-/// 3D preview mesh of the current version (binary `TCMESH01`, see `mesh`).
+/// 3D preview mesh of the current version (binary `TCMESH01`, see `mesh`;
+/// with `?instances=1` an assembly comes as `TCMESH02`, see `mesh::Instanced`).
 pub(super) async fn file_mesh(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
@@ -93,8 +94,7 @@ pub(super) async fn file_mesh(
 ) -> AppResult<Response> {
     let file = files::get(&st.db, &me, id).await?;
     let sha = file.sha256.clone();
-    let gzip = web::accepts_gzip(&headers);
-    web::mesh_response(&st, &me, &file, &sha, gzip, query.view.as_deref()).await
+    web::mesh_response(&st, &me, &file, &sha, &headers, &query).await
 }
 
 /// 3D preview mesh of a file version.
@@ -107,9 +107,7 @@ pub(super) async fn version_mesh(
 ) -> AppResult<Response> {
     let (version, _) = files::get_version(&st.db, &me, id).await?;
     let file = files::get(&st.db, &me, version.file_id).await?;
-    let gzip = web::accepts_gzip(&headers);
-    let view = query.view.as_deref();
-    web::mesh_response(&st, &me, &file, &version.sha256, gzip, view).await
+    web::mesh_response(&st, &me, &file, &version.sha256, &headers, &query).await
 }
 
 pub(super) async fn file_meta(
@@ -226,9 +224,13 @@ pub(super) async fn delete_file(
 /// when the file names none of its views) and every view, the primary one
 /// first, with the number of top-level components it hides. A file without
 /// design views TeamCraft reads (another format, an older Inventor assembly)
-/// has none. The model states are not read yet: no name is known, never a
-/// guess (`docs/src/research/inventor-model-states.md`).
-pub(crate) fn design_views_json(views: Option<crate::invplace::DesignViews>) -> Value {
+/// has none. The model states are those of a file with several (empty
+/// otherwise), the active one `null` when it cannot be told
+/// (`docs/src/research/inventor-model-states.md`).
+pub(crate) fn design_views_json(
+    views: Option<crate::invplace::DesignViews>,
+    states: Option<crate::invstates::ModelStates>,
+) -> Value {
     let views = views.unwrap_or_default();
     json!({
         "active": views.active,
@@ -236,8 +238,10 @@ pub(crate) fn design_views_json(views: Option<crate::invplace::DesignViews>) -> 
             "name": view.name,
             "hidden": view.hidden_components(),
         })).collect::<Vec<_>>(),
-        "model_states": [],
-        "active_model_state": null,
+        "model_states": states.iter().flat_map(|s| &s.states).map(|state| json!({
+            "name": state.name,
+        })).collect::<Vec<_>>(),
+        "active_model_state": states.as_ref().and_then(|s| s.active()),
     })
 }
 
@@ -250,7 +254,8 @@ pub(super) async fn file_design_views(
 ) -> AppResult<Json<Value>> {
     let file = files::get(&st.db, &me, id).await?;
     let views = crate::services::assemblies::design_views(&st, &file.sha256, &file.format).await?;
-    Ok(Json(design_views_json(views)))
+    let states = crate::services::assemblies::model_states(&st, &file.sha256, &file.format).await?;
+    Ok(Json(design_views_json(views, states)))
 }
 
 /// `GET /file-versions/{id}/design-views`: the design views of one version.
@@ -263,5 +268,53 @@ pub(super) async fn version_design_views(
     let file = files::get(&st.db, &me, version.file_id).await?;
     let views =
         crate::services::assemblies::design_views(&st, &version.sha256, &file.format).await?;
-    Ok(Json(design_views_json(views)))
+    let states =
+        crate::services::assemblies::model_states(&st, &version.sha256, &file.format).await?;
+    Ok(Json(design_views_json(views, states)))
+}
+
+/// `GET /files/{id}/other-state`: the components of an assembly preview that
+/// may be shown in another model state (the note of the 3D viewer), with
+/// `?view=` and `?model_state=` of the preview. Only files the caller may see
+/// are in the preview, so only those are named.
+pub(super) async fn file_other_state(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(id): Path<Uuid>,
+    axum::extract::Query(query): axum::extract::Query<web::MeshQuery>,
+) -> AppResult<Json<Value>> {
+    let file = files::get(&st.db, &me, id).await?;
+    other_state(&st, &me, &file, &file.sha256, &query).await
+}
+
+/// `GET /file-versions/{id}/other-state`: the same for one version.
+pub(super) async fn version_other_state(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(id): Path<Uuid>,
+    axum::extract::Query(query): axum::extract::Query<web::MeshQuery>,
+) -> AppResult<Json<Value>> {
+    let (version, _) = files::get_version(&st.db, &me, id).await?;
+    let file = files::get(&st.db, &me, version.file_id).await?;
+    other_state(&st, &me, &file, &version.sha256, &query).await
+}
+
+async fn other_state(
+    st: &AppState,
+    me: &crate::auth::Actor,
+    file: &crate::models::FileRecord,
+    sha256: &str,
+    query: &web::MeshQuery,
+) -> AppResult<Json<Value>> {
+    let found = crate::services::assemblies::other_state(
+        st,
+        me,
+        file.revision_id,
+        sha256,
+        &file.format,
+        query.view.as_deref(),
+        query.model_state.as_deref(),
+    )
+    .await?;
+    Ok(Json(json!(found)))
 }

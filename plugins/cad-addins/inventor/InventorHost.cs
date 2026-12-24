@@ -12,7 +12,7 @@ using Inv = Inventor;
 namespace TeamCraft.InventorAddIn
 {
     /// <summary>The Inventor half of the host: Inventor's window, opening, saving and reloading documents.</summary>
-    internal sealed class InventorHost : WindowsHost
+    internal sealed partial class InventorHost : WindowsHost
     {
         private readonly Inv.Application app;
 

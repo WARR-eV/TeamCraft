@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
+using TeamCraft.Cad;
 
 namespace TeamCraft.Cad.Windows
 {
@@ -14,12 +15,12 @@ namespace TeamCraft.Cad.Windows
     /// </summary>
     internal sealed class PanelList : Control
     {
-        private readonly ToolTip tip = new ToolTip();
+        private readonly ToolTip tip = new ToolTip { AutoPopDelay = 8000 };
         private IReadOnlyList<PanelDoc> docs = Array.Empty<PanelDoc>();
         // the row with the keyboard, the start of a Shift range, and what is selected
         private readonly HashSet<string> chosen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private int selected = -1;
-        private int anchor;
+        private string? anchor;
         private int offset;
         private int hovered = -1;
         private int grab = -1;
@@ -27,6 +28,7 @@ namespace TeamCraft.Cad.Windows
 
         public PanelList()
         {
+            TipGuard.Watch(tip);
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
                 | ControlStyles.Selectable | ControlStyles.ResizeRedraw | ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, true);
             TabStop = true;
@@ -34,6 +36,9 @@ namespace TeamCraft.Cad.Windows
             AccessibleDescription = "Ctrl or Shift selects several files.";
             AccessibleRole = AccessibleRole.List;
         }
+
+        /// <summary>What a row does by default, for screen readers.</summary>
+        public string DefaultAction { get; set; } = "Show in TeamCraft";
 
         /// <summary>Double click or Enter on a row.</summary>
         public event Action? Activated;
@@ -82,6 +87,10 @@ namespace TeamCraft.Cad.Windows
         public void Fill(IReadOnlyList<PanelDoc> rows)
         {
             var keep = Selected?.Path;
+            // the selected row, when in view, stays where the eye has it
+            var at = selected >= 0 ? (selected * Row) - offset : -1;
+            var seen = keep != null && at >= 0 && at + Row <= Height;
+            var under = hovered >= 0 && hovered < docs.Count ? docs[hovered].Path : null;
             docs = rows;
             selected = -1;
             for (var i = 0; keep != null && i < rows.Count; i++)
@@ -93,8 +102,16 @@ namespace TeamCraft.Cad.Windows
                 }
             }
             chosen.IntersectWith(rows.Select(d => d.Path));
-            Scroll(offset);
+            // the tooltip belongs to a file, not to a place
+            if (hovered >= 0 && (hovered >= rows.Count || rows[hovered].Path != under))
+            {
+                hovered = -1;
+                tip.SetToolTip(this, "");
+            }
+            Scroll(seen && selected >= 0 ? (selected * Row) - at : offset);
         }
+
+        public void ScrollToTop() => Scroll(0);
 
         private void Scroll(int to)
         {
@@ -115,20 +132,46 @@ namespace TeamCraft.Cad.Windows
                 {
                     chosen.Add(docs[selected].Path);
                 }
-                anchor = selected;
+                anchor = docs[selected].Path;
             }
             else
             {
                 chosen.Clear();
-                if (!extend || anchor >= docs.Count)
+                var from = extend ? IndexOf(anchor) : -1;
+                if (from < 0)
                 {
-                    anchor = selected;
+                    from = selected;
+                    anchor = docs[selected].Path;
                 }
-                for (var i = Math.Min(anchor, selected); i <= Math.Max(anchor, selected); i++)
+                for (var i = Math.Min(from, selected); i <= Math.Max(from, selected); i++)
                 {
                     chosen.Add(docs[i].Path);
                 }
             }
+            Reveal();
+            Invalidate();
+            AccessibilityNotifyClients(AccessibleEvents.Selection, selected);
+            if (Focused)
+            {
+                AccessibilityNotifyClients(AccessibleEvents.Focus, selected);
+            }
+            SelectionChanged?.Invoke();
+        }
+
+        private int IndexOf(string? path)
+        {
+            for (var i = 0; path != null && i < docs.Count; i++)
+            {
+                if (string.Equals(docs[i].Path, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private void Reveal()
+        {
             var top = selected * Row;
             if (top < offset)
             {
@@ -138,13 +181,6 @@ namespace TeamCraft.Cad.Windows
             {
                 Scroll(top + Row - Height);
             }
-            Invalidate();
-            AccessibilityNotifyClients(AccessibleEvents.Selection, selected);
-            if (Focused)
-            {
-                AccessibilityNotifyClients(AccessibleEvents.Focus, selected);
-            }
-            SelectionChanged?.Invoke();
         }
 
         private int RowAt(Point p)
@@ -261,9 +297,29 @@ namespace TeamCraft.Cad.Windows
                 if (i != hovered)
                 {
                     hovered = i;
-                    tip.SetToolTip(this, i < 0 ? "" : docs[i].FileName + Environment.NewLine + docs[i].Path);
+                    tip.SetToolTip(this, i < 0 ? "" : Tip(docs[i]));
                 }
             });
+        }
+
+        internal static string Tip(PanelDoc d) => string.Join(
+            Environment.NewLine,
+            new[] { d.FileName, d.Subtitle, d.Status, "Folder: " + PanelSearch.Folder(d.Path, d.Project) }.Where(x => x.Length > 0));
+
+        // the menu key and Shift+F10: the menu opens at the selected row, not at the mouse
+        protected override void WndProc(ref Message m)
+        {
+            const int ContextMenuMessage = 0x7B;
+            if (m.Msg == ContextMenuMessage && unchecked((int)(long)m.LParam) == -1 && Selected != null && ContextMenuStrip != null)
+            {
+                WindowsHost.Guard("panel list menu key", () =>
+                {
+                    Reveal();
+                    ContextMenuStrip.Show(this, new Point(S(28), RowBounds(selected).Bottom - S(6)));
+                });
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -405,7 +461,7 @@ namespace TeamCraft.Cad.Windows
 
             public override Rectangle Bounds => list.RectangleToScreen(list.RowBounds(index));
 
-            public override string DefaultAction => "Show in TeamCraft";
+            public override string DefaultAction => list.DefaultAction;
 
             public override AccessibleStates State =>
                 AccessibleStates.Selectable | AccessibleStates.Focusable

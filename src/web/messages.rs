@@ -247,7 +247,12 @@ pub(super) fn season_summary(lang: &str, report: &SeasonReport) -> String {
 
 /// `CheckinBom::summary` (the BOM step of a check-in) in `lang`.
 pub(super) fn checkin_bom_summary(lang: &str, bom: &CheckinBom) -> Option<String> {
-    if bom.added.is_empty() && bom.updated.is_empty() && bom.refused.is_empty() {
+    if bom.added.is_empty()
+        && bom.updated.is_empty()
+        && bom.refused.is_empty()
+        && bom.differs.is_empty()
+        && !bom.being_read
+    {
         return None;
     }
     let mut changes = Vec::new();
@@ -275,6 +280,19 @@ pub(super) fn checkin_bom_summary(lang: &str, bom: &CheckinBom) -> Option<String
         "flash.checkin_bom.refused",
         bom.refused.iter().map(|r| r.child.as_str()).collect(),
     );
+    listed(
+        "flash.checkin_bom.differs",
+        bom.differs.iter().map(String::as_str).collect(),
+    );
+    if bom.being_read {
+        parts.push(tr(lang, "flash.checkin_bom.being_read", &[]));
+    }
+    let mut listed = |id: &str, names: Vec<&str>| {
+        if !names.is_empty() {
+            let names = names.join(", ");
+            parts.push(tr(lang, id, &[("names", &names)]));
+        }
+    };
     listed(
         "flash.checkin_bom.not_in_teamcraft",
         bom.not_in_teamcraft.iter().map(String::as_str).collect(),
@@ -384,6 +402,8 @@ mod tests {
         let bom = CheckinBom {
             added: vec!["P-1".into()],
             updated: vec!["P-2".into(), "P-3".into()],
+            differs: vec!["P-6".into()],
+            being_read: true,
             kept_not_in_cad: vec!["P-4".into()],
             not_in_teamcraft: vec!["a.ipt".into()],
             refused: vec![Refused {
@@ -392,6 +412,13 @@ mod tests {
             }],
         };
         assert_eq!(checkin_bom_summary("en", &bom), bom.summary());
+        // only a part with several lines differs: still said
+        let differs = CheckinBom {
+            differs: vec!["P-6".into()],
+            ..CheckinBom::default()
+        };
+        assert!(differs.summary().is_some());
+        assert_eq!(checkin_bom_summary("en", &differs), differs.summary());
         assert_eq!(checkin_bom_summary("en", &CheckinBom::default()), None);
         assert_eq!(checkin_summary("de", &lists[1]), "1 Revision eingecheckt.");
     }

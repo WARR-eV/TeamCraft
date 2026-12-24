@@ -2,7 +2,8 @@
 // TeamCraft Desktop – Connect and sign in.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, call, clear, errorText, h, invoke, state, toast } from "./core.js";
+import { previewParts } from "./preview-parts.js";
+import { $, call, clear, errorText, h, invoke, state, toast, withBuild } from "./core.js";
 import { enterShell } from "./shell.js";
 import { RETRY_MS, failedStart } from "./connect-rules.js";
 
@@ -11,6 +12,8 @@ import { RETRY_MS, failedStart } from "./connect-rules.js";
 // ======================================================================
 
 export function showConnect(step, error) {
+  // signed out, expired or another server: no preview parts of before
+  previewParts.clear();
   $("shell").classList.add("hidden");
   $("connect").classList.remove("hidden");
   $("server-form").classList.toggle("hidden", step !== "server");
@@ -90,16 +93,20 @@ export function checkServerUrl(url, warning) {
 export function showServerVersion() {
   var server = state.session.server_url;
   var el = $("rail-server-version");
-  return call("server_version").then(function (v) {
+  return call("server_version").then(function (answer) {
     if (server !== state.session.server_url) return; // the user switched meanwhile
-    state.serverVersion = v || null;
+    var v = answer ? answer.version : null;
+    var build = answer ? answer.build : null;
+    state.serverVersion = v;
+    state.serverBuild = build;
     if (!el) return;
     clear(el);
     el.classList.toggle("hidden", !v);
-    el.title = v ? "TeamCraft server " + v + " – " + server : "";
+    el.title = v ? "TeamCraft server " + withBuild(v, build) + " – " + server : "";
     if (v) {
       el.appendChild(h("span.rail-version-label", { text: "Server" }));
       el.appendChild(document.createTextNode(v));
+      if (build) el.appendChild(h("span.rail-testing", { text: "Testing" }));
     }
   }, function () {
     if (el) el.classList.add("hidden");
@@ -137,6 +144,7 @@ export function initConnect() {
     // working folder (src/profiles.rs)
     call("set_server", { url: url }).then(function () {
       state.serverVersion = undefined; // another server: ask its version again (report.js)
+      state.serverBuild = null;
       return call("session");
     }).then(function (s) {
       state.session = s;

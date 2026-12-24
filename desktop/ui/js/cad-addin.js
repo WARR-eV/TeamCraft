@@ -8,16 +8,18 @@
 // (cad-queue-rules.js), and an Enter or Space meant for the CAD program
 // answers none of them (key-guard-rules.js).
 
-import { $, confirmDialog, dialog, errorText, h, holdKeys, state, toast } from "./core.js";
+import { $, call, confirmDialog, dialog, errorText, h, holdKeys, state, toast, tool } from "./core.js";
 import { newItemDialog } from "./dialogs.js";
-import { cadProgramName, checkOutPicks, newFileTarget, stillWanted, watchedGets } from "./cad-addin-rules.js";
+import { cadProgramName, checkOutPicks, newFileTarget, placeFile, stillWanted, watchedGets } from "./cad-addin-rules.js";
+import { incompleteGet } from "./get-rules.js";
 import { QUEUE_TICK_MS, requestQueue } from "./cad-queue-rules.js";
 import { outdatedCount, outdatedGets } from "./local-changes.js";
 import { localGetOutdated } from "./navigator.js";
 import { openRevision } from "./revision.js";
 import { canEdit, checkInAll, fetchWorklist, scanLocalChanges, scanNewFiles } from "./shell.js";
+import { ALL_SCOPE, isAbort, taskKey } from "./task-rules.js";
 import { whenLoaded } from "./solidcraft-bridge.js";
-import { checkinDialog, doCheckout, doCheckoutMany, getStructureDialog } from "./workspace.js";
+import { checkinDialog, doCheckout, doCheckoutMany, folderTask, getStructureDialog, reportDownload } from "./workspace.js";
 
 /** Requests wait here while a dialog is open (cad-queue-rules.js). */
 var queue = requestQueue({
@@ -63,27 +65,88 @@ export function onCadRequest(r) {
 /** An add-in disconnected (event `cad-gone`). */
 export function onCadGone(connection) {
   queue.gone(connection);
+  onCadPlaces();
+}
+
+// ------------------------------------------------------- Place in Inventor
+
+/** The assembly a part would go into (`cad_place_target`), or null. */
+var placeTarget = null;
+/** The buttons on the screen, each with its way to show itself. */
+var placeButtons = [];
+
+/** The active assembly of an add-in changed (event `cad-places`). */
+export function onCadPlaces() {
+  call("cad_place_target").then(function (target) {
+    placeTarget = target || null;
+    placeButtons = placeButtons.filter(function (b) { return b.button.isConnected; });
+    placeButtons.forEach(function (b) { b.sync(); });
+  }, function () {});
+}
+
+/** What became of a `place` (event `cad-place-ended`). */
+export function onCadPlaceEnded(p) {
+  if (p && p.text) toast(p.text, p.failed ? "error" : "info", "Place in Inventor");
+}
+
+/** *Place in Inventor* of a revision: hidden unless an add-in has an active
+ *  assembly and the revision has a part or an assembly (placeFile). */
+export function placeButton(rev, files) {
+  var button = tool("Place in Inventor", "launch", function () { place(rev, placeFile(placeTarget, files), placeTarget); });
+  var sync = function () {
+    var file = placeFile(placeTarget, files);
+    button.classList.toggle("hidden", !file);
+    button.title = file ? "Get " + file + " and place it into " + placeTarget.name + " (nothing is checked out)" : "";
+  };
+  sync();
+  placeButtons = placeButtons.filter(function (b) { return b.button.isConnected; });
+  placeButtons.push({ button: button, sync: sync });
+  onCadPlaces();
+  return button;
+}
+
+/** Gets what is missing or outdated – the same Get as *Get…*, which keeps
+ *  changed files –, then asks the add-in to place the file. */
+function place(rev, file, target) {
+  // the assembly the button named: the Get may take long, and the file goes
+  // there or nowhere
+  if (!file || !target) return;
+  var ref = rev.item_number + "/" + rev.code;
+  var rule = rev.state === "released" ? "released" : "latest";
+  folderTask("Get " + ref + " to place it", "workspace_get", { item: rev.item_number, code: rev.code, rule: rule },
+    { key: taskKey("place", rev.item_number, rev.code), scope: ALL_SCOPE })
+    .then(function (r) {
+      reportDownload(r, true);
+      var why = incompleteGet(r);
+      if (!why && (r.clashes || []).length) why = "another file is in the place of one of its files";
+      if (why) { toast(file + " was not placed: " + why + ". Get the files again, then place it.", "info"); return; }
+      return call("cad_place", { project: rev.project_code, item: rev.item_number, code: rev.code, file: file, into: target.path })
+        .then(function (text) { toast(text, "info", "Place in Inventor"); });
+    })
+    .catch(function (e) { if (!isAbort(e)) toast(errorText(e), "error", "Placing " + file); });
 }
 
 /** Runs a request whose turn came. One that waited and is done with by now
- *  goes without a word. */
+ *  goes without a word. The promise settles once its dialog is on the screen,
+ *  or it is over without one (cad-queue-rules.js): every path below returns
+ *  what it still waits for. */
 function start(ticket) {
   var r = ticket.request, program = cadProgramName(r.program);
   var run = function () {
     if (ticket.dropped || !state.me) return;
-    if (r.action === "check_out_many") askCheckOutMany(r, program, ticket);
-    else if (r.action === "check_in_all") askCheckInAll(program, ticket);
-    else if (r.action === "get_outdated") askGetOutdated(r, program, ticket);
-    else if (r.action === "new_item") askNewItem(r, program, ticket);
-    else if (r.item && r.revision) onRevisionRequest(r, program, r.item + "/" + r.revision, ticket);
+    if (r.action === "check_out_many") return askCheckOutMany(r, program, ticket);
+    if (r.action === "check_in_all") return askCheckInAll(program, ticket);
+    if (r.action === "get_outdated") return askGetOutdated(r, program, ticket);
+    if (r.action === "new_item") return askNewItem(r, program, ticket);
+    if (r.item && r.revision) return onRevisionRequest(r, program, r.item + "/" + r.revision, ticket);
   };
-  if (!ticket.waited) { run(); return; }
+  if (!ticket.waited) return Promise.resolve(run());
   // the check-outs as they are now, after what the user did in between
-  fetchWorklist().then(function () {
+  return fetchWorklist().then(function () {
     var mine = {};
     ((state.worklist && state.worklist.checkouts) || []).forEach(function (c) { mine[c.item_number + "/" + c.code] = true; });
     r = stillWanted(r, mine);
-    if (r) run();
+    if (r) return run();
   }, run);
 }
 
@@ -91,17 +154,23 @@ function start(ticket) {
 function onRevisionRequest(r, program, name, ticket) {
   var guard = { guardKeys: ticket };
   openRevision(r.item, r.revision);
-  whenLoaded("rev:" + r.item + ":" + r.revision, function (tab) {
+  return new Promise(function (resolve) {
+    whenLoaded("rev:" + r.item + ":" + r.revision, function (tab) {
+      resolve(show(tab));
+    }, program, resolve);
+  });
+  // returns nothing where the dialog is open at once
+  function show(tab) {
     if (r.action === "check_out") {
       confirmDialog("Check out from " + program, program + " asks TeamCraft to check out " + name + ". Check it out now?", "Check out", false, guard)
         .then(function (yes) { if (yes) doCheckout(tab); });
     } else if (r.action === "check_in") {
       toast(program + " saved " + (r.file ? r.file.split("/").pop() : name) + " – check it in here.");
-      checkinDialog(tab, false, guard);
+      return checkinDialog(tab, false, guard);
     } else if (r.action === "get_latest") {
       getStructureDialog(tab.data.rev, guard);
     }
-  }, program);
+  }
 }
 
 /** A question with the list of what it is about; `act` runs on `ok` only. */
@@ -128,15 +197,15 @@ function askCheckOutMany(r, program, ticket) {
 /** *Check in all*, on the check-outs as the server has them now; its own
  *  dialog asks before anything is checked in. */
 function askCheckInAll(program, ticket) {
-  fetchWorklist().then(function () {
-    if (state.worklist && state.worklist.checkouts.length) checkInAll({ guardKeys: ticket });
+  return fetchWorklist().then(function () {
+    if (state.worklist && state.worklist.checkouts.length) return checkInAll({ guardKeys: ticket });
     else if (!ticket.waited) toast("Nothing to check in – you have no check-outs.", "info");
   }, function (err) { toast(errorText(err), "error", "Check in all from " + program); });
 }
 
 /** *Get all N outdated files*, for the files open in the CAD program only. */
 function askGetOutdated(r, program, ticket) {
-  scanLocalChanges(true).then(function (found) {
+  return scanLocalChanges(true).then(function (found) {
     if (!found) return;
     var gets = watchedGets(outdatedGets(found.plan), r.items), n = outdatedCount(gets);
     if (!n) {
@@ -165,12 +234,12 @@ function askNewItem(r, program, ticket) {
     return scanNewFiles(true).then(function (nf) { return newFileTarget(nf, r.file); });
   };
   // a scan that was on its way may have started before the file was saved
-  look().then(function (found) { return found || look(); }).then(function (found) {
+  return look().then(function (found) { return found || look(); }).then(function (found) {
     if (found && found.suggestion) {
       var s = found.suggestion;
-      newItemDialog({ paths: s.files.map(function (f) { return f.path; }), name: s.name, type: s.type, guardKeys: ticket });
+      return newItemDialog({ paths: s.files.map(function (f) { return f.path; }), name: s.name, type: s.type, guardKeys: ticket });
     } else if (found && found.file) {
-      newItemDialog({ paths: [found.file.path], guardKeys: ticket });
+      return newItemDialog({ paths: [found.file.path], guardKeys: ticket });
     } else if (ticket.waited) {
       return; // in TeamCraft by now
     } else if (found) {

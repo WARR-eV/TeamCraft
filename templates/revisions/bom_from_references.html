@@ -15,8 +15,11 @@
 {% elif not editable %}
 <p class="notice">The revision is not checked out by you: check out to create the BOM.</p>
 {% endif %}
+{% if plan.being_read %}
+<p class="notice">CAD files of this revision are still being read. Until then the quantities may be out of date, and no line is changed or removed.</p>
+{% endif %}
 <section class="card">
-  {% if plan.children %}
+  {% if plan.children or plan.to_remove %}
   <form method="post" action="/revisions/{{ rev.id }}/bom/from-references">
     <div class="table-wrap">
     <table>
@@ -30,18 +33,29 @@
           <td class="num">{{ c.quantity_text|dec }}</td>
           <td>{{ c.quantity_label }}</td>
           <td class="small muted">{{ c.via }}</td>
-          <td>{{ c.status_label }}{% if c.status == "differs" %}: BOM {{ c.bom_quantity_text|dec }}{{ list_sep() }}CAD {{ c.quantity_text|dec }}{% endif %}</td>
+          <td>{{ c.status_label }}{% if c.status == "differs" %}: BOM {{ c.bom_quantity_text|dec }}{{ list_sep() }}CAD {{ c.quantity_text|dec }}{% if c.bom_lines > 1 %} ({{ c.bom_lines }} lines{% if c.by_hand %}: change by hand{% endif %}){% endif %}{% endif %}</td>
+        </tr>
+      {% endfor %}
+      {% for l in plan.to_remove %}
+        <tr>
+          <td><label class="check"><input type="checkbox" name="remove" value="{{ l.line_id }}:{{ l.state }}" aria-label="Remove line {{ l.find_number }}, {{ l.item_number }}"> remove line {{ l.find_number }}</label></td>
+          <td class="mono nowrap">{{ l.item_number }}</td>
+          <td>{{ l.item_name }}</td>
+          <td class="num">0</td>
+          <td>CAD 0</td>
+          <td class="small muted">–</td>
+          <td>differs: BOM {{ l.bom_quantity_text|dec }}{{ list_sep() }}CAD 0{% if l.model_states %}<div class="small muted">{{ l.model_states }}</div>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
     </div>
-    {% if differs %}
+    {% if differs and not plan.being_read %}
     <label class="check"><input type="checkbox" name="update_quantities" value="1"> Also change the quantity of the ticked lines that differ</label>
     {% endif %}
     <div class="actions">
       {% if editable %}
-      <button type="submit">Add the ticked lines</button>
+      <button type="submit">{% if plan.to_remove %}Apply the ticked lines{% else %}Add the ticked lines{% endif %}</button>
       {% elif can_checkout %}
       <button type="submit" name="checkout" value="1">Check out and create</button>
       {% endif %}
@@ -62,6 +76,6 @@
 </section>
 {% endif %}
 {% if plan.excluded %}
-<p class="small muted">Left out (excluded from the BOM in the CAD file): {% for n in plan.excluded %}{{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+<p class="small muted">Left out (not placed, suppressed or excluded from the BOM in the CAD file): {% for n in plan.excluded %}{{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
 {% endblock %}

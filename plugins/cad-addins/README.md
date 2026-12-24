@@ -108,9 +108,9 @@ and Inventor **normally, not as administrator** (both on the same level, or the
 add-in does not connect). Note the SHA-256 of a file (`Get-FileHash`) before a
 step that says it must not be written. Steps 21 to 30 need
 an assembly whose design views TeamCraft reads (the 3D viewer has a *Design
-view* list for it). As long as the server names no model states
-(`model_states` of `GET /api/v1/files/{id}/design-views` is empty), *Open in…*
-offers only design views – run them again with a model state when it does.
+view* list for it) and whose model states it reads (`model_states` of
+`GET /api/v1/files/{id}/design-views`); without model states *Open in…* offers
+only design views.
 
 | # | Step | Expected |
 |---|------|----------|

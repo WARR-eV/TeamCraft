@@ -10,6 +10,8 @@ use std::{
 };
 
 fn main() {
+    // the label of a testing build (src/build_label.rs)
+    println!("cargo:rerun-if-env-changed=TEAMCRAFT_BUILD_LABEL");
     println!("cargo:rerun-if-changed=migrations");
     println!("cargo:rerun-if-changed=templates");
     println!("cargo:rerun-if-changed=static");

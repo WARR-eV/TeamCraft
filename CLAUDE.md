@@ -108,6 +108,8 @@ src/services/      business logic – the only code that writes to the database
                     batched query per list page (#420);
                     people.rs: people found by the desktop's search and the overview of one person – latest check-ins,
                     current check-outs, with the reader's visibility (#608);
+                    step_export.rs: an Inventor part as STEP from its exact solid (mesh/inventor/exact.rs), refused when it is not what the preview shows,
+                    exact_surfaces.rs: the exact surfaces under a part's preview mesh, for *Measure* (shared/js/exact-measure.js),
                     stl_export.rs: a single part as binary STL in millimetres – bounds of the deviation, length unit,
                     refusals (#608);
                     file_check.rs: duplicates of new files – read-only check per group and the upload guard (#359);
@@ -148,7 +150,7 @@ src/assistant.rs   built-in assistant ("Ask TeamCraft"): tool loop over src/llm 
 src/pagecontext.rs the page the user is on (kind, ids, view, rule, query, rows shown): parsing and caps only – ids are hints
 src/vault.rs       content-addressed file storage (objects/ab/cd/<sha256>)
 src/httprange.rs   Range / If-Range of file downloads (ETag = SHA-256, 206 / 416): resumable downloads
-src/mesh.rs        pure-Rust 3D readers (STL, OBJ, PLY, OFF, 3MF, AMF, glTF, 3DS, PTS/XYZ/LAS, E57 scans placed by their pose with page CRCs checked: mesh/e57.rs, STEP via truck, NX parts via their JT stream: mesh/jt.rs, SOLIDWORKS parts via their display lists: mesh/sw.rs, Inventor parts via their graphics segment: mesh/inventor.rs, CATIA V5 parts via their CGR data: mesh/catia.rs, Creo parts tessellated from their B-rep: mesh/creo/ (assemblies: mesh/creo/asm.rs, NeuAsmSld), Fusion designs via their display scene: mesh/f3d.rs, all + PN refinement mesh/pn.rs,
+src/mesh.rs        pure-Rust 3D readers (STL, OBJ, PLY, OFF, 3MF, AMF, glTF, 3DS, PTS/XYZ/LAS, E57 scans placed by their pose with page CRCs checked: mesh/e57.rs, STEP via truck, NX parts via their JT stream: mesh/jt.rs, SOLIDWORKS parts via their display lists: mesh/sw.rs, Inventor parts via their graphics segment: mesh/inventor.rs (exact solid beside it, compared face by face: mesh/inventor/exact.rs), CATIA V5 parts via their CGR data: mesh/catia.rs, Creo parts tessellated from their B-rep: mesh/creo/ (assemblies: mesh/creo/asm.rs, NeuAsmSld), Fusion designs via their display scene: mesh/f3d.rs, all + PN refinement mesh/pn.rs,
                    Rhino .3dm: stored meshes, SubD subdivided, blocks placed: mesh/rhino.rs,
                    SketchUp .skp: faces triangulated (mesh/earcut.rs), components placed: mesh/sketchup.rs, 3–2020 files via vendor/openskp,
                    stand-alone JT 10 files with their scene graph: mesh/jt10.rs, JT 9.5 assemblies through the same
@@ -157,7 +159,9 @@ src/mesh.rs        pure-Rust 3D readers (STL, OBJ, PLY, OFF, 3MF, AMF, glTF, 3DS
                    mesh.rs = read() dispatch only; mesh/model.rs = Mesh, fields, TCMESH01 encode/decode;
                    mesh/helpers.rs = bounded byte access and limits; one file per simple format with its own tests
                    (stl = also writes binary STL, obj, ply, off, three_mf = 3MF+AMF, gltf, three_ds, points = PTS/XYZ/LAS)
-vendor/            vendored third-party crates as path dependencies, unchanged, with their licences (vendor/README.md): openskp (MIT)
+vendor/            vendored third-party crates as path dependencies, unchanged, with their licences (vendor/README.md): openskp (MIT),
+                   autodesk-brep (MIT OR Apache-2.0: exact solid of Inventor parts, STEP writer; only in the preview process),
+                   autodesk-appearance (MIT OR Apache-2.0: colour of Inventor parts, called by mesh/inventor/appearance.rs)
 src/simmesh.rs     simulation results with fields: simmesh/vtk_legacy.rs, vtk_xml.rs, frd.rs over simmesh/grid.rs (cells → outer surface) and numbers.rs
 src/preview.rs     preview cache (vault/previews/), isolated conversion in a child process with time limit
                    (also the shape signatures and the mass integrals, cached per content hash; STL exports of single parts
@@ -211,7 +215,7 @@ src/live.rs        live updates (#603): one watcher per instance (audit log ever
 templates/         MiniJinja templates, embedded via include_str!
 static/            web-only CSS (style.css) / JS (app.js, live.js = live pages: one stream per browser over Web Locks +
                    BroadcastChannel, reload or a *Reload* line; rules tested by scripts/web-live-rules.test.mjs), embedded
-shared/            UI files of web UI and desktop app (css/skins.css, css/assistant.css, fonts/, js/viewer.js, js/assistant.js,
+shared/            UI files of web UI and desktop app (css/skins.css, css/assistant.css, fonts/, js/viewer.js, js/exact-measure.js, js/assistant.js,
                    js/format.js + states.js + markdown.js + dom.js; rules and drift guards in shared/README.md):
                    served at /static/shared/… via a build.rs asset table (scripts under /static/shared/v/<version>/),
                    mirrored into desktop/ui/static/shared by desktop/build.rs; SPDX MPL-2.0 header on every file;
@@ -256,6 +260,7 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    person.js + person-rules.js = the page of a person (tab kind `person`, opened from the search, #608),
                    stl-export.js + desktop/src/stlexport.rs = *Export STL…* on it: a task that writes one STL file per part
                    into a folder chosen in the native dialog (scripts/desktop-person-rules.test.mjs),
+                   desktop/src/stepexport.rs = *Export STEP…* of the 3D viewer (Inventor parts, made by the server),
                    connect.js + connect-rules.js = connect and sign-in screen; signed in but no answer of the server: tries again,
                    live-tabs.js = open revision tabs follow the server (stamps of POST /revisions/stamps, timer in shell.js),
                    live-rules.js + desktop/src/live.rs = live updates (#603): the app holds the server's event stream, asks the
