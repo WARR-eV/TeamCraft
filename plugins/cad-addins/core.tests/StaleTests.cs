@@ -113,6 +113,27 @@ namespace TeamCraft.Cad.Tests
             Assert.Contains("a.ipt", session.Notice!);
         }
 
+        [Fact]
+        public void Old_outlives_closing_until_the_file_is_loaded_afresh()
+        {
+            Open("a.ipt", Mine);
+            var behind = Messages.State(Mine, P("a.ipt")).WithFile("outdated");
+            desk.Receive(behind);
+            host.Pump();
+            State("a.ipt", Mine);
+            Assert.Equal(new[] { P("a.ipt") }, session.OldInCad);
+            // its window closes, an assembly keeps it in memory; no stamp to go by
+            host.Stamps.Clear();
+            session.Closed(P("a.ipt"));
+            session.Sync(new[] { P("a.ipt") });
+            Assert.Equal(new[] { P("a.ipt") }, session.OldInCad);
+            Assert.False(Save("a.ipt", "old content"));
+            session.Closed(P("a.ipt"));
+            session.Sync(System.Array.Empty<string>());
+            session.Opened(P("a.ipt"));
+            Assert.Empty(session.OldInCad);
+        }
+
         private void AssertReloadOffered(string name)
         {
             host.Advance(CadSession.SaveQuiet);

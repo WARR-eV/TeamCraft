@@ -120,6 +120,10 @@ namespace TeamCraft.Cad
         private bool reloadDue;
         // each file in the CAD program's memory as it was when loaded or last saved by it
         private readonly Dictionary<string, string> stamps;
+        // old in the CAD program's memory: a closed document stays there while
+        // another uses it, so this outlives Closed and ends with a reload or
+        // when Sync no longer finds the file in memory
+        private readonly HashSet<string> oldPaths;
         private IDisposable? reload;
         private IDisposable? overdue;
         private string? within;
@@ -150,6 +154,7 @@ namespace TeamCraft.Cad
             toldOffline = new HashSet<string>(this.paths);
             saveWhenMine = new HashSet<string>(this.paths);
             stamps = new Dictionary<string, string>(this.paths);
+            oldPaths = new HashSet<string>(this.paths);
             skipUnsafeSaves = Options.SkipUnsafeSaves(host.ReadOptions());
         }
 
@@ -474,6 +479,7 @@ namespace TeamCraft.Cad
             if (before != null && Advice.Behind(before) && s.File == "up_to_date")
             {
                 // TeamCraft replaced the file: the CAD program still shows the old one
+                oldPaths.Add(doc.Path);
                 doc.OldInCad = true;
                 if (reloadWanted)
                 {
@@ -578,7 +584,7 @@ namespace TeamCraft.Cad
         private bool Stale(string path)
         {
             docs.TryGetValue(path, out var doc);
-            if (doc != null && doc.OldInCad)
+            if (oldPaths.Contains(path))
             {
                 return true;
             }
@@ -592,6 +598,7 @@ namespace TeamCraft.Cad
             {
                 return false;
             }
+            oldPaths.Add(path);
             if (doc != null)
             {
                 doc.OldInCad = true;
@@ -635,6 +642,7 @@ namespace TeamCraft.Cad
             }
             foreach (var p in old)
             {
+                oldPaths.Remove(p);
                 if (docs.TryGetValue(p, out var d))
                 {
                     d.OldInCad = false;
@@ -767,6 +775,7 @@ namespace TeamCraft.Cad
             {
                 stamps.Remove(p);
             }
+            oldPaths.RemoveWhere(p => !seen.Contains(p));
             foreach (var p in now)
             {
                 changed |= Track(p);
@@ -857,6 +866,7 @@ namespace TeamCraft.Cad
             var old = docs[oldPath!].Path;
             Untrack(old);
             stamps.Remove(old);
+            oldPaths.Remove(old);
             Track(newPath);
             Stamp(newPath);
             if (wasActive && docs.ContainsKey(newPath))
@@ -873,7 +883,7 @@ namespace TeamCraft.Cad
             {
                 return false;
             }
-            var d = new Doc(path);
+            var d = new Doc(path) { OldInCad = oldPaths.Contains(path) };
             docs[path] = d;
             order.Add(d);
             // kept over Closed: the CAD program may still hold what it loaded
