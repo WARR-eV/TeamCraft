@@ -10,7 +10,7 @@ namespace TeamCraft.Cad.Windows
     /// The Windows half of <see cref="ICadHost"/>: the user-interface thread
     /// (through a hidden control created on it), timers, the read-only flag,
     /// the warning dialog, <c>cad-link.json</c> and starting the desktop app.
-    /// A CAD shell adds saving and reloading documents.
+    /// A CAD shell adds opening, saving and reloading documents.
     /// Create it on the CAD program's user-interface thread.
     /// </summary>
     public abstract class WindowsHost : ICadHost, IDisposable
@@ -88,6 +88,15 @@ namespace TeamCraft.Cad.Windows
 
         /// <inheritdoc/>
         public abstract void OfferReload(string path);
+
+        /// <inheritdoc/>
+        public abstract string? ActiveProject { get; }
+
+        /// <inheritdoc/>
+        public long MainWindow => Owner?.Handle.ToInt64() ?? 0;
+
+        /// <inheritdoc/>
+        public abstract bool OpenDocument(string path, string? modelState, string? designView);
 
         /// <inheritdoc/>
         public string? ReadDesktopInfo()
