@@ -429,14 +429,23 @@ pub fn find(content: &[u8], own_name: &str) -> Vec<String> {
 }
 
 /// The names of an Inventor file descriptor table, then those of the raw
-/// scan; only the scan's when there is no table or it cannot be read.
+/// scan; only the scan's when there is no table or it cannot be read. A
+/// scanned name that is only the end of a table name is left out: the half of
+/// a name torn apart by the sectors.
 fn with_descriptor_names<R: Read + Seek>(
     reader: R,
-    scanned: Vec<String>,
+    mut scanned: Vec<String>,
     own_name: &str,
 ) -> Vec<String> {
     let mut names = crate::invasm::referenced_files(reader, MAX_SCAN);
     names.retain(|n| n.len() <= MAX_NAME);
+    // bounded: the comparison below is scanned names × table names
+    names.truncate(MAX_REFERENCES);
+    let table: Vec<String> = names.iter().map(|n| count_key(n)).collect();
+    scanned.retain(|n| {
+        let n = count_key(n);
+        table.contains(&n) || !table.iter().any(|t| t.ends_with(&n))
+    });
     names.extend(scanned);
     finish(names, own_name)
 }
@@ -1509,8 +1518,8 @@ mod tests {
         assert!(serde_json::from_str::<Vec<FileRef>>("[{\"name\":1}]").is_err());
     }
 
-    /// A compound file stores a stream in sectors of 4096 bytes here; the
-    /// sector chain is turned round, so that a path across the boundary is
+    /// A compound file stores a stream in sectors, of 4096 bytes here. The
+    /// sectors of two streams alternate, so that a path across a boundary is
     /// not in one piece in the file.
     fn torn_assembly(path: &str) -> Vec<u8> {
         let probe = crate::invasm::test_assembly(&[(path, false, 1)]);
@@ -1561,7 +1570,8 @@ mod tests {
         let content = torn_assembly(&path);
         // the premise: the raw bytes do not hold the name in one piece
         assert!(!raw_names(&content).iter().any(|n| n == name));
-        assert!(find(&content, "top.iam").iter().any(|n| n == name));
+        // the whole name, and not the torn-off half next to it
+        assert_eq!(find(&content, "top.iam"), [name]);
 
         let dir = std::env::temp_dir().join(format!("teamcraft-torn-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();

@@ -84,20 +84,21 @@ fn text_at(data: &[u8], i: usize, min: usize, max: usize) -> Option<(String, usi
         return None;
     }
     let end = i.checked_add(4)?.checked_add(n.checked_mul(2)?)?;
-    let units: Vec<u16> = data
-        .get(i + 4..end)?
-        .chunks_exact(2)
-        .map(|p| {
-            u16::from_le_bytes([
-                p.first().copied().unwrap_or(0),
-                p.get(1).copied().unwrap_or(0),
-            ])
-        })
-        .collect();
-    let text: String = char::decode_utf16(units).collect::<Result<_, _>>().ok()?;
-    if text.chars().any(char::is_control) {
+    let units = data.get(i + 4..end)?.chunks_exact(2).map(|p| {
+        u16::from_le_bytes([
+            p.first().copied().unwrap_or(0),
+            p.get(1).copied().unwrap_or(0),
+        ])
+    });
+    // stop at the first control character, before anything is collected: a
+    // crafted stream must not cost a full string at every offset
+    if units
+        .clone()
+        .any(|u| char::from_u32(u32::from(u)).is_some_and(char::is_control))
+    {
         return None;
     }
+    let text: String = char::decode_utf16(units).collect::<Result<_, _>>().ok()?;
     Some((text, end))
 }
 
