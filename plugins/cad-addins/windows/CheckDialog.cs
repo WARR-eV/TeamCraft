@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace TeamCraft.Cad.Windows
@@ -62,8 +63,8 @@ namespace TeamCraft.Cad.Windows
 
             var caption = SystemInformation.CaptionHeight + Px(8);
             var height = Math.Max(Px(120), Math.Min(Px(380), room.Height - caption - top - row.Height - pad - Px(12)));
-            problems = Grid("Problems", new[] { ("Severity", 70), ("File", 170), ("Problem", 290), ("What to do", 300) });
-            parts = Grid("Parts list", new[] { ("Component", 270), ("Qty", 50), ("Total", 55), ("Part Number", 150), ("TeamCraft", 115), ("State", 200) });
+            problems = Grid("Problems", new[] { ("Severity", 70), ("File", 170), ("Problem", 290), ("What to do", 300) }, false);
+            parts = Grid("Parts list", new[] { ("Component", 270), ("Qty", 50), ("Total", 55), ("Part Number", 150), ("TeamCraft", 115), ("State", 200) }, true);
             foreach (var grid in new[] { problems, parts })
             {
                 grid.SetBounds(pad, top, width, height);
@@ -89,17 +90,27 @@ namespace TeamCraft.Cad.Windows
         /// <summary>
         /// Shows the dialog and reads meanwhile: <paramref name="step"/> reads a
         /// little and returns <c>false</c> when all is read, <paramref name="progress"/>
-        /// counts, <paramref name="finish"/> judges. Closing it cancels. Returns
+        /// counts, <paramref name="judge"/> judges on another thread. Closing it cancels. Returns
         /// the file to open, or <c>null</c>.
         /// </summary>
-        public static string? Run(IWin32Window? owner, string assembly, Func<bool> step, Func<int> progress, Func<CheckResult> finish)
+        public static string? Run(IWin32Window? owner, string assembly, Func<bool> step, Func<int> progress, Func<Task<CheckResult>> judge)
         {
             using var dialog = new CheckDialog(assembly, DialogStyle.Current, owner);
             using var timer = new Timer { Interval = 15 };
+            Task<CheckResult>? judging = null;
             timer.Tick += (_, _) =>
             {
                 try
                 {
+                    if (judging != null)
+                    {
+                        if (judging.IsCompleted)
+                        {
+                            timer.Stop();
+                            dialog.Fill(judging.GetAwaiter().GetResult());
+                        }
+                        return;
+                    }
                     var time = Stopwatch.StartNew();
                     while (step())
                     {
@@ -109,10 +120,8 @@ namespace TeamCraft.Cad.Windows
                             return;
                         }
                     }
-                    timer.Stop();
                     dialog.status.Text = "Checking…";
-                    dialog.status.Update();
-                    dialog.Fill(finish());
+                    judging = judge();
                 }
 #pragma warning disable CA1031 // never into the CAD program
                 catch (Exception e)
@@ -139,23 +148,19 @@ namespace TeamCraft.Cad.Windows
             {
                 errors += p.Severity == CheckSeverity.Error ? 1 : 0;
                 warnings += p.Severity == CheckSeverity.Warning ? 1 : 0;
-                var i = problems.Rows.Add(p.Severity.ToString(), p.File, p.Text, p.Action);
-                problems.Rows[i].Tag = p.Path;
-                if (p.Severity == CheckSeverity.Error)
-                {
-                    problems.Rows[i].Cells[0].Style.ForeColor = Danger;
-                    problems.Rows[i].Cells[0].Style.SelectionForeColor = Danger;
-                }
             }
-            foreach (var r in found.Parts)
-            {
-                var i = parts.Rows.Add(new string(' ', 4 * (r.Level - 1)) + r.File, r.Quantity, r.Total, r.PartNumber, r.Item, r.State);
-                parts.Rows[i].Tag = r.Path;
-            }
+            problems.RowCount = found.Problems.Count;
+            parts.RowCount = found.Parts.Count;
             var summary = found.Problems.Count == 0
                 ? "No problems found."
                 : $"{Count(errors, "error")}, {Count(warnings, "warning")}, {Count(found.Problems.Count - errors - warnings, "note")}.";
             status.Text = found.Note.Length == 0 ? summary : summary + "  " + found.Note;
+            if (found.Incomplete)
+            {
+                // first and in red: the quantities cannot be trusted
+                status.Text = CheckResult.CutOff + "  " + status.Text;
+                status.ForeColor = Danger;
+            }
             status.AccessibleName = status.Text;
             problemsTab.Text = $"&Problems ({found.Problems.Count})";
             problemsTab.AccessibleName = $"Problems ({found.Problems.Count})";
@@ -198,7 +203,44 @@ namespace TeamCraft.Cad.Windows
 
         private DataGridView ActiveGrid => parts.Visible ? parts : problems;
 
-        private string? Selected => ActiveGrid.CurrentRow?.Tag is string path && path.Length > 0 ? path : null;
+        private string? Selected
+        {
+            get
+            {
+                var row = ActiveGrid.CurrentCell?.RowIndex ?? -1;
+                if (result == null || row < 0)
+                {
+                    return null;
+                }
+                var path = parts.Visible
+                    ? row < result.Parts.Count ? result.Parts[row].Path : ""
+                    : row < result.Problems.Count ? result.Problems[row].Path : "";
+                return path.Length > 0 ? path : null;
+            }
+        }
+
+        private object? Value(bool list, int row, int column)
+        {
+            if (result == null || row < 0 || row >= (list ? result.Parts.Count : result.Problems.Count))
+            {
+                return null;
+            }
+            if (list)
+            {
+                var r = result.Parts[row];
+                return column switch
+                {
+                    0 => new string(' ', 4 * (r.Level - 1)) + r.File,
+                    1 => r.Quantity,
+                    2 => r.Total,
+                    3 => r.PartNumber,
+                    4 => r.Item,
+                    _ => r.State,
+                };
+            }
+            var p = result.Problems[row];
+            return column switch { 0 => p.Severity.ToString(), 1 => p.File, 2 => p.Text, _ => p.Action };
+        }
 
         private void Current() => open.Enabled = result != null && Selected != null;
 
@@ -221,7 +263,7 @@ namespace TeamCraft.Cad.Windows
             try
             {
                 Clipboard.SetText(result.Table());
-                status.Text = "Parts list copied – paste it into a spreadsheet.";
+                status.Text = result.Incomplete ? "Copied, but the " + CheckResult.CutOff : "Parts list copied – paste it into a spreadsheet.";
             }
             catch (ExternalException e)
             {
@@ -230,7 +272,7 @@ namespace TeamCraft.Cad.Windows
             }
         }
 
-        private DataGridView Grid(string name, (string Title, int Width)[] columns)
+        private DataGridView Grid(string name, (string Title, int Width)[] columns, bool list)
         {
             var back = BackColor;
             var header = Dark ? Color.FromArgb(45, 45, 45) : SystemColors.Control;
@@ -239,6 +281,7 @@ namespace TeamCraft.Cad.Windows
                 Font = Font,
                 AccessibleName = name,
                 ReadOnly = true,
+                VirtualMode = true,
                 AllowUserToAddRows = false,
                 AllowUserToDeleteRows = false,
                 AllowUserToResizeRows = false,
@@ -282,6 +325,16 @@ namespace TeamCraft.Cad.Windows
             {
                 DarkScroll(bar);
             }
+            grid.CellValueNeeded += (_, e) => e.Value = Value(list, e.RowIndex, e.ColumnIndex);
+            grid.CellFormatting += (_, e) =>
+            {
+                if (!list && e.ColumnIndex == 0 && result != null && e.RowIndex < result.Problems.Count
+                    && result.Problems[e.RowIndex].Severity == CheckSeverity.Error)
+                {
+                    e.CellStyle!.ForeColor = Danger;
+                    e.CellStyle.SelectionForeColor = Danger;
+                }
+            };
             grid.CellDoubleClick += (_, e) =>
             {
                 if (e.RowIndex >= 0)

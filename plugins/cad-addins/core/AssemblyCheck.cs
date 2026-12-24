@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace TeamCraft.Cad
 {
@@ -232,6 +233,51 @@ namespace TeamCraft.Cad
         }
     }
 
+    /// <summary>
+    /// One check in the order that keeps the CAD program answering: on its
+    /// thread the assembly is read and TeamCraft asked, one item per step; the
+    /// judging then works on plain data on a background thread.
+    /// </summary>
+    public sealed class CheckRun
+    {
+        private readonly AssemblyWalk walk;
+        private readonly Func<string, FileStatus> status;
+        private readonly string note;
+        private readonly Dictionary<string, FileStatus> known = new Dictionary<string, FileStatus>(StringComparer.OrdinalIgnoreCase);
+        private int asked;
+
+        /// <summary>A check of <paramref name="walk"/>; <paramref name="status"/> is called on the stepping thread only.</summary>
+        public CheckRun(AssemblyWalk walk, Func<string, FileStatus> status, string note = "")
+        {
+            this.walk = walk;
+            this.status = status;
+            this.note = note;
+        }
+
+        /// <summary>Reads one occurrence or asks for one file; <c>false</c> when nothing is left for this thread.</summary>
+        public bool Step()
+        {
+            if (walk.Step())
+            {
+                return true;
+            }
+            if (asked >= walk.Components.Count)
+            {
+                return false;
+            }
+            var path = walk.Components[asked++].Path;
+            if (path.Length > 0)
+            {
+                known[path] = status(path);
+            }
+            return true;
+        }
+
+        /// <summary>Judges what was read, away from the CAD program's thread. Only after <see cref="Step"/> returned <c>false</c>.</summary>
+        public Task<CheckResult> Judge() =>
+            Task.Run(() => AssemblyCheck.Result(walk, p => known.TryGetValue(p, out var s) ? s : default, note));
+    }
+
     /// <summary>The rules of "Check assembly": what is a problem, and how parts are counted.</summary>
     public static class AssemblyCheck
     {
@@ -239,7 +285,7 @@ namespace TeamCraft.Cad
         private const int Deepest = 40;
 
         // a parts list longer than this helps nobody and would stall the dialog
-        private const int MostRows = 20000;
+        internal const int MostRows = 20000;
 
         /// <summary>Problems and parts list of a finished walk.</summary>
         public static CheckResult Result(AssemblyWalk walk, Func<string, FileStatus> status, string note = "")
@@ -249,7 +295,8 @@ namespace TeamCraft.Cad
                 var missed = walk.Failed == 1 ? "1 component could not be read (see the log)." : $"{walk.Failed} components could not be read (see the log).";
                 note = note.Length == 0 ? missed : note + " " + missed;
             }
-            return new CheckResult(Problems(walk, status), Parts(walk, status), note);
+            var parts = Parts(walk, status, MostRows, out var incomplete);
+            return new CheckResult(Problems(walk, status), parts, note, incomplete);
         }
 
         /// <summary>The problems of every file of the assembly, worst first.</summary>
@@ -364,14 +411,20 @@ namespace TeamCraft.Cad
         }
 
         /// <summary>The structure with quantities: suppressed, phantom and reference components as a bill of materials treats them.</summary>
-        public static IReadOnlyList<PartRow> Parts(AssemblyWalk walk, Func<string, FileStatus> status)
+        public static IReadOnlyList<PartRow> Parts(AssemblyWalk walk, Func<string, FileStatus> status) =>
+            Parts(walk, status, MostRows, out _);
+
+        /// <summary>As <see cref="Parts(AssemblyWalk, Func{string, FileStatus})"/>, at most <paramref name="most"/> lines; <paramref name="incomplete"/> says that some are missing.</summary>
+        public static IReadOnlyList<PartRow> Parts(AssemblyWalk walk, Func<string, FileStatus> status, int most, out bool incomplete)
         {
+            var cut = false;
             var rows = new List<(int Level, AsmComponent Component, int Quantity)>();
             var totals = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             if (walk.Root != null)
             {
                 Level(walk.Root, 1, 1);
             }
+            incomplete = cut;
             return rows.Select(r =>
             {
                 var c = r.Component;
@@ -386,17 +439,25 @@ namespace TeamCraft.Cad
                 Count(assembly, 0);
                 foreach (var c in here.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase))
                 {
-                    if (rows.Count >= MostRows)
+                    if (rows.Count >= most)
                     {
+                        cut = true;
                         return;
                     }
                     var quantity = count[c.Key];
                     totals[c.Key] = (totals.TryGetValue(c.Key, out var t) ? t : 0) + (quantity * times);
                     rows.Add((level, c, quantity));
                     // bought as it is: one line
-                    if (c.Assembly && !Purchased(assembly, c) && level < Deepest)
+                    if (c.Assembly && !Purchased(assembly, c))
                     {
-                        Level(c, level + 1, times * quantity);
+                        if (level < Deepest)
+                        {
+                            Level(c, level + 1, times * quantity);
+                        }
+                        else
+                        {
+                            cut = true;
+                        }
                     }
                 }
 

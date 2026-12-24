@@ -50,13 +50,14 @@ namespace TeamCraft.InventorAddIn
                 {
                     return;
                 }
-                var open = CheckDialog.Run(host.CheckOwner, walk.Root.Name, walk.Step, () => walk.Components.Count, () =>
+                var run = new CheckRun(walk, Status, Note());
+                var open = CheckDialog.Run(host.CheckOwner, walk.Root.Name, run.Step, () => walk.Components.Count, () =>
                 {
                     if (walk.Error != null)
                     {
                         Log.Error("check assembly, reading", walk.Error);
                     }
-                    return AssemblyCheck.Result(walk, Status, Note());
+                    return run.Judge();
                 });
                 if (open != null && !host.OpenDocument(open, null, null))
                 {

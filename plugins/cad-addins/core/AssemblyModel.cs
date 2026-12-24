@@ -93,8 +93,9 @@ namespace TeamCraft.Cad
     public sealed class CheckResult
     {
         /// <summary>A result; <paramref name="note"/> says what could not be checked.</summary>
-        public CheckResult(IReadOnlyList<CheckProblem> problems, IReadOnlyList<PartRow> parts, string note = "")
+        public CheckResult(IReadOnlyList<CheckProblem> problems, IReadOnlyList<PartRow> parts, string note = "", bool incomplete = false)
         {
+            Incomplete = incomplete;
             Problems = problems;
             Parts = parts;
             Note = note;
@@ -106,13 +107,20 @@ namespace TeamCraft.Cad
         /// <summary>The structure, each component once per assembly.</summary>
         public IReadOnlyList<PartRow> Parts { get; }
 
+        /// <summary>What the dialog and the table say about a parts list that was cut off.</summary>
+        public const string CutOff = "PARTS LIST INCOMPLETE: the assembly is too large. Lines are missing and totals are too low.";
+
+        /// <summary>The parts list was cut off (<see cref="CutOff"/>).</summary>
+        public bool Incomplete { get; }
+
         /// <summary>A limit of this check, or empty.</summary>
         public string Note { get; }
 
         /// <summary>The parts list as tab-separated text, for a spreadsheet.</summary>
         public string Table()
         {
-            var text = new StringBuilder("Level\tQty\tTotal\tFile\tPart Number\tTeamCraft\tState\r\n");
+            var text = new StringBuilder(Incomplete ? CutOff + "\r\n" : "");
+            text.Append("Level\tQty\tTotal\tFile\tPart Number\tTeamCraft\tState\r\n");
             foreach (var r in Parts)
             {
                 text.Append(r.Level.ToString(CultureInfo.InvariantCulture)).Append('\t')

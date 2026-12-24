@@ -198,6 +198,67 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
+        public void ACutOffListSaysSoAlsoInTheTable()
+        {
+            var r = new Reader();
+            r.Put(r.Top, Part("a.ipt"));
+            r.Put(r.Top, Part("b.ipt"));
+            r.Put(r.Top, Part("c.ipt"));
+            var walk = Walk(r);
+            Assert.Equal(2, AssemblyCheck.Parts(walk, _ => default, 2, out var cut).Count);
+            Assert.True(cut);
+            AssemblyCheck.Parts(walk, _ => default, 3, out cut);
+            Assert.False(cut);
+            var table = new CheckResult(Array.Empty<CheckProblem>(), Array.Empty<PartRow>(), incomplete: true).Table();
+            Assert.StartsWith(CheckResult.CutOff + "\r\nLevel\t", table);
+        }
+
+        [Fact]
+        public void TooManyLinesAreReportedByTheResult()
+        {
+            var r = new Reader();
+            for (var i = 0; i <= 20000; i++)
+            {
+                r.Put(r.Top, Part(i + ".ipt"));
+            }
+            var result = AssemblyCheck.Result(Walk(r), _ => default);
+            Assert.True(result.Incomplete);
+            Assert.Equal(20000, result.Parts.Count);
+        }
+
+        [Fact]
+        public void ARunAsksForStatesOneFilePerStepAndJudgesAfterwards()
+        {
+            var r = new Reader();
+            r.Put(r.Top, Part("a.ipt"), 2);
+            var thread = Environment.CurrentManagedThreadId;
+            var asked = new List<int>();
+            var run = new CheckRun(new AssemblyWalk(r), _ =>
+            {
+                asked.Add(Environment.CurrentManagedThreadId);
+                return Status("\"unmanaged\":\"new\"");
+            });
+            var steps = 0;
+            var most = 0;
+            while (true)
+            {
+                var before = asked.Count;
+                if (!run.Step())
+                {
+                    break;
+                }
+                most = Math.Max(most, asked.Count - before);
+                steps++;
+            }
+            Assert.Equal(1, most);
+            Assert.Equal(new[] { thread, thread }, asked);
+            var result = run.Judge().GetAwaiter().GetResult();
+            Assert.Equal(2, asked.Count);
+            Assert.Equal(2, result.Problems.Count);
+            Assert.True(steps > 2);
+        }
+
+        [Fact]
         public void TableHasOneCellPerColumn()
         {
             var table = new CheckResult(Array.Empty<CheckProblem>(), new[] { new PartRow(1, "a.ipt", "", "=1\t2", "PRT-000001/A", "unknown", 2, 4) }).Table();
