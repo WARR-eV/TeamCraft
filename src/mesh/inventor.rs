@@ -62,9 +62,17 @@ struct Face {
 
 /// The preview mesh of an Inventor part (bytes of the whole file).
 pub(crate) fn read_part(data: &[u8]) -> Result<Mesh> {
+    read_document(data, "")
+}
+
+/// The preview mesh of one document of an Inventor part: `""` the file itself,
+/// else the storage of a model state (`/MemberDocs/<key>`,
+/// `invstates::member_storage`).
+pub(crate) fn read_document(data: &[u8], document: &str) -> Result<Mesh> {
     let mut ole = cfb::CompoundFile::open(Cursor::new(data))
         .map_err(|_| anyhow!("This is no Inventor file (no OLE compound file)."))?;
-    let segment = invpart::segment(&mut ole, PART_GRAPHICS, MAX_SEGMENT)?.ok_or_else(|| {
+    let found = invpart::segment_in(&mut ole, document, PART_GRAPHICS, MAX_SEGMENT)?;
+    let segment = found.ok_or_else(|| {
         anyhow!("This Inventor file stores no display tessellation – the preview image is shown instead.")
     })?;
     let faces = faces(&segment)?;

@@ -481,6 +481,11 @@ pub fn convert_within(
     crate::mesh::read(format.as_str(), &data)
 }
 
+/// Start of the `--format` of `teamcraft preview-mesh` for an Inventor part in
+/// another model state than the one saved last; the storage of that state
+/// follows.
+const INVENTOR_STATE: &str = "inventor-part@";
+
 /// `--format` of `teamcraft preview-mesh` for an already converted preview
 /// mesh (only its shape signature is computed).
 pub const CACHED_MESH: &str = "tcm";
@@ -528,6 +533,9 @@ pub fn run_job(
         let mesh = crate::mesh::Mesh::decode(&std::fs::read(input)?)?;
         mesh.check()?;
         mesh
+    } else if let Some(document) = format.strip_prefix(INVENTOR_STATE) {
+        check_size(input, max_input_bytes)?;
+        crate::mesh::read_inventor_state(document, &std::fs::read(input)?)?
     } else {
         let format = PreviewFormat::of_format(format)
             .ok_or_else(|| anyhow::anyhow!("no 3D preview for the format '{format}'"))?;
@@ -888,7 +896,7 @@ impl Previews {
                 uuid::Uuid::new_v4().simple()
             ));
             let job = Job {
-                format: CACHED_MESH,
+                format: CACHED_MESH.into(),
                 input: mesh_path.clone(),
                 output: None,
                 signature: None,
@@ -995,9 +1003,9 @@ impl Previews {
             };
             let job = Job {
                 format: if tessellated {
-                    format.as_str()
+                    format.as_str().into()
                 } else {
-                    CACHED_MESH
+                    CACHED_MESH.into()
                 },
                 input,
                 output: None,
@@ -1105,7 +1113,7 @@ impl Previews {
                 uuid::Uuid::new_v4().simple()
             ));
             let job = Job {
-                format: CACHED_MESH,
+                format: CACHED_MESH.into(),
                 input: mesh_path.clone(),
                 output: None,
                 signature: Some(tmp.clone()),
@@ -1174,6 +1182,65 @@ impl Previews {
             .unwrap_or_else(|e| e.into_inner())
             .remove(sha256);
         result
+    }
+
+    /// The preview mesh of an Inventor part in the model state whose storage
+    /// is `document`; `None` when that shape cannot be read. Cached like the
+    /// composed assemblies, under a name of its own; an empty file there
+    /// remembers that there is none.
+    pub async fn inventor_state_mesh(
+        &self,
+        vault: &Vault,
+        sha256: &str,
+        document: &str,
+    ) -> AppResult<Option<PathBuf>> {
+        let format = PreviewFormat::InvPart;
+        let name: String = <sha2::Sha256 as sha2::Digest>::digest(format!("state\0{document}"))
+            .iter()
+            .take(12)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let path = self.assembly_path(sha256, &name)?;
+        let (_, err_path) = self.paths(sha256)?;
+        self.check_size(vault, sha256, format, &err_path).await?;
+        self.exclusive(format!("{sha256}.{name}"), async {
+            if let Ok(found) = tokio::fs::metadata(&path).await {
+                return Ok((found.len() > 0).then(|| path.clone()));
+            }
+            let input = vault.object_path(sha256)?;
+            let dir = path.parent().unwrap_or(&self.dir);
+            tokio::fs::create_dir_all(dir).await.map_err(|e| {
+                AppError::Other(anyhow::anyhow!("cannot create {}: {e}", dir.display()))
+            })?;
+            let _slot = self.slot().await?;
+            let tmp = dir.join(format!("{sha256}.{}.tmp", uuid::Uuid::new_v4().simple()));
+            let job = Job {
+                format: format!("{INVENTOR_STATE}{document}").into(),
+                input,
+                output: Some(tmp.clone()),
+                signature: None,
+                mass: None,
+                stl: None,
+                time_limit: format.time_limit(),
+                max_input_bytes: self.limits.max_bytes(format),
+                memory_bytes: self.limits.max_memory_bytes,
+            };
+            let outcome = match &self.worker {
+                Some(exe) => run_worker(exe, &job).await,
+                None => run_in_process(&job).await,
+            };
+            let made = outcome.is_ok();
+            if let Err(message) = outcome {
+                let _ = tokio::fs::remove_file(&tmp).await;
+                tracing::info!(sha256, document, %message, "no preview of the model state");
+                let _ = tokio::fs::write(&tmp, []).await;
+            }
+            tokio::fs::rename(&tmp, &path)
+                .await
+                .map_err(|e| AppError::Other(anyhow::anyhow!("cannot store the preview: {e}")))?;
+            Ok(made.then(|| path.clone()))
+        })
+        .await
     }
 
     /// A file above the size cap of its kind is refused before anything opens
@@ -1246,7 +1313,7 @@ impl Previews {
         // the shape signature comes with the conversion, from the same mesh
         let sig_tmp = tmp.with_extension("sig.tmp");
         let job = Job {
-            format: format.as_str(),
+            format: format.as_str().into(),
             input,
             output: Some(tmp.clone()),
             signature: (!format.is_point_cloud()).then(|| sig_tmp.clone()),
@@ -1377,7 +1444,7 @@ async fn read_mass(path: &Path) -> Option<AppResult<massprops::Geometry>> {
 /// One run of the preview process (see [`run_job`], with `stl`
 /// [`run_stl_job`]).
 struct Job {
-    format: &'static str,
+    format: std::borrow::Cow<'static, str>,
     input: PathBuf,
     output: Option<PathBuf>,
     signature: Option<PathBuf>,
@@ -1397,7 +1464,7 @@ async fn run_worker(exe: &Path, job: &Job) -> Result<(), String> {
     command
         .arg("preview-mesh")
         .arg("--format")
-        .arg(job.format)
+        .arg(job.format.as_ref())
         .arg("--input")
         .arg(&job.input)
         .arg("--max-input-bytes")
@@ -1469,7 +1536,7 @@ pub(crate) fn forward_sandbox_warnings(child: &str, stderr: &[u8]) {
 /// The job on a blocking thread (tests and unusual installations).
 async fn run_in_process(job: &Job) -> Result<(), String> {
     let (format, input, output, signature, mass, stl, max_input) = (
-        job.format,
+        job.format.clone(),
         job.input.clone(),
         job.output.clone(),
         job.signature.clone(),
@@ -1479,12 +1546,12 @@ async fn run_in_process(job: &Job) -> Result<(), String> {
     );
     let task = tokio::task::spawn_blocking(move || -> Result<(), String> {
         if let Some((stl, settings)) = stl {
-            return run_stl_job(format, &input, &stl, settings, max_input)
+            return run_stl_job(&format, &input, &stl, settings, max_input)
                 .map(drop)
                 .map_err(|e| e.to_string());
         }
         run_job(
-            format,
+            &format,
             &input,
             output.as_deref(),
             signature.as_deref(),

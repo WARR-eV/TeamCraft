@@ -61,6 +61,14 @@ pub use model::{color_map, Field, LeftOut, Mesh, MAX_FIELDS, MAX_POINTS, MAX_TRI
 pub use step::{read_part as read_step_part, MAX_STEP_BYTES};
 pub use stl::write as write_stl;
 
+/// The mesh of an Inventor part in the model state stored at `document`
+/// (see `invstates::member_storage`).
+pub fn read_inventor_state(document: &str, data: &[u8]) -> Result<Mesh> {
+    let mesh = inventor::read_document(data, document)?;
+    mesh.check()?;
+    Ok(mesh)
+}
+
 /// Mesh formats the readers understand (ids as in `cadformat`).
 pub fn read(format: &str, data: &[u8]) -> Result<Mesh> {
     let mesh = match format {

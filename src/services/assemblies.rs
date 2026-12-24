@@ -624,7 +624,7 @@ pub async fn mesh(
     state: Option<&str>,
     instanced: bool,
 ) -> AppResult<Option<PathBuf>> {
-    let Some(plan) = plan(st, actor, revision_id, sha256, format, view, state).await? else {
+    let Some(mut plan) = plan(st, actor, revision_id, sha256, format, view, state).await? else {
         return Ok(None);
     };
     // the two forms are kept side by side
@@ -637,11 +637,24 @@ pub async fn mesh(
     if tokio::fs::metadata(&path).await.is_ok() {
         return Ok(Some(path));
     }
-    let meshes = part_meshes(st, &plan).await?;
+    let (meshes, as_saved) = part_meshes(st, &plan).await?;
+    // parts whose shape of the state turned out unreadable are drawn as last
+    // saved, and counted
+    plan.other_state += plan
+        .parts
+        .iter()
+        .filter(|(part, _)| as_saved.contains(part))
+        .count();
     // a preview without some parts is kept under its own name: once they can
     // be converted (a higher size limit, a full disk emptied), the next view
     // composes the whole one
-    let path = match key_without(&base, &plan, &meshes) {
+    let mut key = key_without(&base, &plan, &meshes);
+    if !as_saved.is_empty() {
+        let mut shapes: Vec<&str> = as_saved.iter().map(String::as_str).collect();
+        shapes.sort_unstable();
+        key = Some(derived_key(key.as_deref().unwrap_or(&base), shapes));
+    }
+    let path = match key {
         Some(key) => st.previews.assembly_path(sha256, &key)?,
         None => path,
     };
@@ -686,7 +699,12 @@ fn key_without(base: &str, plan: &Plan, meshes: &HashMap<String, PathBuf>) -> Op
 /// cached) preview: as many conversions at a time as the preview queue runs
 /// ([`MAX_PARALLEL`]) instead of one after the other. A part that has no
 /// preview is missing in the answer ([`compose`] counts it).
-async fn part_meshes(st: &AppState, plan: &Plan) -> AppResult<HashMap<String, PathBuf>> {
+/// Also returns the keys of model state shapes that could not be read and
+/// stand for the part as last saved.
+async fn part_meshes(
+    st: &AppState,
+    plan: &Plan,
+) -> AppResult<(HashMap<String, PathBuf>, HashSet<String>)> {
     let mut seen = HashSet::new();
     let distinct: Vec<String> = plan
         .parts
@@ -706,22 +724,39 @@ async fn part_meshes(st: &AppState, plan: &Plan) -> AppResult<HashMap<String, Pa
             loop {
                 let next = queue.lock().unwrap_or_else(|e| e.into_inner()).next();
                 let Some(part) = next else { break };
-                if let Ok(path) = previews.mesh(&vault, &part, format).await {
-                    found.push((part, path));
+                // `<hash>` or `<hash>@<storage of a model state>`
+                let (sha, document) = match part.split_once('@') {
+                    Some((sha, document)) => (sha, Some(document)),
+                    None => (part.as_str(), None),
+                };
+                if let Some(document) = document {
+                    let shape = previews.inventor_state_mesh(&vault, sha, document).await;
+                    if let Ok(Some(path)) = shape {
+                        found.push((part, path, false));
+                        continue;
+                    }
+                }
+                if let Ok(path) = previews.mesh(&vault, sha, format).await {
+                    let as_saved = document.is_some();
+                    found.push((part, path, as_saved));
                 }
             }
             found
         });
     }
     let mut meshes = HashMap::new();
+    let mut as_saved = HashSet::new();
     while let Some(found) = tasks.join_next().await {
-        meshes.extend(
-            found.map_err(|e| {
-                AppError::Other(anyhow::anyhow!("converting the parts failed: {e}"))
-            })?,
-        );
+        let found = found
+            .map_err(|e| AppError::Other(anyhow::anyhow!("converting the parts failed: {e}")))?;
+        for (part, path, fallback) in found {
+            if fallback {
+                as_saved.insert(part.clone());
+            }
+            meshes.insert(part, path);
+        }
     }
-    Ok(meshes)
+    Ok((meshes, as_saved))
 }
 
 /// How large a composed preview may be.
