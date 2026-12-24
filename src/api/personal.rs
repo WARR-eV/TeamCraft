@@ -17,6 +17,7 @@ use crate::{
     error::{AppError, AppResult},
     models::Revision,
     services::{
+        archive::ArchivedBrowse,
         bom_compare::{self, Depth},
         explorer::{self, Listing},
         items, personal, project_policy, projects,
@@ -25,13 +26,16 @@ use crate::{
     web, AppState,
 };
 
-/// `GET /favorites` – the caller's favorites with their latest revision.
+/// `GET /favorites` – the caller's favorites with their latest revision,
+/// also the archived ones (`archived_at`): the list is the user's own, not a
+/// folder of the file browser.
 pub(super) async fn list_favorites(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
 ) -> AppResult<Json<Value>> {
+    let listing = Listing::Favorites(me.id);
     Ok(Json(json!(
-        explorer::list(&st.db, &me, Listing::Favorites(me.id), "").await?
+        explorer::list(&st.db, &me, listing, "", &ArchivedBrowse::all()).await?
     )))
 }
 

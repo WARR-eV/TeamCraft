@@ -4186,6 +4186,23 @@ fn inventor_assembly(
     occurrences: &[(usize, &str, [f64; 3])],
     overrides: &[(&[u32], u32, [f64; 3])],
 ) -> Vec<u8> {
+    inventor_assembly_in_views(files, occurrences, overrides, None)
+}
+
+/// A design view of a test assembly: its name, the components it hides
+/// (`true`) or shows, and the views it links components to, by the path of
+/// occurrence ids.
+type InventorView<'a> = (&'a str, &'a [(&'a [u32], bool)], &'a [(&'a [u32], &'a str)]);
+
+/// [`inventor_assembly`]; with `views` (the name of the active one, the
+/// stored ones) in the form of Inventor 2027: the occurrence records have no
+/// title, and `DesignViewSegment` says what is hidden.
+fn inventor_assembly_in_views(
+    files: &[&str],
+    occurrences: &[(usize, &str, [f64; 3])],
+    overrides: &[(&[u32], u32, [f64; 3])],
+    views: Option<(&str, &[InventorView])>,
+) -> Vec<u8> {
     use std::io::Write;
     let zlib = |data: &[u8]| {
         let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
@@ -4251,38 +4268,89 @@ fn inventor_assembly(
         set.extend(u32s(&[(pose + 1) | 0x8000_0000]));
         sections.push((2, set));
     }
-    let mut meta = b"\x19\x00\x00\x00RSe Meta Stream Version 8\x08\x00".to_vec();
-    meta.extend([0; 16]);
-    meta.extend(text16("AmRxSegment"));
-    meta.extend([0; 28]);
-    for _ in 0..2 {
-        meta.extend(19u32.to_le_bytes());
-        meta.extend(b"01/01/2026 00:00:00");
-    }
-    meta.push(1);
-    let mut body = vec![0u8; 14];
-    body.extend((sections.len() as u32).to_le_bytes());
-    for (_, s) in &sections {
-        body.extend((0x8000_0000 | s.len() as u32).to_le_bytes());
-    }
-    // list size; no revision entries, no third list (each with its size)
-    body.extend([0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0]);
+    // a segment: its meta stream (section lengths, class table) and its data
+    let segment = |name: &str, classes: &[u32], sections: &[(u8, Vec<u8>)]| {
+        let mut meta = b"\x19\x00\x00\x00RSe Meta Stream Version 8\x08\x00".to_vec();
+        meta.extend([0; 16]);
+        meta.extend(text16(name));
+        meta.extend([0; 28]);
+        for _ in 0..2 {
+            meta.extend(19u32.to_le_bytes());
+            meta.extend(b"01/01/2026 00:00:00");
+        }
+        meta.push(1);
+        let mut body = vec![0u8; 14];
+        body.extend((sections.len() as u32).to_le_bytes());
+        for (_, s) in sections {
+            body.extend((0x8000_0000 | s.len() as u32).to_le_bytes());
+        }
+        // list size; no revision entries, no third list (each with its size)
+        body.extend([0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0]);
+        body.extend((classes.len() as u32).to_le_bytes());
+        for class in classes {
+            body.extend(class.to_le_bytes());
+            body.extend([0; 24]);
+        }
+        meta.extend(zlib(&body));
+        let mut data = Vec::new();
+        for (class, s) in sections {
+            data.extend([*class, 1, 0, 0]);
+            data.extend(s);
+            data.extend((s.len() as u32).to_le_bytes());
+            data.push(0);
+        }
+        let mut stream = vec![0u8; 18];
+        stream.extend(zlib(&data));
+        (meta, stream)
+    };
     // the class table: placement, override, override set
-    body.extend(3u32.to_le_bytes());
-    for class in [0x2327_92BCu32, 0x2238_DCC5, 0xF17A_4562] {
-        body.extend(class.to_le_bytes());
-        body.extend([0; 24]);
+    let (meta, stream) = segment(
+        "AmRxSegment",
+        &[0x2327_92BC, 0x2238_DCC5, 0xF17A_4562],
+        &sections,
+    );
+    let mut streams = vec![("/RSeStorage/Mrx", meta), ("/RSeStorage/Brx", stream)];
+    if let Some((active, views)) = views {
+        // the list of views (class 0), the views (class 1), then what each
+        // says: components hidden or shown (class 2), links (class 3)
+        let refs = |from: usize, to: usize| {
+            let refs: Vec<u32> = (from..to).map(|i| (i as u32 + 1) | 0x8000_0000).collect();
+            u32s(&refs)
+        };
+        let mut list = vec![0u8; 6];
+        list.extend(refs(1, 1 + views.len()));
+        list.extend(text16(active));
+        let mut sections: Vec<(u8, Vec<u8>)> = vec![(0, list)];
+        let mut said: Vec<(u8, Vec<u8>)> = Vec::new();
+        for (name, components, links) in views {
+            let first = 1 + views.len() + said.len();
+            for (path, hidden) in components.iter() {
+                let mut p = vec![0u8; 6];
+                p.extend(u32s(path));
+                p.push(u8::from(!hidden));
+                said.push((2, p));
+            }
+            for (path, view) in links.iter() {
+                let mut p = vec![0u8; 6];
+                p.extend(u32s(path));
+                p.extend(text16(view));
+                p.extend(u32s(&[]));
+                p.push(1);
+                said.push((3, p));
+            }
+            let mut v = vec![0u8; 6];
+            v.extend(text16(name));
+            v.extend(refs(first, 1 + views.len() + said.len()));
+            sections.push((1, v));
+        }
+        sections.extend(said);
+        let (meta, stream) = segment(
+            "DesignViewSegment",
+            &[0x328F_C2EA, 0x9DC2_A241, 0x71C2_2321, 0xD4DD_E1F5],
+            &sections,
+        );
+        streams.extend([("/RSeStorage/Mdv", meta), ("/RSeStorage/Bdv", stream)]);
     }
-    meta.extend(zlib(&body));
-    let mut data = Vec::new();
-    for (class, s) in &sections {
-        data.extend([*class, 1, 0, 0]);
-        data.extend(s);
-        data.extend((s.len() as u32).to_le_bytes());
-        data.push(0);
-    }
-    let mut stream = vec![0u8; 18];
-    stream.extend(zlib(&data));
     // UFRxDoc: header, file table, occurrence records
     let mut doc = vec![0x55; 0x50];
     doc.extend((files.len() as u32).to_le_bytes());
@@ -4307,7 +4375,8 @@ fn inventor_assembly(
         for v in [*file as u32 + 1, k as u32 + 1, k as u32 + 1, 1] {
             doc.extend(v.to_le_bytes());
         }
-        doc.extend(text16(&format!("{}:{}", files[*file], k + 1)));
+        let title = format!("{}:{}", files[*file], k + 1);
+        doc.extend(text16(if views.is_some() { "" } else { &title }));
         let hidden = *state == "hidden";
         doc.extend([0, 0, 0, 0, 0, 0, 0x80, if hidden { 0x60 } else { 0x20 }]);
         // property block: name record, identifier, suppression record
@@ -4324,11 +4393,8 @@ fn inventor_assembly(
     doc.extend([0; 29]);
     let mut ole = cfb::CompoundFile::create(std::io::Cursor::new(Vec::new())).unwrap();
     ole.create_storage("/RSeStorage").unwrap();
-    for (name, bytes) in [
-        ("/RSeStorage/Mrx", &meta),
-        ("/RSeStorage/Brx", &stream),
-        ("/UFRxDoc", &doc),
-    ] {
+    streams.push(("/UFRxDoc", doc));
+    for (name, bytes) in &streams {
         ole.create_stream(name).unwrap().write_all(bytes).unwrap();
     }
     ole.flush().unwrap();
@@ -4425,9 +4491,9 @@ async fn inventor_assemblies_are_put_together_from_their_parts() {
         let side = teamcraft::thumbnail::RENDERED_SIZE;
         assert_eq!(png_size(&r.body), (side, side));
     }
-    // design views: this form of assembly (titled records, before
-    // Inventor 2027) offers none, and no view can be asked for – neither
-    // of it nor of a part; the switch itself is tested in src/invplace.rs
+    // design views: an assembly whose records all have a title (older
+    // files) offers none, and no view can be asked for – neither of it nor
+    // of a part
     let r = app
         .api(
             Method::GET,
@@ -4437,7 +4503,10 @@ async fn inventor_assemblies_are_put_together_from_their_parts() {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
-    assert_eq!(r.json(), json!({ "active": null, "views": [] }));
+    assert_eq!(
+        r.json(),
+        json!({ "active": null, "views": [], "model_states": [], "active_model_state": null })
+    );
     for (id, view) in [
         (&ids[0], "Default"),
         (&ids[0], ""),
@@ -4454,6 +4523,146 @@ async fn inventor_assemblies_are_put_together_from_their_parts() {
             .await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{view}: {}", r.text());
     }
+    app.teardown().await;
+}
+
+/// The design views of an Inventor assembly (#649, #651): the chosen one
+/// hides components also inside sub-assemblies, says which design view a
+/// sub-assembly shows (without a link everything, not the view it was saved
+/// in) and brings back what that view hides.
+#[tokio::test]
+async fn inventor_design_views_apply_inside_sub_assemblies() {
+    let Some(app) = common::setup_with(&[("TEAMCRAFT_MAX_UPLOAD_MB", "8")]).await else {
+        return;
+    };
+    let (_, eng) = app.user_in("eng", Role::Editor, &["GEARBOX"]).await;
+    app.api(
+        Method::POST,
+        "/api/v1/items",
+        &eng,
+        Some(json!({ "item_type": "assembly", "name": "Station", "project": "GEARBOX" })),
+    )
+    .await;
+    let ftc = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/cad/nist/ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt"),
+    )
+    .unwrap();
+    // Holder: the part three times; saved in "Solo", which hides 2 and 3
+    let holder = inventor_assembly_in_views(
+        &["ftc.ipt"],
+        &[
+            (0, "shown", [0.0; 3]),
+            (0, "shown", [0.0, 50.0, 0.0]),
+            (0, "shown", [0.0, 100.0, 0.0]),
+        ],
+        &[],
+        Some(("Solo", &[("Solo", &[(&[2], true), (&[3], true)], &[])])),
+    );
+    // Station: the part (1) and Holder twice (2, 3). "Render" hides 1, shows
+    // Holder 2 in "Solo" but with its part 3, and hides the part 1 of Holder
+    // 3; the ids 9 are no longer in the assembly
+    let station = inventor_assembly_in_views(
+        &["ftc.ipt", "Holder.iam"],
+        &[
+            (0, "shown", [0.0; 3]),
+            (1, "shown", [100.0, 0.0, 0.0]),
+            (1, "shown", [200.0, 0.0, 0.0]),
+        ],
+        &[],
+        Some((
+            "Render",
+            &[
+                ("Default", &[], &[]),
+                (
+                    "Render",
+                    &[
+                        (&[1], true),
+                        (&[2, 3], false),
+                        (&[3, 1], true),
+                        (&[9], true),
+                        (&[9, 2], true),
+                    ],
+                    &[(&[2], "Solo")],
+                ),
+            ],
+        )),
+    );
+    let mut ids = Vec::new();
+    for (name, data) in [
+        ("Station.iam", &station),
+        ("Holder.iam", &holder),
+        ("ftc.ipt", &ftc),
+    ] {
+        let files = app
+            .api_multipart(
+                "/api/v1/items/ASM-000001/revisions/A/files",
+                &eng,
+                &[(name, data.as_slice())],
+                &[],
+            )
+            .await;
+        assert_eq!(
+            files.status,
+            StatusCode::CREATED,
+            "{name}: {}",
+            files.text()
+        );
+        ids.push(files.json()[0]["id"].as_str().unwrap().to_string());
+    }
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{}/design-views", ids[0]),
+            &eng,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        r.json(),
+        json!({
+            "active": "Render",
+            "views": [
+                { "name": "[Primary]", "hidden": 0 },
+                { "name": "Default", "hidden": 0 },
+                { "name": "Render", "hidden": 1 },
+            ],
+            "model_states": [],
+            "active_model_state": null,
+        })
+    );
+    // the parts shown: Holder has 3, in "Solo" 1; without a link it shows
+    // all, although it was saved in "Solo"
+    for (id, view, parts) in [
+        (&ids[0], "?view=%5BPrimary%5D", 1 + 3 + 3),
+        (&ids[0], "?view=Default", 1 + 3 + 3),
+        (&ids[0], "?view=Render", 2 + 2),
+        (&ids[0], "", 2 + 2),
+        (&ids[1], "", 1),
+        (&ids[1], "?view=%5BPrimary%5D", 3),
+    ] {
+        let r = app
+            .api(
+                Method::GET,
+                &format!("/api/v1/files/{id}/mesh{view}"),
+                &eng,
+                None,
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{view}: {}", r.text());
+        let mesh = teamcraft::mesh::Mesh::decode(&r.body).unwrap();
+        assert_eq!(mesh.parts, parts, "{view}");
+    }
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{}/mesh?view=Solo", ids[0]),
+            &eng,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "not a view of Station");
     app.teardown().await;
 }
 

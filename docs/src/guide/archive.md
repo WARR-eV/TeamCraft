@@ -32,6 +32,30 @@ why. To find archived items on purpose, choose *Only archived items* (or
 **Archive** above the item list opens `/archive`: the trash requests and a
 link to all archived items.
 
+### Archived items in the file browser
+
+The file browser – the folders of the vault (`/vault`) and the *Files* view of
+the desktop app – leaves archived items out for everybody. The **managers of a
+project group** (in the groups they manage) and **administrators** (also for
+items without a group) can show them, for example to look at an old part next
+to its successor or to restore it:
+
+- web: **Show archived items** next to *Filter*. The choice is part of the page
+  address: it goes along from folder to folder, and the next visit starts
+  without archived items again;
+- desktop: the box **Show archived items** next to the order of the *Files*
+  view. It is off after every start of the app and after a new sign-in.
+
+Archived items are then listed greyed out with the *archived* badge, and the
+numbers of the folders and groups count them too. They stay read-only: no
+check-out, no *Move to…*. Opened, the item shows its archive notice with the
+button that restores it. A filter across all groups and the *Favorites* folder
+(web) show a manager the archived items of their own groups only.
+
+Everybody else has no such switch, and the server ignores it if a program asks
+anyway. This keeps the daily file browser tidy; it is no secret: whoever may
+read an item still finds it with the *Archive* filter of the item list.
+
 ## Send to trash
 
 The red **trash** button (the bin icon) is in the toolbar of an item: in the
@@ -128,6 +152,27 @@ at most 5000):
 - before it deletes anything the app asks the server again: an item that was
   restored meanwhile is left alone.
 
+**The app asks by itself.** Old copies are how somebody goes on working with a
+part that is out of use, so while such files are left the desktop app asks
+everybody who has them – viewers, editors, managers and administrators – to
+delete them: shortly after the start, when another item is archived whose
+files you have (noticed within about ten minutes), and every 4 hours. The
+question says how many files of which items are here and how many of them you
+changed:
+
+- **Delete all** does what *Delete all locally* does: it deletes unchanged
+  files only; changed files stay, or move to `.teamcraft/recovered/<date>/`
+  when you tick the box;
+- **Review…** shows the items in the worklist;
+- **Later** (or `Esc`) closes the question until the next occasion.
+
+Items that an assembly which is not archived still uses are not part of it. The
+question never opens over another dialog, while a task works on the working
+folder or while you are typing: it waits for a better moment. It also comes
+when the working folder is not watched in the background. It cannot be
+switched off yet, neither in the settings nor by a
+[managed policy](../admin/desktop-deployment.md).
+
 The rail badge of the worklist counts the requests you decide and the
 archived items suggested for deletion.
 
@@ -138,7 +183,9 @@ archived items suggested for deletion.
   default); a check-out of an archived item is refused with the reason. It has
   no trash button and no archive sections.
 - A new desktop app on an older server: no trash button and no archive
-  sections; nothing else changes.
+  sections; nothing else changes. On a server that has the archive but not yet
+  the switch of the file browser, the box *Show archived items* does not
+  appear.
 
 ## Who may do what
 
