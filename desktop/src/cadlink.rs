@@ -715,6 +715,8 @@ pub struct Intent {
     pub paths: Vec<String>,
     /// `get_outdated`: what this add-in watches.
     pub watched: Vec<String>,
+    /// The connection that asks.
+    pub connection: u64,
 }
 
 /// One of the files of a request for several.
@@ -752,6 +754,8 @@ pub struct Request {
     pub file: String,
     /// The CAD program that asks (`inventor`), from its `hello`.
     pub program: String,
+    /// The add-in's connection: event `cad-gone` names it when it ends.
+    pub connection: u64,
     /// `check_out_many`: one per revision. `get_outdated`: the watched files
     /// of revisions, of which the user interface takes the outdated ones.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -806,6 +810,7 @@ pub fn check_intent(
             project,
             file,
             program: program.into(),
+            connection: intent.connection,
             items,
         }
     };
@@ -1273,7 +1278,7 @@ impl Hub {
                 Step::Nothing
             }
             Incoming::Intent {
-                id,
+                id: intent_id,
                 action,
                 path,
                 paths,
@@ -1285,8 +1290,9 @@ impl Hub {
                     Vec::new()
                 };
                 Step::Intent {
-                    id,
+                    id: intent_id,
                     intent: Intent {
+                        connection: id,
                         action,
                         path,
                         paths,
@@ -1443,6 +1449,8 @@ pub trait Desk: Clone + Send + Sync + 'static {
     /// A file this app asked the add-in to open is open, but not as chosen –
     /// or not at all (`failed`): tells the user.
     fn open_ended(&self, text: &str, failed: bool);
+    /// The add-in of this connection is gone.
+    fn gone(&self, _connection: u64) {}
 }
 
 /// One add-in, until it goes or breaks the protocol.
@@ -1502,6 +1510,7 @@ where
         }
     }
     hub.disconnect(id);
+    desk.gone(id);
     drop(tx);
     // the writer sends what is queued (a last error) and ends
     let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
@@ -1566,6 +1575,10 @@ impl Desk for App {
         let _ = self
             .0
             .emit("cad-open-ended", json!({ "text": text, "failed": failed }));
+    }
+
+    fn gone(&self, connection: u64) {
+        let _ = self.0.emit("cad-gone", connection);
     }
 }
 
@@ -2601,6 +2614,7 @@ mod tests {
                 project: Some("ROVER".into()),
                 file: "ROVER/chassis/bracket.ipt".into(),
                 program: "inventor".into(),
+                connection: 0,
                 items: Vec::new(),
             }
         );
@@ -2783,8 +2797,12 @@ mod tests {
             hub.step(id, intent),
             Step::Intent {
                 id: 3,
-                action: "show".into(),
-                path: "/w/a.ipt".into()
+                intent: Intent {
+                    action: "show".into(),
+                    path: "/w/a.ipt".into(),
+                    connection: id,
+                    ..Intent::default()
+                }
             }
         );
         assert_eq!(

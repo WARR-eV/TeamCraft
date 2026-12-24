@@ -10,6 +10,7 @@ import { failureOf, recentErrorsAfter } from "./report-inputs.js";
 import { isAbort } from "./task-rules.js";
 import { oneAtATime } from "./submit-rules.js";
 import { keyGuard } from "./key-guard-rules.js";
+import { mountDialog } from "./cad-queue-rules.js";
 
 export var TAURI = window.__TAURI__;
 export var invoke = TAURI.core.invoke;
@@ -523,6 +524,32 @@ function giveFocusBack(opener, stay) {
   focusReturn.running = false;
 }
 
+/** The window of this app comes to the front while the user types in another
+ *  program: an Enter or Space meant for that one reaches nothing here either,
+ *  neither an open dialog nor a focused button (key-guard-rules.js). Text
+ *  fields take their spaces and new lines. Over with the first press that
+ *  begins after the guard's time. */
+var held = null;
+export function holdKeys() {
+  if (!held) {
+    window.addEventListener("keydown", onHeldKey, true);
+    window.addEventListener("keyup", onHeldKey, true);
+  }
+  held = keyGuard(performance.now());
+}
+function onHeldKey(e) {
+  var t = e.target, tag = t && t.tagName;
+  if ((tag === "TEXTAREA" && !e.ctrlKey && !e.metaKey) || (tag === "INPUT" && e.key === " " && !/^(checkbox|radio|button|submit)$/.test(t.type))) return;
+  if (held(e.type, e.key, e.repeat, performance.now())) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  } else if (e.type === "keydown" && (e.key === "Enter" || e.key === " ")) {
+    window.removeEventListener("keydown", onHeldKey, true);
+    window.removeEventListener("keyup", onHeldKey, true);
+    held = null;
+  }
+}
+
 export function dialog(title, body, actions, opts) {
   opts = opts || {};
   var root = $("dialog-root");
@@ -555,8 +582,12 @@ export function dialog(title, body, actions, opts) {
       }
     }
   }, [h("h2", { text: title }), body, errorEl, h("div.dialog-actions", null, buttons)]);
+  // opts.guardKeys: another program asked for this dialog. It is the ticket of
+  // the request (cad-queue-rules.js): such a dialog never covers another one,
+  // and takes no stray key when it shows
+  var ticket = opts.guardKeys || null, waits = false, detach = null, guard = null, shownAt = 0;
   var backdrop = h("div.dialog-backdrop", { on: { mousedown: function (e) {
-    if (e.target !== backdrop || opts.modal) return;
+    if (e.target !== backdrop || opts.modal || early()) return;
     e.preventDefault(); // the click would take the focus away again
     dismiss();
   } } }, form);
@@ -568,18 +599,35 @@ export function dialog(title, body, actions, opts) {
   function end(dismissed) {
     backdrop.remove();
     document.removeEventListener("keydown", onKey);
+    backdrop.removeEventListener("click", onEarlyClick, true);
     window.removeEventListener("keydown", onGuarded, true);
     window.removeEventListener("keyup", onGuarded, true);
     if (closed) return;
     closed = true;
     holdBackground();
-    giveFocusBack(opener, dismissed);
+    if (!waits) giveFocusBack(opener, dismissed);
+    if (detach) detach();
     if (opts.onClose) opts.onClose();
+    // a dialog of a request that waited under this one shows now – unless a
+    // next step of this one opens first
+    setTimeout(function () {
+      var top = root.lastElementChild;
+      if (top && top.surface) top.surface();
+    }, 0);
   }
   // Escape closes the dialog on top only, never one under it
-  function onKey(e) { if (e.key === "Escape" && !opts.modal && root.lastElementChild === backdrop) dismiss(); }
-  // opts.guardKeys: another program asked for this dialog (key-guard-rules.js)
-  var guard = opts.guardKeys ? keyGuard(performance.now()) : null;
+  function onKey(e) {
+    if (e.key !== "Escape" || e.closedDialog || waits || opts.modal || root.lastElementChild !== backdrop) return;
+    e.closedDialog = true; // one dialog per press
+    dismiss();
+  }
+  // the second click of a double click that closed the dialog above
+  function early() { return ticket && performance.now() - shownAt < 500; }
+  function onEarlyClick(e) {
+    if (!early() || !shownAt) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
   function onGuarded(e) {
     if (root.lastElementChild !== backdrop || !guard(e.type, e.key, e.repeat, performance.now())) return;
     e.preventDefault();
@@ -604,18 +652,44 @@ export function dialog(title, body, actions, opts) {
   }
   var handle = { close: close, fail: fail, clear: clearError, form: form };
   document.addEventListener("keydown", onKey);
-  // before every handler of the page and of the dialog's fields
-  if (guard) {
+  function start() {
+    // a dialog another program asked for starts on a field or on Cancel, never
+    // on the button that confirms
+    var first = form.querySelector(ticket ? "input, select, textarea" : "input, select, textarea, button.primary") ||
+      (ticket ? form.querySelector(".dialog-actions button:not(.primary)") : null);
+    if (first) first.focus();
+  }
+  /** Arms the guard of a request's dialog as it comes on the screen. */
+  function arm() {
+    guard = keyGuard(performance.now());
+    // before every handler of the page and of the dialog's fields
     window.addEventListener("keydown", onGuarded, true);
     window.addEventListener("keyup", onGuarded, true);
   }
-  root.appendChild(backdrop);
+  if (ticket) detach = ticket.attach(dismiss);
+  waits = mountDialog(root, backdrop, ticket);
   holdBackground();
-  // a dialog another program asked for starts on a field or on Cancel, never
-  // on the button that confirms
-  var first = form.querySelector(guard ? "input, select, textarea" : "input, select, textarea, button.primary") ||
-    (guard ? form.querySelector(".dialog-actions button:not(.primary)") : null);
-  if (first) first.focus();
+  if (waits) {
+    backdrop.style.visibility = "hidden";
+    ticket.held();
+    backdrop.surface = function () {
+      backdrop.surface = null;
+      if (!ticket.surfaces(Date.now())) { dismiss(); return; }
+      waits = false;
+      opener = document.activeElement;
+      shownAt = performance.now();
+      backdrop.addEventListener("click", onEarlyClick, true);
+      backdrop.style.visibility = "";
+      holdBackground();
+      arm();
+      start();
+    };
+  } else if (ticket && !ticket.surfaces(Date.now())) {
+    setTimeout(dismiss, 0); // its add-in went away while it was prepared
+  } else {
+    if (ticket) arm();
+    start();
+  }
   return handle;
 }
 

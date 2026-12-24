@@ -54,3 +54,15 @@ export function newFileTarget(newFiles, file) {
   var addition = (plan.additions || []).filter(function (a) { return is(a.file); })[0];
   return addition ? { addition: addition } : null;
 }
+
+/** A request that waited, without what is done with meanwhile; null when
+ *  nothing is left. `mine`: the revisions (`PRT-1/A`) checked out by the
+ *  user now. */
+export function stillWanted(r, mine) {
+  var has = function (i) { return !!mine[i.item + "/" + i.revision]; };
+  if (r.action === "check_out") return has(r) ? null : r;
+  if (r.action === "check_in") return has(r) ? r : null;
+  if (r.action !== "check_out_many") return r;
+  var left = (r.items || []).filter(function (i) { return !has(i); });
+  return left.length ? Object.assign({}, r, { items: left }) : null;
+}

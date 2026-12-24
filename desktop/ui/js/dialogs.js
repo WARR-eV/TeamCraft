@@ -42,10 +42,12 @@ var newItemRun = 0;
 /** Opens *New item* once the project groups are up to date. Asked for again
  *  meanwhile (a double click on a slow server), one dialog opens, not two. */
 export function newItemDialog(opts) {
-  var mine = ++newItemRun;
+  // a request of a CAD add-in neither replaces a dialog on its way nor is
+  // replaced by one
+  var asked = !!(opts && opts.guardKeys), mine = asked ? 0 : ++newItemRun;
   setStatus("Loading the project groups …");
   freshProjects().then(function () {
-    if (mine !== newItemRun) return;
+    if (!asked && mine !== newItemRun) return;
     setStatus("");
     openNewItemDialog(opts);
   });
