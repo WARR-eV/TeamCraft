@@ -20,7 +20,8 @@
 //! * **Windows:** registry values under `Software\Policies\TeamCraft` –
 //!   `HKEY_LOCAL_MACHINE` wins over `HKEY_CURRENT_USER`, value by value
 //!   (`REG_DWORD` for the switches, `REG_SZ` for the texts), read with
-//!   `reg query` like the CAD program search.
+//!   `reg query` in code page 65001, so that names and folders with umlauts
+//!   or other non-ASCII characters arrive as written.
 //! * **macOS:** a configuration profile for the preference domain
 //!   [`MAC_DOMAIN`] – the computer's managed preferences win over the user's
 //!   (`/Library/Managed Preferences/[<user>/]<domain>.plist`, read with
@@ -318,22 +319,33 @@ fn from_pairs(pairs: Vec<(String, Raw)>) -> Policies {
     })
 }
 
+/// The policies below one registry key; none when the key is not there.
+/// `reg.exe` writes in the console's code page (850 on a German Windows),
+/// which is not UTF-8: the hidden console is switched to UTF-8 first. Both
+/// programs are named with their path, as `cmd` would look for a bare name in
+/// the current folder first.
+#[cfg(windows)]
+fn registry(key: &str) -> Policies {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = format!(
+        r"%SystemRoot%\System32\chcp.com 65001 >nul & %SystemRoot%\System32\reg.exe query {key}"
+    );
+    std::process::Command::new("cmd")
+        .args(["/d", "/c", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| from_pairs(parse_reg_query(&String::from_utf8_lossy(&o.stdout))))
+        .unwrap_or_default()
+}
+
 /// Reads the policies of this computer and user (see the module docs).
 pub fn read() -> Policies {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        let query = |hive: &str| {
-            std::process::Command::new("reg")
-                .args(["query", &format!(r"{hive}\{REGISTRY_KEY}")])
-                .creation_flags(0x0800_0000)
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| from_pairs(parse_reg_query(&String::from_utf8_lossy(&o.stdout))))
-                .unwrap_or_default()
-        };
-        query("HKLM").or(query("HKCU"))
+        registry(&format!(r"HKLM\{REGISTRY_KEY}")).or(registry(&format!(r"HKCU\{REGISTRY_KEY}")))
     }
     #[cfg(target_os = "macos")]
     {
@@ -465,6 +477,53 @@ mod tests {
             p.crash_report_prompt, None,
             "a switch as REG_SZ is the wrong type"
         );
+    }
+
+    /// Writes a key of its own below `HKCU` and reads it as [`read`] does.
+    #[cfg(windows)]
+    #[test]
+    fn non_ascii_values_survive_the_registry_query() {
+        let key = format!(r"HKCU\Software\TeamCraftPolicyTest{}", std::process::id());
+        let reg = |args: &[&str]| {
+            let status = std::process::Command::new("reg")
+                .args(args)
+                .status()
+                .expect("reg");
+            assert!(status.success(), "reg {args:?}");
+        };
+        for (name, value) in [
+            ("OrganizationName", "Prüflabor Ω e.V."),
+            ("WorkspaceRoot", r"D:\Prüfstände"),
+        ] {
+            reg(&["add", &key, "/v", name, "/t", "REG_SZ", "/d", value, "/f"]);
+        }
+        let p = registry(&key);
+        reg(&["delete", &key, "/f"]);
+        assert_eq!(p.organization_name.as_deref(), Some("Prüflabor Ω e.V."));
+        assert_eq!(p.workspace_root, Some(PathBuf::from(r"D:\Prüfstände")));
+        assert_eq!(registry(&key), Policies::default(), "no key, no policies");
+    }
+
+    /// The example file for Linux shows every policy with a value the app
+    /// takes (its folder is absolute on Unix only).
+    #[cfg(unix)]
+    #[test]
+    fn the_linux_example_sets_every_policy() {
+        let p = Policies::from_json(include_str!(
+            "../../deploy/desktop-policies/linux/policies.json"
+        ));
+        assert!(p.server_url.is_some() && p.workspace_root.is_some());
+        assert!(p.organization_name.is_some() && p.report_url.is_some());
+        for switch in [
+            p.allow_other_servers,
+            p.check_for_updates,
+            p.crash_report_prompt,
+            p.usage_statistics,
+            p.show_donate_tag,
+            p.cad_addins,
+        ] {
+            assert!(switch.is_some(), "{p:?}");
+        }
     }
 
     #[test]
