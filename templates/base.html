@@ -163,7 +163,7 @@
 {% endif %}
 <footer>
   {% if branding and branding.square %}<img class="footer-mark" src="/branding/square?v={{ branding.square }}" alt="">{% else %}<img class="footer-mark" src="/static/media/logos/TeamCraft_Icon.svg?v={{ assets }}" alt="">{% endif %}
-  TeamCraft {{ version }} · <span title="Work in progress: no official release yet, provided as is, without warranty of any kind">pre-release, no warranty</span> · open-source product lifecycle management · <a href="/formats">file formats</a> · MPL-2.0
+  TeamCraft {{ version }}{% if build %} · <strong>{{ build }}</strong>{% endif %} · <span title="Work in progress: no official release yet, provided as is, without warranty of any kind">pre-release, no warranty</span> · open-source product lifecycle management · <a href="/formats">file formats</a> · MPL-2.0
 </footer>
 </body>
 </html>

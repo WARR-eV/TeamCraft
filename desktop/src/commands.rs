@@ -207,6 +207,8 @@ pub struct Session {
     /// then – the wizard creates no folder (#422).
     pub workspace_exists: bool,
     pub version: &'static str,
+    /// The label of a testing build (`build_label`); `null` in a release.
+    pub build: Option<&'static str>,
     pub device: String,
     /// Zoom factor of the user interface.
     pub zoom: f64,
@@ -265,6 +267,7 @@ pub async fn session(app: AppHandle) -> CmdResult<Session> {
             signed_in: s.token.is_some(),
             skin: s.skin.clone().unwrap_or_else(|| "teamcraft".into()),
             version: env!("CARGO_PKG_VERSION"),
+            build: crate::build_label::build_label(),
             device: crate::device_name(),
             zoom: s.zoom.unwrap_or(1.0),
             local_server_available: localserver::sidecar().is_some(),
@@ -532,14 +535,22 @@ pub async fn server_compat(
     }))
 }
 
+/// What the connected server says it runs.
+#[derive(Serialize)]
+pub struct ServerVersion {
+    pub version: String,
+    /// The label of a testing build; a release and an older server send none.
+    pub build: Option<String>,
+}
+
 /// The version the server says it runs (`GET /api/v1`), for problem reports
 /// (#381); `null` when it does not answer. Needs no sign-in. The UI asks at
 /// every connection (connect.js), so the crash reports of this session name
 /// it too (`crash::set_server_version`).
 #[tauri::command]
-pub async fn server_version(state: State<'_, AppState>) -> CmdResult<Option<String>> {
+pub async fn server_version(state: State<'_, AppState>) -> CmdResult<Option<ServerVersion>> {
     let api = api_of(&state)?;
-    let version = match api.json(Method::GET, "", None).await {
+    let server = match api.json(Method::GET, "", None).await {
         Ok(index) => index["version"]
             .as_str()
             .filter(|v| {
@@ -547,11 +558,17 @@ pub async fn server_version(state: State<'_, AppState>) -> CmdResult<Option<Stri
                     && v.bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
             })
-            .map(str::to_string),
+            .map(|version| ServerVersion {
+                version: version.to_string(),
+                build: index["build"].as_str().and_then(crate::build_label::clean),
+            }),
         Err(_) => None,
     };
-    crate::crash::set_server_version(version.as_deref());
-    Ok(version)
+    crate::crash::set_server_version(
+        server.as_ref().map(|s| s.version.as_str()),
+        server.as_ref().and_then(|s| s.build.as_deref()),
+    );
+    Ok(server)
 }
 
 fn store_token(state: &State<'_, AppState>, token: String) -> CmdResult<()> {

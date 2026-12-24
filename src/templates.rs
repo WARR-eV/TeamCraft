@@ -159,6 +159,8 @@ pub fn environment(instance_name: &str) -> Result<Environment<'static>, minijinj
     env.add_filter("link_number", filter_link_number);
     env.add_global("instance_name", instance_name.to_string());
     env.add_global("version", env!("CARGO_PKG_VERSION"));
+    // empty (false in a template) for an official build
+    env.add_global("build", crate::build_label::build_label().unwrap_or(""));
     // cache busting of the embedded stylesheets, scripts and logos
     env.add_global("assets", crate::assets::version());
     Ok(env)

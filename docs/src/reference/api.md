@@ -3,7 +3,9 @@
 The JSON API lives under `/api/v1` and authenticates with **personal access
 tokens** (`Authorization: Bearer tc_pat_…`), created on the account page
 with an optional expiry. Cookies are never accepted by the API.
-`GET /api/v1` on a running server lists every endpoint.
+`GET /api/v1` on a running server lists every endpoint and its `version`; a
+testing build also sends its label as `build` (short text, absent in a
+release).
 
 ```sh
 TOKEN=…   # from Account → API tokens

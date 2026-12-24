@@ -972,7 +972,7 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
         // *Copy details* (#381): what a bug report needs, nothing more
         "path": path,
         "time": chrono::Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string(),
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::build_label::version_text(),
         // the `x-request-id` of this answer: matches the server log line
         "request_id": request_id,
         "report_details": offers_bug_report(info.status),

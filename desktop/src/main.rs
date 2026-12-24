@@ -13,6 +13,9 @@ mod api;
 mod archived;
 mod autoallow;
 mod bomimport;
+// shared with the server, compiled with this crate's version number
+#[path = "../../src/build_label.rs"]
+mod build_label;
 mod cadaddin;
 mod cadexport;
 mod cadlaunch;

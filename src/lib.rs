@@ -37,6 +37,7 @@ pub mod auth;
 pub mod backup;
 pub mod backupcrypt;
 pub mod bomtable;
+pub mod build_label;
 pub mod cadformat;
 pub mod cadrefs;
 pub mod catprod;

@@ -409,6 +409,12 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
    on a line above, so the two numbers are never mistaken for each other */
 .rail-server-version { margin-top: 2px; }
 .rail-version-label { display: block; font-size: 9px; letter-spacing: 0.02em; }
+/* a testing build: the full label is the tooltip */
+.rail-testing {
+  display: block; margin: 1px 2px 0;
+  font-size: 9px; font-weight: 700; color: var(--text);
+  border: 1px solid var(--accent); border-radius: var(--radius-xs);
+}
 .rail-mark { width: 28px; height: 28px; object-fit: contain; margin: 0 auto 6px; }
 
 .navigator {

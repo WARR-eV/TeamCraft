@@ -20,7 +20,7 @@ use tracing_subscriber::EnvFilter;
 #[derive(Parser)]
 #[command(
     name = "teamcraft",
-    version,
+    version = teamcraft::build_label::version_text(),
     about = "TeamCraft – open-source product lifecycle management"
 )]
 struct Cli {
@@ -632,7 +632,7 @@ async fn serve_with(
     notify::init(&config);
     tracing::info!(
         "starting TeamCraft {} ({})",
-        env!("CARGO_PKG_VERSION"),
+        teamcraft::build_label::version_text(),
         config.summary()
     );
     for warning in config.warnings() {

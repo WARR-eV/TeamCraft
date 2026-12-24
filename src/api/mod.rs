@@ -587,8 +587,18 @@ async fn not_found() -> AppError {
     AppError::NotFound("Unknown API endpoint. GET /api/v1 lists the available endpoints.".into())
 }
 
+/// `GET /api/v1`: the version, a testing build's label as `build`, the
+/// endpoints.
 async fn index() -> Json<Value> {
-    Json(json!({
+    let mut index = index_body();
+    if let Some(build) = crate::build_label::build_label() {
+        index["build"] = build.into();
+    }
+    Json(index)
+}
+
+fn index_body() -> Value {
+    json!({
         "name": "TeamCraft REST API",
         "version": env!("CARGO_PKG_VERSION"),
         "authentication": "Authorization: Bearer <personal access token>",
@@ -808,7 +818,7 @@ async fn index() -> Json<Value> {
             "GET    /api/v1/webhooks/{id}/deliveries?limit=           latest deliveries with status, attempts, last error",
             "POST   /api/v1/webhook-deliveries/{id}/retry             send a failed delivery again"
         ]
-    }))
+    })
 }
 
 #[derive(Deserialize)]

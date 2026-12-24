@@ -736,3 +736,8 @@ export function materialField(value) {
   }, function () { /* the suggestions are optional */ });
   return { input: input, el: h("label", null, ["Material", input, list, hint]) };
 }
+
+/** "0.3.1", or "0.3.1 · Testing build, …" for a testing build. */
+export function withBuild(version, build) {
+  return build ? version + " · " + build : version;
+}

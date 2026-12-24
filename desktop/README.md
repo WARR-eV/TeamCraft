@@ -111,6 +111,14 @@ rules against `shared/test-vectors/`. Nothing is packaged or published.
 
 ## Download or run from source
 
+A build from source that is not a release can say so: set
+`TEAMCRAFT_BUILD_LABEL` to a short text while building the server or the app
+(`TEAMCRAFT_BUILD_LABEL="Testing build, 24 Dec 2026, 15:10" cargo build
+--release`; for the container image `--build-arg TEAMCRAFT_BUILD_LABEL=…`). It
+is shown beside the version number – at most 60 characters of letters, digits
+and simple punctuation – and changes nothing else: update and compatibility
+checks use the plain version. Release builds leave it unset.
+
 The installers of every tagged version (0.x pre-releases) are on the
 [Releases page](https://github.com/WARR-eV/TeamCraft/releases): Linux
 AppImage/`.deb`/`.rpm` and a Flatpak bundle for x86_64 and aarch64, macOS

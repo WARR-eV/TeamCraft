@@ -15,6 +15,14 @@ see the notices in the README.
 
 ### Added
 
+- **Testing builds say that they are one.** A server or desktop app built with
+  `TEAMCRAFT_BUILD_LABEL` (a short text such as
+  `Testing build, 24 Dec 2026, 15:10`) shows it beside the version number:
+  the web footer, the app's left rail (*Testing*, the whole text in the
+  tooltip), *About*, `teamcraft --version` and crash reports. `GET /api/v1`
+  adds it as `build`. Version numbers, update checks and releases are
+  unchanged.
+
 - **Inventor add-in: Show states in the model** colors the parts of an
   assembly by their TeamCraft state (checked out by you, by others, outdated,
   not in TeamCraft), with a legend. The document is not changed.
