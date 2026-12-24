@@ -126,10 +126,71 @@ see the notices in the README.
   volume was added to the mass properties instead of taken off, and an STL
   export would have been printed solid. Every 3D preview is converted once
   more after the update.
+- **Desktop app: folders and searches with two dots work.** A folder such as
+  `v1..2` could be created but not opened, and a search for `a..b` or the
+  filter `value=10..20` ended in "Invalid API path". Only a whole `..`
+  segment of the path is refused now, also in its encoded form `%2e%2e`.
+
+<!-- 664 -->
+
+<!-- 668 -->
+
+<!-- 673 -->
+
+<!-- 674 -->
+
+<!-- 675 -->
+
+<!-- 677 -->
+
+<!-- 680 -->
+
+<!-- 682 -->
+
+<!-- 684 -->
+
+<!-- 686 -->
+
+<!-- 688 -->
+
+<!-- 692 -->
+
+<!-- 694 -->
+
+<!-- 696 -->
+
+<!-- 698 -->
+
+<!-- 700 -->
+
+<!-- 702 -->
+
 - **Desktop, *All items* of a group with more than 500 items:** the list had
   only the first 500 by number, so the newest parts were missing. It now has
   every item. A search with more than 200 results says that it shows the first
   200.
+
+<!-- 706 -->
+
+<!-- 708 -->
+
+<!-- 710 -->
+
+<!-- 712 -->
+
+<!-- 715 -->
+
+<!-- 718 -->
+
+<!-- 720 -->
+
+<!-- 722 -->
+
+<!-- 724 -->
+
+<!-- 727 -->
+
+<!-- 729 -->
 
 ### Security
 
