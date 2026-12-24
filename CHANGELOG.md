@@ -203,6 +203,9 @@ see the notices in the README.
   in the file no longer appear; quantities of files listed after an iPart
   member are read again; a component that is placed nowhere counts 0
   instead of "not known". Run *Rescan references* for files already stored.
+- **Desktop app: 3D preview requests** end when the viewer is closed or shows
+  something else (another design view or model state), instead of being
+  transferred to the end.
 - **Desktop app and Inventor add-in: a question Inventor asks while opening is
   no longer hidden** (#656). Opening an assembly from the desktop app brings
   Inventor to the front. The app says *Opened* only once Inventor is done;

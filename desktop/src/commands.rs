@@ -763,6 +763,7 @@ pub async fn file_bytes(
     id: String,
     view: Option<String>,
     model_state: Option<String>,
+    request: Option<u64>,
 ) -> CmdResult<tauri::ipc::Response> {
     let id: String = id
         .chars()
@@ -784,8 +785,19 @@ pub async fn file_bytes(
         _ => return Err(ApiError::local("Unknown file kind.")),
     };
     let path = mesh_path_in_view(path, &kind, view.as_deref(), model_state.as_deref());
-    let bytes = signed_in_api(&state)?.bytes(&path).await?;
+    let api = signed_in_api(&state)?;
+    // the 3D viewer numbers its request and can give it up
+    let bytes = match request {
+        Some(id) => state.previews.run(id, api.bytes(&path)).await?,
+        None => api.bytes(&path).await?,
+    };
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// The viewer that asked `file_bytes` for `request` is gone.
+#[tauri::command]
+pub fn preview_cancel(state: State<'_, AppState>, request: u64) {
+    state.previews.give_up(request);
 }
 
 /// The mesh path of `file_bytes` with the design view `view` and the model
@@ -2164,6 +2176,7 @@ mod tests {
         "cancel_sign_in",
         "cancel_upload",
         "dismiss_update",
+        "preview_cancel",
         "problem_report",
         "quit_app",
         "server_url_insecure",

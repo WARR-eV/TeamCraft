@@ -13,6 +13,7 @@ import { requestChangeDialog } from "./requests.js";
 import { refreshStructure } from "./navigator.js";
 import { fileFamily, openWithCad } from "./cad-open.js";
 import { stateNames } from "./cad-open-rules.js";
+import { previewRequests } from "./preview-request-rules.js";
 import { checkoutSummary, downloadParts, downloadSummary, incompleteGet, notOpenedText, unknownCopies, unknownCopiesText } from "./get-rules.js";
 import { dropWaiting, holdScope, queueTask, removeIfWaiting, taskStateOf, whenTasksIdle, withScope } from "./tasks.js";
 import { ALL_SCOPE, isAbort, revScope, revsScope, taskKey } from "./task-rules.js";
@@ -31,7 +32,11 @@ import { tabRevision } from "./lock-rules.js";
 
 // ---------------------------------------------------------------- 3D viewer
 
+// the mesh request of the viewer on screen: given up with the viewer
+var preview = previewRequests(function (command, args) { return invoke(command, args); }, Date.now());
+
 export function disposeViewer() {
+  preview.abandon();
   if (state.viewer) {
     try { state.viewer.dispose(); } catch (e) { /* already gone */ }
     state.viewer = null;
@@ -150,8 +155,10 @@ export function revViewer(tab, el) {
         if (link && box) box.append(" ", link);
       },
       load: function () {
+        // a viewer replaced before its load started asks for nothing
+        if (state.viewer !== viewer) return Promise.reject(new Error("The preview was closed."));
         var view = tab.viewerView || null, modelState = tab.viewerState || null;
-        return invoke("file_bytes", { kind: versionId ? "version-mesh" : "mesh", id: versionId || current.id, view: view, modelState: modelState })
+        return preview.fetch({ kind: versionId ? "version-mesh" : "mesh", id: versionId || current.id, view: view, modelState: modelState })
           .catch(function (e) {
             // only while this viewer is still on screen: a late failure of a viewer already
             // replaced or disposed is not about the preview the user sees

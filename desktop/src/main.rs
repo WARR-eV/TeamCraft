@@ -73,6 +73,8 @@ pub struct AppState {
     pub sign_in_cancel: Mutex<Option<Arc<Notify>>>,
     /// Cancel signal of the running assistant question (one at a time).
     pub assistant_cancel: Mutex<Option<Arc<Notify>>>,
+    /// The mesh requests of the 3D viewer, given up with the viewer.
+    pub previews: abortable::Abandonable,
     /// Cancel switch of the running upload (one per upload).
     pub upload_cancel: Mutex<Arc<AtomicBool>>,
     /// Cancel switch of the running Pack and Go download (one per download).
@@ -251,6 +253,7 @@ fn main() {
                 config_dir,
                 sign_in_cancel: Mutex::new(None),
                 assistant_cancel: Mutex::new(None),
+                previews: Default::default(),
                 upload_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
                 package_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
                 agent: Mutex::new(None),
@@ -305,6 +308,7 @@ fn main() {
             commands::assistant_send,
             commands::assistant_cancel,
             commands::file_bytes,
+            commands::preview_cancel,
             commands::workspace_checkout,
             commands::workspace_checkout_many,
             commands::workspace_download,

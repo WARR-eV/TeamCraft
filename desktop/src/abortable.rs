@@ -17,19 +17,27 @@
 //!   (`<name>.teamcraft-download`) and renamed only when it is complete.
 //!   Cancel – also while the server is still packing – drops the request
 //!   and removes the partial file ([`until_cancelled`]).
+//!
+//! The 3D preview has no button: the viewer that is replaced or closed gives
+//! up its request by number ([`Abandonable`]), which drops it and with it the
+//! connection to the server.
 
 use std::{
+    collections::{BTreeSet, HashMap},
     future::Future,
     pin::Pin,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     task::{Context, Poll},
     time::Duration,
 };
 
-use tokio::io::{AsyncRead, ReadBuf};
+use tokio::{
+    io::{AsyncRead, ReadBuf},
+    sync::Notify,
+};
 
 use crate::api::ApiError;
 
@@ -160,6 +168,65 @@ where
             _ = tick.tick() => {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(cancelled(on_cancel));
+                }
+            }
+        }
+    }
+}
+
+/// Requests the user interface can give up by the number it gave them.
+#[derive(Default)]
+pub struct Abandonable(Mutex<Requests>);
+
+#[derive(Default)]
+struct Requests {
+    running: HashMap<u64, Arc<Notify>>,
+    /// Given up before they started: the two commands run on different
+    /// threads. A few are enough.
+    early: BTreeSet<u64>,
+}
+
+/// Early give-ups remembered at most.
+const EARLY: usize = 64;
+
+impl Abandonable {
+    fn requests(&self) -> std::sync::MutexGuard<'_, Requests> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Runs `work` as request `id` until it ends or [`Self::give_up`] names
+    /// it; `work` is dropped then.
+    pub async fn run<T>(
+        &self,
+        id: u64,
+        work: impl Future<Output = Result<T, ApiError>>,
+    ) -> Result<T, ApiError> {
+        let cancel = Arc::new(Notify::new());
+        {
+            let mut requests = self.requests();
+            if requests.early.remove(&id) {
+                return Err(cancelled("Cancelled."));
+            }
+            requests.running.insert(id, cancel.clone());
+        }
+        let out = tokio::select! {
+            biased;
+            _ = cancel.notified() => Err(cancelled("Cancelled.")),
+            out = work => out,
+        };
+        self.requests().running.remove(&id);
+        out
+    }
+
+    /// Gives up request `id`, and no other.
+    pub fn give_up(&self, id: u64) {
+        let mut requests = self.requests();
+        match requests.running.get(&id) {
+            Some(cancel) => cancel.notify_one(),
+            None => {
+                requests.early.insert(id);
+                while requests.early.len() > EARLY {
+                    requests.early.pop_first();
                 }
             }
         }
@@ -325,6 +392,64 @@ mod tests {
         assert!(seen.load(Ordering::Relaxed) > 0, "progress was reported");
         let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
         assert!(left.is_empty(), "no ZIP and no partial file: {left:?}");
+    }
+
+    #[tokio::test]
+    async fn a_given_up_preview_ends_its_connection_and_no_other() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (asked_tx, mut asked) = tokio::sync::mpsc::unbounded_channel();
+        let (closed_tx, mut closed) = tokio::sync::mpsc::unbounded_channel();
+        // a server that sends the start of a mesh and waits
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let (asked, closed) = (asked_tx.clone(), closed_tx.clone());
+                tokio::spawn(async move {
+                    read_head(&mut sock).await;
+                    let _ = sock
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nTCM")
+                        .await;
+                    let _ = asked.send(());
+                    let _ = sock.read(&mut [0u8; 16]).await;
+                    let _ = closed.send(());
+                });
+            }
+        });
+        let requests = Arc::new(Abandonable::default());
+        let start = |id: u64| {
+            let requests = requests.clone();
+            tokio::spawn(async move {
+                let api = api_at(addr);
+                requests.run(id, api.bytes("/files/1/mesh")).await
+            })
+        };
+        let first = start(1);
+        asked.recv().await.unwrap();
+        let second = start(2);
+        asked.recv().await.unwrap();
+        requests.give_up(1);
+        let err = first.await.unwrap().unwrap_err();
+        assert!(is_cancelled(&err), "{err:?}");
+        tokio::time::timeout(Duration::from_secs(10), closed.recv())
+            .await
+            .expect("the connection ends");
+        assert!(closed.try_recv().is_err(), "the other one stays");
+        assert!(!second.is_finished());
+        second.abort();
+    }
+
+    #[tokio::test]
+    async fn a_request_given_up_before_it_starts_is_not_sent() {
+        let requests = Abandonable::default();
+        requests.give_up(7);
+        let work = async { panic!("must not run") };
+        let out: Result<(), ApiError> = requests.run(7, work).await;
+        assert!(is_cancelled(&out.unwrap_err()));
+        assert_eq!(requests.run(8, async { Ok(1) }).await.unwrap(), 1);
+        for id in 0..1000 {
+            requests.give_up(id);
+        }
+        assert_eq!(requests.requests().early.len(), EARLY);
     }
 
     #[tokio::test]
