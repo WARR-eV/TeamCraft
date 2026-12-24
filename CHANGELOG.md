@@ -15,6 +15,22 @@ see the notices in the README.
 
 ### Added
 
+- **Inventor add-in: Show states in the model** colors the parts of an
+  assembly by their TeamCraft state (checked out by you, by others, outdated,
+  not in TeamCraft), with a legend. The document is not changed.
+- **Inventor add-in and desktop app: Place in Inventor** puts a part or
+  assembly into the assembly you are editing. TeamCraft gets missing or
+  outdated files first; nothing is checked out.
+- **Inventor panel:** search by file name, number, name or who has it; a
+  *Mine* tab; select a file's components in the model (double-click), open it
+  or its drawing; shorter tooltips.
+- **Inventor add-in: *Update properties*** writes item number, revision, name
+  and project from TeamCraft into the iProperties of files you have checked
+  out, after showing every change.
+- **Inventor add-in: *Check assembly*** lists what will cause trouble at
+  check-in (missing, unsaved, outdated or not checked-out files, duplicate or
+  empty part numbers) and shows a parts list with quantities that can be
+  copied into a spreadsheet.
 - **Desktop app: outdated files are updated at the start.** When TeamCraft
   starts and the working folder holds outdated copies, it gets their latest
   versions by itself – only unchanged copies; modified files, conflicts and
