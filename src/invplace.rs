@@ -646,20 +646,21 @@ pub fn state_counts(path: &Path) -> io::Result<Option<Vec<(String, u32)>>> {
     if assembly.occurrences.len() < assembly.placements.len() {
         return Ok(Some(Vec::new()));
     }
+    // a record without a file places one that cannot be told: then no file
+    // is known to be placed nowhere
+    let unnamed = assembly.occurrences.iter().any(|o| o.file == 0);
     Ok(Some(
         assembly
             .files
             .iter()
-            .map(|f| {
+            .filter_map(|f| {
                 let n = assembly
                     .occurrences
                     .iter()
                     .filter(|o| o.file == f.id && !state.suppresses(o.id))
                     .count();
-                (
-                    file_name(&f.path).to_string(),
-                    u32::try_from(n).unwrap_or(u32::MAX),
-                )
+                let n = u32::try_from(n).unwrap_or(u32::MAX);
+                (n > 0 || !unnamed).then(|| (file_name(&f.path).to_string(), n))
             })
             .collect(),
     ))
