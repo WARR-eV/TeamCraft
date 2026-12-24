@@ -19,7 +19,11 @@ see the notices in the README.
   pages show how many lines do, and for an Inventor assembly with model
   states which state the quantities are of. *Create BOM from CAD references*
   also lists lines the CAD file counts as 0, to remove by ticking them;
-  nothing is changed on its own.
+  nothing is changed on its own. The quantities are those stored with the
+  files: run `teamcraft rescan-references` after updating.
+- *Create BOM from CAD references* compares a part that has several lines
+  with their sum and changes only the line made from the CAD file (before:
+  one of the lines, chosen by chance).
 - **Testing builds say that they are one.** A server or desktop app built with
   `TEAMCRAFT_BUILD_LABEL` (a short text such as
   `Testing build, 24 Dec 2026, 15:10`) shows it beside the version number:

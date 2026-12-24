@@ -707,7 +707,7 @@ fn index_body() -> Value {
             "POST   /api/v1/projects/{code}/file-check                {files: [{folder, filename, sha256?}]} (1–200) – read-only duplicate check before an item is created: per file the item with a current file at the same place (same_place), files of the same name in other folders (same_name) and with the same content (same_content), at most 20 each",
             "POST   /api/v1/bom-imports                               multipart: file (CSV/Excel BOM or STEP assembly of a CAD program), project, name?, numbers=file|generate, match_existing=true|false, dry_run=true → plan only; creates a new assembly",
             "GET    /api/v1/items/{number}/revisions/{code}/bom/from-references  the BOM the CAD references lead to: children with instance counts, status (new/already_in_bom/differs/circular), to_remove (lines the CAD files count as 0), unmatched names, hidden count",
-            "POST   /api/v1/items/{number}/revisions/{code}/bom/from-references  {children: [item numbers], update_quantities?: false, remove?: [item numbers of to_remove]} – adds the chosen lines and removes the named ones in one transaction (revision checked out by me)",
+            "POST   /api/v1/items/{number}/revisions/{code}/bom/from-references  {children: [item numbers], update_quantities?: false, remove?: [{line_id, state} of to_remove]} – adds the chosen lines and removes the named ones in one transaction (revision checked out by me)",
             "POST   /api/v1/items/{number}/revisions/{code}/bom/import  same multipart fields – imports below the revision (checked out by me)",
             "PATCH  /api/v1/bom-lines/{id}                            {quantity?, find_number?, notes?}",
             "DELETE /api/v1/bom-lines/{id}",

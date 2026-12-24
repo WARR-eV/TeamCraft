@@ -30,12 +30,12 @@
           <td class="num">{{ c.quantity_text|dec }}</td>
           <td>{{ c.quantity_label }}</td>
           <td class="small muted">{{ c.via }}</td>
-          <td>{{ c.status_label }}{% if c.status == "differs" %}: BOM {{ c.bom_quantity_text|dec }}{{ list_sep() }}CAD {{ c.quantity_text|dec }}{% endif %}</td>
+          <td>{{ c.status_label }}{% if c.status == "differs" %}: BOM {{ c.bom_quantity_text|dec }}{{ list_sep() }}CAD {{ c.quantity_text|dec }}{% if c.bom_lines > 1 %} ({{ c.bom_lines }} lines{% if c.by_hand %}: change by hand{% endif %}){% endif %}{% endif %}</td>
         </tr>
       {% endfor %}
       {% for l in plan.to_remove %}
         <tr>
-          <td><label class="check"><input type="checkbox" name="remove" value="{{ l.item_number }}" aria-label="Remove the line of {{ l.item_number }}"> remove line</label></td>
+          <td><label class="check"><input type="checkbox" name="remove" value="{{ l.line_id }}:{{ l.state }}" aria-label="Remove line {{ l.find_number }}, {{ l.item_number }}"> remove line {{ l.find_number }}</label></td>
           <td class="mono nowrap">{{ l.item_number }}</td>
           <td>{{ l.item_name }}</td>
           <td class="num">0</td>

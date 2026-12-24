@@ -534,18 +534,6 @@ const NOT_GUARDED: &[(&str, &str)] = &[
          revisions that store the attribute, across groups – management data, no item content",
     ),
     (
-        "bom_references::apply_children",
-        "runs on a parent both callers (apply, apply_on_checkin) locked and checked with \
-         revisions::ensure_editable; the chosen children come from the plan, which names visible \
-         items only",
-    ),
-    (
-        "bom_references::compare_on",
-        "reads the BOM quantities of a revision both callers (plan, plan_on) checked with \
-         access::ensure_visible; it looks up visibly matched children only and counts hidden \
-         names through hidden_names",
-    ),
-    (
         "bom_references::has_structure",
         "one yes/no for a revision its callers (web::revisions::show, checkouts::file_status, \
          bom_references::differences) loaded with revisions::get first",

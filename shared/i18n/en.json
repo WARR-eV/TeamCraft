@@ -240,6 +240,7 @@
   "flash.bom.from_references": "Added {count} BOM line(s) from the CAD references",
   "flash.bom.quantities": ", changed {count} quantity(ies)",
   "flash.bom.lines_removed": ", removed {count} line(s)",
+  "flash.bom.lines_changed": ", {count} line(s) changed meanwhile and kept",
   "flash.bom.circular": ", refused {count} (circular)",
   "flash.branding.kind.wide": "wide",
   "flash.branding.kind.square": "square",

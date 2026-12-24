@@ -617,20 +617,25 @@ async fn a_line_gone_from_the_cad_file_is_shown_and_removed_only_on_request() {
     // a line added by hand, for a part no CAD file names
     checkout(&app, &eng, &asm).await;
     add_line(&app, &eng, &asm, &glue, 1.0).await;
-    let v2 = step_assembly("pump.stp", &[("bolt.stp", 3)]);
+    // a second line of the nut, by hand: both parts now have the line the CAD
+    // file made, the nut one more
+    add_line(&app, &eng, &asm, &nut, 5.0).await;
+    add_line(&app, &eng, &asm, &bolt, 1.0).await;
+    let v2 = step_assembly("pump.stp", &[("bolt.stp", 4)]);
     let r = checkin(&app, &eng, &asm, &[("pump.stp", v2.as_slice())], &[]).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
 
     let uri = format!("/api/v1/items/{asm}/revisions/A/bom/from-references");
     let plan = app.api(Method::GET, &uri, &eng, None).await.json();
-    let listed: Vec<&str> = plan["to_remove"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|l| l["item_number"].as_str().unwrap())
-        .collect();
-    assert_eq!(listed, [nut.as_str()], "{plan}");
-    // the page of the released or checked in revision says so
+    // only the line made from the CAD file, not the one added by hand
+    let listed = plan["to_remove"].as_array().unwrap().clone();
+    assert_eq!(listed.len(), 1, "{plan}");
+    assert_eq!(listed[0]["item_number"], nut.as_str(), "{plan}");
+    assert_eq!(listed[0]["bom_quantity"], 2.0, "{plan}");
+    // the two bolt lines (3 and 1) together are the CAD quantity
+    let child = &plan["children"][0];
+    assert_eq!(child["status"], "already_in_bom", "{plan}");
+    // one differing line: the nut line that counts 0
     let cookie = app.login("eng").await;
     let id = revision_id(&app, &asm).await;
     for page in [format!("/revisions/{id}"), format!("/revisions/{id}/bom")] {
@@ -642,18 +647,55 @@ async fn a_line_gone_from_the_cad_file_is_shown_and_removed_only_on_request() {
         );
     }
 
+    // a reference that leads to no item may be the part of the noted line
+    // under another name: nothing is offered then
     checkout(&app, &eng, &asm).await;
-    let r = app
-        .api(Method::POST, &uri, &eng, Some(json!({ "remove": [glue] })))
+    let v3 = step_assembly("pump.stp", &[("bolt.stp", 4), ("ghost.stp", 1)]);
+    let r = checkin(&app, &eng, &asm, &[("pump.stp", v3.as_slice())], &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let unsure = app.api(Method::GET, &uri, &eng, None).await.json();
+    assert_eq!(unsure["to_remove"], json!([]), "{unsure}");
+    checkout(&app, &eng, &asm).await;
+    let r = checkin(&app, &eng, &asm, &[("pump.stp", v2.as_slice())], &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+
+    checkout(&app, &eng, &asm).await;
+    // the form offers the line, not ticked
+    let page = app
+        .get_page(
+            &format!("/revisions/{id}/bom/from-references"),
+            Some(&cookie),
+        )
         .await;
-    assert_eq!(r.status, StatusCode::BAD_REQUEST, "added by hand");
-    let r = app
-        .api(Method::POST, &uri, &eng, Some(json!({ "remove": [nut] })))
-        .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text());
+    let value = format!(
+        "name=\"remove\" value=\"{}:{}\" aria-label",
+        listed[0]["line_id"].as_str().unwrap(),
+        listed[0]["state"].as_str().unwrap()
+    );
+    assert!(page.text().contains(&value), "{}", page.text());
+    assert!(page.text().contains("remove line"), "{}", page.text());
+    let remove = json!({ "remove": [
+        { "line_id": listed[0]["line_id"], "state": "0000000000000000" }
+    ] });
+    let r = app.api(Method::POST, &uri, &eng, Some(remove)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        strings(&r.json()["changed"]),
+        std::slice::from_ref(&nut),
+        "changed since shown: kept"
+    );
+    let remove = json!({ "remove": [
+        { "line_id": listed[0]["line_id"], "state": listed[0]["state"] }
+    ] });
+    let r = app.api(Method::POST, &uri, &eng, Some(remove)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
     assert_eq!(strings(&r.json()["removed"]), std::slice::from_ref(&nut));
-    let mut expected = vec![(bolt, 3.0), (glue, 1.0)];
+    let mut expected = vec![(bolt.clone(), 3.0), (bolt, 1.0), (nut, 5.0), (glue, 1.0)];
     expected.sort_by(|a, b| a.0.cmp(&b.0));
-    assert_eq!(bom(&app, &eng, &asm).await, expected);
+    let mut found = bom(&app, &eng, &asm).await;
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    expected.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    assert_eq!(found, expected, "the line added by hand is kept");
     app.teardown().await;
 }

@@ -424,10 +424,17 @@ pub async fn apply_from_references(
             .map(|(_, v)| v.clone())
             .collect(),
         update_quantities: flag("update_quantities"),
+        // `<line id>:<state>`
         remove: fields
             .iter()
             .filter(|(k, _)| k == "remove")
-            .map(|(_, v)| v.clone())
+            .filter_map(|(_, v)| {
+                let (id, state) = v.split_once(':')?;
+                Some(bom_references::RemoveLine {
+                    line_id: Uuid::parse_str(id).ok()?,
+                    state: state.to_string(),
+                })
+            })
             .collect(),
     };
     let result = async {
@@ -455,6 +462,13 @@ pub async fn apply_from_references(
                 ctx.lang,
                 "flash.bom.lines_removed",
                 &[("count", &r.removed.len())],
+            ));
+        }
+        if !r.changed.is_empty() {
+            message.push_str(&tr(
+                ctx.lang,
+                "flash.bom.lines_changed",
+                &[("count", &r.changed.len())],
             ));
         }
         if !r.refused.is_empty() {

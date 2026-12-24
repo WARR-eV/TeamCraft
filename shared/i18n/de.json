@@ -240,6 +240,7 @@
   "flash.bom.from_references": "{count} Stücklistenzeile(n) aus den CAD-Referenzen hinzugefügt",
   "flash.bom.quantities": ", {count} Menge(n) geändert",
   "flash.bom.lines_removed": ", {count} Zeile(n) entfernt",
+  "flash.bom.lines_changed": ", {count} Zeile(n) inzwischen geändert und behalten",
   "flash.bom.circular": ", {count} abgelehnt (zirkulär)",
   "flash.branding.kind.wide": "breite",
   "flash.branding.kind.square": "quadratische",

@@ -106,6 +106,21 @@ REST API has the same two steps: `GET …/bom/from-references` returns the
 plan, `POST …/bom/from-references` with
 `{"children": ["PRT-000004"], "update_quantities": false}` applies it.
 
+The revision and BOM pages say how many lines differ from the CAD file. A
+part with several lines is compared with their sum; a changed quantity goes
+to the one line made from the CAD file, otherwise it is left for you to
+change. Lines the CAD file counts as 0 are listed with **remove line**, not
+ticked: a part that is placed nowhere, suppressed or excluded from the BOM,
+or a line made from the CAD file whose part it no longer names. Nothing is
+listed when the CAD files were not read completely or a count is not known,
+and no line is listed for its note alone while a referenced file leads to no
+item. The quantities are those stored with the file; `teamcraft
+rescan-references` renews them for files stored before an update.
+
+Over the API the plan lists such lines in `to_remove`; send
+`"remove": [{"line_id": "…", "state": "…"}]` with the values listed there. A
+line that changed since is kept and named in `changed`.
+
 ### At check-in: *Update the BOM from the CAD file*
 
 The check-in form of the web UI and the desktop app's *Check in…* have a
