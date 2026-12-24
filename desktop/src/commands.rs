@@ -20,8 +20,8 @@ use tokio::sync::Notify;
 use crate::{
     acp, addfiles,
     api::{self, Api, ApiError, Transfer},
-    bomimport, cadexport, cadlaunch, cadlink, folderimport, layout, localchanges, localserver,
-    policy, profiles, scbridge, scprops,
+    bomimport, cadaddin, cadexport, cadlaunch, cadlink, folderimport, layout, localchanges,
+    localserver, policy, profiles, scbridge, scprops,
     settings::{self, Settings, TokenStorage},
     signin, update, workspace, AppState,
 };
@@ -2938,6 +2938,60 @@ pub async fn cad_open_plan(wish: cadlaunch::Wish) -> cadlaunch::OpenPlan {
     tokio::task::spawn_blocking(move || cadlaunch::plan(cadlaunch::installed(), &wish))
         .await
         .unwrap_or_else(|_| cadlaunch::plan(&[], &cadlaunch::Wish::default()))
+}
+
+/// The TeamCraft add-in for Inventor on this computer (*Settings → CAD
+/// add-ins*, src/cadaddin.rs).
+#[tauri::command]
+pub async fn cad_addin_status(app: AppHandle) -> CmdResult<cadaddin::Status> {
+    blocking(app, "Reading the CAD add-ins", |app, _| {
+        Ok(addin_status(app))
+    })
+    .await
+}
+
+/// Installs (or updates) or removes the add-in; answers with the new status.
+#[tauri::command]
+pub async fn cad_addin_apply(
+    app: AppHandle,
+    action: cadaddin::Action,
+) -> CmdResult<cadaddin::Status> {
+    blocking(app, "Changing the CAD add-in", move |app, _| {
+        let target = cadaddin::plugin_dir()
+            .ok_or_else(|| ApiError::local("The Inventor add-in exists only on Windows."))?;
+        let inventors = cadaddin::inventors(cadlaunch::installed());
+        let turned_off = !policy::current().cad_link();
+        let running = cadaddin::inventor_running();
+        if let Some(why) = cadaddin::refusal(action, turned_off, running, &inventors) {
+            return Err(ApiError::local(why));
+        }
+        match action {
+            cadaddin::Action::Install => {
+                let bundle = addin_bundle(app)
+                    .ok_or_else(|| ApiError::local("The app's resource folder was not found."))?;
+                cadaddin::install(&bundle, &target).map_err(ApiError::local)?;
+            }
+            cadaddin::Action::Remove => {
+                cadaddin::remove(&target).map_err(ApiError::local)?;
+            }
+        }
+        Ok(addin_status(app))
+    })
+    .await
+}
+
+fn addin_bundle(app: &AppHandle) -> Option<PathBuf> {
+    let resources = app.path().resource_dir().ok()?;
+    Some(resources.join(cadaddin::BUNDLE_DIR))
+}
+
+fn addin_status(app: &AppHandle) -> cadaddin::Status {
+    cadaddin::status(
+        addin_bundle(app).as_deref(),
+        cadaddin::plugin_dir().as_deref(),
+        cadlaunch::installed(),
+        !policy::current().cad_link(),
+    )
 }
 
 /// Opens a workspace file of a revision with the CAD program chosen for it

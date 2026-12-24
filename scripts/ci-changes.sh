@@ -61,6 +61,8 @@ DENY_DESKTOP='^desktop/Cargo\.(toml|lock)$|^deny\.toml$|^\.github/workflows/ci\.
 # Rust tests read (usage::tests::every_action_has_a_count_site).
 DESKTOP_RUST='^(desktop|shared|media/logos|media/icons|tests/fixtures/cad/nist|plugins/cad-addins/protocol)/'
 DESKTOP_RUST+='|^(clippy\.toml|rustfmt\.toml|\.rustfmt\.toml|rust-toolchain|rust-toolchain\.toml)$|^\.github/workflows/desktop\.yml$'
+# cadaddin::tests compare the add-in's file list with its install script
+DESKTOP_RUST+='|^plugins/cad-addins/inventor/install\.ps1$'
 DESKTOP_RUST_NOT='^desktop/ui/|\.md$'
 DESKTOP_RUST_ALSO='^desktop/ui/index\.html$|^desktop/ui/js/[^/]*\.js$'
 
@@ -244,6 +246,7 @@ self_test() {
     # the rest has its own workflow (cad-addins.yml)
     check plugins/cad-addins/protocol/vectors.json server=false desktop_rust=true desktop_ui=false 'codeql=[]'
     check plugins/cad-addins/protocol/README.md server=false desktop_rust=false
+    check plugins/cad-addins/inventor/install.ps1 server=false desktop_rust=true desktop_ui=false
     check plugins/cad-addins/core/CadSession.cs server=false desktop_rust=false desktop_ui=false 'codeql=[]' docs_site=false
     check clippy.toml server=true desktop_rust=true
     check scripts/desktop-tab-order.test.mjs server=false desktop_ui=true 'codeql=["javascript-typescript"]'

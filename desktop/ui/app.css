@@ -1071,6 +1071,12 @@ canvas.viewer-measuring { cursor: crosshair; }
 .dialog.wide { width: min(760px, 100%); }
 .dialog h2 { margin-bottom: 12px; font-size: 15px; }
 .dialog h3:first-child { margin-top: 0; }
+/* Settings → CAD add-ins: one line per Inventor version */
+.cad-addins { gap: 6px; }
+.cad-addins > p { margin: 0; }
+.cad-addin-state { flex: 1; min-width: 0; color: var(--text-muted); }
+.cad-addin-state.ok { color: var(--st-ok-fg); }
+.cad-addin-state.warn { color: var(--st-review-fg); }
 /* the buttons stay in view while a dialog higher than the window scrolls */
 .dialog-actions {
   position: sticky; bottom: -20px; z-index: 1;

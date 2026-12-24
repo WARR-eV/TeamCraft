@@ -424,9 +424,11 @@ wrong `DesignViewRepresentation` is an error or ignored.
    yet. Left from the issue: a hint while the locked design view *[Primary]* is
    active, a warning at the check-in when a model state is older than its
    components.
-4. Left from the Inventor MVP: *Settings → CAD add-ins* with the add-in in
-   the desktop installer (and `CadAddins` = 2, *required*; 0 and 1 are
-   built), the FreeCAD reference add-in in CI.
+4. ~~*Settings → CAD add-ins*~~ – built (December 2026, `desktop/src/cadaddin.rs`)
+   for installers that carry the add-in files; the released ones do not yet,
+   because CI has no Inventor API assembly (`desktop/README.md`). Left from the
+   Inventor MVP: the add-in in the released installer, `CadAddins` = 2
+   (*required*; 0 and 1 are built), the FreeCAD reference add-in in CI.
 
 ## Verified on Inventor
 

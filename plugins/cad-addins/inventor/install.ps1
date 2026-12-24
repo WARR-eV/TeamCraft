@@ -15,6 +15,11 @@ closed, because it keeps a loaded add-in's DLLs open.
 .PARAMETER Uninstall
 Removes the add-in folder instead.
 
+.PARAMETER StageTo
+Installs nothing: copies the same files into this folder, for an installer of
+the desktop app that carries the add-in (desktop/README.md, CAD add-in files
+in the installer). Inventor may be running.
+
 .PARAMETER NoBuild
 Installs what bin\Release holds already.
 
@@ -28,13 +33,18 @@ powershell -ExecutionPolicy Bypass -File plugins\cad-addins\inventor\install.ps1
 param(
     [switch]$Uninstall,
     [switch]$NoBuild,
+    [string]$StageTo = "",
     [string]$InventorInteropPath = ""
 )
 $ErrorActionPreference = 'Stop'
 
 $target = Join-Path $env:APPDATA 'Autodesk\ApplicationPlugins\TeamCraft'
+if ($StageTo -ne '') {
+    if ($Uninstall) { throw '-StageTo and -Uninstall do not go together.' }
+    $target = $StageTo
+}
 
-if (Get-Process -Name 'Inventor' -ErrorAction SilentlyContinue) {
+if ($StageTo -eq '' -and (Get-Process -Name 'Inventor' -ErrorAction SilentlyContinue)) {
     throw 'Inventor is running - close it first: it keeps the add-in loaded.'
 }
 
@@ -87,6 +97,10 @@ foreach ($f in $files) {
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 foreach ($f in $files) {
     Copy-Item -Path (Join-Path $out $f) -Destination $target -Force
+}
+if ($StageTo -ne '') {
+    Write-Output "Staged in $target"
+    return
 }
 Write-Output "Installed to $target"
 Write-Output 'Start Inventor: the TeamCraft tab and panel appear once a document is open.'

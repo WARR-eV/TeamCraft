@@ -13,6 +13,7 @@ mod api;
 mod archived;
 mod autoallow;
 mod bomimport;
+mod cadaddin;
 mod cadexport;
 mod cadlaunch;
 mod cadlink;
@@ -367,6 +368,8 @@ fn main() {
             commands::solidcraft_write_item_data,
             commands::cad_installed,
             commands::cad_open_plan,
+            commands::cad_addin_status,
+            commands::cad_addin_apply,
             commands::workspace_open_cad,
             commands::scan_folder,
             commands::agent_profiles,

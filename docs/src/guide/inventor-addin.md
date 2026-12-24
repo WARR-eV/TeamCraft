@@ -7,9 +7,9 @@ has them checked out, and whether they are up to date. You can *check out*,
 Inventor. The add-in warns you **before** you change or save a file that you
 cannot check in.
 
-It is a first version, for **Windows** and **Inventor 2025 and later**. For
-now you build and install it yourself from the source (see
-[Install](#install)); the desktop app does not install it yet. The design
+It is a first version, for **Windows** and **Inventor 2025 and later**. The
+desktop app installs it when its installer carries the add-in; otherwise you
+build it from the source (see [Install](#install)). The design
 behind it, and the plans for other CAD programs, are in the research page
 [CAD add-ins: Inventor and Siemens NX first](../research/cad-addins.md).
 
@@ -150,12 +150,41 @@ file still warns before you change it.
 
 ## Install
 
-The add-in does **not** come with the desktop app yet: you build and install
-it yourself, once per Windows user, with a script from the TeamCraft source.
-It builds against the Inventor on your computer – Inventor's API assembly is
-never shipped with TeamCraft, so there is no ready-made download.
+The add-in is installed once per Windows user, without administrator rights.
+Which way you take depends on your desktop app: *Settings → CAD add-ins* either
+offers **Install**, or says *This build of TeamCraft does not carry the add-in
+files*. The official downloads do not carry them yet; then build the add-in
+[from the source](#build-it-from-the-source).
 
-### What you need
+### From the desktop app
+
+1. Close Inventor – it keeps a loaded add-in's files open, and TeamCraft
+   changes nothing while it runs.
+2. In TeamCraft open *Settings → CAD add-ins*. It lists the Inventor versions
+   on this computer with the state of the add-in: *Not installed*,
+   *Installed 0.1.0*, or that it differs from the one the app carries.
+3. Click **Install** (later **Update**). The files go to
+   `%APPDATA%\Autodesk\ApplicationPlugins\TeamCraft\`; one installation serves
+   every Inventor version from 2025, so the buttons of each version act on the
+   same folder.
+4. Start Inventor and open any document. For Inventor 2027 see
+   [the blocked add-in](#inventor-2027-blocks-the-add-in) below – TeamCraft
+   never lifts that block for you.
+
+**Remove** deletes the add-in's own files; other files you put into that folder
+stay. After an update of the desktop app, look there again: it says when the
+installed add-in is not the one it carries. An add-in installed with the script
+shows up there too.
+
+When your organization turned the add-ins off (policy `CadAddins` = 0),
+*Install* and *Update* are not offered; *Remove* still is.
+
+### Build it from the source
+
+The script builds against the Inventor on your computer – Inventor's API
+assembly is never shipped with TeamCraft.
+
+#### What you need
 
 - Windows with **Inventor 2025 or later** (one installation is enough; the
   add-in then works in every installed version from 2025).
@@ -172,7 +201,7 @@ never shipped with TeamCraft, so there is no ready-made download.
   https://github.com/WARR-eV/TeamCraft.git`, or *Code → Download ZIP* on
   GitHub and unpack it.
 
-### Install it
+#### Install it
 
 1. Close Inventor – it keeps a loaded add-in's files open, and the script
    refuses to run while Inventor is running.
@@ -189,26 +218,27 @@ never shipped with TeamCraft, so there is no ready-made download.
 3. Start TeamCraft and sign in, then start Inventor and open any document.
    The ribbon gets the tab **TeamCraft**, and the panel **TeamCraft** docks
    on the right with *TeamCraft: signed in as …*.
-4. **Inventor 2027 blocks the add-in at first**, because it is not signed
-   yet: no TeamCraft tab appears. Open *Tools → Add-Ins* (the *Add-In
-   Manager*), select **TeamCraft** (*Publisher: Unknown*, *No signature was
-   present in the file*), untick **Block**, tick **Loaded/Unloaded** and
-   **Load Automatically**, and click *OK*. The tab and the panel appear at
-   once, and Inventor remembers the choice.
+4. In Inventor 2027 lift the block as below.
+
+### Inventor 2027 blocks the add-in
+
+**Inventor 2027 blocks the add-in at first**, because it is not signed yet: no
+TeamCraft tab appears. Open *Tools → Add-Ins* (the *Add-In Manager*), select
+**TeamCraft** (*Publisher: Unknown*, *No signature was present in the file*),
+untick **Block**, tick **Loaded/Unloaded** and **Load Automatically**, and click
+*OK*. The tab and the panel appear at once, and Inventor remembers the choice.
 
 The *Add-In Manager* lists the add-in as **TeamCraft**; there you can also
 unload it for a session or stop it from loading.
 
-### Update it
+### Update or remove a build of your own
 
 Get the new source (`git pull`, or a new ZIP), close Inventor and run the
 same command again: it replaces the files. Use a desktop app of the same
 version – a different protocol version makes the panel say which one to
 update.
 
-### Remove it
-
-Close Inventor, then:
+To remove it, use *Settings → CAD add-ins*, or close Inventor and run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File plugins\cad-addins\inventor\install.ps1 -Uninstall
@@ -225,7 +255,7 @@ The installed folder works on any computer with Inventor 2025 or later. Who
 has built it can give the folder
 `%APPDATA%\Autodesk\ApplicationPlugins\TeamCraft\` (all its files) to a
 colleague, who copies it to the same place under their own Windows user,
-with Inventor closed, and unblocks it in Inventor 2027 as in step 4. Take it
+with Inventor closed, and unblocks it in Inventor 2027 as above. Take it
 only from someone you trust: an add-in runs inside Inventor with your
 rights.
 
@@ -259,7 +289,7 @@ Details for administrators and reviewers:
 
 ## Not yet
 
-- installing and updating from the desktop app (*Settings → CAD add-ins*);
+- the add-in in the official downloads of the desktop app;
 - an add-in for Siemens NX, SOLIDWORKS or Solid Edge;
 - machine-wide installation for all users of a computer;
 - *Check out* of a whole assembly from Inventor – use the desktop app;
