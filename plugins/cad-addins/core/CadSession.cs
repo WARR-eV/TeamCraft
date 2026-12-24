@@ -1124,7 +1124,7 @@ namespace TeamCraft.Cad
         public bool CheckIn(string path)
         {
             var refusal = ButtonsFor(path).CheckIn
-                ? NeverSaved(new[] { path }) ?? SaveMine(host.Unsaved(path), $"{FileName(path)} was not saved")
+                ? NeverSaved(new[] { path }) ?? SaveMine(host.Unsaved(path), $"{FileName(path)} was not saved", path)
                 : null;
             if (refusal != null)
             {
@@ -1142,9 +1142,14 @@ namespace TeamCraft.Cad
             {
                 return false;
             }
-            // only what the user's check-outs use: a scratch part of its own is nobody's business
-            var refusal = NeverSaved(order.Where(d => d.State?.LockMe == true).Select(d => d.Path))
-                ?? SaveMine(order.SelectMany(d => host.Unsaved(d.Path)).Distinct(paths).ToList(), "Not everything was saved");
+            // only what the user's check-outs use: a scratch part of its own is
+            // nobody's business. A document of unknown state may be checked out
+            // too: unsaved, it still stops the check-in
+            var mine = order.Where(d => d.State?.LockMe == true).Select(d => d.Path).ToList();
+            var unknown = order.Where(d => d.State == null).SelectMany(d => host.Unsaved(d.Path))
+                .Where(p => !docs.TryGetValue(p, out var d) || d.State == null);
+            var refusal = NeverSaved(mine)
+                ?? SaveMine(mine.SelectMany(host.Unsaved).Concat(unknown).Distinct(paths).ToList(), "Not everything was saved");
             if (refusal != null)
             {
                 Tell(refusal, about);
@@ -1200,17 +1205,24 @@ namespace TeamCraft.Cad
             return $"Save {list} first – never saved, so it cannot be checked in. Nothing was checked in.";
         }
 
-        // Saves what the user may change; another user's files stay as they are
-        // on disk. A changed file of the user's that cannot be saved stops the
+        // a file outside the working folder: the user's own business, never saved
+        private static bool Private(DocState s) => s.Unmanaged != null && s.Unmanaged != "new";
+
+        // Saves the user's check-outs, the file chosen, and new files of the
+        // working folder they use; all others stay as they are. A changed file of the user's that cannot be saved stops the
         // check-in before anything is saved: it would go in without the change.
         // The reason, or null when all is on disk.
-        private string? SaveMine(IReadOnlyList<string> unsaved, string notSaved)
+        private string? SaveMine(IReadOnlyList<string> unsaved, string notSaved, string? chosen = null)
         {
             var mine = new List<string>();
             foreach (var p in unsaved)
             {
                 docs.TryGetValue(p, out var d);
                 string? why = null;
+                if (d?.State != null && Private(d.State))
+                {
+                    continue;
+                }
                 if (Stale(p))
                 {
                     why = OldInCadText;
@@ -1223,13 +1235,14 @@ namespace TeamCraft.Cad
                 {
                     why = BehindText;
                 }
-                else if (!d.State.WarnOnChange)
-                {
-                    mine.Add(p);
-                }
-                else if (d.State.LockMe)
+                else if (d.State.LockMe && d.State.WarnOnChange)
                 {
                     why = d.State.EditWhy ?? d.State.Summary;
+                }
+                else if (!d.State.WarnOnChange
+                    && (d.State.LockMe || d.State.Unmanaged == "new" || (chosen != null && paths.Equals(p, chosen))))
+                {
+                    mine.Add(p);
                 }
                 if (why != null)
                 {
