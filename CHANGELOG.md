@@ -126,6 +126,17 @@ see the notices in the README.
   volume was added to the mass properties instead of taken off, and an STL
   export would have been printed solid. Every 3D preview is converted once
   more after the update.
+- **Desktop app: folders and searches with two dots work.** A folder such as
+  `v1..2` could be created but not opened, and a search for `a..b` or the
+  filter `value=10..20` ended in "Invalid API path". Only a whole `..`
+  segment of the path is refused now, also in its encoded form `%2e%2e`.
+
+<!-- 664 -->
+
+<!-- 668 -->
+
+<!-- 673 -->
+
 - **Desktop app on a slow server: late answers no longer replace what is
   shown.** The answer of an earlier search, of a filter of *Changes* or of a
   view already left could paint over the current one, its error could wipe
@@ -137,6 +148,56 @@ see the notices in the README.
   view started over.
 - **Desktop app, *Files*:** a double click on *Show … more* no longer ends
   the list early.
+
+<!-- 675 -->
+
+<!-- 677 -->
+
+<!-- 680 -->
+
+<!-- 682 -->
+
+<!-- 684 -->
+
+<!-- 686 -->
+
+<!-- 688 -->
+
+<!-- 692 -->
+
+<!-- 694 -->
+
+<!-- 696 -->
+
+<!-- 698 -->
+
+<!-- 700 -->
+
+<!-- 702 -->
+
+<!-- 704 -->
+
+<!-- 706 -->
+
+<!-- 708 -->
+
+<!-- 710 -->
+
+<!-- 712 -->
+
+<!-- 715 -->
+
+<!-- 718 -->
+
+<!-- 720 -->
+
+<!-- 722 -->
+
+<!-- 724 -->
+
+<!-- 727 -->
+
+<!-- 729 -->
 
 ### Security
 
