@@ -40,7 +40,7 @@ new version.
 | `hello` | `schema` `"teamcraft.cad"`, `version` `1`, `cad` (`"inventor"`), `cad_version`, `addin_version`, `capabilities` (list, missing in older add-ins) | first line of every connection; resets the watch list. `capabilities` names what the add-in does for the desktop app: `"open"` |
 | `watch` | `add`, `remove`: lists of paths, together at most **64** | the documents open in the CAD program, **incremental**; an assembly that loads hundreds of parts sends several lines. At most 4096 watched paths per connection |
 | `event` | `kind`, `path`, `old_path` for `saved_as` and `renamed` | `opened`, `first_change` (the user's first change of a document after it was opened; a change the CAD program makes by itself, such as Inventor updating an assembly as it opens it, is not one), `saved`, `saved_as`, `renamed`, `closed`. Only refreshes the state – the desktop app never acts on an event |
-| `intent` | `id` (number, unique per connection), `action`, `path` | the user asks for `check_out`, `check_in`, `get_latest` or `show` |
+| `intent` | `id` (number, unique per connection), `action`, `path`; `paths` for `check_out_many` | the user asks for an [action](#actions) |
 | `open_ack` | `id` of the `open`, `ok`, `text`, `window` (number or `null`) | the answer to an `open`, **before** the CAD program loads the file: taken (`window` is the handle of its main window, which the desktop app brings to the front; `text` is empty or a remark for the user: the assembly was open already) or refused (`text` says why) |
 | `open_done` | `id`, `result`, `text` | the file of a taken `open` is loaded `as_asked`, `plain` (without the choice) or `failed` to open; `text` says the last two |
 | `ping` | – | answered by `pong` |
@@ -53,12 +53,39 @@ can match them as strings.
 
 | `t` | Fields | Meaning |
 |-----|--------|---------|
-| `welcome` | `schema`, `version`, `signed_in`, `user` (display name or `null`), `server_reachable` | answer to `hello` |
+| `welcome` | `schema`, `version`, `signed_in`, `user` (display name or `null`), `server_reachable`, `capabilities` (list, missing in older apps) | answer to `hello`. `capabilities` names the [actions](#actions) the app takes beyond the first four |
 | `state` | see below | the state of one watched path; sent after `watch`, after events, after the desktop app changed something, and every 60 s for all watched paths |
 | `intent_ack` | `id`, `ok`, `text` | the intent was taken (`ok`, `text` says where to go on: *Confirm the check-out in the TeamCraft window.*) or refused (`text` says why) |
 | `open` | `id` (number), `path`, `folder`, and each of these or `null`: `project`, `model_state`, `design_view` | open this assembly in this model state and design view; sent only to an add-in whose `hello` names `open` |
 | `error` | `text`, `fatal` | a line was refused; `fatal` ends the connection (wrong schema or version, too many add-ins or watched files) |
 | `pong` | – | |
+
+### Actions
+
+`intent.action`. The first four work with every desktop app. An add-in sends
+one of the others only when the app's `welcome` names it in `capabilities`,
+which today is `["check_out_many","check_in_all","get_outdated","new_item"]`.
+
+| `action` | `path` | What the user gets in the TeamCraft window |
+|----------|--------|--------------------------------------------|
+| `check_out` | a file from TeamCraft | a question, then the check-out |
+| `check_in` | a file from TeamCraft | the check-in dialog of its revision |
+| `get_latest` | a file from TeamCraft | the Get dialog of its revision |
+| `show` | a file from TeamCraft | its revision |
+| `check_out_many` | the file it is about first; `paths`: 1 to 64 paths, `path` among them, all files from TeamCraft | one question that lists the revisions (each once), *Check out N*. No tab per part. The ones that fail are named with the reason, the others are checked out |
+| `check_in_all` | a file in the working folder | the dialog *Check in all* |
+| `get_outdated` | a file in the working folder | a question that lists the outdated copies among the files **this add-in watches**, then *Get* for those only. Changed files and conflicts are never touched |
+| `new_item` | a saved file in the working folder that is not from TeamCraft | the dialog of *New on this computer* for it |
+
+`intent_ack` says what to do next in the TeamCraft window, or why the request
+was refused: a file outside the working folder (or in `.teamcraft`), a file
+the action is not for (the text names it; `new_item` of a file from
+TeamCraft: *bracket.ipt is in TeamCraft already.*), a `new_item` of a file
+not saved yet, or a `get_outdated` with no file from TeamCraft open.
+A line that does not fit is answered with `error` instead: an unknown action,
+or a `check_out_many` without `paths`, with more than 64, with an unusable
+path or without `path` among them. The 16 KiB limit holds for the whole line:
+an add-in with very long paths sends fewer files.
 
 ### `state`
 
@@ -149,10 +176,10 @@ choice and says so (`plain`), in its panel too.
 `version` is the major version. The desktop app refuses a `hello` with
 another major (`error`, fatal, *update TeamCraft* or *update the add-in*);
 the add-in refuses a `welcome` with another one. New fields and new `event`
-kinds that old sides can ignore keep version 1; a new `intent` action or a
-changed meaning needs version 2. A request of the desktop app that an add-in
-has to know (`open`) keeps version 1 as well: the add-in announces it in
-`capabilities`, and the desktop app sends it to no other.
+kinds that old sides can ignore keep version 1; a changed meaning needs
+version 2. What the other side has to know keeps version 1 as well when it is
+announced in `capabilities` and sent to no other: a request of the desktop
+app (`open`, named in `hello`), a new `intent` action (named in `welcome`).
 
 ## `cad-link.json`
 

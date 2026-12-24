@@ -17,10 +17,11 @@
 //! disk, no TCP port.
 //!
 //! Requests are **untrusted intents**: only the known actions, only files of
-//! this working folder that came from TeamCraft, lines of at most 16 KiB.
-//! Nothing runs on an intent alone – the user interface asks (check out),
-//! opens its own dialog (check in, get latest) or only shows (show), like
-//! the SolidCraft bridge (src/scbridge.rs).
+//! this working folder that the action is for ([`check_intent`]), lines of
+//! at most 16 KiB. Nothing runs on an intent alone – the user interface asks
+//! (check out, get outdated), opens its own dialog (check in, check in all,
+//! get latest, new item) or only shows (show), like the SolidCraft bridge
+//! (src/scbridge.rs).
 //!
 //! The other way round this app asks for one thing: `open` – open an
 //! assembly of the working folder in a chosen model state and design view
@@ -58,7 +59,22 @@ pub const MAX_PATH: usize = 2048;
 /// Add-ins connected at the same time.
 pub const MAX_CLIENTS: usize = 8;
 /// What an add-in may ask for.
-pub const ACTIONS: [&str; 4] = ["check_out", "check_in", "get_latest", "show"];
+pub const ACTIONS: [&str; 8] = [
+    "check_out",
+    "check_in",
+    "get_latest",
+    "show",
+    "check_out_many",
+    "check_in_all",
+    "get_outdated",
+    "new_item",
+];
+/// The actions newer than protocol version 1 began with, named in `welcome`:
+/// an add-in sends one only to an app that names it.
+pub const APP_CAPABILITIES: [&str; 4] =
+    ["check_out_many", "check_in_all", "get_outdated", "new_item"];
+/// Files of one `check_out_many`.
+pub const MAX_INTENT_PATHS: usize = 64;
 /// What an add-in reports.
 pub const EVENTS: [&str; 6] = [
     "opened",
@@ -123,6 +139,9 @@ pub enum Incoming {
         id: u64,
         action: String,
         path: String,
+        /// The files of a `check_out_many` (`path` is among them), else
+        /// empty.
+        paths: Vec<String>,
     },
     /// The answer to an `open`, before the CAD program loads the file.
     OpenAck {
@@ -178,6 +197,23 @@ fn path_of(v: &Value) -> Result<String, Refused> {
         return Err(refused("not a usable path"));
     }
     Ok(p.to_string())
+}
+
+/// The `paths` of a `check_out_many`: 1 to [`MAX_INTENT_PATHS`] usable
+/// paths, `path` among them.
+fn intent_paths(v: &Value, path: &str) -> Result<Vec<String>, Refused> {
+    let list = v.as_array().filter(|l| !l.is_empty());
+    let list = list.ok_or_else(|| refused("no paths"))?;
+    if list.len() > MAX_INTENT_PATHS {
+        return Err(refused(format!(
+            "more than {MAX_INTENT_PATHS} paths in one request"
+        )));
+    }
+    let paths: Vec<String> = list.iter().map(path_of).collect::<Result<_, _>>()?;
+    if !paths.iter().any(|p| p == path) {
+        return Err(refused("path is not among the paths"));
+    }
+    Ok(paths)
 }
 
 fn paths_of(v: &Value) -> Result<Vec<String>, Refused> {
@@ -260,10 +296,17 @@ pub fn parse(line: &str) -> Result<Incoming, Refused> {
             if !ACTIONS.contains(&action) {
                 return Err(refused(format!("unknown action {action:?}")));
             }
+            let path = path_of(&v["path"])?;
+            let paths = if action == "check_out_many" {
+                intent_paths(&v["paths"], &path)?
+            } else {
+                Vec::new()
+            };
             Ok(Incoming::Intent {
                 id,
                 action: action.into(),
-                path: path_of(&v["path"])?,
+                path,
+                paths,
             })
         }
         "open_ack" => Ok(Incoming::OpenAck {
@@ -534,6 +577,7 @@ pub fn welcome(user: Option<&str>, server_reachable: bool) -> Value {
         "signed_in": user.is_some(),
         "user": user,
         "server_reachable": server_reachable,
+        "capabilities": APP_CAPABILITIES,
     })
 }
 
@@ -621,6 +665,10 @@ pub fn taken_text(action: &str) -> &'static str {
         "check_out" => "Confirm the check-out in the TeamCraft window.",
         "check_in" => "Check in from the TeamCraft window.",
         "get_latest" => "Choose what to get in the TeamCraft window.",
+        "check_out_many" => "Confirm the check-out in the TeamCraft window.",
+        "check_in_all" => "Confirm Check in all in the TeamCraft window.",
+        "get_outdated" => "Confirm getting the latest files in the TeamCraft window.",
+        "new_item" => "Fill in the new item in the TeamCraft window.",
         _ => "Shown in TeamCraft.",
     }
 }
@@ -658,46 +706,169 @@ pub fn locate(root: &Path, state: &layout::State, path: &str) -> Located {
     }
 }
 
-/// An intent of an add-in that this app takes: the user interface acts on
-/// it (event `cad-request`).
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Request {
+/// What an add-in asks for, as received.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Intent {
     pub action: String,
+    pub path: String,
+    /// `check_out_many`: the files.
+    pub paths: Vec<String>,
+    /// `get_outdated`: what this add-in watches.
+    pub watched: Vec<String>,
+}
+
+/// One of the files of a request for several.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RequestItem {
     pub item: String,
     pub revision: String,
     pub project: Option<String>,
     /// The file's place in the working folder (`/` separated).
     pub file: String,
-    /// The CAD program that asks (`inventor`), from its `hello`.
-    pub program: String,
 }
 
-/// Checks an intent: a known action on a file of this working folder that
-/// came from TeamCraft. `Err` is the text the add-in shows.
-pub fn check_intent(
-    root: &Path,
-    state: &layout::State,
-    action: &str,
-    path: &str,
-    program: &str,
-) -> Result<Request, String> {
-    if !ACTIONS.contains(&action) {
-        return Err(format!("TeamCraft does not know the action {action:?}."));
+impl From<Entry> for RequestItem {
+    fn from(e: Entry) -> Self {
+        RequestItem {
+            item: e.item,
+            revision: e.revision,
+            project: e.project,
+            file: e.path,
+        }
     }
+}
+
+/// An intent of an add-in that this app takes: the user interface acts on
+/// it (event `cad-request`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Request {
+    pub action: String,
+    /// Empty (with `revision`) when `path` is a file that is not from
+    /// TeamCraft (`new_item`; `check_in_all` and `get_outdated` may name one).
+    pub item: String,
+    pub revision: String,
+    pub project: Option<String>,
+    /// The place of `path` in the working folder (`/` separated).
+    pub file: String,
+    /// The CAD program that asks (`inventor`), from its `hello`.
+    pub program: String,
+    /// `check_out_many`: one per revision. `get_outdated`: the watched files
+    /// of revisions, of which the user interface takes the outdated ones.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<RequestItem>,
+}
+
+/// The file of a revision at `path`, or why there is none (the text the
+/// add-in shows).
+fn tracked(root: &Path, state: &layout::State, path: &str) -> Result<Entry, String> {
     let name = file_name(path);
     match locate(root, state, path) {
         Located::Outside => Err(format!("{name} is not in your TeamCraft working folder.")),
         Located::New => Err(format!(
             "{name} is not in TeamCraft yet – add it in TeamCraft (New on this computer)."
         )),
-        Located::Tracked(e) => Ok(Request {
+        Located::Tracked(e) => Ok(*e),
+    }
+}
+
+/// Checks an intent: a known action, and every file it names (and, for
+/// `get_outdated`, every file it watches) looked up in this working folder.
+///
+/// - `check_out`, `check_in`, `get_latest`, `show`: `path` is a file of this
+///   working folder that came from TeamCraft.
+/// - `check_out_many`: so is every one of `paths`.
+/// - `check_in_all`, `get_outdated`: `path` is in the working folder; they act
+///   on the user's check-outs and on the watched files of revisions.
+/// - `new_item`: `path` is a file in the working folder that is not from
+///   TeamCraft.
+///
+/// `Err` is the text the add-in shows.
+pub fn check_intent(
+    root: &Path,
+    state: &layout::State,
+    intent: &Intent,
+    program: &str,
+) -> Result<Request, String> {
+    let action = intent.action.as_str();
+    if !ACTIONS.contains(&action) {
+        return Err(format!("TeamCraft does not know the action {action:?}."));
+    }
+    let path = intent.path.as_str();
+    let request = |of: Option<RequestItem>, items: Vec<RequestItem>| {
+        let (item, revision, project, file) = match of {
+            Some(i) => (i.item, i.revision, i.project, i.file),
+            None => Default::default(),
+        };
+        Request {
             action: action.into(),
-            item: e.item,
-            revision: e.revision,
-            project: e.project,
-            file: e.path,
+            item,
+            revision,
+            project,
+            file,
             program: program.into(),
-        }),
+            items,
+        }
+    };
+    let outside = || {
+        format!(
+            "{} is not in your TeamCraft working folder.",
+            file_name(path)
+        )
+    };
+    match action {
+        "new_item" => match locate(root, state, path) {
+            Located::Outside => Err(outside()),
+            Located::Tracked(_) => Err(format!("{} is in TeamCraft already.", file_name(path))),
+            Located::New => {
+                let file = layout::rel_below(root, Path::new(path)).ok_or_else(outside)?;
+                if !Path::new(path).is_file() {
+                    return Err(format!("Save {} first.", file_name(path)));
+                }
+                let mut r = request(None, Vec::new());
+                r.project = file.split_once('/').map(|(group, _)| group.to_string());
+                r.file = file;
+                Ok(r)
+            }
+        },
+        "check_in_all" | "get_outdated" => {
+            let of = match locate(root, state, path) {
+                Located::Outside => return Err(outside()),
+                Located::New => None,
+                Located::Tracked(e) => Some(RequestItem::from(*e)),
+            };
+            let mut items = Vec::new();
+            if action == "get_outdated" {
+                let mut seen = BTreeSet::new();
+                for p in &intent.watched {
+                    if let Located::Tracked(e) = locate(root, state, p) {
+                        if seen.insert(layout::key_of(&e.path)) {
+                            items.push(RequestItem::from(*e));
+                        }
+                    }
+                }
+                if items.is_empty() {
+                    return Err("None of the open files is from TeamCraft.".into());
+                }
+            }
+            Ok(request(of, items))
+        }
+        "check_out_many" => {
+            let primary = RequestItem::from(tracked(root, state, path)?);
+            let mut seen = BTreeSet::new();
+            let mut items = Vec::new();
+            // the revision of `path` first
+            for p in std::iter::once(path).chain(intent.paths.iter().map(String::as_str)) {
+                let e = tracked(root, state, p)?;
+                if seen.insert((e.item.to_lowercase(), e.revision.to_lowercase())) {
+                    items.push(RequestItem::from(e));
+                }
+            }
+            Ok(request(Some(primary), items))
+        }
+        _ => {
+            let of = RequestItem::from(tracked(root, state, path)?);
+            Ok(request(Some(of), Vec::new()))
+        }
     }
 }
 
@@ -865,8 +1036,7 @@ pub enum Step {
     /// Check the intent and hand it to the user interface.
     Intent {
         id: u64,
-        action: String,
-        path: String,
+        intent: Intent,
     },
     /// Tell the user how opening a file ended when it is not as chosen.
     OpenEnded {
@@ -1102,7 +1272,28 @@ impl Hub {
                 self.wake.notify_one();
                 Step::Nothing
             }
-            Incoming::Intent { id, action, path } => Step::Intent { id, action, path },
+            Incoming::Intent {
+                id,
+                action,
+                path,
+                paths,
+            } => {
+                // only the files this very add-in watches
+                let watched = if action == "get_outdated" {
+                    client.watched.iter().cloned().collect()
+                } else {
+                    Vec::new()
+                };
+                Step::Intent {
+                    id,
+                    intent: Intent {
+                        action,
+                        path,
+                        paths,
+                        watched,
+                    },
+                }
+            }
             Incoming::OpenAck {
                 id: open,
                 ok,
@@ -1246,8 +1437,7 @@ pub trait Desk: Clone + Send + Sync + 'static {
     fn intent(
         &self,
         id: u64,
-        action: &str,
-        path: &str,
+        intent: Intent,
         program: &str,
     ) -> impl std::future::Future<Output = Value> + Send;
     /// A file this app asked the add-in to open is open, but not as chosen –
@@ -1298,13 +1488,9 @@ where
                 continue;
             }
             Step::Welcome => desk.welcome().await,
-            Step::Intent {
-                id: n,
-                action,
-                path,
-            } => {
+            Step::Intent { id: n, intent } => {
                 let program = hub.program(id);
-                desk.intent(n, &action, &path, &program).await
+                desk.intent(n, intent, &program).await
             }
             Step::Close(v) => {
                 let _ = tx.send(v.to_string()).await;
@@ -1348,15 +1534,15 @@ impl Desk for App {
         }
     }
 
-    async fn intent(&self, id: u64, action: &str, path: &str, program: &str) -> Value {
+    async fn intent(&self, id: u64, intent: Intent, program: &str) -> Value {
         let root = {
             let state = self.0.state::<crate::AppState>();
             crate::commands::workspace_root(&self.0, &state)
         };
-        let (action, path, program) = (action.to_string(), path.to_string(), program.to_string());
+        let program = program.to_string();
         let checked = tokio::task::spawn_blocking(move || {
             let state = layout::State::load(&root);
-            check_intent(&root, &state, &action, &path, &program)
+            check_intent(&root, &state, &intent, &program)
         })
         .await
         .unwrap_or_else(|_| Err("TeamCraft could not read its working folder.".into()));
@@ -2057,8 +2243,13 @@ mod tests {
         } else {
             "/tmp/sketch.ipt"
         };
-        let why =
-            check_intent(root, &layout::State::default(), "show", outside, "inventor").unwrap_err();
+        let why = check_intent(
+            root,
+            &layout::State::default(),
+            &intent("show", outside),
+            "inventor",
+        )
+        .unwrap_err();
         assert_eq!(intent_ack(8, false, &why), sends[3]["line"]);
         let refused = parse(r#"{"t":"hello","schema":"teamcraft.cad","version":2}"#).unwrap_err();
         assert_eq!(error(&refused.text, refused.fatal), sends[4]["line"]);
@@ -2079,6 +2270,21 @@ mod tests {
         want.project = None;
         want.choice.model_state = None;
         assert_eq!(open_message(4, &want), sends[7]["line"]);
+        for (n, action) in ["check_out_many", "check_in_all", "get_outdated", "new_item"]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(APP_CAPABILITIES[n], action);
+            assert_eq!(
+                intent_ack(9 + n as u64, true, taken_text(action)),
+                sends[8 + n]["line"]
+            );
+        }
+        assert_eq!(
+            intent_ack(13, false, "bracket.ipt is in TeamCraft already."),
+            sends[12]["line"]
+        );
+        assert_eq!(sends.as_array().unwrap().len(), 13);
     }
 
     #[tokio::test]
@@ -2182,11 +2388,210 @@ mod tests {
         layout::join_rel(root, rel).to_string_lossy().to_string()
     }
 
+    fn intent(action: &str, path: &str) -> Intent {
+        Intent {
+            action: action.into(),
+            path: path.into(),
+            ..Intent::default()
+        }
+    }
+
+    /// A working folder with two files of one revision, one of another and a
+    /// file that is not from TeamCraft, which exists on disk.
+    fn several() -> (PathBuf, layout::State) {
+        let root = std::env::temp_dir().join(format!(
+            "tc-cadlink-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(root.join("ROVER/chassis")).unwrap();
+        std::fs::write(root.join("ROVER/chassis/new.ipt"), b"x").unwrap();
+        let mut state = layout::State::default();
+        for (path, item, rev) in [
+            ("ROVER/chassis/bracket.ipt", "PRT-000042", "A"),
+            ("ROVER/chassis/bracket.idw", "PRT-000042", "A"),
+            ("ROVER/chassis/wheel.ipt", "PRT-000043", "B"),
+        ] {
+            state.insert(entry(path, item, rev, false));
+        }
+        (root, state)
+    }
+
+    fn many(root: &Path, first: &str, all: &[&str]) -> Intent {
+        Intent {
+            paths: all.iter().map(|p| abs(root, p)).collect(),
+            ..intent("check_out_many", &abs(root, first))
+        }
+    }
+
+    #[test]
+    fn check_out_many_lists_each_revision_once_and_names_a_file_it_refuses() {
+        let (root, state) = several();
+        let want = many(
+            &root,
+            "ROVER/chassis/wheel.ipt",
+            &[
+                "ROVER/chassis/bracket.ipt",
+                "ROVER/chassis/bracket.idw",
+                "ROVER/chassis/wheel.ipt",
+                "ROVER/chassis/wheel.ipt",
+            ],
+        );
+        let r = check_intent(&root, &state, &want, "inventor").unwrap();
+        assert_eq!((r.item.as_str(), r.revision.as_str()), ("PRT-000043", "B"));
+        let listed: Vec<&str> = r.items.iter().map(|i| i.item.as_str()).collect();
+        assert_eq!(listed, ["PRT-000043", "PRT-000042"]);
+        for (bad, why) in [
+            ("ROVER/chassis/new.ipt", "new.ipt is not in TeamCraft yet"),
+            (
+                "ROVER/../../x.ipt",
+                "x.ipt is not in your TeamCraft working folder.",
+            ),
+            (
+                ".teamcraft/state.json",
+                "state.json is not in your TeamCraft working folder.",
+            ),
+        ] {
+            let want = many(
+                &root,
+                "ROVER/chassis/wheel.ipt",
+                &["ROVER/chassis/wheel.ipt", bad],
+            );
+            let err = check_intent(&root, &state, &want, "inventor").unwrap_err();
+            assert!(err.contains(why), "{bad}: {err}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn check_out_many_needs_one_to_64_usable_paths_with_path_among_them() {
+        let line = |paths: Value| {
+            json!({"t": "intent", "id": 1, "action": "check_out_many", "path": "C:\\a.ipt",
+                   "paths": paths})
+            .to_string()
+        };
+        let many: Vec<String> = std::iter::once("C:\\a.ipt".to_string())
+            .chain((1..MAX_INTENT_PATHS).map(|n| format!("C:\\{n}.ipt")))
+            .collect();
+        assert!(matches!(
+            parse(&line(json!(many))),
+            Ok(Incoming::Intent { paths, .. }) if paths.len() == MAX_INTENT_PATHS
+        ));
+        let mut too_many = many;
+        too_many.push("C:\\more.ipt".into());
+        for (paths, why) in [
+            (Value::Null, "no paths"),
+            (json!("C:\\a.ipt"), "no paths"),
+            (json!([]), "no paths"),
+            (json!(too_many), "more than 64"),
+            (json!(["C:\\a.ipt", ""]), "empty path"),
+            (json!(["C:\\a.ipt", 7]), "no path"),
+            (json!(["C:\\a.ipt", "C:\\b\n.ipt"]), "not a usable path"),
+            (
+                json!(["C:\\a.ipt", "x".repeat(MAX_PATH + 1)]),
+                "not a usable path",
+            ),
+            (json!(["C:\\b.ipt"]), "not among the paths"),
+        ] {
+            let r = parse(&line(paths.clone())).expect_err(why);
+            assert!(r.text.contains(why) && !r.fatal, "{paths}: {}", r.text);
+        }
+        // the other actions take no paths
+        let other = parse(
+            r#"{"t":"intent","id":1,"action":"check_in_all","path":"C:\\a.ipt","paths":[""]}"#,
+        );
+        assert!(matches!(other, Ok(Incoming::Intent { paths, .. }) if paths.is_empty()));
+    }
+
+    #[test]
+    fn check_in_all_and_get_outdated_stay_in_the_working_folder() {
+        let (root, state) = several();
+        for action in ["check_in_all", "get_outdated"] {
+            let mut want = intent(action, &abs(&root, "ROVER/../../x.ipt"));
+            want.watched = vec![abs(&root, "ROVER/chassis/wheel.ipt")];
+            assert!(check_intent(&root, &state, &want, "inventor")
+                .unwrap_err()
+                .contains("not in your TeamCraft working folder"));
+            // from a new file too: it is not what they act on
+            want.path = abs(&root, "ROVER/chassis/new.ipt");
+            let r = check_intent(&root, &state, &want, "inventor").unwrap();
+            assert_eq!(r.item, "");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn get_outdated_takes_only_what_this_add_in_watches() {
+        let (root, state) = several();
+        let (a, b) = (Hub::default(), "ROVER/chassis/wheel.ipt");
+        let (tx, _rx) = mpsc::channel(8);
+        let first = a.connect(tx.clone()).unwrap();
+        let second = a.connect(tx).unwrap();
+        let part = abs(&root, "ROVER/chassis/bracket.ipt");
+        for (client, watched) in [
+            (
+                first,
+                vec![
+                    part.clone(),
+                    abs(&root, "ROVER/chassis/new.ipt"),
+                    abs(&root, "ROVER/../../x.ipt"),
+                ],
+            ),
+            (second, vec![abs(&root, b)]),
+        ] {
+            greet(&a, client, "2026", &[]);
+            a.step(client, &json!({"t": "watch", "add": watched}).to_string());
+        }
+        let line = json!({"t": "intent", "id": 5, "action": "get_outdated", "path": part});
+        let Step::Intent { intent: want, .. } = a.step(first, &line.to_string()) else {
+            panic!("an intent");
+        };
+        let r = check_intent(&root, &state, &want, "inventor").unwrap();
+        let files: Vec<&str> = r.items.iter().map(|i| i.file.as_str()).collect();
+        assert_eq!(files, ["ROVER/chassis/bracket.ipt"]);
+        let nothing = intent("get_outdated", &part);
+        assert!(check_intent(&root, &state, &nothing, "inventor")
+            .unwrap_err()
+            .contains("None of the open files"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn new_item_takes_only_a_saved_file_that_is_not_in_teamcraft() {
+        let (root, state) = several();
+        let ask = |path: &str| {
+            check_intent(
+                &root,
+                &state,
+                &intent("new_item", &abs(&root, path)),
+                "inventor",
+            )
+        };
+        let r = ask("ROVER/chassis/new.ipt").unwrap();
+        assert_eq!(r.file, "ROVER/chassis/new.ipt");
+        assert_eq!(r.project.as_deref(), Some("ROVER"));
+        assert_eq!((r.item.as_str(), r.revision.as_str()), ("", ""));
+        assert_eq!(
+            ask("ROVER/chassis/bracket.ipt").unwrap_err(),
+            "bracket.ipt is in TeamCraft already."
+        );
+        assert_eq!(
+            ask("ROVER/chassis/unsaved.ipt").unwrap_err(),
+            "Save unsaved.ipt first."
+        );
+        for outside in ["ROVER/../../x.ipt", ".teamcraft/state.json"] {
+            assert!(ask(outside)
+                .unwrap_err()
+                .contains("not in your TeamCraft working folder"));
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn only_files_of_the_working_folder_from_teamcraft_are_acted_on() {
         let (root, state) = root_and_state();
         let tracked = abs(&root, "ROVER/chassis/bracket.ipt");
-        let r = check_intent(&root, &state, "check_out", &tracked, "inventor").unwrap();
+        let r = check_intent(&root, &state, &intent("check_out", &tracked), "inventor").unwrap();
         assert_eq!(
             r,
             Request {
@@ -2196,14 +2601,17 @@ mod tests {
                 project: Some("ROVER".into()),
                 file: "ROVER/chassis/bracket.ipt".into(),
                 program: "inventor".into(),
+                items: Vec::new(),
             }
         );
         // a new file, the state folder, an escape upwards, a relative path,
         // an action nobody knows
         let new = abs(&root, "ROVER/chassis/new.ipt");
-        assert!(check_intent(&root, &state, "show", &new, "inventor")
-            .unwrap_err()
-            .contains("not in TeamCraft yet"));
+        assert!(
+            check_intent(&root, &state, &intent("show", &new), "inventor")
+                .unwrap_err()
+                .contains("not in TeamCraft yet")
+        );
         let hidden = abs(&root, ".teamcraft/state.json");
         assert_eq!(locate(&root, &state, &hidden), Located::Outside);
         let up = abs(&root, "ROVER/../../etc/passwd");
@@ -2212,7 +2620,7 @@ mod tests {
             locate(&root, &state, "ROVER/chassis/bracket.ipt"),
             Located::Outside
         );
-        assert!(check_intent(&root, &state, "delete", &tracked, "inventor").is_err());
+        assert!(check_intent(&root, &state, &intent("delete", &tracked), "inventor").is_err());
     }
 
     #[test]
@@ -2738,8 +3146,8 @@ mod tests {
         async fn welcome(&self) -> Value {
             welcome(Some("Sam Example"), true)
         }
-        async fn intent(&self, id: u64, action: &str, _path: &str, program: &str) -> Value {
-            intent_ack(id, true, &format!("{action} from {program}"))
+        async fn intent(&self, id: u64, intent: Intent, program: &str) -> Value {
+            intent_ack(id, true, &format!("{} from {program}", intent.action))
         }
         fn open_ended(&self, text: &str, failed: bool) {
             self.0.lock().unwrap().push((text.to_string(), failed));
