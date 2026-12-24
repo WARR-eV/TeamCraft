@@ -8,7 +8,8 @@
 //!   (`cadrefs`): an assembly file names its part files, a drawing its model.
 //!   They are matched against the files of the latest revisions in the vault,
 //!   so the revision page shows which item a referenced file belongs to and
-//!   which referenced files are not in TeamCraft yet.
+//!   which referenced files are not in TeamCraft yet. Items in the CAD archive
+//!   no longer stand for their file names (`stands_for_name`, #653).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -270,6 +271,22 @@ pub(crate) async fn copy_to_revision(
 // File references (found inside CAD files)
 // ---------------------------------------------------------------------------
 
+/// SQL condition of every lookup that finds an item by the name of one of its
+/// files (#653): an item in the CAD archive no longer stands for its file
+/// names – a new item may have taken them. Two exceptions keep readable what
+/// is there: a revision whose BOM still has a line with the archived item, and
+/// a revision of an item that is archived itself. `item` = alias of the found
+/// item, `revision` = placeholder or column of the revision looked at.
+pub(crate) fn stands_for_name(item: &str, revision: &str) -> String {
+    format!(
+        "({item}.archived_at IS NULL
+          OR EXISTS (SELECT 1 FROM bom_lines al
+                     WHERE al.parent_revision_id = {revision} AND al.child_item_id = {item}.id)
+          OR EXISTS (SELECT 1 FROM revisions ar JOIN items ai ON ai.id = ar.item_id
+                     WHERE ar.id = {revision} AND ai.archived_at IS NOT NULL))"
+    )
+}
+
 /// A file in the vault that matches a referenced file name.
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
 pub struct FileMatch {
@@ -353,11 +370,14 @@ pub(crate) async fn files_of_revision_on(
     }
     let keys: Vec<String> = rows.iter().map(|r| r.name.to_lowercase()).collect();
     // Candidates: the files of this revision and of the latest revisions of
-    // the other items the actor may see.
+    // the other items the actor may see, archived ones only where
+    // `stands_for_name` says so.
     let scope = format!(
         "(r.id = $2 OR (r.item_id <> (SELECT item_id FROM revisions WHERE id = $2)
-              AND r.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = r.item_id)))
+              AND r.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = r.item_id)
+              AND {}))
          AND {}",
+        stands_for_name("i", "$2"),
         access::item_visible("i", 3)
     );
     let found = sqlx::query_as::<_, FileMatch>(sql!(
@@ -368,7 +388,7 @@ pub(crate) async fn files_of_revision_on(
          JOIN revisions r ON r.id = f.revision_id
          JOIN items i ON i.id = r.item_id
          WHERE lower(f.filename) = ANY($1) AND {scope}
-         ORDER BY i.number"
+         ORDER BY i.archived_at IS NOT NULL, i.number"
     ))
     .bind(&keys)
     .bind(revision_id)
@@ -399,7 +419,7 @@ pub(crate) async fn files_of_revision_on(
              JOIN revisions r ON r.id = f.revision_id
              JOIN items i ON i.id = r.item_id
              WHERE lower(fv.export_name) = ANY($1) AND {scope}
-             ORDER BY i.number, f.filename"
+             ORDER BY i.archived_at IS NOT NULL, i.number, f.filename"
         ))
         .bind(&unmatched)
         .bind(revision_id)
@@ -494,7 +514,7 @@ pub(crate) async fn file_referrers_unchecked(
     // the referencing file (its revision, the latest revisions of the other
     // items) has the referenced name itself – the same rule as in
     // `files_of_revision`, without the read check (done by the caller).
-    Ok(sqlx::query_as::<_, FileReferrer>(
+    Ok(sqlx::query_as::<_, FileReferrer>(sql!(
         "SELECT DISTINCT ON (item_number, filename, referenced) *
          FROM (
              SELECT i.id AS item_id, i.number AS item_number, r.id AS revision_id,
@@ -527,14 +547,17 @@ pub(crate) async fn file_referrers_unchecked(
                AND r.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = r.item_id)
                AND NOT EXISTS (
                    SELECT 1 FROM files xf JOIN revisions xr ON xr.id = xf.revision_id
+                   JOIN items xi ON xi.id = xr.item_id
                    WHERE lower(xf.filename) = lower(fr.name)
                      AND (xr.id = r.id
                           OR (xr.item_id <> r.item_id
+                              AND {}
                               AND xr.seq = (SELECT MAX(y.seq) FROM revisions y
                                             WHERE y.item_id = xr.item_id))))
          ) m
          ORDER BY item_number, filename, referenced, export_name",
-    )
+        stands_for_name("xi", "r.id")
+    ))
     .bind(revision_id)
     .fetch_all(pool)
     .await?)
