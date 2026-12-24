@@ -476,7 +476,8 @@ namespace TeamCraft.Cad
             {
                 MaybeWarn(doc);
             }
-            if (before != null && Advice.Behind(before) && s.File == "up_to_date")
+            // a conflict also ends by the user's own check-in, which leaves the file as it is
+            if (before != null && Advice.Behind(before) && s.File == "up_to_date" && !(before.File == "conflict" && Unchanged(doc.Path)))
             {
                 // TeamCraft replaced the file: the CAD program still shows the old one
                 oldPaths.Add(doc.Path);
@@ -614,6 +615,8 @@ namespace TeamCraft.Cad
             }
             return true;
         }
+
+        private bool Unchanged(string path) => stamps.TryGetValue(path, out var loaded) && host.FileStamp(path) == loaded;
 
         private void Stamp(string path)
         {

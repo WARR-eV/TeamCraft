@@ -192,6 +192,19 @@ namespace TeamCraft.Cad.Tests
             Assert.Contains(inTime ? "checked out and saved" : "still read-only", session.Notice!);
         }
 
+        [Theory]
+        [InlineData("as loaded", false)]
+        [InlineData("replaced", true)]
+        public void A_conflict_that_ends_makes_a_file_old_only_when_it_was_replaced(string onDisk, bool old)
+        {
+            Open("a.ipt", Mine);
+            desk.Receive(Messages.State(Mine, P("a.ipt")).WithFile("conflict"));
+            host.Pump();
+            host.Stamps[P("a.ipt")] = onDisk;
+            State("a.ipt", Mine);
+            Assert.Equal(old ? 1 : 0, session.OldInCad.Count);
+        }
+
         private void AssertReloadOffered(string name)
         {
             host.Advance(CadSession.SaveQuiet);
