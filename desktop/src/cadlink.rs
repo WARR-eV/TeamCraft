@@ -1561,6 +1561,8 @@ impl Desk for App {
                 if let Some(w) = self.0.get_webview_window("main") {
                     let _ = w.unminimize();
                     let _ = w.show();
+                    // the dialog's buttons must not be behind the taskbar
+                    crate::windowfit::fit_to_work_area(&w);
                     let _ = w.set_focus();
                 }
                 let text = taken_text(&request.action);

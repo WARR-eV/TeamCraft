@@ -161,6 +161,12 @@ see the notices in the README.
   names now also come from the assembly's file table. For files already
   stored, run `teamcraft rescan-references --format inventor-assembly` once,
   then *Create BOM from CAD references* on the affected assemblies.
+
+- **Desktop app: the window stays above the taskbar.** On a small screen
+  (1366×768, or 1920×1080 at 150 %) the window reached behind the taskbar and
+  hid the buttons of dialogs. At the start, and when a CAD add-in brings it to
+  the front, it now fits into the usable part of its screen.
+
 - **Archived items free their file names (#653):** an item in the CAD archive
   no longer counts where TeamCraft looks for a file by its name. The duplicate
   check of new files, the upload guard and *Move to…* let another item have

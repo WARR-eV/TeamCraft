@@ -44,6 +44,7 @@ mod signin;
 mod stlexport;
 mod update;
 mod usage;
+mod windowfit;
 mod workspace;
 
 use std::{
@@ -270,6 +271,8 @@ fn main() {
                 // the native chrome (the GTK menu bar) in the skin's scheme
                 // from the first frame; ui/js/skins.js keeps it in step on changes
                 let _ = window.set_theme(theme);
+                // the configured size may reach behind the taskbar
+                windowfit::fit_to_work_area(&window);
             }
             Ok(())
         })
