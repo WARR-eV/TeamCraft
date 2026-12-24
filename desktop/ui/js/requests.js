@@ -10,6 +10,8 @@ import { dd, dt, openRevision } from "./revision.js";
 import { openChange } from "./change.js";
 import { baseName } from "./dialogs.js";
 import { requestInputs } from "./report-inputs.js";
+import { forgetLost } from "./picture-rules.js";
+import { notOlder } from "./late-rules.js";
 
 // ======================================================================
 // Change requests (ECR)
@@ -98,7 +100,9 @@ export function openRequest(number) {
 
 export function loadRequest(tab) {
   if (tab.data) return Promise.resolve(tab.data);
+  var mayShow = notOlder(tab);
   return api("GET", "/change-requests/" + enc(tab.number)).then(function (r) {
+    if (!mayShow()) return tab.data;
     tab.data = r;
     tab.loadedAt = Date.now();
     tab.title = r.change_request.number + " " + r.change_request.title;
@@ -111,9 +115,12 @@ export var attachmentCache = {};
 
 export function attachmentImage(a) {
   var img = h("img.attachment-thumb.hidden", { alt: a.filename, title: a.filename });
-  var url = attachmentCache[a.id] || (attachmentCache[a.id] = invoke("file_bytes", { kind: "request-attachment", id: a.id })
-    .then(function (bytes) { return URL.createObjectURL(new Blob([bytes], { type: a.content_type })); }));
-  url.then(function (u) { img.src = u; img.classList.remove("hidden"); }, function () { /* not available */ });
+  if (!attachmentCache[a.id]) {
+    attachmentCache[a.id] = invoke("file_bytes", { kind: "request-attachment", id: a.id })
+      .then(function (bytes) { return URL.createObjectURL(new Blob([bytes], { type: a.content_type })); });
+    forgetLost(attachmentCache, a.id);
+  }
+  attachmentCache[a.id].then(function (u) { img.src = u; img.classList.remove("hidden"); }, function () { /* not available */ });
   return img;
 }
 

@@ -264,6 +264,10 @@ pub async fn reopen(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<ChangeR
     if !may_triage(actor, &projects) {
         return Err(forbidden(&request, "reopen"));
     }
+    // a new request is taken up by the triage, which also assigns it
+    if status_of(&request) != RequestStatus::Deferred {
+        return Err(not_now(&request));
+    }
     set_status(&mut tx, &request, RequestStatus::InTriage).await?;
     audit::record(
         &mut tx,

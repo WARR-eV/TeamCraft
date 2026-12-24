@@ -157,6 +157,24 @@ test("worklist suggestions: one item per model with its drawing and export, newe
   assert.equal(plan.suggestions.some((s) => s.project === "CRATER"), false, "only groups one may create items in");
 });
 
+test("a new assembly and a new part of the same name are two suggestions", () => {
+  const plan = planNewFiles([
+    { rel: "G/Motor.iam", project: "G", folder: "", name: "Motor.iam", modified_ms: 5 },
+    { rel: "G/Motor.ipt", project: "G", folder: "", name: "Motor.ipt", modified_ms: 9 },
+    { rel: "G/Motor.idw", project: "G", folder: "", name: "Motor.idw", modified_ms: 7 },
+    { rel: "G/Buy/Motor_1.step", project: "G", folder: "Buy", name: "Motor_1.step", modified_ms: 1,
+      companion_of: "G/Motor.ipt", reason: "saved_from" }
+  ], kinds);
+  assert.deepEqual(plan.suggestions.map((s) => [s.type, s.name, s.modified_ms, s.files.map((f) => f.name)]), [
+    ["part", "Motor", 9, ["Motor.ipt", "Motor_1.step"]],
+    ["assembly", "Motor", 7, ["Motor.iam", "Motor.idw"]]
+  ]);
+  assert.notEqual(plan.suggestions[0].key, plan.suggestions[1].key);
+  assert.match(companionNote(plan.suggestions[0]), /Motor_1\.step/);
+  assert.equal(companionNote(plan.suggestions[1]), "");
+  assert.deepEqual(plan.other, []);
+});
+
 test("the batch summary counts per group and folder and names the refused", () => {
   assert.equal(batchSummary([{ project: "G", folder: "A" }, { project: "G", folder: "A" }, { project: "G", folder: "" }], []),
     "Creates 3 items in G (1), G / A (2).");

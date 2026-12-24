@@ -4,7 +4,7 @@
 
 import { api, call, dialog, enc, errorText, field, h, state, toast } from "./core.js";
 import { fmtSize, label } from "/static/shared/js/format.js";
-import { addDownload, getSizeText, groupsGetResult, mergeGotGroups, rememberGroups } from "./get-rules.js";
+import { addDownload, allPages, getSizeText, groupsGetResult, mergeGotGroups, rememberGroups } from "./get-rules.js";
 import { freshProjects, rescanLocalChanges } from "./shell.js";
 import { cancelTask, queueTask, whenTasksIdle } from "./tasks.js";
 import { ALL_SCOPE, isAbort } from "./task-rules.js";
@@ -13,14 +13,9 @@ import { ALL_SCOPE, isAbort } from "./task-rules.js";
 
 /** Every item of a project group (all pages of the item list). */
 export function projectItems(code) {
-  var all = [];
-  function page(offset) {
-    return api("GET", "/items?project=" + enc(code) + "&limit=200&offset=" + offset).then(function (r) {
-      all = all.concat(r.items);
-      return r.items.length && all.length < r.total ? page(all.length) : all;
-    });
-  }
-  return page(0);
+  return allPages(function (offset) {
+    return api("GET", "/items?project=" + enc(code) + "&limit=500&offset=" + offset);
+  });
 }
 
 /** Key of the groups fetched with *Get project groups* into this working

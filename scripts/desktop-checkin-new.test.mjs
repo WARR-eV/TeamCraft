@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/checkin-new-rules.js");
 const {
-  createdText, creationOrder, leftOutText, missingAfterCheckin, missingParents, missingText, newFileName,
+  createdText, creationOrder, goneFiles, goneText, leftOutText, missingAfterCheckin, missingParents, missingText, newFileName,
   newFilesOffer, offerRowText, offerTexts, ownItemSuggestion, ownItemTexts, usedByRequest, withUsedFiles
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
@@ -161,6 +161,28 @@ test("a new part next to a revision: New item by default, adding it is explained
   });
   assert.equal(ownItemSuggestion({ name: "x.ipt", path: "ROVER/x.ipt" }, "/w/ROVER/x.ipt", "model").type, "part");
   assert.equal(ownItemSuggestion({ name: "x.ipt", path: "ROVER/x.ipt" }, "/w/ROVER/x.ipt", "part").folder, "");
+});
+
+test("a file renamed or deleted by hand is named, a file never fetched is not", () => {
+  const files = [
+    { name: "Bracket.stp", path: "ROVER/Design/Bracket.stp", state: "missing", base_version: 2 },
+    { name: "Bracket.pdf", path: "ROVER/Design/Bracket.pdf", state: "missing", base_version: 1 },
+    { name: "Never.stp", path: "ROVER/Design/Never.stp", state: "missing", base_version: null },
+    { name: "Bracket.ipt", path: "ROVER/Design/Bracket.ipt", state: "modified", base_version: 3 }
+  ];
+  const loose = [
+    { name: "Halter.STP", rel: "ROVER/design/Halter.STP" },
+    { name: "Other.stp", rel: "ROVER/Design/Brake/Other.stp" },
+    { name: "Note.txt", rel: "ROVER/Design/Note.txt" }
+  ];
+  const gone = goneFiles(files, loose);
+  assert.deepEqual(gone, [{ name: "Bracket.stp", maybe: ["Halter.STP"] }, { name: "Bracket.pdf", maybe: [] }],
+    "same folder and extension, ignoring case");
+  assert.equal(goneText(gone), "Not in the working folder: Bracket.stp (renamed to Halter.STP?), Bracket.pdf. The server keeps its version of them. " +
+    "Changes in a renamed file are not checked in – give the file its old name back first.");
+  assert.match(goneText(gone.slice(1)), /its version of it\./);
+  assert.equal(goneText(goneFiles(files.slice(2), loose)), "");
+  assert.deepEqual(goneFiles(null, null), []);
 });
 
 console.log(`${passed} tests passed`);

@@ -22,6 +22,7 @@ import { label } from "/static/shared/js/format.js";
 import { typeIcon } from "./navigator.js";
 import { fetchRevision } from "./revision.js";
 import { findTab, openTab, renderActive, retargetTab } from "./tabs.js";
+import { forgetLost } from "./picture-rules.js";
 
 var SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -159,6 +160,7 @@ function thumbInto(img, sha, id) {
   else {
     p = thumbUrls[sha] = invoke("file_bytes", { kind: "thumbnail", id: id })
       .then(function (bytes) { return URL.createObjectURL(new Blob([bytes])); });
+    forgetLost(thumbUrls, sha, thumbOrder);
     while (thumbOrder.length >= THUMB_CACHE_MAX) {
       var old = thumbOrder.shift();
       thumbUrls[old].then(function (u) { URL.revokeObjectURL(u); }, function () {});

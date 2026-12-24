@@ -2,7 +2,7 @@
 // TeamCraft Desktop – Navigator views: home, worklist, changes, search.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, ICONS, api, append, badge, call, clear, dialog, enc, errorNotice, errorText, field, h, lockIcon, setStatus, state, svgIcon, toast } from "./core.js";
+import { $, ICONS, api, append, badge, call, clear, dialog, enc, errorNotice, errorText, field, h, lockIcon, rowKeys, setStatus, state, svgIcon, toast } from "./core.js";
 import { fmtDate, label } from "/static/shared/js/format.js";
 import { canSeeLocks, openLockOverview } from "./lock-overview.js";
 import { openCadSetup } from "./cad-setup.js";
@@ -20,23 +20,29 @@ import { openRequest } from "./requests.js";
 import { newItemDialog } from "./dialogs.js";
 import { createPlanned, newFilesStep, noticeMissingNewFiles, planNewItems } from "./checkin-new.js";
 import { creationOrder } from "./checkin-new-rules.js";
-import { getProjectsDialog } from "./group-sync.js";
+import { getProjectsDialog, projectItems } from "./group-sync.js";
 import { formatKinds, importFolderDialog } from "./folder-import.js";
 import { archivedSwitch, archivedWanted, drawPickBar, remarkRows, renderFiles } from "./browser.js";
 import { additionPrompt, ageText, batchSummary, companionNote, newFolderText } from "./new-files.js";
 import { checkedOutClass, favouriteKey, isMineLock, normalizeFavourite, suggestionKey } from "./files-view.js";
 import { cutLevel, describeNode, normalizeMode, pathKey, quantityText, rootNodes, usageBadge } from "./structure.js";
 import { moveThumbs, thumbIco, watchThumbs } from "./list-thumbs.js";
+import { resultCount } from "./quick-search-rules.js";
 import { emptyActionLabel, emptyGroupHint, noGroupsHint, noNewFilesHint, worklistHint } from "./empty-rules.js";
 import { t } from "/static/shared/js/i18n.js";
+import { newest } from "./late-rules.js";
 import { addArchiveSections, scanArchivedLocal } from "./archive.js";
 
 // ======================================================================
 // Navigator views
 // ======================================================================
 
+/** The loads of the navigator, numbered (late-rules.js newest). */
+var navLoads = {};
+
 export function selectView(view) {
   state.view = view;
+  var isNewest = newest(navLoads);
   assistantContextChanged();
   document.querySelectorAll(".rail button[data-view]").forEach(function (b) {
     b.classList.toggle("active", b.getAttribute("data-view") === view);
@@ -48,9 +54,10 @@ export function selectView(view) {
   clear(nav);
   nav.appendChild(h("p.loading", { text: "Loading" }));
   var render = { home: renderHome, projects: renderProjects, worklist: renderWorklist, changes: renderChanges, search: renderSearch, notifications: renderNotifications, agent: renderAgentView }[view] || renderHome;
-  Promise.resolve().then(render).catch(function (err) {
+  Promise.resolve().then(function () { return render(isNewest); }).catch(function (err) {
+    if (!isNewest()) return; // the view shown now has nothing to do with this error
     clear(nav);
-    nav.appendChild(errorNotice("p.notice.error", errorText(err), "Showing " + view, [["view", view]]));
+    nav.appendChild(errorNotice("p.notice.error", errorText(err), "Showing " + view, [["view", view]], { retry: function () { selectView(view); } }));
   });
 }
 
@@ -89,12 +96,12 @@ export function itemNode(it, opts) {
   var label = opts.nameFirst
     ? [h("span.fname", { text: it.name || ref }), h("span.dim.mono", { text: " " + ref })]
     : [h("span.mono", { text: ref }), " ", it.name];
-  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), {
+  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), rowKeys({
     title: ref + " – " + it.name,
     // right-click menu (item-menu.js, #417)
     "data-item": it.number, "data-rev": it.latest_code,
     on: { click: function () { openRevision(it.number, it.latest_code); } }
-  }, [
+  }), [
     h("span.twisty", null, opts.indent ? "" : ""),
     thumbIco(typeIcon(it.item_type), it),
     h("span.label", null, label.concat([it.matched_file ? h("span.dim", { text: " · " + it.matched_file }) : null])),
@@ -409,10 +416,10 @@ function takeOver(shown, fresh) {
 
 /** A project group to choose; `active` marks the current one. */
 function pickNode(p, active) {
-  return h("li", null, h("div.node.group" + (active ? ".selected" : ""), {
+  return h("li", null, h("div.node.group" + (active ? ".selected" : ""), rowKeys({
     title: p.name + (p.visibility === "restricted" ? " – restricted: only its members and administrators see it" : ""),
     on: { click: function () { setActiveProject(p.code); selectView("home"); } }
-  }, [
+  }), [
     h("span.twisty", { text: active ? "✓" : "" }),
     h("span.ico", { text: "▦" }),
     h("span.label", null, [h("strong", { text: p.code }), h("span.dim", { text: " " + p.name })]),
@@ -496,7 +503,7 @@ export function newProjectDialog() {
 export function projectNode(p) {
   var open = !!state.expanded[p.code];
   var children = h("ul.tree" + (open ? "" : ".hidden"));
-  var node = h("div.node.group", {
+  var node = h("div.node.group", rowKeys({
     title: p.name + (p.visibility === "restricted" ? " – restricted: only its members and administrators see it" : ""),
     on: {
       click: function () {
@@ -506,7 +513,7 @@ export function projectNode(p) {
         if (state.expanded[p.code]) loadProjectItems(p, children, count);
       }
     }
-  });
+  }));
   var twisty = h("span.twisty", { text: open ? "▾" : "▸" });
   var count = h("span.count", { text: "" });
   append(node, [twisty, h("span.ico", { text: "▦" }), h("span.label", null, [h("strong", { text: p.code }), h("span.dim", { text: " " + p.name })]), h("span.meta", null, count)]);
@@ -519,18 +526,20 @@ export function loadProjectItems(p, ul, count, opts) {
   clear(ul);
   ul.appendChild(h("li.loading", { text: "Loading" }));
   if (navMode() === "structure") return loadStructureRoots(p, ul, count);
-  return api("GET", "/items?project=" + enc(p.code) + "&limit=500").then(function (r) {
+  // all of them: the list is sorted here, and the newest items come last by number
+  return projectItems(p.code).then(function (all) {
     clear(ul);
-    count.textContent = r.total > r.items.length ? r.items.length + " of " + r.total : String(r.total);
-    if (!r.items.length) {
+    count.textContent = String(all.length);
+    if (!all.length) {
       ul.appendChild(emptyHint(emptyGroupHint(canEditProject(p.id), canEdit()), { project: p.code, tag: "li" }));
       return;
     }
-    var items = opts.sort ? sortItems(r.items, opts.sort) : r.items;
+    var items = opts.sort ? sortItems(all, opts.sort) : all;
     items.forEach(function (it) { ul.appendChild(itemNode(it, opts)); });
   }, function (err) {
     clear(ul);
-    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the items of " + p.code, [["group", p.code], ["view", "all items"]]));
+    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the items of " + p.code, [["group", p.code], ["view", "all items"]],
+      { retry: function () { loadProjectItems(p, ul, count, opts); } }));
   });
 }
 
@@ -677,7 +686,7 @@ export function drawWorklist(w) {
   add("Checked out by me", w.checkouts.length, function (box) {
     box.appendChild(sectionTitle("Checked out by me", w.checkouts.length));
     box.appendChild(w.checkouts.length ? h("ul.tree", null, w.checkouts.map(function (r) {
-      return h("li", null, h("div.node", { title: "Checked out " + fmtDate(r.checked_out_at), "data-item": r.item_number, "data-rev": r.code, on: { click: function () { openRevision(r.item_number, r.code); } } }, [
+      return h("li", null, h("div.node", rowKeys({ title: "Checked out " + fmtDate(r.checked_out_at), "data-item": r.item_number, "data-rev": r.code, on: { click: function () { openRevision(r.item_number, r.code); } } }), [
         h("span.twisty"), h("span.ico", null, lockIcon(true)),
         h("span.label", null, [h("span.mono", { text: r.item_number + "/" + r.code }), " ", r.name]),
         h("span.meta.small.dim", { text: lockAge(r.checked_out_at) })
@@ -1172,10 +1181,10 @@ function newFilesSection(nav) {
       var where = s.project + (s.folder ? " / " + s.folder : "");
       var files = s.files.map(function (f) { return f.name; }).join(", ");
       var along = companionNote(s);
-      return h("li", null, h("div.node.new-file", {
+      return h("li", null, h("div.node.new-file", rowKeys({
         title: "Create an item from " + files + " in " + where + (along ? " (" + along + ")" : ""),
         on: { click: function () { createOne(s); } }
-      }, [
+      }), [
         box, h("span.ico", { text: s.type === "assembly" ? "▣" : "◇" }),
         h("span.label", null, [h("span.fname", { text: s.name }), h("span.dim", { text: " " + where })]),
         h("span.meta.small.dim", { text: (s.files.length > 1 ? s.files.length + " files · " : "") + ageText(s.modified_ms) }),
@@ -1415,11 +1424,11 @@ export function dependentNode(g) {
   var open = !!state.expanded[key];
   var n = g.impacts.length;
   var children = h("ul.tree" + (open ? "" : ".hidden"), null, g.impacts.map(function (i) {
-    return h("li", null, h("div.node", {
+    return h("li", null, h("div.node", rowKeys({
       title: g.item_number + " " + relationText(i.relation, i.source_number) + (i.detail ? " (" + i.detail + ")" : "") +
         " – " + i.source_number + "/" + i.source_code + " " + (i.event === "released" ? "was released" : "is obsolete"),
       on: { click: function () { openRevision(i.source_number, i.source_code); } }
-    }, [
+    }), [
       h("span.twisty"), h("span.ico.dim", { text: "↳" }),
       h("span.label", null, [h("span.mono", { text: i.source_number + "/" + i.source_code }), " ", h("span.dim", { text: relationShort(i.relation) })]),
       h("span.meta.small.dim", { text: i.event === "released" ? "released" : "obsolete" })
@@ -1437,10 +1446,10 @@ export function dependentNode(g) {
       }
     }
   }, open ? "▾" : "▸");
-  var node = h("div.node.dependent", {
+  var node = h("div.node.dependent", rowKeys({
     title: g.item_number + "/" + g.revision_code + " " + g.item_name + " – " + n + " change" + (n === 1 ? "" : "s") + " to check",
     on: { click: function () { openRevision(g.item_number, g.revision_code, "references"); } }
-  }, [
+  }), [
     twisty, h("span.ico.warn", { text: "△" }),
     h("span.label", null, [h("span.mono", { text: g.item_number + "/" + g.revision_code }), " ", g.item_name]),
     h("span.meta", null, h("span.count-badge", { text: String(n) }))
@@ -1450,10 +1459,10 @@ export function dependentNode(g) {
 
 export function requestNode(r) {
   var key = "ecr:" + r.number;
-  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), {
+  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), rowKeys({
     title: r.number + " – " + r.title + (r.due_date ? " · due " + r.due_date : ""),
     on: { click: function () { openRequest(r.number); } }
-  }, [
+  }), [
     h("span.twisty"), h("span.ico", { text: "✎" }),
     h("span.label", null, [h("span.mono", { text: r.number }), " ", r.title]),
     h("span.meta", null, badge(r.status))
@@ -1462,10 +1471,10 @@ export function requestNode(r) {
 
 export function changeNode(c) {
   var key = "chg:" + c.number;
-  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), {
+  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), rowKeys({
     title: c.number + " – " + c.title,
     on: { click: function () { openChange(c.number); } }
-  }, [
+  }), [
     h("span.twisty"), h("span.ico", { text: "⇄" }),
     h("span.label", null, [h("span.mono", { text: c.number }), " ", c.title]),
     h("span.meta", null, badge(c.status))
@@ -1477,10 +1486,11 @@ export var CHANGE_FILTERS = [
   { id: "rejected", label: "Rejected" }, { id: "released", label: "Released" }, { id: "all", label: "All" }
 ];
 
-export function renderChanges() {
+export function renderChanges(isNewest) {
   var f = state.changesFilter;
   var query = "?limit=500" + ((f === "open" || f === "all") ? "" : "&status=" + enc(f));
   return api("GET", "/changes" + query).then(function (r) {
+    if (!isNewest()) return; // another view or filter meanwhile
     var list = Array.isArray(r) ? r : (r.changes || []);
     if (f === "open") list = list.filter(function (c) { return ["draft", "in_review", "rejected"].indexOf(c.status) !== -1; });
     var nav = $("navigator");
@@ -1495,7 +1505,7 @@ export function renderChanges() {
   });
 }
 
-export function renderSearch() {
+export function renderSearch(isNewest) {
   var nav = $("navigator");
   var q = state.query;
   if (!q) {
@@ -1506,11 +1516,12 @@ export function renderSearch() {
     return null;
   }
   return api("GET", "/items?q=" + enc(q) + "&limit=200").then(function (r) {
+    if (!isNewest()) return; // another view or a newer search meanwhile
     clear(nav);
     state.searchShown = r.items.slice(0, 25).map(function (it) { return it.number; });
     assistantContextChanged();
     nav.appendChild(navHead("Search"));
-    nav.appendChild(h("p.small.muted", { text: r.total + " result" + (r.total === 1 ? "" : "s") + " for “" + q + "”" }));
+    nav.appendChild(h("p.small.muted", { text: resultCount(r.total, r.items.length, q) }));
     if (r.items.length) {
       nav.appendChild(h("ul.tree", null, r.items.map(function (it) { return itemNode(it); })));
     } else if (r.similar && r.similar.length) {
@@ -1592,7 +1603,8 @@ function loadStructureRoots(p, ul, count) {
     if (cut.hidden) ul.appendChild(h("li.empty", { text: "… and " + cut.hidden + " more – use the search or All items" }));
   }, function (err) {
     clear(ul);
-    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the structure of " + p.code, [["group", p.code], ["view", "structure"], ["rule", structureRule()]]));
+    ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the structure of " + p.code, [["group", p.code], ["view", "structure"], ["rule", structureRule()]],
+      { retry: function () { loadProjectItems(p, ul, count); } }));
   });
 }
 
@@ -1628,7 +1640,7 @@ export function structureNode(n, parentKey) {
       on: { click: function (ev) { ev.stopPropagation(); openRevision(n.item_number, n.code, "whereused"); } }
     }, usage));
   }
-  var node = h("div.node" + checkedOutClass(n) + (state.active === "rev:" + n.item_number + ":" + n.code ? ".selected" : "") + (d.kind === "restricted" ? ".restricted" : ""), {
+  var node = h("div.node" + checkedOutClass(n) + (state.active === "rev:" + n.item_number + ":" + n.code ? ".selected" : "") + (d.kind === "restricted" ? ".restricted" : ""), (d.openable ? rowKeys : Object)({
     title: d.openable ? n.item_number + "/" + n.code + " – " + n.name : d.placeholder,
     "data-item": n.item_number || "",
     "data-rev": d.openable && n.code ? n.code : null,
@@ -1637,7 +1649,7 @@ export function structureNode(n, parentKey) {
       markTwins(n.item_number);
       openRevision(n.item_number, n.code);
     } }
-  }, [
+  }), [
     twisty, thumbIco(n.item_type ? typeIcon(n.item_type) : "•", n),
     d.kind === "revision"
       ? h("span.label", null, [h("span.mono", { text: d.label }), " ", n.name])
@@ -1677,6 +1689,7 @@ function loadStructureChildren(n, key, ul, showAll) {
   }, function (err) {
     clear(ul);
     ul.appendChild(errorNotice("li.notice.error", errorText(err), "Loading the BOM of " + n.item_number + "/" + n.code,
-      [["item", n.item_number], ["revision", n.code], ["rule", structureRule()]]));
+      [["item", n.item_number], ["revision", n.code], ["rule", structureRule()]],
+      { retry: function () { loadStructureChildren(n, key, ul, showAll); } }));
   });
 }

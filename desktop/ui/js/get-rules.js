@@ -4,7 +4,8 @@
 // No imports and no DOM: scripts/desktop-get-rules.test.mjs tests it with
 // plain Node.js. Used by revision.js (Check out and open), group-sync.js
 // (the tally and result of Get project groups) and workspace.js
-// (opening a CAD file of the Files or Workspace tab).
+// (opening a CAD file of the Files or Workspace tab; the files at a check-in
+// that no Get put there).
 
 /**
  * Why a Get or check-out (`workspace::Downloaded`) left the working folder
@@ -25,6 +26,25 @@ export function incompleteGet(r) {
   var failed = (r.failed || []).length;
   if (failed) return failed === 1 ? "1 file could not be copied" : failed + " files could not be copied";
   return null;
+}
+
+/**
+ * The files (`workspace::LocalFile`) that differ from the server and were not
+ * put there by TeamCraft: copied in by hand, left from an older installation,
+ * or in the way when a file moved on the server. Their base is unknown, so the
+ * server cannot refuse a check-in that replaces a newer version.
+ */
+export function unknownCopies(files) {
+  return (files || []).filter(function (f) { return f.state === "modified" && f.server_version && !f.base_version; });
+}
+
+/** The note in the check-in dialog for `files` (unknownCopies), or null. */
+export function unknownCopiesText(files) {
+  if (!files.length) return null;
+  return "Not copied here by TeamCraft: " + files.map(function (f) { return f.name; }).join(", ") +
+    ". TeamCraft cannot tell which version " + (files.length === 1 ? "it is" : "they are") + " based on. A check-in replaces " +
+    files.map(function (f) { return "v" + f.server_version + (files.length === 1 ? "" : " of " + f.name); }).join(", ") +
+    " on the server without a conflict check – compare first.";
 }
 
 /** The note when a file is not opened because of `why` (incompleteGet). */
@@ -134,6 +154,21 @@ export function mergeGotGroups(previous, codes) {
 }
 
 /** "1 file", "3 files". */
+/**
+ * Every entry of a list the server gives in pages: `load(offset)` asks for the
+ * page from `offset` on and resolves with `{ items, total }`.
+ */
+export function allPages(load) {
+  var all = [];
+  function next() {
+    return load(all.length).then(function (r) {
+      all = all.concat(r.items);
+      return r.items.length && all.length < r.total ? next() : all;
+    });
+  }
+  return next();
+}
+
 function sizeCount(n, one, many) { return n + " " + (n === 1 ? one : many); }
 
 /**

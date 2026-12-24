@@ -300,6 +300,42 @@ async fn bom_lines_find_numbers_edit_and_remove() {
 
 /// `latest`, `released` and `as_released` resolve the children of a
 /// released assembly differently once a child has a newer revision.
+/// After the highest possible find number there is no next one: the client is
+/// told to enter one (it was an internal error), and can.
+#[tokio::test]
+async fn no_find_number_left_is_a_conflict() {
+    let app = app_or_skip!();
+    let (_, token) = app.user_in("erika", Role::Editor, &["ROVER"]).await;
+    let parent = app
+        .create_item(
+            &token,
+            json!({ "item_type": "assembly", "name": "Frame", "project": "ROVER" }),
+        )
+        .await;
+    let child = app
+        .create_item(
+            &token,
+            json!({ "item_type": "part", "name": "Tube", "project": "ROVER" }),
+        )
+        .await;
+    for (find, status) in [
+        (Some(i32::MAX), StatusCode::CREATED),
+        (None, StatusCode::CONFLICT),
+        (Some(10), StatusCode::CREATED),
+    ] {
+        let r = app
+            .api(
+                Method::POST,
+                &format!("/api/v1/items/{parent}/revisions/A/bom"),
+                &token,
+                Some(json!({ "child": child, "quantity": 1, "find_number": find })),
+            )
+            .await;
+        assert_eq!(r.status, status, "find number {find:?}: {}", r.text());
+    }
+    app.teardown().await;
+}
+
 #[tokio::test]
 async fn revision_rules_resolve_children() {
     let app = app_or_skip!();

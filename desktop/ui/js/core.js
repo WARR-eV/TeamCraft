@@ -91,6 +91,24 @@ export function h(spec, attrs, children) {
   return el;
 }
 
+/**
+ * The attributes of a row that opens something with a click, for the keyboard
+ * as well: Tab reaches it (then Shift+F10 opens its menu, item-menu.js),
+ * Enter or Space do what the click does. Keys pressed in a button or field
+ * inside the row stay there. `open` (optional) is called instead of a click.
+ */
+export function rowKeys(attrs, open) {
+  attrs.tabindex = "0";
+  attrs.on = Object.assign({}, attrs.on, {
+    keydown: function (e) {
+      if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      if (open) open(); else e.currentTarget.click();
+    }
+  });
+  return attrs;
+}
+
 export function append(el, children) {
   if (children === null || children === undefined || children === false) return;
   if (!Array.isArray(children)) children = [children];
@@ -359,11 +377,15 @@ export function reportLink(action, text, inputs) {
  * *Report…* with what failed and its key inputs. Kept for the report's
  * recent messages like a toast – unless `opts.remember` is false: a notice
  * drawn again on every redraw (the worklist) is remembered where its error
- * comes up instead.
+ * comes up instead. `opts.retry` loads once more what is missing: the notice
+ * then has *Try again*.
  */
 export function errorNotice(spec, text, action, inputs, opts) {
   if (!opts || opts.remember !== false) rememberError((action ? action + ": " : "") + text);
   var el = h(spec, { role: "alert" }, [h("span", { text: text })]);
+  if (opts && opts.retry) {
+    el.append(" ", h("button.small", { type: "button", on: { click: function (ev) { ev.stopPropagation(); opts.retry(); } } }, "Try again"));
+  }
   var link = reportLink(action, text, inputs);
   if (link) el.append(" ", link);
   return el;
@@ -414,10 +436,11 @@ export function actionToast(text, label, onAction, ms) {
   }, ms || 12000);
 }
 
-/** Calls a Rust command; a 401 sends the user back to the sign-in. */
+/** Calls a Rust command; a 401 sends the user back to the sign-in – once:
+ *  what still runs in the background must not reset a sign-in under way. */
 export function call(cmd, args) {
   return invoke(cmd, args || {}).catch(function (err) {
-    if (err && err.status === 401 && cmd !== "sign_in_token") {
+    if (err && err.status === 401 && cmd !== "sign_in_token" && state.session.signed_in) {
       state.session.signed_in = false;
       showConnect("signin", "Your sign-in has expired or was revoked – please sign in again.");
     }
@@ -476,9 +499,33 @@ export function transfer(fn) {
 
 // ---------------------------------------------------------------- dialogs
 
+/** Only the dialog on top can be used: the window behind it and a dialog
+ *  under it are inert, so Tab stays in it. Called whenever one opens or closes. */
+function holdBackground() {
+  var root = $("dialog-root"), top = root.lastElementChild;
+  ["shell", "connect"].forEach(function (id) { if ($(id)) $(id).inert = !!top; });
+  Array.prototype.forEach.call(root.children, function (el) { el.inert = el !== top; });
+}
+
+/** Set while a closing dialog gives the focus back: the search field does not
+ *  look up its suggestions again for that (quick-search.js). */
+export var focusReturn = { running: false };
+
+/** The focus goes back to `opener`, where it was before the dialog. After a
+ *  button (`stay` false) only the place is kept: `Tab` goes on from there, but
+ *  an `Enter` held or pressed once more does not open the dialog again. */
+function giveFocusBack(opener, stay) {
+  if (!opener || opener === document.body || !opener.isConnected) return;
+  focusReturn.running = true;
+  opener.focus({ preventScroll: true });
+  if (!stay) opener.blur();
+  focusReturn.running = false;
+}
+
 export function dialog(title, body, actions, opts) {
   opts = opts || {};
   var root = $("dialog-root");
+  var opener = document.activeElement; // gets the focus back
   var errorEl = h("p.error-text.hidden", { role: "alert" });
   // an action may return the promise of its request: until it settles the
   // submit button waits, so a double click or a second Enter sends one request
@@ -507,19 +554,27 @@ export function dialog(title, body, actions, opts) {
       }
     }
   }, [h("h2", { text: title }), body, errorEl, h("div.dialog-actions", null, buttons)]);
-  var backdrop = h("div.dialog-backdrop", { on: { mousedown: function (e) { if (e.target === backdrop && !opts.modal) close(); } } }, form);
+  var backdrop = h("div.dialog-backdrop", { on: { mousedown: function (e) {
+    if (e.target !== backdrop || opts.modal) return;
+    e.preventDefault(); // the click would take the focus away again
+    dismiss();
+  } } }, form);
   var closed = false;
   // opts.onClose: runs once however the dialog closes (an action, Escape,
   // the backdrop) – a dialog that answers a promise settles it there
-  function close() {
+  function close() { end(false); }
+  function dismiss() { end(true); }
+  function end(dismissed) {
     backdrop.remove();
     document.removeEventListener("keydown", onKey);
     if (closed) return;
     closed = true;
+    holdBackground();
+    giveFocusBack(opener, dismissed);
     if (opts.onClose) opts.onClose();
   }
   // Escape closes the dialog on top only, never one under it
-  function onKey(e) { if (e.key === "Escape" && !opts.modal && root.lastElementChild === backdrop) close(); }
+  function onKey(e) { if (e.key === "Escape" && !opts.modal && root.lastElementChild === backdrop) dismiss(); }
   /** Hides an error shown by fail() (a new attempt of the dialog's action started). */
   function clearError() { errorEl.replaceChildren(); errorEl.classList.add("hidden"); }
   function fail(err) {
@@ -535,10 +590,12 @@ export function dialog(title, body, actions, opts) {
       errorEl.append(" ", h("button.link.small", { type: "button", on: { click: function () { reportHook.open(failure); } } }, "Report…"));
     }
     errorEl.classList.remove("hidden");
+    errorEl.scrollIntoView({ block: "nearest" }); // a long dialog may be scrolled up
   }
   var handle = { close: close, fail: fail, clear: clearError, form: form };
   document.addEventListener("keydown", onKey);
   root.appendChild(backdrop);
+  holdBackground();
   var first = form.querySelector("input, select, textarea, button.primary");
   if (first) first.focus();
   return handle;
