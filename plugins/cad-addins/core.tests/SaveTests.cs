@@ -260,17 +260,102 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
-        public void An_unchanged_document_is_never_refused()
+        public void An_unchanged_read_only_document_is_not_refused()
         {
             Connect();
             Open("free.ipt", Free, changed: false);
+            Open("mine.ipt", Mine, changed: false);
+            host.ReadOnly.Add(P("free.ipt"));
             session.CommandStarted(CadSession.SaveAllCommand);
             Assert.True(session.BeforeSave(P("free.ipt"), P("free.ipt"), changed: false));
-            // Inventor ends it without writing: no failure
+            Assert.True(session.BeforeSave(P("mine.ipt"), P("mine.ipt"), changed: false));
+            // Inventor ends them without writing: no failure
             session.SaveAborted(P("free.ipt"));
+            session.SaveAborted(P("mine.ipt"));
             session.CommandEnded(CadSession.SaveAllCommand);
             host.Advance(CadSession.SaveQuiet);
             Assert.Empty(host.Warnings);
+        }
+
+        [Fact]
+        public void An_unchanged_writable_document_that_is_not_checked_out_is_still_refused()
+        {
+            Connect();
+            Open("free.ipt", Free, changed: false);
+            Assert.False(session.BeforeSave(P("free.ipt"), P("free.ipt"), changed: false));
+        }
+
+        // known: TeamCraft told "not checked out"; else its state is unknown
+        [Theory]
+        [InlineData(true, true, false, false, false, false)]
+        [InlineData(true, true, false, false, true, true)]
+        [InlineData(true, true, false, true, false, false)]
+        [InlineData(true, true, false, true, true, false)]
+        [InlineData(true, true, true, false, false, false)]
+        [InlineData(true, true, true, false, true, false)]
+        [InlineData(true, true, true, true, false, false)]
+        [InlineData(true, true, true, true, true, false)]
+        [InlineData(false, true, false, false, false, true)]
+        [InlineData(false, true, false, false, true, true)]
+        [InlineData(false, true, false, true, false, true)]
+        [InlineData(false, true, false, true, true, false)]
+        [InlineData(false, true, true, false, false, true)]
+        [InlineData(false, true, true, false, true, false)]
+        [InlineData(false, true, true, true, false, true)]
+        [InlineData(false, true, true, true, true, false)]
+        [InlineData(false, false, false, false, false, true)]
+        [InlineData(false, false, false, false, true, true)]
+        [InlineData(false, false, false, true, false, true)]
+        [InlineData(false, false, false, true, true, false)]
+        [InlineData(false, false, true, false, false, true)]
+        [InlineData(false, false, true, false, true, true)]
+        [InlineData(false, false, true, true, false, true)]
+        [InlineData(false, false, true, true, true, false)]
+        public void Which_files_that_are_not_the_users_may_pass(bool known, bool connected, bool changed, bool older, bool readOnly, bool allowed)
+        {
+            if (readOnly)
+            {
+                host.ReadOnly.Add(P("a.ipt"));
+            }
+            if (known)
+            {
+                Connect();
+                Open("a.ipt", Free, changed: changed);
+            }
+            else
+            {
+                if (connected)
+                {
+                    Connect();
+                }
+                session.Opened(P("a.ipt"));
+            }
+            Assert.Equal(allowed, session.BeforeSave(P("a.ipt"), P("a.ipt"), changed, older));
+        }
+
+        [Theory]
+        [InlineData(1, "1 older file was left as it is.")]
+        [InlineData(2, "2 older files were left as they are.")]
+        public void Older_files_get_one_line_and_only_the_users_files_are_offered(int count, string line)
+        {
+            ThreeMineOneFree();
+            host.Dirty.Remove(P("free.ipt"));
+            session.CommandStarted(CadSession.SaveAllCommand);
+            for (var i = 0; i < count; i++)
+            {
+                Open($"old{i}.ipt", Free, changed: false);
+                host.ReadOnly.Add(P($"old{i}.ipt"));
+                Assert.False(session.BeforeSave(P($"old{i}.ipt"), P($"old{i}.ipt"), changed: false, older: true));
+                session.SaveAborted(P($"old{i}.ipt"));
+                Assert.NotEqual(Attention.NotSaved, session.Find(P($"old{i}.ipt"))!.Attention);
+            }
+            session.CommandEnded(CadSession.SaveAllCommand);
+            host.Advance(CadSession.SaveQuiet);
+            var w = Assert.Single(host.Warnings);
+            Assert.Empty(w.Files);
+            Assert.Equal(3, w.Unsaved.Count);
+            Assert.Equal("3 of your files are not saved yet", w.Title);
+            Assert.EndsWith(line, w.Text);
         }
 
         [Fact]

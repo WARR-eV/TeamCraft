@@ -14,7 +14,7 @@ namespace TeamCraft.Cad.Windows
     /// </summary>
     public sealed class ReloadDialog : DialogBase
     {
-        internal ReloadDialog(IReadOnlyList<ReloadFile> files, DialogStyle style, IWin32Window? owner)
+        internal ReloadDialog(IReadOnlyList<ReloadFile> files, DialogStyle style, IWin32Window? owner, int? newer = null)
             : base(style, "TeamCraft")
         {
             var room = Room(owner);
@@ -22,9 +22,9 @@ namespace TeamCraft.Cad.Windows
             var width = Math.Min(Px(files.Count > 1 ? 560 : 460), room.Width - (2 * pad) - Px(16));
             var bold = new Font(Font.FontFamily, Font.SizeInPoints * 1.3f, FontStyle.Bold);
 
-            var title = Line(DialogRules.ReloadTitle(files.Count), width, bold);
+            var title = Line(DialogRules.ReloadTitle(newer ?? files.Count), width, bold);
             title.Location = new Point(pad, pad);
-            var text = Line(DialogRules.ReloadText(files.Count), width);
+            var text = Line(DialogRules.ReloadText(newer ?? files.Count, files.Count), width);
             text.Location = new Point(pad, title.Bottom + Px(6));
             Controls.Add(title);
             Controls.Add(text);
@@ -63,9 +63,9 @@ namespace TeamCraft.Cad.Windows
         }
 
         /// <summary>Shows the question modally; <c>true</c> when the files are to be loaded again.</summary>
-        public static bool Ask(IWin32Window? owner, IReadOnlyList<ReloadFile> files)
+        public static bool Ask(IWin32Window? owner, IReadOnlyList<ReloadFile> files, int? newer = null)
         {
-            using var dialog = new ReloadDialog(files, DialogStyle.Current, owner);
+            using var dialog = new ReloadDialog(files, DialogStyle.Current, owner, newer);
             return dialog.ShowDialog(owner) == DialogResult.Yes;
         }
 

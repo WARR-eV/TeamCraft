@@ -34,7 +34,7 @@ namespace TeamCraft.Cad
             NotSaved = notSaved;
             OldInCad = oldInCad;
             Attention = Advice.AttentionOf(state, changed, notSaved, oldInCad);
-            Step = Advice.StepOf(state, changed);
+            Step = Advice.StepOf(state, changed, oldInCad);
         }
 
         /// <summary>The document's file.</summary>

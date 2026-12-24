@@ -161,8 +161,9 @@ namespace TeamCraft.Cad.Windows
             count == 1 ? "TeamCraft got a newer version of 1 open file" : $"TeamCraft got newer versions of {count} open files";
 
         /// <summary>What to do.</summary>
-        public static string ReloadText(int count) =>
-            count == 1 ? "Reload it to work with the new version." : "Reload them to work with the new versions.";
+        public static string ReloadText(int count, int reloaded = 0) =>
+            (count == 1 ? "Reload it to work with the new version." : "Reload them to work with the new versions.")
+            + (reloaded > count ? " Files that use " + (count == 1 ? "it" : "them") + " are reloaded too." : "");
 
         /// <summary>What would be lost; <c>null</c> when nothing would.</summary>
         public static string? ReloadLoss(IReadOnlyList<ReloadFile> files)

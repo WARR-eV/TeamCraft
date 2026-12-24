@@ -114,7 +114,7 @@ namespace TeamCraft.Cad.Windows
         {
             var d = new PanelDoc { Path = path, Buttons = buttons, OldInCad = oldInCad };
             d.Attention = Advice.AttentionOf(s, changed, notSaved, oldInCad);
-            d.Step = Advice.StepOf(s, changed);
+            d.Step = Advice.StepOf(s, changed, oldInCad);
             if (s == null)
             {
                 return d;
@@ -138,7 +138,7 @@ namespace TeamCraft.Cad.Windows
             d.Status =
                 !s.Managed ? (s.Unmanaged == "new" ? "Not in TeamCraft" : "Outside TeamCraft folder")
                 : d.Attention == Attention.Conflict ? "Conflict"
-                : d.Attention == Attention.NotSaved ? "Not saved, not checked out"
+                : d.Attention == Attention.NotSaved ? (s.LockMe ? "Not saved" : "Not saved, not checked out")
                 : d.Attention == Attention.ChangedNotMine ? "Changed without check-out"
                 : d.Attention == Attention.OldInCad ? "Reload needed"
                 : s.File == "missing" ? "Missing here"
@@ -150,7 +150,7 @@ namespace TeamCraft.Cad.Windows
                 : s.Lifecycle == "in_review" ? "In review"
                 : s.Lifecycle == "obsolete" ? "Obsolete"
                 : "Not checked out";
-            d.Reason = ReasonOf(s, d.Attention);
+            d.Reason = d.Attention == Attention.OldInCad ? Advice.ReloadReason(changed || notSaved) : ReasonOf(s, d.Attention);
             return d;
         }
 
@@ -168,8 +168,6 @@ namespace TeamCraft.Cad.Windows
                     return "Choose in TeamCraft which version to keep.";
                 case Attention.NotSaved:
                     return "The last save left this file out.";
-                case Attention.OldInCad:
-                    return "A newer file is on disk. Reload to see it.";
                 case Attention.ChangedNotMine when s.LockBy == null:
                     return s.EditCheckOut ? "Your changes cannot be checked in without a check-out." : s.EditWhy ?? "Your changes cannot be checked in.";
             }

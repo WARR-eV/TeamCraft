@@ -263,7 +263,8 @@ namespace TeamCraft.InventorAddIn
         {
             var unsaved = new HashSet<string>(lost, StringComparer.OrdinalIgnoreCase);
             var files = documents.Union(lost, StringComparer.OrdinalIgnoreCase).Select(p => new ReloadFile(p, unsaved.Contains(p))).ToList();
-            return ReloadDialog.Ask(Owner, files);
+            // the title counts the newer files, not the users that have to close with them
+            return ReloadDialog.Ask(Owner, files, documents.Count);
         }
 
         private static string Names(IEnumerable<string> names)

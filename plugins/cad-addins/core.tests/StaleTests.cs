@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Linq;
+using TeamCraft.Cad.Windows;
 using Xunit;
 
 namespace TeamCraft.Cad.Tests
@@ -302,6 +303,22 @@ namespace TeamCraft.Cad.Tests
             session.Opened(P("a.ipt"));
             State("a.ipt", Mine);
             Assert.True(Save("a.ipt", "next"));
+        }
+
+        [Fact]
+        public void For_a_replaced_file_the_reload_is_the_next_step()
+        {
+            Open("a.ipt", Mine);
+            session.DocumentChanged(P("a.ipt"));
+            host.Pump();
+            host.Stamps[P("a.ipt")] = "newer";
+            Assert.False(Save("a.ipt", "mine"));
+            var d = session.Find(P("a.ipt"))!;
+            Assert.Equal(Attention.OldInCad, d.Attention);
+            Assert.Equal(DocStep.None, d.Step);
+            Assert.Contains("Save Copy As", Advice.ReloadReason(d.Changed || d.NotSaved));
+            Assert.Equal("TeamCraft got a newer version of 1 open file", DialogRules.ReloadTitle(1));
+            Assert.Contains("are reloaded too", DialogRules.ReloadText(1, 2));
         }
 
         private void AssertReloadOffered(string name)
