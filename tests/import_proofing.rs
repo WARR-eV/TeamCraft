@@ -377,16 +377,16 @@ fn quantity_and_unit_edge_cases() {
         ("0", 1.0, "", true),
         ("-2", 1.0, "", true),
         ("abc", 1.0, "", true),
-        ("1e9", 1.0, "", false), // the number stops at 'e' → 1, unit "e9"
+        ("1e3", 1000.0, "", false),
+        ("2,5E-01 m", 0.25, "m", false),
+        ("1e9", 1.0, "", true), // read as a number, but too large
         ("999999999999", 1.0, "", true),
     ];
     for (cell, quantity, unit, warned) in cases {
         let t = table(&format!("Part Number;Name;Qty\nP-1;Part;\"{cell}\"\n"));
         let row = &t.rows[0];
         assert_eq!(row.quantity, *quantity, "{cell:?}");
-        if *cell != "1e9" {
-            assert_eq!(row.unit, *unit, "{cell:?}");
-        }
+        assert_eq!(row.unit, *unit, "{cell:?}");
         assert_eq!(
             t.warnings.iter().any(|w| w.contains("quantity")),
             *warned,
