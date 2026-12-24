@@ -81,6 +81,14 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop, false conflict after your own check-in:** a status or a *Get* that
+  ran while a check-in finished could write the old version of the file back
+  into the state of the working folder. A later check-in was then refused:
+  *your change is based on v2, the server has v3 by* yourself. They no longer
+  replace an entry that changed since they read it.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

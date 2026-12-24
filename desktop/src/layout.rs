@@ -514,6 +514,26 @@ impl State {
         })
     }
 
+    /// Writes what a command changed in its copy of the state (`after`) since
+    /// it read `before` – but no entry that another command wrote or removed
+    /// in the meantime. For commands that look for a while and record what
+    /// they saw (a status, the files a Get found up to date): a check-in that
+    /// finished in between knows the newer version, and its entry must not
+    /// fall back to the old one – the next check-in would be refused as based
+    /// on an old version. What a command did itself (a download, an upload)
+    /// goes through [`State::store`].
+    pub fn store_unless_newer(root: &Path, before: &State, after: &State) -> std::io::Result<()> {
+        let changes = after.changes_since(before);
+        State::update(root, |state| {
+            for entry in changes {
+                let key = key_of(&entry.path);
+                if state.files.get(&key) == before.files.get(&key) {
+                    state.files.insert(key, entry);
+                }
+            }
+        })
+    }
+
     /// Reads the state on disk under the same lock as [`State::store`],
     /// lets `change` edit it and writes it back – for changes that also
     /// remove entries (a file moved to another folder, `follow.rs`).
@@ -1393,6 +1413,41 @@ mod tests {
                 .version,
             3
         );
+    }
+
+    #[test]
+    fn a_late_status_does_not_bring_back_an_old_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = server("PRT-000001", "A", "a.prt", "chassis", "sa");
+        let mut old = file.entry("sa", 1, 1);
+        old.checked_out = true;
+        State::store(dir.path(), [old.clone()]).unwrap();
+        // The status read the state, then a check-in recorded version 2.
+        let before = State::load(dir.path());
+        let mut new = old.clone();
+        new.version = old.version + 1;
+        new.sha256 = "sa2".into();
+        new.checked_out = false;
+        State::store(dir.path(), [new.clone()]).unwrap();
+        // All the status saw is that the lock is gone.
+        let mut seen = old.clone();
+        seen.checked_out = false;
+        let mut after = before.clone();
+        after.insert(seen.clone());
+        State::store_unless_newer(dir.path(), &before, &after).unwrap();
+        assert_eq!(State::load(dir.path()).get(&old.path), Some(&new));
+        // An entry removed in the meantime stays removed.
+        State::forget(dir.path(), std::slice::from_ref(&old.path)).unwrap();
+        State::store_unless_newer(dir.path(), &before, &after).unwrap();
+        assert_eq!(State::load(dir.path()).get(&old.path), None);
+        // Nobody else wrote: the change and a new entry are stored.
+        State::store(dir.path(), [old.clone()]).unwrap();
+        let other = server("PRT-000002", "A", "b.prt", "chassis", "sb").entry("sb", 1, 1);
+        after.insert(other.clone());
+        State::store_unless_newer(dir.path(), &before, &after).unwrap();
+        let state = State::load(dir.path());
+        assert_eq!(state.get(&old.path), Some(&seen));
+        assert_eq!(state.get(&other.path), Some(&other));
     }
 
     #[test]
