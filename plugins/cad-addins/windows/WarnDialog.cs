@@ -46,14 +46,23 @@ namespace TeamCraft.Cad.Windows
             var text = Line(w.Text, textWidth);
             text.Location = new Point(textLeft, title.Bottom + Px(6));
             Controls.AddRange(new Control[] { icon, title, text });
-            var top = Math.Max(text.Bottom, icon.Bottom) + Px(12);
+            var below = text.Bottom;
+            var rest = DialogRules.Remainder(w.Files);
+            if (rest != null)
+            {
+                var line = Line(rest, textWidth, color: Muted);
+                line.Location = new Point(textLeft, below + Px(4));
+                Controls.Add(line);
+                below = line.Bottom;
+            }
+            var top = Math.Max(below, icon.Bottom) + Px(12);
 
             var cancel = Push("Continue");
             cancel.Click += (_, _) => Finish(Choice.Continue);
             var buttons = new List<Button>();
             if (w.OfferCheckOut)
             {
-                checkOut = Push(DialogRules.CheckOutLabel(selected.Count), true);
+                checkOut = Push(DialogRules.CheckOutLabel(w.Kind, selected.Count, w.Files.Count), true);
                 checkOut.Click += (_, _) => Finish(Choice.CheckOut);
                 buttons.Add(checkOut);
             }
@@ -73,19 +82,32 @@ namespace TeamCraft.Cad.Windows
             var (main, byCad) = DialogRules.Split(w.Files);
             var footer = mute.Height + Px(10) + row.Height + pad;
             var caption = SystemInformation.CaptionHeight + Px(8);
-            var list = new FileList(this, main, byCad, width, Math.Max(Px(64), room.Height - caption - top - footer - Px(12)));
-            list.Location = new Point(pad, top);
-            list.TabIndex = 0;
-            Controls.Add(list);
+            FileList? list = null;
+            var bottom = top - Px(12);
+            if (w.Files.Count > 1)
+            {
+                list = new FileList(this, main, byCad, width, Math.Max(Px(64), room.Height - caption - top - footer - Px(12)));
+                list.Location = new Point(pad, top);
+                list.TabIndex = 0;
+                Controls.Add(list);
+                bottom = list.Bottom;
+            }
+            else if (DialogRules.SingleLine(w) is string only)
+            {
+                var line = Line(only, textWidth, color: Muted);
+                line.Location = new Point(textLeft, top - Px(4));
+                Controls.Add(line);
+                bottom = line.Bottom;
+            }
 
-            mute.Location = new Point(pad, list.Bottom + Px(10));
+            mute.Location = new Point(pad, bottom + Px(10));
             mute.TabIndex = 1;
             row.Location = new Point(pad, mute.Bottom + Px(6));
             row.TabIndex = 2;
             Controls.Add(mute);
             Controls.Add(row);
             ClientSize = new Size(width + (2 * pad), row.Bottom + pad);
-            list.HeightChanged += delta =>
+            void Grow(int delta)
             {
                 mute.Top += delta;
                 row.Top += delta;
@@ -95,7 +117,12 @@ namespace TeamCraft.Cad.Windows
                     var area = Screen.FromControl(this).WorkingArea;
                     Top = Math.Max(area.Top, Math.Min(Top, area.Bottom - Height));
                 }
-            };
+            }
+
+            if (list != null)
+            {
+                list.HeightChanged += Grow;
+            }
 
             StartPosition = owner == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
             AcceptButton = cancel;
@@ -125,7 +152,7 @@ namespace TeamCraft.Cad.Windows
         {
             if (checkOut != null)
             {
-                checkOut.Text = DialogRules.CheckOutLabel(selected.Count);
+                checkOut.Text = DialogRules.CheckOutLabel(warning.Kind, selected.Count, warning.Files.Count);
                 checkOut.AccessibleName = checkOut.Text;
                 checkOut.Enabled = selected.Count > 0;
             }
@@ -160,16 +187,15 @@ namespace TeamCraft.Cad.Windows
                 AccessibleRole = AccessibleRole.List;
                 dialog.DarkScroll(this);
 
-                var single = main.Count + byCad.Count == 1;
-                if (main.Concat(byCad).Count(f => f.CanCheckOut) > 3)
+                if (main.Count(f => f.CanCheckOut) > 3)
                 {
-                    all = new CheckBox { Font = Font, Text = "Select all", AccessibleName = "Select all", AutoSize = true, ThreeState = false, ForeColor = dialog.Muted };
+                    all = new CheckBox { Font = Font, Text = "Select all", AccessibleName = "Select all", AutoSize = true, ThreeState = false };
                     all.CheckedChanged += (_, _) => ToggleAll();
                     Controls.Add(all);
                 }
                 foreach (var f in main)
                 {
-                    Add(f, single, false);
+                    Add(f, false);
                 }
                 if (byCad.Count > 0)
                 {
@@ -178,7 +204,7 @@ namespace TeamCraft.Cad.Windows
                     Controls.Add(fold);
                     foreach (var f in byCad)
                     {
-                        Add(f, false, true);
+                        Add(f, true);
                     }
                 }
                 var tab = 0;
@@ -193,10 +219,10 @@ namespace TeamCraft.Cad.Windows
 
             public event Action<int>? HeightChanged;
 
-            private void Add(WarnedFile f, bool single, bool folded)
+            private void Add(WarnedFile f, bool folded)
             {
                 var row = new Row { File = f, Folded = folded };
-                if (f.CanCheckOut && !single)
+                if (f.CanCheckOut)
                 {
                     var box = new CheckBox
                     {
@@ -293,8 +319,17 @@ namespace TeamCraft.Cad.Windows
                 {
                     height = Place(fullWidth - SystemInformation.VerticalScrollBarWidth);
                 }
-                Height = Math.Min(height, limit);
+                Height = height <= limit ? height : Cut();
                 ResumeLayout(false);
+            }
+
+            // when the files do not fit, the list ends in the middle of a row:
+            // one sees that it goes on, also where the scroll bar is faint
+            private int Cut()
+            {
+                var half = Math.Max(dialog.Px(22), Font.Height + dialog.Px(4)) * 3 / 5;
+                var tops = rows.Where(r => !r.Folded || open).Select(r => r.Name.Top).Where(t => t + half <= limit).ToList();
+                return tops.Count == 0 ? limit : tops.Max() + half;
             }
 
             private int Place(int width)
@@ -329,7 +364,7 @@ namespace TeamCraft.Cad.Windows
                     var whyWidth = width - whyLeft;
                     var why = TextRenderer.MeasureText(r.File.Reason, Font, new Size(whyWidth, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
                     var height = Math.Max(lineHeight, why + dialog.Px(4));
-                    var indent = r.Box == null && rows.Count > 1 ? dialog.Px(18) : 0;
+                    var indent = r.Box == null ? dialog.Px(18) : 0;
                     var nameTop = r.Box == null ? y + dialog.Px(1) : y;
                     r.Name.SetBounds(indent, nameTop, nameWidth - indent, lineHeight);
                     r.Why.SetBounds(whyLeft, y + dialog.Px(1), whyWidth, height);

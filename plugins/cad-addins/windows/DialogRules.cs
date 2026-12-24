@@ -64,9 +64,59 @@ namespace TeamCraft.Cad.Windows
             return main.Where(f => f.CanCheckOut).Select(f => f.Path).ToList();
         }
 
-        /// <summary>The check-out button.</summary>
-        public static string CheckOutLabel(int selected) =>
-            selected == 0 ? "Check out" : selected == 1 ? "Check out 1 file" : $"Check out {selected} files";
+        /// <summary>
+        /// The check-out button. After a save left files out, the session saves
+        /// them once they are checked out, and the button says so.
+        /// </summary>
+        public static string CheckOutLabel(WarningKind kind, int selected, int total)
+        {
+            var what = kind == WarningKind.NotSaved ? "Check out and save" : "Check out";
+            return selected == 0 || total == 1 ? what : selected == 1 ? what + " 1 file" : $"{what} {selected} files";
+        }
+
+        /// <summary>
+        /// What happens to the files the button does not include; <c>null</c>
+        /// when it includes all, or none can be checked out (the text says that).
+        /// </summary>
+        public static string? Remainder(IReadOnlyList<WarnedFile> files)
+        {
+            var can = files.Count(f => f.CanCheckOut);
+            if (files.Count < 2 || can == 0)
+            {
+                return null;
+            }
+            var parts = new List<string>();
+            if (can < files.Count)
+            {
+                parts.Add($"{can} of {files.Count} files can be checked out, {files.Count - can} cannot.");
+            }
+            var folded = Split(files).ByCad.Count(f => f.CanCheckOut);
+            if (folded > 0)
+            {
+                parts.Add(folded == 1
+                    ? "1 file that only Inventor changed is not ticked."
+                    : $"{folded} files that only Inventor changed are not ticked.");
+            }
+            return parts.Count == 0 ? null : string.Join(" ", parts);
+        }
+
+        /// <summary>
+        /// With one file, the line below the text: only what the title and the
+        /// text do not say yet, <c>null</c> when that is nothing.
+        /// </summary>
+        public static string? SingleLine(Warning w)
+        {
+            var file = w.Files[0];
+            var reason = file.Reason.TrimEnd('.');
+            var said = Has(w.Title, reason) || Has(w.Text, reason);
+            if (Has(w.Title, file.Name) || Has(w.Text, file.Name))
+            {
+                return said ? null : file.Reason;
+            }
+            return said ? file.Name : file.Name + ": " + file.Reason;
+        }
+
+        private static bool Has(string text, string part) => text.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
 
         /// <summary>The line that folds and unfolds the files only the CAD program changed.</summary>
         public static string ByCadHeader(int count, int selected, bool open) =>
