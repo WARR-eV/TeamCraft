@@ -23,6 +23,7 @@ import { LOOP_TIP_KEY, loopTip, loopTipAfter } from "./onboarding-rules.js";
 import { t } from "/static/shared/js/i18n.js";
 import { archiveNotice, fetchArchive, trashTool } from "./archive.js";
 import { archivedBlock } from "./archive-rules.js";
+import { forgetLost } from "./picture-rules.js";
 
 function storedLoopTip() {
   try { return localStorage.getItem(LOOP_TIP_KEY); } catch (e) { return null; }
@@ -367,7 +368,12 @@ export function renderRevision(tab, body, toolbar) {
     overview: revOverview, files: revFiles, structure: revStructure, whereused: revWhereUsed, references: revReferences,
     graph: revGraph, changes: revChanges, history: revHistory, viewer: revViewer, workspace: revWorkspace
   }[tab.sub] || revOverview;
-  Promise.resolve().then(function () { return render(tab, content); }).catch(function (err) {
+  // a sub-tab that asks the server says so when the answer takes a moment
+  var loading = h("p.loading", { text: "Loading" });
+  var slow = setTimeout(function () { if (!content.firstChild) content.appendChild(loading); }, 150);
+  function answered() { clearTimeout(slow); loading.remove(); }
+  Promise.resolve().then(function () { return render(tab, content); }).then(answered, function (err) {
+    answered();
     content.appendChild(errorNotice("p.notice.error", errorText(err), "Showing " + (tab.sub || "overview") + " of " + tab.number + "/" + tab.code,
       revisionInputs(tab.data && tab.data.rev, [["sub-tab", tab.sub || "overview"]]), { retry: renderActive }));
   });
@@ -503,9 +509,12 @@ export var thumbCache = {};
 /** The preview image stored in an Inventor, Solid Edge or SolidWorks file. */
 export function thumbImage(f) {
   var img = h("img.file-thumb.hidden", { alt: "", title: "Preview image stored in the file" });
-  var url = thumbCache[f.sha256] || (thumbCache[f.sha256] = invoke("file_bytes", { kind: "thumbnail", id: f.id })
-    .then(function (bytes) { return URL.createObjectURL(new Blob([bytes])); }));
-  url.then(function (u) { img.src = u; img.classList.remove("hidden"); }, function () { /* the file has none */ });
+  if (!thumbCache[f.sha256]) {
+    thumbCache[f.sha256] = invoke("file_bytes", { kind: "thumbnail", id: f.id })
+      .then(function (bytes) { return URL.createObjectURL(new Blob([bytes])); });
+    forgetLost(thumbCache, f.sha256);
+  }
+  thumbCache[f.sha256].then(function (u) { img.src = u; img.classList.remove("hidden"); }, function () { /* the file has none */ });
   return img;
 }
 
@@ -721,10 +730,11 @@ export function revStructure(tab, el) {
       h("button.small", { type: "button", on: { click: function () { setExpandAll(tab, false); renderActive(); } } }, "Collapse all")
     ])
   ]);
-  var panel = h("section.panel", null, [head, h("p.loading", { text: "Loading structure" })]);
+  var loading = h("p.loading", { text: "Loading structure" });
+  var panel = h("section.panel", null, [head, loading]);
   el.appendChild(panel);
   return api("GET", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/bom?expand=true&rule=" + rule).then(function (tree) {
-    panel.removeChild(panel.lastChild);
+    loading.remove();
     tab.bomCollapsed = tab.bomCollapsed || {};
     tab.bomTree = tree;
     var rows = [{
@@ -770,7 +780,7 @@ export function revStructure(tab, el) {
     panel.appendChild(h("p.hint", { text: tree.line_count + " lines" + (tree.unresolved_count ? " · " + tree.unresolved_count + " without a matching revision" : "") +
       (tree.restricted_lines ? " · mass and cost exclude " + tree.restricted_lines + " restricted line" + (tree.restricted_lines === 1 ? "" : "s") : "") +
       " · double-click a line to open it · ⚠ = incomplete mass or cost" }));
-  });
+  }, function (err) { loading.remove(); throw err; });
 }
 
 export function setExpandAll(tab, expand) {

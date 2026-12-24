@@ -38,7 +38,18 @@ export function guessFromFile(path) {
 /** *New item*; `opts.project` (code) and `opts.folder` preselect the group and
  *  the folder (*New item here* in the Files view) – without them the active
  *  group and the folder last opened in it. */
-export function newItemDialog(opts) { freshProjects().then(function () { openNewItemDialog(opts); }); }
+var newItemRun = 0;
+/** Opens *New item* once the project groups are up to date. Asked for again
+ *  meanwhile (a double click on a slow server), one dialog opens, not two. */
+export function newItemDialog(opts) {
+  var mine = ++newItemRun;
+  setStatus("Loading the project groups …");
+  freshProjects().then(function () {
+    if (mine !== newItemRun) return;
+    setStatus("");
+    openNewItemDialog(opts);
+  });
+}
 
 /** SHA-256 of a text as hex (idempotency keys); null without WebCrypto. */
 function sha256Hex(text) {

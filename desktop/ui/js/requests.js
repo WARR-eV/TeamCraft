@@ -10,6 +10,7 @@ import { dd, dt, openRevision } from "./revision.js";
 import { openChange } from "./change.js";
 import { baseName } from "./dialogs.js";
 import { requestInputs } from "./report-inputs.js";
+import { forgetLost } from "./picture-rules.js";
 
 // ======================================================================
 // Change requests (ECR)
@@ -111,9 +112,12 @@ export var attachmentCache = {};
 
 export function attachmentImage(a) {
   var img = h("img.attachment-thumb.hidden", { alt: a.filename, title: a.filename });
-  var url = attachmentCache[a.id] || (attachmentCache[a.id] = invoke("file_bytes", { kind: "request-attachment", id: a.id })
-    .then(function (bytes) { return URL.createObjectURL(new Blob([bytes], { type: a.content_type })); }));
-  url.then(function (u) { img.src = u; img.classList.remove("hidden"); }, function () { /* not available */ });
+  if (!attachmentCache[a.id]) {
+    attachmentCache[a.id] = invoke("file_bytes", { kind: "request-attachment", id: a.id })
+      .then(function (bytes) { return URL.createObjectURL(new Blob([bytes], { type: a.content_type })); });
+    forgetLost(attachmentCache, a.id);
+  }
+  attachmentCache[a.id].then(function (u) { img.src = u; img.classList.remove("hidden"); }, function () { /* not available */ });
   return img;
 }
 
