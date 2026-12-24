@@ -382,7 +382,7 @@ pub struct LogoutTokenForm {
 /// the user's browser sessions end. Not behind the cross-site guard of the
 /// web pages – the provider calls it directly and the signed token is the
 /// credential. 200 when done (also for an unknown subject), 400 for a token
-/// that does not pass, never cached.
+/// that does not pass or was used before, never cached.
 pub async fn oidc_backchannel_logout(
     State(st): State<AppState>,
     Form(form): Form<LogoutTokenForm>,
@@ -394,8 +394,8 @@ pub async fn oidc_backchannel_logout(
         return (StatusCode::NOT_FOUND, no_store(), text).into_response();
     };
     let result = async {
-        let sub = oidc.verify_logout_token(&form.logout_token).await?;
-        users::idp_logout(&st.db, &sub).await
+        let token = oidc.verify_logout_token(&form.logout_token).await?;
+        users::idp_logout(&st.db, &token).await
     }
     .await;
     match result {

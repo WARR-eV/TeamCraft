@@ -13,6 +13,7 @@ use crate::{
     domain::{self, Role, TokenScope},
     error::{AppError, AppResult},
     models::{ApiToken, User, TOKEN_COLUMNS, USER_COLUMNS},
+    oidc::LogoutToken,
     services::{
         access, audit,
         project_policy::{self, Interface},
@@ -357,7 +358,8 @@ pub async fn record_failed_sign_in(pool: &PgPool, username: &str) -> AppResult<(
     Ok(())
 }
 
-/// Removes expired sessions and stale OIDC login attempts.
+/// Removes expired sessions, stale OIDC login attempts and the ids of logout
+/// tokens too old to be accepted.
 pub async fn purge_expired(pool: &PgPool) -> AppResult<u64> {
     let sessions = sqlx::query("DELETE FROM sessions WHERE expires_at <= now()")
         .execute(pool)
@@ -368,8 +370,12 @@ pub async fn purge_expired(pool: &PgPool) -> AppResult<u64> {
             .execute(pool)
             .await?
             .rows_affected();
+    let logout_tokens = sqlx::query("DELETE FROM oidc_logout_tokens WHERE expires_at < now()")
+        .execute(pool)
+        .await?
+        .rows_affected();
     let desktop_codes = super::desktop::purge_expired(pool).await?;
-    Ok(sessions + states + desktop_codes)
+    Ok(sessions + states + logout_tokens + desktop_codes)
 }
 
 pub async fn list_tokens(pool: &PgPool, user_id: Uuid) -> AppResult<Vec<ApiToken>> {
@@ -485,31 +491,51 @@ pub struct IdpLogout {
     pub sessions_ended: u64,
 }
 
-/// The identity provider logged the user with the subject `sub` out
+/// The identity provider logged the user with the token's subject out
 /// (OpenID Connect Back-Channel Logout, issue #173 step 9): their browser
 /// sessions end and the time is noted (`users.idp_logout_at`). An unknown
-/// subject does nothing (`None`). API and desktop tokens stay.
+/// subject does nothing (`None`). API and desktop tokens stay. A token id
+/// (`jti`) seen before is refused (400): a captured token would otherwise end
+/// the sessions of a new sign-in while its age is still accepted (#659).
 ///
 /// # Invariants
 ///
 /// * **Permission:** none – the caller has checked the provider's signed
 ///   logout token (`oidc::OidcClient::verify_logout_token`).
-/// * **Locks:** the user row (`FOR UPDATE`).
+/// * **Locks:** the token id (its primary key: a second use waits for the
+///   first), then the user row (`FOR UPDATE`).
 /// * **Audit:** `user.idp_logout` (by the system) with the number of
 ///   sessions ended.
 /// * **Notifications / webhooks:** none.
 /// * **Atomic:** one transaction.
-pub async fn idp_logout(pool: &PgPool, sub: &str) -> AppResult<Option<IdpLogout>> {
+pub async fn idp_logout(pool: &PgPool, token: &LogoutToken) -> AppResult<Option<IdpLogout>> {
     let mut tx = pool.begin().await?;
+    // in this transaction: a logout that fails keeps the token usable for the
+    // provider's next try
+    let first_use = sqlx::query(
+        "INSERT INTO oidc_logout_tokens (jti_hash, expires_at) VALUES ($1, to_timestamp($2))
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(auth::hash_token(&token.jti))
+    .bind(token.remember_until as f64)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        > 0;
+    if !first_use {
+        return Err(AppError::BadRequest(
+            "Invalid logout token: already used.".into(),
+        ));
+    }
     let user: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT id, username FROM users WHERE oidc_subject = $1 AND auth_source = 'oidc'
          FOR UPDATE",
     )
-    .bind(sub)
+    .bind(&token.subject)
     .fetch_optional(&mut *tx)
     .await?;
     let Some((user_id, username)) = user else {
-        tx.rollback().await?;
+        tx.commit().await?;
         return Ok(None);
     };
     let sessions_ended = sqlx::query("DELETE FROM sessions WHERE user_id = $1")

@@ -112,6 +112,18 @@ pub const BACKCHANNEL_LOGOUT_EVENT: &str = "http://schemas.openid.net/event/back
 /// How old (`iat`) a logout token may be.
 const LOGOUT_TOKEN_MAX_AGE_SECS: i64 = 300;
 
+/// What a checked back-channel logout token says.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LogoutToken {
+    /// The subject the provider logs out.
+    pub subject: String,
+    /// The token's id; a second token with the same id is a replay.
+    pub jti: String,
+    /// Until when the id has to be remembered: beyond the time the age check
+    /// accepts the token, with room for a database clock that runs ahead.
+    pub remember_until: i64,
+}
+
 /// How long fetched signing keys are used before they are fetched again; an
 /// unknown key id fetches them again after [`JWKS_REFRESH`].
 const JWKS_TTL: Duration = Duration::from_secs(3600);
@@ -187,10 +199,11 @@ impl OidcClient {
     }
 
     /// Checks a back-channel logout token (signature with the provider's
-    /// keys, issuer, audience, age, logout event) and returns its subject.
+    /// keys, issuer, audience, age, logout event) and returns what it says;
+    /// `users::idp_logout` refuses a token used before.
     /// A token that does not pass is a bad request (400, as the
     /// specification asks).
-    pub async fn verify_logout_token(&self, token: &str) -> AppResult<String> {
+    pub async fn verify_logout_token(&self, token: &str) -> AppResult<LogoutToken> {
         let discovery = self.discovery().await?;
         let now = chrono::Utc::now().timestamp();
         let check = |keys: &[Jwk]| {
@@ -715,14 +728,14 @@ pub(crate) fn verified_payload(
 /// Checks a back-channel logout token (OpenID Connect Back-Channel Logout
 /// 1.0, 2.6): a JWS signed with one of `keys` (see [`signature_ok`]), issued by
 /// `issuer` for `client_id`, at most [`LOGOUT_TOKEN_MAX_AGE_SECS`] old, with
-/// the logout event, a subject and no nonce. Returns the subject.
+/// the logout event, a `jti`, a subject and no nonce.
 pub(crate) fn verify_logout_token(
     token: &str,
     keys: &[Jwk],
     issuer: &str,
     client_id: &str,
     now: i64,
-) -> Result<String, TokenError> {
+) -> Result<LogoutToken, TokenError> {
     // asymmetric keys only: a logout token signed with the client secret is
     // not accepted (as before)
     let claims = verified_payload(token, keys, None)?;
@@ -738,11 +751,10 @@ pub(crate) fn verify_logout_token(
     if !aud_ok {
         return Err(TokenError::Claim("issued for another application"));
     }
-    let iat = claims.get("iat").and_then(Value::as_i64);
-    match iat {
-        Some(at) if at <= now + CLOCK_SKEW_SECS && now - at <= LOGOUT_TOKEN_MAX_AGE_SECS => {}
+    let iat = match claims.get("iat").and_then(Value::as_i64) {
+        Some(at) if at <= now + CLOCK_SKEW_SECS && now - at <= LOGOUT_TOKEN_MAX_AGE_SECS => at,
         _ => return Err(TokenError::Claim("too old or from the future")),
-    }
+    };
     if let Some(exp) = claims.get("exp").and_then(Value::as_i64) {
         if exp + CLOCK_SKEW_SECS < now {
             return Err(TokenError::Claim("expired"));
@@ -758,8 +770,16 @@ pub(crate) fn verify_logout_token(
     if claims.get("nonce").is_some() {
         return Err(TokenError::Claim("a logout token carries no nonce"));
     }
+    let jti = match claims.get("jti").and_then(Value::as_str) {
+        Some(jti) if !jti.is_empty() => jti.to_string(),
+        _ => return Err(TokenError::Claim("no token id (jti)")),
+    };
     match claims.get("sub").and_then(Value::as_str).map(str::trim) {
-        Some(sub) if !sub.is_empty() => Ok(sub.to_string()),
+        Some(sub) if !sub.is_empty() => Ok(LogoutToken {
+            subject: sub.to_string(),
+            jti,
+            remember_until: iat + 2 * LOGOUT_TOKEN_MAX_AGE_SECS,
+        }),
         _ => Err(TokenError::Claim("no subject (only sid is not supported)")),
     }
 }
