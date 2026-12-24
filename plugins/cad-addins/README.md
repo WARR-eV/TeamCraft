@@ -147,7 +147,7 @@ offers only design views – run them again with a model state when it does.
 | 31 | Change several parts, some checked out, some not (read-only flag cleared), then *Save All* | only the checked-out ones are written (hashes), nothing is asked in between, **one** dialog *(n) files were not saved* about half a second later that names them; *Check out and save* lists them in TeamCraft once |
 | 32 | The same with *Options* → *Leave out files that are not checked out when saving* off | all are written, one message *… saved, but not checked out by you*; turn the option on again |
 | 33 | *Check out several*; in the panel, select two documents | a list with **nothing ticked**, *Cancel* asks nothing; for the ticked files one question in TeamCraft. The panel offers *Check out 2 selected* only with a selection |
-| 34 | *Check in all*, *Get outdated*, *New item* on a new file; then with a desktop app without these actions | each opens its dialog in TeamCraft and does nothing without the click there; with the older app the buttons are grey |
+| 34 | *Check in all my files*, *Get outdated*, *New item* on a new file; then with a desktop app without these actions | each opens its dialog in TeamCraft and does nothing without the click there; with the older app the buttons are grey |
 | 35 | Place a new part that was never saved in a checked-out assembly, then *Save and check in*; the same while the assembly has a newer version to reload | *Save … first – never saved …*, **nothing** is checked in; the reload closes nothing and asks to save the part first |
 
 Results of the runs are recorded in the research page

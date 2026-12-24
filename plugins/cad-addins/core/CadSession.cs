@@ -1129,7 +1129,7 @@ namespace TeamCraft.Cad
             return Request("check_in", path);
         }
 
-        /// <summary><em>Check in all</em>: saves every open file the user has checked out, then TeamCraft opens its dialog for all check-outs.</summary>
+        /// <summary><em>Check in all my files</em>: saves every open file the user has checked out, then TeamCraft opens its dialog for all check-outs.</summary>
         public bool CheckInAll()
         {
             if (!Offered("check_in_all", "check in everything at once", out var about))
@@ -1145,7 +1145,7 @@ namespace TeamCraft.Cad
                 Raise();
                 return false;
             }
-            return Send("check_in_all", new[] { about }, id => Protocol.Intent(id, "check_in_all", about), "Asked TeamCraft to check in all…");
+            return Send("check_in_all", new[] { about }, id => Protocol.Intent(id, "check_in_all", about), "Asked TeamCraft to check in all your files…");
         }
 
         /// <summary><em>Get all outdated</em>: the newest version of every open file the server has a newer one of.</summary>

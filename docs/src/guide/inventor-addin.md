@@ -24,7 +24,8 @@ completed **in the TeamCraft window**.
   when no document is open, in three groups:
   - *This file*: *Check out*, *Save and check in*, *Get latest*, *Show in
     TeamCraft*, *New item*;
-  - *All open files*: *Check in all*, *Check out several*, *Get outdated*;
+  - *Several files*: *Check in all my files*, *Check out several*, *Get
+    outdated*;
   - *View*: *Panel* and *Options*.
 
   A button is grey when it does not apply; its tooltip says why. The icons
@@ -40,7 +41,7 @@ completed **in the TeamCraft window**.
     check-out, not saved, outdated, to be loaded again, in conflict or not in
     TeamCraft yet. A right-click on a document offers its actions;
   - below, buttons for several files at once (*Get … outdated*, *Reload …*,
-    *Check in all*) when there is something to do for them. *Check out …
+    *Check in all my files*) when there is something to do for them. *Check out …
     selected* appears when you have selected several documents in the list:
     nothing is locked that you did not pick.
 
@@ -102,10 +103,10 @@ says after the save which files may not be checked out by you.
 | *Show in TeamCraft* | Opens the revision in the TeamCraft window. |
 | *New item* | For a file in the working folder that is not in TeamCraft yet: saves it and opens *New item* in TeamCraft. |
 | *Check out several* | A list of the open files that can be checked out, none of them ticked. Tick those you are going to change; then TeamCraft asks you once to confirm. |
-| *Check in all* | Opens *Check in all* in TeamCraft. |
+| *Check in all my files* | Everything you have checked out, also files that are not open in Inventor: Inventor saves the open ones, then *Check in all* opens in TeamCraft and lists your check-outs before anything is checked in. Check-outs without changes are released. |
 | *Get outdated* | TeamCraft lists the outdated open files and gets them after you confirm. Files you changed are left alone. |
 
-*Save and check in* and *Check in all* check **nothing** in when something
+*Save and check in* and *Check in all my files* check **nothing** in when something
 would be missing: a changed file of yours cannot be saved (for example because
 it has to be loaded again), or a part that a checked-out file uses was never
 saved. The add-in names the file; save or reload it and try again.

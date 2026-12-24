@@ -42,7 +42,7 @@ namespace TeamCraft.Cad.Windows
         private readonly Label empty = TextLabel("Open documents");
         private readonly PanelButton getOutdated = new PanelButton();
         private readonly PanelButton checkOutSelected = new PanelButton();
-        private readonly PanelButton checkInAll = new PanelButton { Text = "Check in all" };
+        private readonly PanelButton checkInAll = new PanelButton { Text = "Check in all my files" };
         private readonly PanelButton reloadAll = new PanelButton();
 
         // the core briefly reports no active document while an assembly loads
@@ -508,7 +508,7 @@ namespace TeamCraft.Cad.Windows
                 var old = model.ReloadCount;
                 Bulk(old > 1 || (old == 1 && !(active?.OldInCad ?? false)), reloadAll, $"Reload {old}", "action-refresh");
                 var mine = model.Documents.Count(d => d.Mine);
-                Bulk(model.CanCheckInAll && (mine > 1 || (mine == 1 && !(active?.Mine ?? false))), checkInAll, "Check in all", "action-check-in");
+                Bulk(model.CanCheckInAll && (mine > 1 || (mine == 1 && !(active?.Mine ?? false))), checkInAll, "Check in all my files", "action-check-in");
 
                 // without the server nothing for several files can be done, only loading again
                 if (model.Link == PanelLink.ServerUnreachable)

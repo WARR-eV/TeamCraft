@@ -77,13 +77,13 @@ namespace TeamCraft.InventorAddIn
                 () => OnActive(p => actions.NewItem(p)), () => Offered(RibbonActions.NewItemFromFile, () => FileState("new_item", b => b.NewItem)));
 
             var checkOutMany = Add(defs, clientId, "Check out several", "TeamCraft.CheckOutMany", query, "action-check-out",
-                "Check out several open files: pick them from a list, then confirm in TeamCraft.",
+                "Check out several of the files open in Inventor: pick them from a list, then confirm in TeamCraft.",
                 () => actions.CheckOutSeveral(new Owner(new IntPtr(app.MainFrameHWND))), () => Offered(RibbonActions.CheckOutMany, () => actions.AnyToCheckOut ? null : "No open file can be checked out."));
-            var checkInAll = Add(defs, clientId, "Check in all", "TeamCraft.CheckInAll", query, "action-check-in",
-                "Open \"Check in all\" in the TeamCraft window.",
+            var checkInAll = Add(defs, clientId, "Check in all my files", "TeamCraft.CheckInAll", query, "action-check-in",
+                "Everything you have checked out, also files that are not open in Inventor. Check-outs without changes are released. TeamCraft shows the list before anything is checked in.",
                 () => actions.CheckInAll(), () => Offered(RibbonActions.CheckInAllOpen, () => actions.AnyMine ? null : "You have no open file checked out."));
             var getOutdated = Add(defs, clientId, "Get outdated", "TeamCraft.GetOutdated", query, "action-get-all-outdated",
-                "Get the newer versions of the open files. TeamCraft lists them first; changed files are left alone.",
+                "Get the newer versions of the files open in Inventor. TeamCraft lists them first; changed files are left alone.",
                 () => actions.GetOutdated(), () => Offered(RibbonActions.GetOutdatedOpen, () => actions.AnyOutdated ? null : "No open file is outdated."));
 
             var panelButton = Add(defs, clientId, "Panel", "TeamCraft.Panel", query, "action-panel",
@@ -94,7 +94,7 @@ namespace TeamCraft.InventorAddIn
             var groups = new[]
             {
                 new Group(FileGroupId, "This file", new[] { checkOut, checkIn, getLatest }, new[] { show, newItem }),
-                new Group(AllGroupId, "All open files", new[] { checkInAll }, new[] { checkOutMany, getOutdated }),
+                new Group(AllGroupId, "Several files", new[] { checkInAll }, new[] { checkOutMany, getOutdated }),
                 new Group(ViewGroupId, "View", new Button[0], new[] { panelButton, optionsButton }),
             };
             foreach (var name in RibbonNames)
