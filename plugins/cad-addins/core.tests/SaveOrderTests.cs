@@ -47,6 +47,32 @@ namespace TeamCraft.Cad.Tests
             Assert.Equal("a.iam", order[600]);
         }
 
+        private sealed class Doc
+        {
+            public Doc(string name, params Doc[] users)
+            {
+                Name = name;
+                Users = users;
+            }
+
+            public string Name { get; }
+
+            public Doc[] Users { get; }
+        }
+
+        [Fact]
+        public void EveryNeverSavedUserOfAStaleFileIsFound()
+        {
+            // two new assemblies, both without a name, use the stale part
+            var first = new Doc("");
+            var second = new Doc("");
+            var part = new Doc(@"C:\w\a.ipt", first, new Doc(@"C:\w\top.iam", second), first);
+            var all = SaveOrder.WithUsers(new[] { part }, d => d.Users, d => d.Name);
+            Assert.Equal(4, all.Count);
+            Assert.Contains(first, all);
+            Assert.Contains(second, all);
+        }
+
         [Theory]
         [InlineData(@"C:\lib\bolts\m6.ipt", true)]
         [InlineData(@"c:\LIB\m6.ipt", true)]

@@ -48,6 +48,40 @@ namespace TeamCraft.Cad
             return order;
         }
 
+        /// <summary>
+        /// The documents a reload of <paramref name="stale"/> touches: they and
+        /// all that use them. A document never saved has no name yet, so it is
+        /// told from others only by itself – never by its empty name.
+        /// </summary>
+        public static IReadOnlyList<T> WithUsers<T>(IEnumerable<T> stale, Func<T, IEnumerable<T>> users, Func<T, string> name)
+            where T : class
+        {
+            var names = new HashSet<string>(Paths);
+            var unnamed = new HashSet<T>();
+            var all = new List<T>();
+            void Add(T document)
+            {
+                var n = name(document);
+                if (string.IsNullOrEmpty(n) ? unnamed.Add(document) : names.Add(n))
+                {
+                    all.Add(document);
+                }
+            }
+            foreach (var d in stale)
+            {
+                Add(d);
+            }
+            // grows while it is walked
+            for (var i = 0; i < all.Count; i++)
+            {
+                foreach (var user in users(all[i]))
+                {
+                    Add(user);
+                }
+            }
+            return all;
+        }
+
         /// <summary><paramref name="path"/> lies in one of the <paramref name="folders"/> (Windows paths).</summary>
         public static bool IsUnder(string path, IEnumerable<string> folders)
         {
