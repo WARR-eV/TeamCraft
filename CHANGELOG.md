@@ -81,6 +81,14 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop toolbar, items without a CAD file:** *Check out and open* was
+  greyed out and the only way to check out was the drop-down next to it, whose
+  arrow could not be seen on the blue button. *Check out* is the button itself
+  now, and the arrow has the color of the button's text.
+- **Desktop tab strip:** a scrolled tab no longer shows through left of *Home*.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

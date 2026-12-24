@@ -631,6 +631,7 @@ CHG-000002*). The **one highlighted button is the most likely next step**:
 | checked out by you, no native CAD file to open                                                                             | *Check in…*          |
 | in work, not checked out, the newest file uploaded in this revision is yours and it can be released (no open change order) | *Release…*           |
 | in work, not checked out, otherwise                                                                                        | *Check out and open* |
+| in work, not checked out, no native CAD file to open                                                                       | *Check out*          |
 | in review, obsolete, or checked out by somebody else                                                                       | nothing              |
 | released                                                                                                                   | *Revise*             |
 
@@ -649,7 +650,8 @@ The revision toolbar fits in one row at 1440 px (#513):
 
 * revision tab: **Lock** (*Check in…* and *Cancel check-out* / *Force
   unlock* while checked out; *Check out parts…* on an assembly) · **Open**:
-  one split button – *Check out and open ▾* with *Check out without opening*,
+  one split button – *Check out and open ▾* (only *Check out* when the
+  revision has no native CAD file) with *Check out without opening*,
   *Check out parts…* (assembly) and the CAD program in its drop-down, or
   *Open in CAD ▾* for your own check-out, whose drop-down names the program
   that will open the file (*Opens with Inventor 2025*) and leads to the

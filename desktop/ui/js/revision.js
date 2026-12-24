@@ -211,7 +211,10 @@ export function renderRevision(tab, body, toolbar) {
     { label: "Default CAD program of the group…", icon: "web", disabled: !rev.project_id,
       run: function () { chip.click(); }, title: "The project group's default CAD program (web UI)" }
   ];
-  if (next === "checkout") next = "checkout-open";
+  // nothing to open (only a STEP file, a drawing as PDF …): *Check out* is
+  // the main button itself, not an entry beside a greyed-out one
+  var onlyCheckout = !cadFile && !rev.checked_out_by;
+  if (next === "checkout" && !onlyCheckout) next = "checkout-open";
   var plainCheckout = rev.checked_out_by ? null
     : act("checkout", "Check out", "checkout", function () { doCheckout(tab); }, "Take the lock and copy the files into your workspace – without opening anything");
   // an assembly: check out several of its parts in one step (#415)
@@ -222,8 +225,8 @@ export function renderRevision(tab, body, toolbar) {
   // *Check out* and *Check out parts…* are in its drop-down
   var cadOpen = mineLock
     ? [splitTool(openTool, programItems, "Open in CAD – which program")]
-    : [splitTool(openTool, [
-      plainCheckout ? Object.assign(asMenuItem(plainCheckout), { label: "Check out without opening" }) : null,
+    : [splitTool(onlyCheckout ? plainCheckout : openTool, [
+      plainCheckout && !onlyCheckout ? Object.assign(asMenuItem(plainCheckout), { label: "Check out without opening" }) : null,
       asMenuItem(partsTool)
     ].concat(programItems.map(function (it, i) { return i === 0 ? Object.assign({ separated: true }, it) : it; })), "Check out – more choices")];
   var lock = rev.checked_out_by ? [
