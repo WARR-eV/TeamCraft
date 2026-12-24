@@ -119,6 +119,10 @@ namespace TeamCraft.Cad
                 return;
             }
             batch.Running.Remove(path);
+            if (saved)
+            {
+                batch.Written.Add(path);
+            }
             if (!saved)
             {
                 // nothing was written: nothing to tell about it
@@ -192,6 +196,12 @@ namespace TeamCraft.Cad
                 }
                 var done = batch;
                 batch = null;
+                // should the CAD program still touch a file after it reported
+                // the save: only those it saved here, no other change is its own
+                foreach (var f in done.Written)
+                {
+                    Stamp(f);
+                }
                 if (done.Left.Count > 0)
                 {
                     TellLeftOut(done);
@@ -414,7 +424,11 @@ namespace TeamCraft.Cad
                 Running = new HashSet<string>(paths);
                 Left = new Dictionary<string, WarnedFile>(paths);
                 Unsafe = new Dictionary<string, WarnedFile>(paths);
+                Written = new HashSet<string>(paths);
             }
+
+            /// <summary>Files the CAD program reported as saved.</summary>
+            public HashSet<string> Written { get; }
 
             /// <summary>Saves the CAD program began and has not ended.</summary>
             public HashSet<string> Running { get; }

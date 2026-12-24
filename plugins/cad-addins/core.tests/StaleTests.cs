@@ -258,6 +258,19 @@ namespace TeamCraft.Cad.Tests
             Assert.Empty(session.OldInCad);
         }
 
+        [Fact]
+        public void The_end_of_a_save_takes_the_saved_files_as_they_are_then()
+        {
+            Open("a.ipt", Mine);
+            Open("b.ipt", Mine);
+            Assert.True(Save("a.ipt", "written"));
+            host.Stamps[P("a.ipt")] = "touched after the save";
+            host.Stamps[P("b.ipt")] = "somebody else";
+            host.Advance(CadSession.SaveQuiet);
+            Assert.True(Save("a.ipt", "next"));
+            Assert.False(Save("b.ipt", "old content"));
+        }
+
         private void AssertReloadOffered(string name)
         {
             host.Advance(CadSession.SaveQuiet);
