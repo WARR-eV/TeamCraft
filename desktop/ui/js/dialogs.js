@@ -8,7 +8,7 @@ import { canEdit, canEditProject, freshProjects, refreshWorklistCount, rescanNew
 import { activeProject, selectView } from "./navigator.js";
 import { newItemFolder } from "./files-view.js";
 import { describeFromDesign, formatKinds } from "./folder-import.js";
-import { newItemFindings, newItemKeyText, newItemPlacement, newItemSummary } from "./new-files.js";
+import { newItemFindings, newItemKeyText, newItemOnceText, newItemPlacement, newItemSummary } from "./new-files.js";
 import { openRevision } from "./revision.js";
 import { revisionInputs } from "./report-inputs.js";
 
@@ -96,7 +96,7 @@ export function checkNewItemFiles(project, places, targets) {
  * check-out and no worklist suggestion offers them again.
  *
  * `spec`: {body (POST /items fields), project, folder, places, targets, main,
- * allowSameName}. Resolves with the new revision; an upload failure rejects
+ * allowSameName, nonce (random per dialog: the key of an item without files)}. Resolves with the new revision; an upload failure rejects
  * with `err.createdRevision` set. An empty description is filled from a
  * SolidCraft design among the files (#367).
  */
@@ -111,10 +111,11 @@ export function createItemFromFiles(spec) {
       .then(function (copies) { copies.forEach(function (c, j) { paths[outside[j]] = c; }); })
     : Promise.resolve();
   var main = places[spec.main >= 0 ? spec.main : 0];
+  var body = Object.assign({}, spec.body, { project: spec.project, folder: spec.folder });
   return copied.then(function () {
-    return main ? sha256Hex(newItemKeyText(spec.project, spec.folder, main.name, main.sha256)) : null;
+    if (main) return sha256Hex(newItemKeyText(spec.project, spec.folder, main.name, main.sha256));
+    return spec.nonce ? sha256Hex(newItemOnceText(spec.nonce, body)) : null;
   }).then(function (hex) {
-    var body = Object.assign({}, spec.body, { project: spec.project, folder: spec.folder });
     if (hex) body.idempotency_key = "new-item:" + hex;
     return api("POST", "/items", body);
   }).then(function (rev) {
@@ -169,6 +170,7 @@ export function openNewItemDialog(opts) {
   var paths = [];
   var places = [], placement = newItemPlacement([], {}), findings = null, inspection = 0, checkTimer = null, busy = false;
   var createdIn = null;
+  var nonce = Array.prototype.join.call(crypto.getRandomValues(new Uint32Array(4)), "-");
   var kinds = {};
   var typeChosen = false;
   type.addEventListener("change", function () { typeChosen = true; });
@@ -304,7 +306,7 @@ export function openNewItemDialog(opts) {
         busy = true;
         clearTimeout(checkTimer);
         // checked again right before creating: files may have changed meanwhile
-        inspect().then(function (current) {
+        return inspect().then(function (current) {
           if (!current) throw new Error("The files changed while they were checked – try again.");
           var stops = placement.problems.concat(findings ? findings.blocking : []);
           if (stops.length) throw new Error(stops[0]);
@@ -321,7 +323,7 @@ export function openNewItemDialog(opts) {
           if (paths.length) setStatus("Uploading " + paths.length + (paths.length === 1 ? " file" : " files") + " …");
           return createItemFromFiles({
             body: body, project: code, folder: itemFolder(), places: places, targets: targets(),
-            main: placement.main, allowSameName: anyway.checked
+            main: placement.main, allowSameName: anyway.checked, nonce: nonce
           });
         }).then(function (rev) {
           setStatus("");

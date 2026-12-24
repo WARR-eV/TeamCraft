@@ -162,7 +162,17 @@ see the notices in the README.
 - **Desktop app, *Files*:** a double click on *Show … more* no longer ends
   the list early.
 
-<!-- 675 -->
+- **Desktop app: a second click on a slow server no longer creates things
+  twice.** *Raise request*, *Add comment*, *Create change*, *Add line*,
+  *New project group* and other dialogs sent a request per click until the
+  first answer came: three clicks made three change requests. The button now
+  waits for the answer.
+- **Desktop app, *New item* without files:** when the server created the item
+  but its answer was lost, *Create* once more made a second one. The app
+  sends an idempotency key now, as it already did for items with files.
+- **Desktop app: an error after the dialog was closed is shown.** Closing a
+  dialog with *Escape* while it was saving hid a refusal (409); it appears as
+  a message now.
 
 - **A NUL character in a text is refused with 400** and names the field. It
   ended in "Internal server error" and reported an incident, in searches as
