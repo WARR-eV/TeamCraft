@@ -648,6 +648,7 @@ pub async fn plan(
 /// The composed preview mesh of an assembly (cached), or `None` when the
 /// file is no assembly or none of its parts is in TeamCraft. `view`: an
 /// Inventor design view other than the active one ([`plan`]).
+#[allow(clippy::too_many_arguments)]
 pub async fn mesh(
     st: &AppState,
     actor: &Actor,
