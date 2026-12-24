@@ -11,7 +11,7 @@ import { openRevision } from "./revision.js";
 import { cadFormats, detectFolderProgram } from "./cad-open.js";
 import { removeIfWaiting, withScope } from "./tasks.js";
 import { isAbort, revsScope, taskKey } from "./task-rules.js";
-import { importDone, importFolders, loggedNumber, loggedPending, planImport } from "./folder-import-rules.js";
+import { importDone, importFolders, loggedNumber, loggedPending, logKey, planImport } from "./folder-import-rules.js";
 
 // ------------------------------------------- import of a CAD folder tree
 // (docs/src/research/cad-folder-import.md)
@@ -287,7 +287,7 @@ export function openImportFolderDialog() {
     plan = planImport(scanned, kinds, options());
     var log = importLog(project.value, scannedPath);
     var open = plan.items.filter(function (it) { return !importDone(log, it); });
-    var unfinished = open.filter(function (it) { return loggedPending(log[it.key]); }).length;
+    var unfinished = open.filter(function (it) { return loggedPending(log[logKey(log, it)]); }).length;
     report.textContent = "";
     append(report, [
       h("p", null, [h("strong", { text: plan.files + " files" }), " → " + plan.items.length + " items (" +
@@ -359,7 +359,8 @@ export function openImportFolderDialog() {
           progress(i + 1, todo.length, "Item " + (i + 1) + " of " + todo.length + ": " + it.name);
           // An item an earlier run created without all its files: checked out
           // again and completed (its revision A is still in work).
-          var pendingNumber = loggedPending(log[it.key]) ? loggedNumber(log[it.key]) : null;
+          var entry = logKey(log, it);
+          var pendingNumber = loggedPending(log[entry]) ? loggedNumber(log[entry]) : null;
           var start = pendingNumber
             ? api("POST", "/items/" + enc(pendingNumber) + "/revisions/A/checkout").catch(function (err) {
                 // checked out to me already (e.g. the earlier run stopped before its check-in)
@@ -377,21 +378,21 @@ export function openImportFolderDialog() {
           return start.then(function (rev) {
             if (rev.done) {
               // created and checked in completely by an earlier run whose log was lost
-              log[it.key] = rev.item_number; saveImportLog(group, path, log);
+              log[entry] = rev.item_number; saveImportLog(group, path, log);
               created.push({ rev: rev, item: it });
               return;
             }
             if (!pendingNumber) {
               // remembered at once, so a second run never creates it twice –
               // pending until its files are in
-              log[it.key] = { number: rev.item_number, pending: true }; saveImportLog(group, path, log);
+              log[entry] = { number: rev.item_number, pending: true }; saveImportLog(group, path, log);
             }
             created.push({ rev: rev, item: it });
             return call("upload_files", { item: rev.item_number, code: rev.code, paths: it.files.map(function (f) { return f.path; }),
               comment: "Imported from " + scanned.folder_name, folders: importFolders(it.files, scanned.folder_name) })
               .then(function (records) {
                 files += it.files.length;
-                log[it.key] = rev.item_number; saveImportLog(group, path, log);
+                log[entry] = rev.item_number; saveImportLog(group, path, log);
                 return describeFromDesign(rev, records);
               },
                 function (err) { failed.push(rev.item_number + " (" + it.name + "): files not uploaded – " + errorText(err) + " – scan and import again to complete it"); })

@@ -112,7 +112,17 @@ export function planImport(scan, kinds, opts) {
  * the next run checks it out again and completes it instead of skipping it. */
 export function loggedNumber(entry) { return typeof entry === "string" ? entry : entry && entry.number; }
 export function loggedPending(entry) { return !!(entry && typeof entry === "object" && entry.pending); }
+/** The key under which the log knows the planned item `it`, else its own. An
+ * item that was one of two of the same name (splitModels) and is now alone –
+ * the other file left the folder – is under its key of then. A drawing left
+ * without both models belongs to either. */
+export function logKey(log, it) {
+  if (log[it.key]) return it.key;
+  var types = it.type === "document" ? ["part", "assembly"] : [it.type];
+  return types.map(function (t) { return it.key + "\u0000" + t; })
+    .filter(function (k) { return !!log[k]; })[0] || it.key;
+}
 /** Whether an earlier run imported the planned item `it` with its files. */
 export function importDone(log, it) {
-  return [it.key, it.before].some(function (k) { return !!k && !!log[k] && !loggedPending(log[k]); });
+  return [logKey(log, it), it.before].some(function (k) { return !!k && !!log[k] && !loggedPending(log[k]); });
 }

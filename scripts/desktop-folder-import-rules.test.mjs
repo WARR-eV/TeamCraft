@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/folder-import-rules.js");
 const src = fs.readFileSync(file, "utf8");
-const { importDone, importFolders, planImport } = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+const { importDone, importFolders, logKey, planImport } = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
 function test(name, fn) { fn(); n++; console.log("ok - " + name); }
@@ -73,6 +73,20 @@ test("an earlier run: done, unfinished, and both models in one item", () => {
   assert.equal(importDone({ motor: "ASM-1" }, assembly), true);
   const [wheel] = plan(["Wheel.ipt"]).items;
   assert.equal(importDone({ wheel: "PRT-2" }, wheel), true);
+});
+
+test("one of the two left the folder: the other is not imported again", () => {
+  const log = { "motor\u0000part": "PRT-1", "motor\u0000assembly": "ASM-1" };
+  for (const rel of ["Motor.iam", "Motor.ipt", "Motor.idw"]) {
+    assert.equal(importDone(log, plan([rel]).items[0]), true, rel);
+  }
+  // only the other one was imported so far: still to do
+  assert.equal(importDone({ "motor\u0000part": "PRT-1" }, plan(["Motor.iam"]).items[0]), false);
+  // unfinished: completed under the key it has, not created a second time
+  const pending = { "motor\u0000assembly": { number: "ASM-1", pending: true } };
+  const [alone] = plan(["Motor.iam"]).items;
+  assert.equal(importDone(pending, alone), false);
+  assert.equal(logKey(pending, alone), "motor\u0000assembly");
 });
 
 console.log(`${n} tests passed`);
