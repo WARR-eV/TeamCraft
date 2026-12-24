@@ -66,7 +66,8 @@
   function formatBytes(n) {
     if (n <= 0) return "0 KiB";
     if (n < 1024 * 1024) return Math.max(1, Math.round(n / 1024)) + " KiB";
-    return window.TeamCraftLocale.decimal((n / 1024 / 1024).toFixed(1)) + " MiB";
+    var mib = (n / 1024 / 1024).toFixed(1);
+    return (window.TeamCraftLocale ? window.TeamCraftLocale.decimal(mib) : mib) + " MiB";
   }
 
   function sessionKey(revision, file) {
@@ -415,7 +416,8 @@
 
   // Show timestamps in the viewer's local time zone, in the date format of
   // the page's language (shared/js/locale.js).
-  var dateLocale = window.TeamCraftLocale.locale();
+  // (undefined without it: the browser's own)
+  var dateLocale = window.TeamCraftLocale ? window.TeamCraftLocale.locale() : undefined;
   var fmt;
   try {
     fmt = new Intl.DateTimeFormat(dateLocale, {
