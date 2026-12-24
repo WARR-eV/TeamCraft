@@ -84,6 +84,27 @@ function listThumbWatch(ico) {
   listThumbObserver.observe(ico);
 }
 
+/** A list drawn again beside the one shown (navigator.js refreshHome): the
+ *  pictures already loaded move from the rows of `from` to those of `to`, so
+ *  they do not flicker when the new rows take their place. */
+export function moveThumbs(from, to) {
+  var loaded = {};
+  Array.prototype.forEach.call(from.querySelectorAll(".ico.has-thumb"), function (ico) {
+    var img = ico.querySelector("img.row-thumb");
+    if (img) (loaded[img.getAttribute("data-sha")] = loaded[img.getAttribute("data-sha")] || []).push(ico);
+  });
+  Array.prototype.forEach.call(to.querySelectorAll("img.row-thumb.hidden"), function (img) {
+    var have = loaded[img.getAttribute("data-sha")], ico = img.parentNode;
+    if (have && have.length && ico.parentNode) ico.parentNode.replaceChild(have.shift(), ico);
+  });
+}
+
+/** Watches the pictures of rows that were drawn off the page and are on it
+ *  now: the observer let go of them while they were not. */
+export function watchThumbs(list) {
+  Array.prototype.forEach.call(list.querySelectorAll("img.row-thumb.hidden"), function (img) { listThumbWatch(img.parentNode); });
+}
+
 /**
  * The icon cell of a row: the type icon `glyph` (text or a node), with the
  * row's preview image over it once it is loaded – when the row has one

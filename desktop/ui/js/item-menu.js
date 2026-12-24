@@ -90,7 +90,10 @@ function openItemMenu(number, code, x, y, anchor) {
  *  menu already loaded, so it paints at once. */
 function revisionTab(d, sub) {
   var key = "rev:" + d.rev.item_number + ":" + d.rev.code;
-  if (findTab(key)) openTab({ key: key, sub: sub || null });
+  var open = findTab(key);
+  // a tab that is just loading gets the data at hand: the entry runs on it now (#612)
+  if (open && !open.data) open.data = d;
+  if (open) openTab({ key: key, sub: sub || null });
   else openTab({ key: key, kind: "revision", number: d.rev.item_number, code: d.rev.code, title: revisionTitle(d), sub: sub || "overview", viewerFile: null, data: d });
   return findTab(key);
 }
