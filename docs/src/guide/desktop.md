@@ -891,6 +891,11 @@ Keyboard: `Ctrl/Cmd+N` new item, `Ctrl/Cmd+F` search, `F5` refresh,
 `Ctrl/Cmd+1/2/3/4/5` Files, Worklist, Changes, Agent, Projects, `Ctrl/Cmd+W` close the tab,
 `Ctrl/Cmd` + `+` / `-` / `0` (or `Ctrl` + mouse wheel) zoom.
 
+`Tab` reaches every row that opens something – in *Files*, the worklist,
+*Changes*, *Projects*, the structure and the tables of a tab; `Enter` or
+`Space` opens it, Shift+F10 its menu. While a dialog is open, `Tab` stays in
+it; when it closes, the focus returns to where it was.
+
 ## New parts in a checked-out assembly
 
 The most common way new CAD data is made: you check out an assembly, create

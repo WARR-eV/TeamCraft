@@ -82,7 +82,10 @@ Keyboard: `Ctrl/Cmd+N` new item, `Ctrl/Cmd+F` search, `F5` refresh,
 `Ctrl/Cmd+1/2/3/4/5` Files/Worklist/Changes/Agent/Projects, `Ctrl/Cmd+W` close tab,
 `Ctrl+PageUp/PageDown` (or `Ctrl+Tab` / `Ctrl+Shift+Tab`) previous/next tab,
 `Ctrl+Shift+PageUp/PageDown` move the active tab left/right; zoom with
-`Ctrl` + mouse wheel or `Ctrl/Cmd` + `+` / `-` / `0`.
+`Ctrl` + mouse wheel or `Ctrl/Cmd` + `+` / `-` / `0`. Rows that open something take
+the focus and open with `Enter` or `Space` (`rowKeys` in `ui/js/core.js` – use it for
+every new row with a click). `dialog()` makes the window behind it `inert`, so `Tab`
+stays in the dialog, and gives the focus back when it closes.
 
 ## Continuous integration
 

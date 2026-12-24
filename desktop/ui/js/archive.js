@@ -6,7 +6,7 @@
 // locally* (desktop src/archived.rs). The rules are in archive-rules.js.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { ICONS, api, call, dialog, enc, errorText, field, h, state, svgIcon, toast } from "./core.js";
+import { ICONS, api, call, dialog, enc, errorText, field, h, rowKeys, state, svgIcon, toast } from "./core.js";
 import { fmtDate } from "/static/shared/js/format.js";
 import { refreshWorklistCount, rescanLocalChanges, showWorklistCount } from "./shell.js";
 import { activeTab, renderActive } from "./tabs.js";
@@ -338,9 +338,9 @@ function decideNode(r) {
   var who = requesterName(r, state.me.id);
   var title = r.item_number + " " + r.name + " – sent to the trash by " + who + " " + fmtDate(r.requested_at) +
     (r.reason ? ": “" + r.reason + "”" : "") + (dec.usedLine ? " " + dec.usedLine : "") + (dec.blocked ? " " + dec.blocked : "");
-  return h("li", null, h("div.node.trash-row.trash-request", {
+  return h("li", null, h("div.node.trash-row.trash-request", rowKeys({
     title: title, "data-item": r.item_number, on: { click: function () { openRevision(r.item_number, r.latest_code); } }
-  }, [
+  }), [
     h("span.ico", { role: "img", "aria-label": "Trash request", title: "Trash request – asked to go to the archive" }, svgIcon(ICONS.trash)),
     h("span.label", null, [h("span.mono", { text: r.item_number }), " ", r.name]),
     h("span.trash-sub", null, [
@@ -360,10 +360,10 @@ function decideNode(r) {
 
 /** One of the user's own open trash requests, with *Withdraw*. */
 function myRequestNode(r) {
-  return h("li", null, h("div.node.trash-row", {
+  return h("li", null, h("div.node.trash-row", rowKeys({
     title: "You sent " + r.item_number + " to the trash " + fmtDate(r.requested_at) + (r.reason ? ": “" + r.reason + "”" : "") + " – a manager of the group decides",
     "data-item": r.item_number, on: { click: function () { openRevision(r.item_number, r.latest_code); } }
-  }, [
+  }), [
     h("span.ico", { role: "img", "aria-label": "Trash request", title: "Your trash request – waiting for a manager" }, svgIcon(ICONS.trash)),
     h("span.label", null, [h("span.mono", { text: r.item_number }), " ", r.name]),
     h("span.trash-sub", null, [
@@ -379,10 +379,10 @@ function myRequestNode(r) {
 function archivedLocalNode(it) {
   var code = latestCode(it.files);
   var summary = localSummary(it);
-  return h("li", null, h("div.node.trash-row.archived-local", {
+  return h("li", null, h("div.node.trash-row.archived-local", rowKeys({
     title: it.item + " is in the archive since " + fmtDate(it.archived_at) + (it.archived_by_name ? " (" + it.archived_by_name + ")" : "") + " – " + summary,
     "data-item": it.item, on: { click: function () { if (code) openRevision(it.item, code); } }
-  }, [
+  }), [
     h("span.ico", { role: "img", "aria-label": "Archived", title: "In the archive – Get no longer copies it" }, svgIcon(ICONS.archive)),
     h("span.label", null, [h("span.mono", { text: it.item }), it.project ? h("span.dim", { text: " " + it.project }) : null]),
     h("span.trash-sub", null, [

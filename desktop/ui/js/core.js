@@ -90,6 +90,24 @@ export function h(spec, attrs, children) {
   return el;
 }
 
+/**
+ * The attributes of a row that opens something with a click, for the keyboard
+ * as well: Tab reaches it (then Shift+F10 opens its menu, item-menu.js),
+ * Enter or Space do what the click does. Keys pressed in a button or field
+ * inside the row stay there. `open` (optional) is called instead of a click.
+ */
+export function rowKeys(attrs, open) {
+  attrs.tabindex = "0";
+  attrs.on = Object.assign({}, attrs.on, {
+    keydown: function (e) {
+      if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      if (open) open(); else e.currentTarget.click();
+    }
+  });
+  return attrs;
+}
+
 export function append(el, children) {
   if (children === null || children === undefined || children === false) return;
   if (!Array.isArray(children)) children = [children];
@@ -473,9 +491,18 @@ export function transfer(fn) {
 
 // ---------------------------------------------------------------- dialogs
 
+/** Only the dialog on top can be used: the window behind it and a dialog
+ *  under it are inert, so Tab stays in it. Called whenever one opens or closes. */
+function holdBackground() {
+  var root = $("dialog-root"), top = root.lastElementChild;
+  ["shell", "connect"].forEach(function (id) { if ($(id)) $(id).inert = !!top; });
+  Array.prototype.forEach.call(root.children, function (el) { el.inert = el !== top; });
+}
+
 export function dialog(title, body, actions, opts) {
   opts = opts || {};
   var root = $("dialog-root");
+  var opener = document.activeElement; // gets the focus back
   var errorEl = h("p.error-text.hidden", { role: "alert" });
   var buttons = (actions || []).map(function (a) {
     return h("button" + (a.primary ? ".primary" : "") + (a.danger ? ".danger" : ""), {
@@ -502,6 +529,8 @@ export function dialog(title, body, actions, opts) {
     document.removeEventListener("keydown", onKey);
     if (closed) return;
     closed = true;
+    holdBackground();
+    if (opener && opener !== document.body && opener.isConnected) opener.focus({ preventScroll: true });
     if (opts.onClose) opts.onClose();
   }
   // Escape closes the dialog on top only, never one under it
@@ -523,6 +552,7 @@ export function dialog(title, body, actions, opts) {
   var handle = { close: close, fail: fail, clear: clearError, form: form };
   document.addEventListener("keydown", onKey);
   root.appendChild(backdrop);
+  holdBackground();
   var first = form.querySelector("input, select, textarea, button.primary");
   if (first) first.focus();
   return handle;

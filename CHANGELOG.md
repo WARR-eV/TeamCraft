@@ -81,6 +81,15 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop app with the keyboard:** `Tab` left an open dialog for the window
+  behind it, where `Enter` opened *Settings* over the dialog. It stays in the
+  dialog now, and the focus returns to where it was when the dialog closes.
+  The rows of the worklist, *Changes*, *Projects*, the structure, the archive
+  and the tables of a tab could only be opened with the mouse; `Tab` reaches
+  them, `Enter` or `Space` opens them.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

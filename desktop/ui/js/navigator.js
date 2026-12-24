@@ -2,7 +2,7 @@
 // TeamCraft Desktop – Navigator views: home, worklist, changes, search.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, ICONS, api, append, badge, call, clear, dialog, enc, errorNotice, errorText, field, h, lockIcon, setStatus, state, svgIcon, toast } from "./core.js";
+import { $, ICONS, api, append, badge, call, clear, dialog, enc, errorNotice, errorText, field, h, lockIcon, rowKeys, setStatus, state, svgIcon, toast } from "./core.js";
 import { fmtDate, label } from "/static/shared/js/format.js";
 import { canSeeLocks, openLockOverview } from "./lock-overview.js";
 import { openCadSetup } from "./cad-setup.js";
@@ -89,12 +89,12 @@ export function itemNode(it, opts) {
   var label = opts.nameFirst
     ? [h("span.fname", { text: it.name || ref }), h("span.dim.mono", { text: " " + ref })]
     : [h("span.mono", { text: ref }), " ", it.name];
-  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), {
+  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), rowKeys({
     title: ref + " – " + it.name,
     // right-click menu (item-menu.js, #417)
     "data-item": it.number, "data-rev": it.latest_code,
     on: { click: function () { openRevision(it.number, it.latest_code); } }
-  }, [
+  }), [
     h("span.twisty", null, opts.indent ? "" : ""),
     thumbIco(typeIcon(it.item_type), it),
     h("span.label", null, label.concat([it.matched_file ? h("span.dim", { text: " · " + it.matched_file }) : null])),
@@ -263,10 +263,10 @@ export function drawHome() {
 
 /** A project group to choose; `active` marks the current one. */
 function pickNode(p, active) {
-  return h("li", null, h("div.node.group" + (active ? ".selected" : ""), {
+  return h("li", null, h("div.node.group" + (active ? ".selected" : ""), rowKeys({
     title: p.name + (p.visibility === "restricted" ? " – restricted: only its members and administrators see it" : ""),
     on: { click: function () { setActiveProject(p.code); selectView("home"); } }
-  }, [
+  }), [
     h("span.twisty", { text: active ? "✓" : "" }),
     h("span.ico", { text: "▦" }),
     h("span.label", null, [h("strong", { text: p.code }), h("span.dim", { text: " " + p.name })]),
@@ -350,7 +350,7 @@ export function newProjectDialog() {
 export function projectNode(p) {
   var open = !!state.expanded[p.code];
   var children = h("ul.tree" + (open ? "" : ".hidden"));
-  var node = h("div.node.group", {
+  var node = h("div.node.group", rowKeys({
     title: p.name + (p.visibility === "restricted" ? " – restricted: only its members and administrators see it" : ""),
     on: {
       click: function () {
@@ -360,7 +360,7 @@ export function projectNode(p) {
         if (state.expanded[p.code]) loadProjectItems(p, children, count);
       }
     }
-  });
+  }));
   var twisty = h("span.twisty", { text: open ? "▾" : "▸" });
   var count = h("span.count", { text: "" });
   append(node, [twisty, h("span.ico", { text: "▦" }), h("span.label", null, [h("strong", { text: p.code }), h("span.dim", { text: " " + p.name })]), h("span.meta", null, count)]);
@@ -523,7 +523,7 @@ export function drawWorklist(w) {
   add("Checked out by me", w.checkouts.length, function (box) {
     box.appendChild(sectionTitle("Checked out by me", w.checkouts.length));
     box.appendChild(w.checkouts.length ? h("ul.tree", null, w.checkouts.map(function (r) {
-      return h("li", null, h("div.node", { title: "Checked out " + fmtDate(r.checked_out_at), "data-item": r.item_number, "data-rev": r.code, on: { click: function () { openRevision(r.item_number, r.code); } } }, [
+      return h("li", null, h("div.node", rowKeys({ title: "Checked out " + fmtDate(r.checked_out_at), "data-item": r.item_number, "data-rev": r.code, on: { click: function () { openRevision(r.item_number, r.code); } } }), [
         h("span.twisty"), h("span.ico", null, lockIcon(true)),
         h("span.label", null, [h("span.mono", { text: r.item_number + "/" + r.code }), " ", r.name]),
         h("span.meta.small.dim", { text: lockAge(r.checked_out_at) })
@@ -1018,10 +1018,10 @@ function newFilesSection(nav) {
       var where = s.project + (s.folder ? " / " + s.folder : "");
       var files = s.files.map(function (f) { return f.name; }).join(", ");
       var along = companionNote(s);
-      return h("li", null, h("div.node.new-file", {
+      return h("li", null, h("div.node.new-file", rowKeys({
         title: "Create an item from " + files + " in " + where + (along ? " (" + along + ")" : ""),
         on: { click: function () { createOne(s); } }
-      }, [
+      }), [
         box, h("span.ico", { text: s.type === "assembly" ? "▣" : "◇" }),
         h("span.label", null, [h("span.fname", { text: s.name }), h("span.dim", { text: " " + where })]),
         h("span.meta.small.dim", { text: (s.files.length > 1 ? s.files.length + " files · " : "") + ageText(s.modified_ms) }),
@@ -1261,11 +1261,11 @@ export function dependentNode(g) {
   var open = !!state.expanded[key];
   var n = g.impacts.length;
   var children = h("ul.tree" + (open ? "" : ".hidden"), null, g.impacts.map(function (i) {
-    return h("li", null, h("div.node", {
+    return h("li", null, h("div.node", rowKeys({
       title: g.item_number + " " + relationText(i.relation, i.source_number) + (i.detail ? " (" + i.detail + ")" : "") +
         " – " + i.source_number + "/" + i.source_code + " " + (i.event === "released" ? "was released" : "is obsolete"),
       on: { click: function () { openRevision(i.source_number, i.source_code); } }
-    }, [
+    }), [
       h("span.twisty"), h("span.ico.dim", { text: "↳" }),
       h("span.label", null, [h("span.mono", { text: i.source_number + "/" + i.source_code }), " ", h("span.dim", { text: relationShort(i.relation) })]),
       h("span.meta.small.dim", { text: i.event === "released" ? "released" : "obsolete" })
@@ -1283,10 +1283,10 @@ export function dependentNode(g) {
       }
     }
   }, open ? "▾" : "▸");
-  var node = h("div.node.dependent", {
+  var node = h("div.node.dependent", rowKeys({
     title: g.item_number + "/" + g.revision_code + " " + g.item_name + " – " + n + " change" + (n === 1 ? "" : "s") + " to check",
     on: { click: function () { openRevision(g.item_number, g.revision_code, "references"); } }
-  }, [
+  }), [
     twisty, h("span.ico.warn", { text: "△" }),
     h("span.label", null, [h("span.mono", { text: g.item_number + "/" + g.revision_code }), " ", g.item_name]),
     h("span.meta", null, h("span.count-badge", { text: String(n) }))
@@ -1296,10 +1296,10 @@ export function dependentNode(g) {
 
 export function requestNode(r) {
   var key = "ecr:" + r.number;
-  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), {
+  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), rowKeys({
     title: r.number + " – " + r.title + (r.due_date ? " · due " + r.due_date : ""),
     on: { click: function () { openRequest(r.number); } }
-  }, [
+  }), [
     h("span.twisty"), h("span.ico", { text: "✎" }),
     h("span.label", null, [h("span.mono", { text: r.number }), " ", r.title]),
     h("span.meta", null, badge(r.status))
@@ -1308,10 +1308,10 @@ export function requestNode(r) {
 
 export function changeNode(c) {
   var key = "chg:" + c.number;
-  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), {
+  return h("li", null, h("div.node" + (state.active === key ? ".selected" : ""), rowKeys({
     title: c.number + " – " + c.title,
     on: { click: function () { openChange(c.number); } }
-  }, [
+  }), [
     h("span.twisty"), h("span.ico", { text: "⇄" }),
     h("span.label", null, [h("span.mono", { text: c.number }), " ", c.title]),
     h("span.meta", null, badge(c.status))
@@ -1474,7 +1474,7 @@ export function structureNode(n, parentKey) {
       on: { click: function (ev) { ev.stopPropagation(); openRevision(n.item_number, n.code, "whereused"); } }
     }, usage));
   }
-  var node = h("div.node" + checkedOutClass(n) + (state.active === "rev:" + n.item_number + ":" + n.code ? ".selected" : "") + (d.kind === "restricted" ? ".restricted" : ""), {
+  var node = h("div.node" + checkedOutClass(n) + (state.active === "rev:" + n.item_number + ":" + n.code ? ".selected" : "") + (d.kind === "restricted" ? ".restricted" : ""), (d.openable ? rowKeys : Object)({
     title: d.openable ? n.item_number + "/" + n.code + " – " + n.name : d.placeholder,
     "data-item": n.item_number || "",
     "data-rev": d.openable && n.code ? n.code : null,
@@ -1483,7 +1483,7 @@ export function structureNode(n, parentKey) {
       markTwins(n.item_number);
       openRevision(n.item_number, n.code);
     } }
-  }, [
+  }), [
     twisty, thumbIco(n.item_type ? typeIcon(n.item_type) : "•", n),
     d.kind === "revision"
       ? h("span.label", null, [h("span.mono", { text: d.label }), " ", n.name])
