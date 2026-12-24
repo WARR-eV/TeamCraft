@@ -37,7 +37,10 @@ names must be unique within an import. The desktop app gets an **Import folderâ€
   exports with the **same base name** go into the same item (the item's
   datasets); project files and other documents can go into one document
   item named after the folder. Numbers are generated, or taken from the file
-  names when they are valid item numbers.
+  names when they are valid item numbers. An assembly and a part of the same
+  name (`Motor.iam`, `Motor.ipt`) are two items; a drawing or export goes with
+  the part when it is in the part's folder only, else with the assembly, which
+  also takes the number from the file name.
 * **Import:** item by item with progress and stop, from the original files (read only); every new item is checked in at
   the end, so nothing stays
   locked; the server scans the assemblies for the files they reference.

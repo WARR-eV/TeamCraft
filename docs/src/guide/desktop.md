@@ -86,7 +86,8 @@ check-outs and reviews, and a **local working folder**:
   the result comes as a message;
 * the folder icon next to it (*Tools → Import CAD Folder…*) brings an existing CAD folder in:
   scan first (nothing is uploaded), then one item per part or assembly with
-  its drawings and exports; every file keeps its folder, so the working
+  its drawings and exports (an assembly and a part of the same name are two
+  items); every file keeps its folder, so the working
   folder later looks like the original tree. An interrupted import continues
   where it stopped – an item whose files did not arrive is completed, none is
   created twice; the app remembers per project group what it imported, so
@@ -216,7 +217,8 @@ check-outs and reviews, and a **local working folder**:
 * **New on this computer** (worklist, #359) lists the parts and assemblies in
   the working folder that belong to no item yet – typically the ones just
   created in the CAD program – one suggestion per model file with its
-  drawing and exports of the same name in the same folder, newest first, the
+  drawing and exports of the same name in the same folder (an assembly and a
+  part of the same name are two), newest first, the
   count is part of the worklist count on the rail. A click opens *New*
   prefilled; *Create items…* creates one item for each ticked suggestion in
   its folder, after a summary that names what is refused and why (a refused

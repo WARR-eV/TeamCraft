@@ -158,6 +158,10 @@ jobs:
       # only, a large assembly is skipped with the reason (#342)
       - name: Test the STEP export rules
         run: node scripts/desktop-export-rules.test.mjs
+      # what *Import a CAD folder* creates: one item per part or assembly,
+      # also when both have the same name, and what an earlier run did
+      - name: Test the folder import rules
+        run: node scripts/desktop-folder-import-rules.test.mjs
       # the steps of the first-start wizard *Getting started* (#422): which
       # are skipped, when it shows by itself, the texts
       - name: Test the first-start wizard rules

@@ -233,7 +233,10 @@ see the notices in the README.
   every item. A search with more than 200 results says that it shows the first
   200.
 
-<!-- 706 -->
+- **Desktop, *Import a CAD folder* and *New on this computer*:** an assembly and
+  a part of the same name (`Motor.iam`, `Motor.ipt`) became one item, so the
+  part was missing in the assembly's BOM. They are two items now. A folder
+  imported before is not imported again.
 
 - **Desktop, *Add files…*:** the copy of a read-only file, e.g. of an item that
   is not checked out, stayed read-only in the working folder and could not be

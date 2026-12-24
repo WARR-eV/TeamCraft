@@ -266,6 +266,8 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    working folder, browser/opener, crash store, settings readers) on the blocking pool – only the instant,
                    click-ordered commands of tests::MAIN_THREAD_COMMANDS run on the main thread (guard test);
                    desktop/src/workspace.rs + layout.rs = working folder, park, local changes;
+                   folder-import.js + folder-import-rules.js = *Import a CAD folder* (what it creates:
+                   scripts/desktop-folder-import-rules.test.mjs),
                    new-files.js + desktop/src/newfiles.rs = new items from local files, worklist *New on this computer* (#359);
                    local-changes.js + desktop/src/localchanges.rs = worklist *Local changes* over the whole working folder (#416);
                    checkin-all.js + checkin-all-rules.js = the one dialog of *Check in all* (a line per check-out: picture, name,
