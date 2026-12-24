@@ -83,10 +83,10 @@ see the notices in the README.
 
 ### Fixed
 
-- **Desktop, *Import a CAD folder*:** an assembly and a part of the same name
-  (`Motor.iam`, `Motor.ipt`) became one item, so the part was missing in the
-  assembly's BOM. They are two items now. A folder imported before is not
-  imported again.
+- **Desktop, *Import a CAD folder* and *New on this computer*:** an assembly and
+  a part of the same name (`Motor.iam`, `Motor.ipt`) became one item, so the
+  part was missing in the assembly's BOM. They are two items now. A folder
+  imported before is not imported again.
 
 ## [0.3.1] - 2026-12-19
 

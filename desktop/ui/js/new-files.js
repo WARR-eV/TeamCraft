@@ -142,19 +142,38 @@ export function newItemSummary(project, folder, files, copies) {
 
 // ------------------------------------------------ the worklist suggestions
 
+/** The files `g` of one name: an assembly and a part of that name
+ *  (`Motor.iam`, `Motor.ipt`) are two items. The drawings and exports go with
+ *  the assembly, the downloads of the part (`partFiles`) with the part. */
+function splitModels(g, partFiles, kinds) {
+  function isPart(f) { var k = kindOf(f.name, kinds); return MODEL_KINDS.indexOf(k) >= 0 && k !== "assembly"; }
+  if (g.kinds.indexOf("assembly") < 0 || !g.files.some(isPart)) return [g];
+  function half(key, files) {
+    return {
+      key: key, project: g.project, folder: g.folder, name: g.name, files: files,
+      kinds: files.map(function (f) { return kindOf(f.name, kinds) || "exchange"; }),
+      modified_ms: Math.max.apply(null, files.map(function (f) { return f.modified_ms || 0; })),
+      reasons: g.reasons.filter(function (r) { return files.some(function (f) { return f.name === r.name; }); })
+    };
+  }
+  function ofPart(f) { return isPart(f) || partFiles.indexOf(f) >= 0; }
+  return [half(g.key + "\u0000part", g.files.filter(ofPart)),
+    half(g.key, g.files.filter(function (f) { return !ofPart(f); }))];
+}
+
 /**
  * The worklist suggestions from the scan of the working folder (command
  * `new_files_scan`): one suggestion per model file, with the drawings and
  * exports of the same name in the same folder (`Bracket.ipt` +
- * `Bracket.idw` + `Bracket.step` → one item), the files that belong to no
- * model under `other`. Only groups the user may create items in
+ * `Bracket.idw` + `Bracket.step` → one item, see also splitModels), the
+ * files that belong to no model under `other`. Only groups the user may create items in
  * (`editable(code)`). Assemblies referenced by the user's check-outs are not
  * known here; the order is: newest first.
  *
  * Returns {suggestions: [{key, project, folder, name, type, files, modified_ms}], other: [file]}.
  */
 export function planNewFiles(files, kinds, editable) {
-  var groups = {}, order = [], loose = [], additions = [], joining = [], keyOfRel = {};
+  var groups = {}, order = [], loose = [], additions = [], joining = [], keyOfRel = {}, partFiles = [];
   (files || []).forEach(function (f) {
     if (editable && !editable(f.project)) return;
     // #564: a supplier download that belongs to an item already – *Add to item*
@@ -177,14 +196,15 @@ export function planNewFiles(files, kinds, editable) {
   joining.forEach(function (f) {
     var g = groups[keyOfRel[(f.companion_of || "").toLowerCase()]];
     if (!g) { loose.push(f); return; }
+    if (kindOf(f.companion_of, kinds) !== "assembly") partFiles.push(f);
     g.files.push(f);
     g.kinds.push(kindOf(f.name, kinds) || "exchange");
     g.reasons.push({ name: f.name, reason: f.reason || null });
     g.modified_ms = Math.max(g.modified_ms, f.modified_ms || 0);
   });
   var suggestions = [], other = loose.slice();
-  order.forEach(function (key) {
-    var g = groups[key];
+  var found = order.reduce(function (list, key) { return list.concat(splitModels(groups[key], partFiles, kinds)); }, []);
+  found.forEach(function (g) {
     var models = g.kinds.filter(function (k) { return MODEL_KINDS.indexOf(k) >= 0; });
     if (!models.length) { other = other.concat(g.files); return; }
     // the model file first: it names the item and decides its type

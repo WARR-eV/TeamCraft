@@ -211,7 +211,8 @@ check-outs and reviews, and a **local working folder**:
 * **New on this computer** (worklist, #359) lists the parts and assemblies in
   the working folder that belong to no item yet – typically the ones just
   created in the CAD program – one suggestion per model file with its
-  drawing and exports of the same name in the same folder, newest first, the
+  drawing and exports of the same name in the same folder (an assembly and a
+  part of the same name are two), newest first, the
   count is part of the worklist count on the rail. A click opens *New*
   prefilled; *Create items…* creates one item for each ticked suggestion in
   its folder, after a summary that names what is refused and why (a refused
