@@ -37,8 +37,10 @@ use crate::mesh::Mesh;
 /// partial previews without a signature). 3: preview cache version 3
 /// (Inventor parts with Zstandard segments, #271). 4: preview cache
 /// version 4 (Creo parts in millimetres). 5: preview cache version 5
-/// (hollows inside STEP solids).
-pub const VERSION: i16 = 5;
+/// (hollows inside STEP solids). 6: preview cache version 7 (Inventor parts
+/// refined only where they are curved). 7: preview cache version 9.
+/// 8: preview cache version 10.
+pub const VERSION: i16 = 8;
 /// Bins of the D2 histogram.
 pub const D2_BINS: usize = 32;
 /// Point pairs drawn for the D2 histogram.
@@ -698,6 +700,8 @@ mod tests {
             faces: None,
             thinned: None,
             left_out: None,
+            look: None,
+            paint: Vec::new(),
         }
     }
 
@@ -724,6 +728,8 @@ mod tests {
             faces: None,
             thinned: None,
             left_out: None,
+            look: None,
+            paint: Vec::new(),
         }
     }
 

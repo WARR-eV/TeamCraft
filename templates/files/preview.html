@@ -26,9 +26,14 @@
 <div class="notice">This is an older version of the file. <a href="/files/{{ file.id }}/preview">Show the current version (v{{ file.version }}).</a></div>
 {% endif %}
 
+{% if state_note %}
+<div class="notice">{{ state_note }}</div>
+{% endif %}
+
 <section class="card viewer-card">
   <div class="viewer-stage">
     <canvas id="viewer-canvas" class="viewer-canvas" tabindex="0" data-src="/file-versions/{{ shown.id }}/mesh?instances=1{% if view_param %}&view={{ view_param|urlencode }}{% endif %}{% if state_param %}&model_state={{ state_param|urlencode }}{% endif %}"
+            {% if exact_solid %}data-exact="/file-versions/{{ shown.id }}/surfaces"{% endif %}
             {% if not is_points %}data-notes="/file-versions/{{ shown.id }}/annotations"{% endif %}
             data-name="{{ file.filename }}" aria-label="3D view of {{ file.filename }} version {{ shown.version }}"></canvas>
     {#- loading and errors on the canvas itself, never only below it (#290) -#}
@@ -52,6 +57,7 @@
         {% for c in compare %}<option value="/file-versions/{{ c.version_id }}/mesh?instances=1">{{ rev.item_number }}/{{ c.code }} v{{ c.version }}</option>{% endfor %}
       </select>{% endif %}
       {% if format != "stl" and not is_points %}<button id="viewer-stl" class="small" type="button" disabled title="Save the shown triangles as STL, e.g. for 3D printing (units as in the file, usually mm)">Export STL</button>{% endif %}
+      {% if exact_solid %}<a class="button small" href="/file-versions/{{ shown.id }}/step" title="The exact shape as a STEP file for other CAD programs, made without Inventor">Export STEP</a>{% endif %}
     </div>
   </div>
   <div class="viewer-bar">
@@ -69,5 +75,6 @@
   </p>
   {% endif %}
 </section>
+{% if exact_solid %}<script src="/static/shared/v/{{ assets }}/js/exact-measure.js" defer></script>{% endif %}
 <script src="/static/shared/v/{{ assets }}/js/viewer.js" defer></script>
 {% endblock %}

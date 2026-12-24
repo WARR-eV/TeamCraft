@@ -25,7 +25,9 @@ mod notifications_api;
 mod people_api;
 mod projects_api;
 mod references_api;
+mod step_api;
 mod stl_api;
+mod surfaces_api;
 
 use axum::{
     extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
@@ -403,12 +405,21 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/file-versions/{id}/content", get(download_version))
         .route("/files/{id}/mesh", get(file_mesh))
         .route("/files/{id}/stl", get(stl_api::file_stl))
+        .route("/files/{id}/step", get(step_api::file_step))
+        .route("/file-versions/{id}/step", get(step_api::version_step))
+        .route("/files/{id}/surfaces", get(surfaces_api::file_surfaces))
+        .route(
+            "/file-versions/{id}/surfaces",
+            get(surfaces_api::version_surfaces),
+        )
         .route("/file-versions/{id}/mesh", get(version_mesh))
         .route("/files/{id}/design-views", get(file_design_views))
         .route(
             "/file-versions/{id}/design-views",
             get(version_design_views),
         )
+        .route("/files/{id}/other-state", get(file_other_state))
+        .route("/file-versions/{id}/other-state", get(version_other_state))
         .route(
             "/file-versions/{id}/annotations",
             get(version_annotations).post(add_version_annotation),
@@ -772,6 +783,10 @@ fn index_body() -> Value {
             "GET    /api/v1/files/{id}/thumbnail                      preview image stored in Inventor, Solid Edge and SolidWorks files (PNG or BMP, 404 if none)",
             "GET    /api/v1/revisions/{id}/thumbnail                  main thumbnail of a revision: the preview image of its main CAD file (assembly > part > model > drawing > JT; ETag, If-None-Match → 304; 404 if none or not readable)",
             "GET    /api/v1/files/{id}/stl?deviation=                 a single part as binary STL in millimetres; deviation = largest distance from the surface in mm (0.001–10, default 0.01), for STEP parts – files with their own triangles are exported as stored; 400 for assemblies and files without a 3D preview",
+            "GET    /api/v1/files/{id}/step                          an Inventor part (.ipt) as STEP (AP214, mm) from its exact solid, without Inventor; 400 with the reason when the solid is missing, open or not what the 3D preview shows",
+            "GET    /api/v1/file-versions/{id}/step",
+            "GET    /api/v1/files/{id}/surfaces                      the exact surfaces under the triangles of the 3D preview of an Inventor part (.ipt): {version, triangles, mesh, shown, faces: [[first triangle, count, shape]], shapes} – diameters, lengths and angles in mm and degrees; mesh = fingerprint of the preview mesh they belong to; 400 with the reason like /step",
+            "GET    /api/v1/file-versions/{id}/surfaces",
             "GET    /api/v1/files/{id}/versions",
             "POST   /api/v1/files/{id}/restore                        {version}",
             "GET    /api/v1/file-versions/{id}/content           resumable like /files/{id}/content",

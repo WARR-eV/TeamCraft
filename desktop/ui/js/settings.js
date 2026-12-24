@@ -2,6 +2,7 @@
 // TeamCraft Desktop – Settings, sign-out and About.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
+import { previewParts } from "./preview-parts.js";
 import { SKINS, TAURI, api, call, confirmDialog, dialog, errorText, field, h, run, state, toast, withBuild } from "./core.js";
 import { label } from "/static/shared/js/format.js";
 import { LANGUAGES, negotiate, t } from "/static/shared/js/i18n.js";
@@ -456,6 +457,7 @@ function sendThenSignOut(report, park, changeServer, hold) {
 function finishSignOut(changeServer) {
   return call("sign_out").then(function () {
     dropWaiting("Signed out – it did not run");
+    previewParts.clear();
     state.session.signed_in = false;
     state.tabs = [];
     state.active = null;

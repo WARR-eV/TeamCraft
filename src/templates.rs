@@ -1830,6 +1830,22 @@ mod tests {
             "no STL export of a point cloud"
         );
         assert!(!html.contains("viewer-design-view"), "no design views");
+        assert!(!html.contains("Export STEP"), "no exact solid");
+        assert!(!html.contains("exact-measure.js") && !html.contains("data-exact"));
+        let mut part = preview("inventor-part", true);
+        part["exact_solid"] = json!(true);
+        let html = render(&env, "files/preview.html", part);
+        assert!(html.contains(&format!("href=\"/file-versions/{ME}/step\"")));
+        assert!(!html.contains("model states"), "nothing to say about them");
+        assert!(html.contains(&format!("data-exact=\"/file-versions/{ME}/surfaces\"")));
+        assert!(html.contains("/js/exact-measure.js\""));
+        let mut part = preview("inventor-part", true);
+        part["state_note"] = json!(crate::services::step_export::STATE_NOTE);
+        let html = render(&env, "files/preview.html", part);
+        assert!(
+            html.contains("was not last saved in"),
+            "another model state"
+        );
         // design views of an Inventor assembly: a list, the chosen one in the mesh path
         let mut views = preview("inventor-assembly", true);
         let more = json!({

@@ -50,15 +50,20 @@
 //! * **Permission:** only files the viewer may see are used (the same
 //!   project-group filter as file references); nothing is written to the
 //!   database.
-//! * **Bounds:** at most [`MAX_DEPTH`] levels, [`MAX_PLACED`] placed parts
-//!   and the triangle `Limits`; an assembly that contains itself
+//! * **Bounds:** at most [`MAX_DEPTH`] levels, [`MAX_PLACED`] placed parts,
+//!   [`MAX_WORK`], [`MAX_KEPT`] and the triangle `Limits`; what is cut is counted as
+//!   left out; an assembly that contains itself
 //!   is not entered again.
 
 use std::{
     collections::{HashMap, HashSet},
     io::Read,
     path::PathBuf,
-    sync::{Arc, LazyLock, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, LazyLock, Mutex,
+    },
+    time::{Duration, Instant},
 };
 
 use sha2::{Digest, Sha256};
@@ -68,8 +73,8 @@ use uuid::Uuid;
 use crate::{
     auth::Actor,
     error::{AppError, AppResult},
-    invplace::{Override, ViewRules},
-    invstates::{self, ModelStates},
+    invplace::{self, Overrides, ViewRules},
+    invstates::{self, ModelStates, PartStates},
     mesh::{Instance, Instanced, LeftOut, Mesh, MAX_DRAWN_TRIANGLES, MAX_TRIANGLES},
     nxasm::{self, Kind},
     preview::{PreviewFormat, MAX_PARALLEL},
@@ -81,6 +86,50 @@ use crate::{
 pub const MAX_DEPTH: usize = 8;
 /// Placed parts at most.
 pub const MAX_PLACED: usize = 50_000;
+/// Work one preview's plan does at most: one unit per component visited, a
+/// few more per sub-assembly walked into, a hundred per file read, and the
+/// records looked at for each design view and model state of an assembly. A
+/// file is read once, however many of its states are shown. The largest
+/// assembly measured needs less than a twentieth of it.
+pub const MAX_WORK: usize = 1_000_000;
+/// Records of the files read that one plan keeps at most: their occurrences,
+/// placements, overrides, design views and model states, and the component
+/// lists made from them. The largest record, a component with what its
+/// occurrence carries, takes about 300 bytes besides its strings; a string
+/// counts one record more per 256 bytes, so two short ones add at most 512.
+/// A record is therefore under 1 KiB and a plan keeps at most about 200 MB.
+/// The largest assembly measured keeps under 3 000 records. At most
+/// `preview::MAX_PLANS` plans run at a time.
+pub const MAX_KEPT: usize = 200_000;
+/// Longest time one plan takes, checked between its steps (what a plan reads
+/// is bounded, but slow for many large files).
+const PLAN_TIME_LIMIT: Duration = Duration::from_secs(60);
+const FRAME_COST: usize = 10;
+const READ_COST: usize = 100;
+/// What is left of [`MAX_WORK`].
+struct Work(usize);
+
+impl Work {
+    /// Takes `n` units; `false`, and nothing is taken, when there are not
+    /// that many: what is smaller can still be done.
+    fn take(&mut self, n: usize) -> bool {
+        match self.0.checked_sub(n) {
+            Some(left) => {
+                self.0 = left;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Cuts `components` to what can still be visited; how many were cut.
+    fn visit<T>(&mut self, components: &mut Vec<T>) -> usize {
+        let cut = components.len().saturating_sub(self.0);
+        components.truncate(components.len() - cut);
+        self.0 -= components.len();
+        cut
+    }
+}
 
 /// A component file found in the vault.
 #[derive(Clone, Debug, sqlx::FromRow)]
@@ -150,15 +199,53 @@ impl Family {
     }
 }
 
+/// Entries of [`other_state`] at most; its total counts them all.
+pub const MAX_LISTED: usize = 100;
+
+/// What a plan notes to name the components it may show in another model
+/// state ([`other_state`]).
+#[derive(Debug, Default)]
+struct Listed {
+    /// Component files drawn or noted: (revision of the file, name as the
+    /// assembly gives it).
+    sources: Vec<(Uuid, String)>,
+    index: HashMap<(Uuid, String), u32>,
+    /// For every entry of [`Plan::parts`]: its source, and whether it is
+    /// counted in [`Plan::other_state`].
+    of_part: Vec<(Option<u32>, bool)>,
+    /// The source of every sub-assembly counted in [`Plan::empty_unsure`].
+    empty: Vec<Option<u32>>,
+}
+
+impl Listed {
+    /// The number of the source `key` of `revision`; `None` when the plan
+    /// may keep no more, so that the component is counted but not named.
+    fn source(&mut self, revision: Uuid, key: String, name: &str, kept: &mut Work) -> Option<u32> {
+        let key = (revision, key);
+        if let Some(at) = self.index.get(&key) {
+            return Some(*at);
+        }
+        if !kept.take(1 + (key.1.len() + name.len()) / 256) {
+            return None;
+        }
+        let at = u32::try_from(self.sources.len()).ok()?;
+        self.sources.push((revision, name.to_string()));
+        self.index.insert(key, at);
+        Some(at)
+    }
+
+    fn flagged(&self, part: usize) -> bool {
+        self.of_part.get(part).is_some_and(|(_, flagged)| *flagged)
+    }
+}
+
 /// The parts of an assembly with their placements in the assembly.
 #[derive(Debug)]
 pub struct Plan {
     /// (mesh key, placement in the top assembly): the content hash of the
     /// part file, followed by `@<storage>` for the shape of another model
-    /// state (`invstates::member_storage`).
+    /// state (`invstates::part_states`).
     pub parts: Vec<(String, nxasm::Component)>,
-    /// Component names that were not found (or could not be read).
-    pub missing: Vec<String>,
     /// Occurrences whose shape in the chosen model state cannot be read;
     /// they are drawn in the shape last saved.
     pub other_state: usize,
@@ -166,10 +253,14 @@ pub struct Plan {
     /// not be the model state wanted: nothing of theirs is left to count in
     /// `other_state`.
     pub empty_unsure: usize,
+    /// Components not placed or not looked into because of [`MAX_PLACED`] or
+    /// [`MAX_WORK`] or [`MAX_KEPT`].
+    pub over_limit: usize,
     /// Hex key of everything used (for the cache).
     pub key: String,
     /// The preview format of the parts.
     pub part_format: PreviewFormat,
+    listed: Listed,
 }
 
 /// Finds the component files by their lower-case file names.
@@ -226,6 +317,7 @@ async fn resolve_catia(
     actor: &Actor,
     revision_id: Uuid,
     components: &[nxasm::Component],
+    stop: &Stop,
 ) -> AppResult<HashMap<String, Found>> {
     let names = |c: &nxasm::Component| {
         let n = c.name.to_lowercase();
@@ -254,6 +346,7 @@ async fn resolve_catia(
     let mut documents: HashMap<String, Found> = HashMap::new();
     let mut read: HashSet<String> = HashSet::new();
     for file in candidates {
+        stop.check()?;
         if !read.insert(file.sha256.clone()) {
             continue;
         }
@@ -283,27 +376,14 @@ async fn resolve_catia(
 /// Largest component tree read from a SOLIDWORKS assembly.
 const MAX_TREE: u64 = 64 * 1024 * 1024;
 
-/// What the file of a blob is (read with seeks, off the async runtime). A
-/// SOLIDWORKS or Inventor part has no components; a SOLIDWORKS assembly
-/// lists its parts, sub-assemblies resolved; an Inventor assembly lists its
-/// parts and sub-assemblies with what its design view `view` (`None`: the
-/// active one) says about them, the hidden ones too.
-async fn kind_in_view(
-    st: &AppState,
-    sha256: &str,
-    format: &str,
-    view: Option<&str>,
-    state: Option<&str>,
-) -> AppResult<(Kind, bool)> {
+/// What the file of a blob is (read with seeks, off the async runtime), for
+/// every format but Inventor assemblies ([`read_file`]). A SOLIDWORKS or
+/// Inventor part has no components; a SOLIDWORKS assembly lists its parts,
+/// sub-assemblies resolved.
+async fn kind_in_view(st: &AppState, sha256: &str, format: &str) -> AppResult<(Kind, bool)> {
     let path = st.vault.object_path(sha256)?;
     let format = format.to_string();
-    let view = view.map(str::to_string);
-    let state = state.map(str::to_string);
     tokio::task::spawn_blocking(move || {
-        if format == "inventor-assembly" {
-            return crate::invplace::kind_in(&path, view.as_deref(), state.as_deref())
-                .unwrap_or((Kind::Other, true));
-        }
         let kind = match format.as_str() {
             "solidworks-part" => Kind::Part(Vec::new()),
             "solidworks-assembly" => solidworks_assembly(&path).unwrap_or(Kind::Other),
@@ -334,6 +414,120 @@ fn solidworks_assembly(path: &std::path::Path) -> std::io::Result<Kind> {
             _ => Kind::Other,
         },
     )
+}
+
+/// A component file of a plan as one design view and model state show it.
+enum FileRead {
+    /// `own`: a part, which may hold components besides its own bodies.
+    /// `exact`: the model state asked for is what is shown.
+    Shown {
+        own: bool,
+        components: Arc<Vec<nxasm::Component>>,
+        exact: bool,
+    },
+    /// Not a file with a known shape.
+    Unknown,
+    /// Not read, or not all of it: nothing of the file may be placed.
+    TooLarge,
+}
+
+/// An Inventor assembly file of a plan, read once.
+enum Opened {
+    Read(Box<invplace::Stored>),
+    Unknown,
+    TooLarge,
+}
+
+/// The size of a component list, in records.
+fn weigh(kind: &Kind) -> usize {
+    let (Kind::Part(components) | Kind::Assembly(components)) = kind else {
+        return 0;
+    };
+    components
+        .iter()
+        .map(|c| {
+            1 + c.name.len() / 256
+                + c.occurrence.as_ref().map_or(0, |o| {
+                    o.state.len() / 256 + o.overrides.len() + o.rules.weight()
+                })
+        })
+        .sum()
+}
+
+fn shown(kind: Kind, exact: bool) -> FileRead {
+    let (own, components) = match kind {
+        Kind::Part(components) => (true, components),
+        Kind::Assembly(components) => (false, components),
+        _ => return FileRead::Unknown,
+    };
+    FileRead::Shown {
+        own,
+        components: Arc::new(components),
+        exact,
+    }
+}
+
+/// Reads a component file within the work left. An Inventor assembly is read
+/// once for a plan (`opened`), whatever design views and model states of it
+/// are shown.
+#[allow(clippy::too_many_arguments)]
+async fn read_file(
+    st: &AppState,
+    opened: &mut HashMap<String, Opened>,
+    work: &mut Work,
+    kept: &mut Work,
+    sha256: &str,
+    format: &str,
+    view: Option<&str>,
+    state: Option<&str>,
+) -> AppResult<FileRead> {
+    if format != "inventor-assembly" {
+        // a part file of these formats is not read for its components
+        let is_part = matches!(
+            format,
+            "inventor-part" | "solidworks-part" | "catia-part" | "creo-part"
+        );
+        if !is_part && !work.take(READ_COST) {
+            return Ok(FileRead::TooLarge);
+        }
+        let (kind, exact) = kind_in_view(st, sha256, format).await?;
+        // what was read is kept until the plan is done
+        if !kept.take(weigh(&kind)) {
+            return Ok(FileRead::TooLarge);
+        }
+        return Ok(shown(kind, exact));
+    }
+    if !opened.contains_key(sha256) {
+        if !work.take(READ_COST) {
+            return Ok(FileRead::TooLarge);
+        }
+        let path = st.vault.object_path(sha256)?;
+        let read = tokio::task::spawn_blocking(move || invplace::Stored::open(&path))
+            .await
+            .map_err(|e| AppError::Other(anyhow::anyhow!("reading the assembly failed: {e}")))?;
+        let read = match read {
+            Ok(Some(file)) if file.too_large() || !kept.take(file.weight()) => Opened::TooLarge,
+            Ok(Some(file)) => Opened::Read(Box::new(file)),
+            _ => Opened::Unknown,
+        };
+        opened.insert(sha256.to_string(), read);
+    }
+    Ok(match opened.get(sha256) {
+        Some(Opened::Read(file)) => {
+            if work.take(FRAME_COST + file.cost(view)) {
+                let (kind, exact) = file.kind(view, state);
+                if kept.take(weigh(&kind)) {
+                    shown(kind, exact)
+                } else {
+                    FileRead::TooLarge
+                }
+            } else {
+                FileRead::TooLarge
+            }
+        }
+        Some(Opened::TooLarge) => FileRead::TooLarge,
+        _ => FileRead::Unknown,
+    })
 }
 
 /// Longest design view name accepted from a request (UTF-8 bytes).
@@ -435,63 +629,86 @@ async fn checked_state(
     Ok((states.active() != Some(state)).then(|| state.to_string()))
 }
 
-/// [`invstates::has_member_documents`] of a stored part, remembered: the
-/// content of a hash never changes, and every request asks. A part that cannot
-/// be read just now counts as having them (the cautious answer) and is asked
-/// again.
-async fn has_member_documents(st: &AppState, sha256: &str) -> AppResult<bool> {
-    static KNOWN: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Default::default);
+/// [`invstates::part_states`] of a stored part, remembered: the content of a
+/// hash never changes, and every request asks. A part that cannot be read
+/// just now counts as unsure (the cautious answer) and is asked again.
+pub(crate) async fn part_states(st: &AppState, sha256: &str) -> AppResult<Arc<PartStates>> {
+    static KNOWN: LazyLock<Mutex<HashMap<String, Arc<PartStates>>>> =
+        LazyLock::new(Default::default);
     let known = KNOWN
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(sha256)
-        .copied();
+        .cloned();
     if let Some(known) = known {
         return Ok(known);
     }
     let path = st.vault.object_path(sha256)?;
-    let found = tokio::task::spawn_blocking(move || invstates::has_member_documents(&path))
+    let found = tokio::task::spawn_blocking(move || invstates::part_states(&path))
         .await
         .map_err(|e| AppError::Other(anyhow::anyhow!("reading the part failed: {e}")))?;
     let Ok(found) = found else {
-        return Ok(true);
+        return Ok(Arc::new(PartStates {
+            primary_unsure: true,
+            ..PartStates::default()
+        }));
     };
-    let mut memo = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    memo.insert(sha256.to_string(), found);
+    let found = Arc::new(found);
+    // a file with very many states is not worth the memory
+    if found.documents.len() <= 64 {
+        let mut memo = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        memo.insert(sha256.to_string(), found.clone());
+    }
     Ok(found)
+}
+
+/// Reads the states of the part `sha256` once for a plan, when there is
+/// work left for it. Where they are too much to keep, the plan notes the part
+/// as one whose shape is unsure, and does not read it again.
+async fn read_states<F, Fut>(
+    parts_read: &mut HashMap<String, Arc<PartStates>>,
+    sha256: &str,
+    work: &mut Work,
+    kept: &mut Work,
+    read: F,
+) -> AppResult<()>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = AppResult<Arc<PartStates>>>,
+{
+    if parts_read.contains_key(sha256) || !work.take(READ_COST) {
+        return Ok(());
+    }
+    let mut states = read().await?;
+    if !kept.take(1 + states.documents.len()) {
+        states = Arc::new(PartStates {
+            primary_unsure: true,
+            ..PartStates::default()
+        });
+    }
+    parts_read.insert(sha256.to_string(), states);
+    Ok(())
 }
 
 /// The mesh key of the part `sha256` in the model state `state`, and whether
 /// that is surely the shape drawn. A part without a readable document of the
-/// state is drawn as last saved; so is `[Primary]` of an Inventor part
-/// (`inventor`), which may have been saved in another state.
-async fn part_key(
-    st: &AppState,
-    sha256: &str,
-    state: &str,
-    inventor: bool,
-) -> AppResult<(String, bool)> {
+/// state is drawn as last saved; so is `[Primary]`, which may not be what an
+/// Inventor part was saved in.
+fn part_key(sha256: &str, state: &str, states: &PartStates) -> (String, bool) {
     if invstates::is_primary(state) {
-        let doubtful = inventor && has_member_documents(st, sha256).await?;
-        return Ok((sha256.to_string(), !doubtful));
+        return (sha256.to_string(), !states.primary_unsure);
     }
-    let path = st.vault.object_path(sha256)?;
-    let state = state.to_string();
-    let storage = tokio::task::spawn_blocking(move || {
-        invstates::member_storage(&path, &state).ok().flatten()
-    })
-    .await
-    .map_err(|e| AppError::Other(anyhow::anyhow!("reading the part failed: {e}")))?;
-    Ok(match storage {
+    match states.documents.get(state) {
         Some(storage) => (format!("{sha256}@{storage}"), true),
         None => (sha256.to_string(), false),
-    })
+    }
 }
 
 /// Part of the key of every composition: how the parts found are put
 /// together. A new number when that changes (the previews of the parts stay).
 /// 2: parts that do not fit are chosen by size and counted in the mesh.
-const COMPOSE_RULES: &[u8] = b"\0compose-rules:2";
+/// 3: `TCMESH02` carries a key per part.
+const COMPOSE_RULES: &[u8] = b"\0compose-rules:3";
 
 /// Part of the key of every Inventor composition: the rules by which files
 /// and design views become a preview. A new number when they change, so that
@@ -501,12 +718,17 @@ const COMPOSE_RULES: &[u8] = b"\0compose-rules:2";
 /// their model state.
 const INVENTOR_RULES: &[u8] = b"\0inventor-rules:4";
 
+fn too_large_to_preview() -> AppError {
+    AppError::BadRequest("This assembly is too large to preview.".into())
+}
+
 /// The parts of the assembly `sha256` (a file of `revision_id` in the
 /// format `format`), or `None` when it is no assembly. `view`: the design
 /// view of an Inventor assembly to show instead of the active one (checked
 /// by `checked_view`: one of the file's own views, else 400). A
 /// sub-assembly shows the design view the one above links it to, without a
 /// link its primary view (everything).
+#[allow(clippy::too_many_arguments)]
 pub async fn plan(
     st: &AppState,
     actor: &Actor,
@@ -515,25 +737,134 @@ pub async fn plan(
     format: &str,
     view: Option<&str>,
     state: Option<&str>,
+    background: bool,
 ) -> AppResult<Option<Plan>> {
     let Some(family) = Family::of(format) else {
         return Ok(None);
     };
+    // held until the plan is made: what it keeps counts per plan
+    let slot = st.previews.plan_slot(background).await?;
+    // a task of its own: the slot stays taken until the work has ended. When
+    // the request is gone (the guard is dropped), the work ends at its next
+    // step.
+    let abandoned = Arc::new(AtomicBool::new(false));
+    let _guard = Abandon(Arc::clone(&abandoned));
+    let (st, actor) = (st.clone(), actor.clone());
+    let (sha256, format) = (sha256.to_string(), format.to_string());
+    let (view, state) = (view.map(str::to_string), state.map(str::to_string));
+    tokio::spawn(async move {
+        let _slot = slot;
+        let stop = Stop {
+            deadline: Instant::now() + PLAN_TIME_LIMIT,
+            abandoned,
+        };
+        let (view, state) = (view.as_deref(), state.as_deref());
+        plan_in_slot(
+            &st,
+            &actor,
+            revision_id,
+            &sha256,
+            &format,
+            view,
+            state,
+            family,
+            &stop,
+        )
+        .await
+    })
+    .await
+    .map_err(|e| AppError::Other(anyhow::anyhow!("planning the preview failed: {e}")))?
+}
+
+/// Marks a plan as abandoned when its request ends.
+struct Abandon(Arc<AtomicBool>);
+
+impl Drop for Abandon {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// When a plan ends before it is complete; checked between its steps.
+struct Stop {
+    deadline: Instant,
+    abandoned: Arc<AtomicBool>,
+}
+
+impl Stop {
+    fn check(&self) -> AppResult<()> {
+        if self.abandoned.load(Ordering::Relaxed) {
+            // nobody reads this answer
+            return Err(AppError::BadRequest(
+                "The preview was not waited for.".into(),
+            ));
+        }
+        if Instant::now() < self.deadline {
+            return Ok(());
+        }
+        Err(AppError::BadRequest(
+            "Preparing the preview of this assembly took too long. Try again later.".into(),
+        ))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn plan_in_slot(
+    st: &AppState,
+    actor: &Actor,
+    revision_id: Uuid,
+    sha256: &str,
+    format: &str,
+    view: Option<&str>,
+    state: Option<&str>,
+    family: Family,
+    stop: &Stop,
+) -> AppResult<Option<Plan>> {
+    // abandoned while the task was waiting to run
+    stop.check()?;
     let view = checked_view(st, sha256, format, view).await?;
     let state = checked_state(st, sha256, format, state).await?;
-    let (top, exact) = kind_in_view(st, sha256, format, view.as_deref(), state.as_deref()).await?;
-    let Kind::Assembly(top) = top else {
-        return Ok(None);
+    let mut work = Work(MAX_WORK);
+    let mut kept = Work(MAX_KEPT);
+    let mut opened: HashMap<String, Opened> = HashMap::new();
+    let top = read_file(
+        st,
+        &mut opened,
+        &mut work,
+        &mut kept,
+        sha256,
+        format,
+        view.as_deref(),
+        state.as_deref(),
+    )
+    .await?;
+    let (mut top, exact) = match top {
+        FileRead::Shown {
+            own: false,
+            components,
+            exact,
+        } => (
+            Arc::try_unwrap(components).unwrap_or_else(|kept| (*kept).clone()),
+            exact,
+        ),
+        FileRead::TooLarge => return Err(too_large_to_preview()),
+        _ => return Ok(None),
     };
     let identity = nxasm::identity();
     let mut plan = Plan {
         parts: Vec::new(),
-        missing: Vec::new(),
         other_state: 0,
         empty_unsure: 0,
+        listed: Listed::default(),
+        over_limit: 0,
         key: String::new(),
         part_format: family.part_format(),
     };
+    plan.over_limit += work.visit(&mut top);
+    // by content, design view and model state
+    let mut kinds: HashMap<(String, String, String), FileRead> = HashMap::new();
+    // Inventor parts, by content: every model state is found in one read
+    let mut parts_read: HashMap<String, Arc<PartStates>> = HashMap::new();
     // the key: the files used, in this order; what the design views say comes
     // from these files and the name of the view chosen
     let mut hasher = Sha256::new();
@@ -556,7 +887,7 @@ pub async fn plan(
     // give components further down, and whether an assembly above may show
     // another model state than asked for)
     let mut stack = vec![(
-        top,
+        Arc::new(top),
         identity,
         revision_id,
         vec![sha256.to_string()],
@@ -566,24 +897,22 @@ pub async fn plan(
     )];
     while let Some((components, parent, revision, path, overrides, rules, unsure)) = stack.pop() {
         let above = rules.by_component();
+        let moved = Overrides::new(&overrides);
         let found = if family == Family::Catia {
-            resolve_catia(st, actor, revision, &components).await?
+            resolve_catia(st, actor, revision, &components, stop).await?
         } else {
             let keys: Vec<String> = components.iter().map(|c| family.key(c)).collect();
             resolve(&st.db, actor, revision, &keys).await?
         };
-        // by content, design view and model state
-        let mut kinds: HashMap<(String, String, String), (Kind, bool)> = HashMap::new();
-        let mut keys_of: HashMap<(String, String), (String, bool)> = HashMap::new();
         for c in components.iter().rev() {
+            stop.check()?;
             // hidden by the design view of a level above or of this assembly
             let rules = ViewRules::passed_down(&above, c);
             if rules.is_hidden() {
                 continue;
             }
-            let placement = Override::pose(&overrides, c).within(&parent);
+            let placement = moved.pose(c).within(&parent);
             let Some(file) = found.get(&family.key(c)) else {
-                plan.missing.push(c.name.clone());
                 hasher.update(b"\0missing:");
                 hasher.update(c.name.as_bytes());
                 continue;
@@ -591,7 +920,6 @@ pub async fn plan(
             hasher.update(b"\0");
             hasher.update(file.sha256.as_bytes());
             if !family.accepts(&file.format) || path.contains(&file.sha256) {
-                plan.missing.push(c.name.clone());
                 continue;
             }
             // the model state the assembly above gives this component
@@ -602,63 +930,99 @@ pub async fn plan(
                 component_state.to_string(),
             );
             if !kinds.contains_key(&shown) {
-                let k = kind_in_view(st, &shown.0, &file.format, Some(&shown.1), Some(&shown.2))
-                    .await?;
-                kinds.insert(shown.clone(), k);
+                let read = read_file(
+                    st,
+                    &mut opened,
+                    &mut work,
+                    &mut kept,
+                    &shown.0,
+                    &file.format,
+                    Some(&shown.1),
+                    Some(&shown.2),
+                )
+                .await?;
+                kinds.insert(shown.clone(), read);
             }
-            // a part may hold components besides its own bodies
             let (own, children, exact) = match kinds.get(&shown) {
-                Some((Kind::Part(children), exact)) => (true, children, *exact),
-                Some((Kind::Assembly(children), exact)) => (false, children, *exact),
-                _ => {
-                    plan.missing.push(c.name.clone());
+                Some(FileRead::Shown {
+                    own,
+                    components,
+                    exact,
+                }) => (*own, components, *exact),
+                Some(FileRead::TooLarge) => {
+                    plan.over_limit += 1;
                     continue;
                 }
+                _ => continue,
             };
             if own {
                 if plan.parts.len() >= MAX_PLACED {
-                    plan.missing.push(c.name.clone());
+                    plan.over_limit += 1;
                 } else {
-                    let wanted = (file.sha256.clone(), component_state.to_string());
-                    if !keys_of.contains_key(&wanted) {
-                        let key =
-                            part_key(st, &wanted.0, &wanted.1, family == Family::Inventor).await?;
-                        keys_of.insert(wanted.clone(), key);
+                    let sha = &file.sha256;
+                    let inventor = family == Family::Inventor;
+                    if inventor {
+                        read_states(&mut parts_read, sha, &mut work, &mut kept, || {
+                            part_states(st, sha)
+                        })
+                        .await?;
                     }
-                    if let Some((key, readable)) = keys_of.get(&wanted) {
-                        hasher.update(key.as_bytes());
-                        if unsure || !readable {
-                            plan.other_state += 1;
-                            // the note is part of the mesh: not the one without it
-                            hasher.update(b"\0other-state");
-                        }
-                        plan.parts.push((key.clone(), placement.clone()));
+                    // without the work to read it, a part is drawn as last
+                    // saved, and counted
+                    let (key, readable) = match parts_read.get(sha) {
+                        Some(states) => part_key(sha, component_state, states),
+                        None => (sha.clone(), !inventor),
+                    };
+                    hasher.update(key.as_bytes());
+                    if unsure || !readable {
+                        plan.other_state += 1;
+                        // the note is part of the mesh: not the one without it
+                        hasher.update(b"\0other-state");
                     }
+                    // only where it is: names and overrides are not kept
+                    let mut at = placement.clone();
+                    at.name = String::new();
+                    at.occurrence = None;
+                    let source =
+                        plan.listed
+                            .source(file.revision_id, family.key(c), &c.name, &mut kept);
+                    plan.listed.of_part.push((source, unsure || !readable));
+                    plan.parts.push((key, at));
                 }
             }
             if !own && children.is_empty() && (unsure || !exact) {
                 hasher.update(b"\0other-state");
                 plan.empty_unsure += 1;
+                let source =
+                    plan.listed
+                        .source(file.revision_id, family.key(c), &c.name, &mut kept);
+                plan.listed.empty.push(source);
             }
             if !children.is_empty() {
-                if path.len() < MAX_DEPTH {
+                // paid before the copy: every component, and what is passed
+                // down to them
+                let cost = FRAME_COST + children.len() + moved.count_below(c) + rules.weight();
+                if path.len() < MAX_DEPTH && !work.take(cost) {
+                    plan.over_limit += 1;
+                } else if path.len() < MAX_DEPTH {
                     let mut deeper = path.clone();
                     deeper.push(file.sha256.clone());
-                    let below = Override::passed_down(&overrides, c);
                     stack.push((
-                        children.clone(),
+                        Arc::clone(children),
                         placement,
                         file.revision_id,
                         deeper,
-                        below,
+                        moved.passed_down(c),
                         rules,
                         unsure || !exact,
                     ));
-                } else {
-                    plan.missing.push(c.name.clone());
                 }
             }
         }
+    }
+    if plan.over_limit > 0 {
+        hasher.update(b"\0over:");
+        hasher.update(plan.over_limit.to_le_bytes());
     }
     let digest = hasher.finalize();
     plan.key = digest.iter().take(12).map(|b| format!("{b:02x}")).collect();
@@ -678,8 +1042,19 @@ pub async fn mesh(
     view: Option<&str>,
     state: Option<&str>,
     instanced: bool,
+    background: bool,
 ) -> AppResult<Option<PathBuf>> {
-    let Some(mut plan) = plan(st, actor, revision_id, sha256, format, view, state).await? else {
+    let planned = plan(
+        st,
+        actor,
+        revision_id,
+        sha256,
+        format,
+        view,
+        state,
+        background,
+    );
+    let Some(mut plan) = planned.await? else {
         return Ok(None);
     };
     // the two forms are kept side by side
@@ -698,10 +1073,10 @@ pub async fn mesh(
     plan.other_state += plan
         .parts
         .iter()
-        .filter(|(part, _)| as_saved.contains(part))
+        .enumerate()
+        // a part can have been counted already
+        .filter(|(i, (part, _))| as_saved.contains(part) && !plan.listed.flagged(*i))
         .count();
-    // a part can have been counted already
-    plan.other_state = plan.other_state.min(plan.parts.len());
     // a preview without some parts is kept under its own name: once they can
     // be converted (a higher size limit, a full disk emptied), the next view
     // composes the whole one
@@ -726,6 +1101,111 @@ pub async fn mesh(
         })
         .await?
         .map_err(|e| AppError::Other(anyhow::anyhow!("cannot store the assembly preview: {e}")))
+}
+
+/// A component that may be shown in another model state.
+#[derive(Debug, serde::Serialize)]
+pub struct OtherPart {
+    pub number: String,
+    pub code: String,
+    /// Name of the item revision.
+    pub name: String,
+    /// Name of the component as the assembly gives it.
+    pub component: String,
+    /// How often it is meant.
+    pub count: usize,
+}
+
+/// The components behind the note "may be shown in another model state".
+#[derive(Debug, Default, serde::Serialize)]
+pub struct OtherState {
+    /// Every occurrence meant, listed or not.
+    pub total: usize,
+    /// At most [`MAX_LISTED`], the most frequent first.
+    pub parts: Vec<OtherPart>,
+}
+
+/// How many occurrences may be shown in another model state, and how many of
+/// them each source has. `as_saved`: the mesh keys whose shape of the state
+/// turned out unreadable ([`part_meshes`]).
+fn tally(plan: &Plan, as_saved: &HashSet<String>) -> (usize, Vec<(u32, usize)>) {
+    let parts = plan
+        .parts
+        .iter()
+        .zip(&plan.listed.of_part)
+        .filter(|((part, _), (_, flagged))| *flagged || as_saved.contains(part))
+        .map(|(_, (source, _))| *source);
+    let mut total = 0;
+    let mut counts: HashMap<u32, usize> = HashMap::new();
+    for source in parts.chain(plan.listed.empty.iter().copied()) {
+        total += 1;
+        if let Some(source) = source {
+            *counts.entry(source).or_default() += 1;
+        }
+    }
+    let mut counts: Vec<(u32, usize)> = counts.into_iter().collect();
+    counts.sort_unstable_by_key(|&(source, count)| (std::cmp::Reverse(count), source));
+    (total, counts)
+}
+
+/// The components of an assembly preview ([`mesh`]) that may be shown in
+/// another model state. It plans the preview anew, in a plan slot and within
+/// its time limit, with what the actor may see; nothing of it is cached.
+pub async fn other_state(
+    st: &AppState,
+    actor: &Actor,
+    revision_id: Uuid,
+    sha256: &str,
+    format: &str,
+    view: Option<&str>,
+    state: Option<&str>,
+) -> AppResult<OtherState> {
+    let planned = plan(st, actor, revision_id, sha256, format, view, state, false);
+    let Some(plan) = planned.await? else {
+        return Ok(OtherState::default());
+    };
+    // only a part with a shape of its own state can turn out unreadable; the
+    // preview has converted them already
+    let as_saved = if plan.parts.iter().any(|(part, _)| part.contains('@')) {
+        part_meshes(st, &plan).await?.1
+    } else {
+        HashSet::new()
+    };
+    let (total, counts) = tally(&plan, &as_saved);
+    let revisions: Vec<Uuid> = counts
+        .iter()
+        .map(|&(source, _)| plan.listed.sources[source as usize].0)
+        .collect();
+    let items: HashMap<Uuid, (String, String, String)> =
+        sqlx::query_as::<_, (Uuid, String, String, String)>(sql!(
+            "SELECT r.id, i.number, r.code, r.name
+             FROM revisions r JOIN items i ON i.id = r.item_id
+             WHERE r.id = ANY($1) AND {}",
+            access::item_visible("i", 2)
+        ))
+        .bind(&revisions)
+        .bind(&actor.hidden_projects)
+        .fetch_all(&st.db)
+        .await?
+        .into_iter()
+        .map(|(id, number, code, name)| (id, (number, code, name)))
+        .collect();
+    let parts = counts
+        .into_iter()
+        .filter_map(|(source, count)| {
+            let (revision, component) = &plan.listed.sources[source as usize];
+            let (number, code, name) = items.get(revision)?.clone();
+            Some(OtherPart {
+                number,
+                code,
+                name,
+                component: component.clone(),
+                count,
+            })
+        })
+        .take(MAX_LISTED)
+        .collect();
+    Ok(OtherState { total, parts })
 }
 
 /// A cache key made from another one and what sets the variant apart.
@@ -913,11 +1393,12 @@ fn compose(
         .collect();
     let chosen = select(&parts, limits);
     let mut failed = parts.iter().filter(|(_, size)| size.is_none()).count();
-    let too_large = parts
-        .iter()
-        .zip(&chosen)
-        .filter(|((_, size), chosen)| size.is_some() && !**chosen)
-        .count();
+    let too_large = plan.over_limit
+        + parts
+            .iter()
+            .zip(&chosen)
+            .filter(|((_, size), chosen)| size.is_some() && !**chosen)
+            .count();
     let placed = plan
         .parts
         .iter()
@@ -956,7 +1437,7 @@ fn compose(
     let other_state = plan.other_state + plan.empty_unsure;
     if too_large + failed + other_state > 0 {
         scene.left_out = Some(LeftOut {
-            total: (plan.parts.len() + plan.empty_unsure) as u32,
+            total: (plan.parts.len() + plan.empty_unsure + plan.over_limit) as u32,
             too_large: too_large as u32,
             failed: failed as u32,
             other_state: other_state as u32,
@@ -1018,9 +1499,10 @@ mod tests {
                 .iter()
                 .map(|name| (name.to_string(), nxasm::identity()))
                 .collect(),
-            missing: Vec::new(),
             other_state: 0,
             empty_unsure: 0,
+            listed: Listed::default(),
+            over_limit: 0,
             key: String::new(),
             part_format: PreviewFormat::InvPart,
         };
@@ -1084,9 +1566,10 @@ mod tests {
         std::fs::write(&file, part(2).encode()).unwrap();
         let plan = Plan {
             parts: vec![("screw".into(), nxasm::identity())],
-            missing: Vec::new(),
             other_state: 0,
             empty_unsure: 1,
+            listed: Listed::default(),
+            over_limit: 0,
             key: String::new(),
             part_format: PreviewFormat::InvPart,
         };
@@ -1113,14 +1596,108 @@ mod tests {
     }
 
     #[test]
+    fn components_of_another_state_are_counted_by_source() {
+        let mut listed = Listed::default();
+        let (one, two) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let mut kept = Work(2);
+        let a = listed.source(one, "a.ipt".into(), "a.ipt", &mut kept);
+        let b = listed.source(two, "b.ipt".into(), "b.ipt", &mut kept);
+        assert_eq!(listed.source(one, "a.ipt".into(), "a.ipt", &mut kept), a);
+        // nothing more may be kept: counted, not named
+        assert_eq!(listed.source(two, "c.ipt".into(), "c.ipt", &mut kept), None);
+        let part = |key: &str| (key.to_string(), nxasm::identity());
+        listed.of_part = vec![(a, false), (b, true), (b, true), (a, false), (None, true)];
+        listed.empty = vec![a];
+        let plan = Plan {
+            parts: vec![part("x@1"), part("y"), part("y"), part("z"), part("w")],
+            other_state: 3,
+            empty_unsure: 1,
+            over_limit: 0,
+            key: String::new(),
+            part_format: PreviewFormat::InvPart,
+            listed,
+        };
+        let (a, b) = (a.unwrap(), b.unwrap());
+        assert_eq!(tally(&plan, &HashSet::new()), (4, vec![(b, 2), (a, 1)]));
+        let as_saved = HashSet::from(["x@1".to_string()]);
+        assert_eq!(tally(&plan, &as_saved), (5, vec![(a, 2), (b, 2)]));
+    }
+
+    #[test]
+    fn work_is_bounded_and_what_is_cut_is_counted() {
+        let mut work = Work(5);
+        let mut components = vec![0; 3];
+        assert_eq!(work.visit(&mut components), 0);
+        assert!(work.take(1));
+        let mut more = vec![0; 4];
+        assert_eq!(work.visit(&mut more), 3);
+        assert_eq!(more.len(), 1);
+        assert!(!work.take(1));
+        // what is refused takes nothing: smaller work is still done
+        let mut work = Work(5);
+        assert!(!work.take(6));
+        assert!(work.take(5));
+    }
+
+    #[tokio::test]
+    async fn a_part_that_is_too_much_to_keep_is_read_once() {
+        let mut parts_read = HashMap::new();
+        let (mut work, mut kept) = (Work(MAX_WORK), Work(0));
+        let mut reads = 0;
+        for _ in 0..50 {
+            read_states(&mut parts_read, "abc", &mut work, &mut kept, || {
+                reads += 1;
+                async { Ok(Arc::new(PartStates::default())) }
+            })
+            .await
+            .unwrap();
+        }
+        assert_eq!(reads, 1);
+        assert!(parts_read["abc"].primary_unsure);
+    }
+
+    #[test]
+    fn a_plan_ends_at_its_deadline_or_when_nobody_waits() {
+        let abandoned = Arc::new(AtomicBool::new(false));
+        let mut stop = Stop {
+            deadline: Instant::now() + Duration::from_secs(60),
+            abandoned: Arc::clone(&abandoned),
+        };
+        assert!(stop.check().is_ok());
+        drop(Abandon(abandoned));
+        assert!(stop.check().is_err());
+        stop.abandoned = Arc::default();
+        stop.deadline = Instant::now();
+        assert!(stop.check().is_err());
+    }
+
+    #[test]
+    fn a_part_is_keyed_by_the_document_of_its_state() {
+        let mut states = PartStates::default();
+        states
+            .documents
+            .insert("Short".into(), "/MemberDocs/x".into());
+        let key = |state: &str, states: &PartStates| part_key("abc", state, states);
+        assert_eq!(key("", &states), ("abc".to_string(), true));
+        assert_eq!(
+            key("Short", &states),
+            ("abc@/MemberDocs/x".to_string(), true)
+        );
+        assert_eq!(key("Long", &states), ("abc".to_string(), false));
+        states.primary_unsure = true;
+        assert_eq!(key("", &states), ("abc".to_string(), false));
+    }
+
+    #[test]
     fn a_preview_without_parts_has_its_own_key() {
         let plan = Plan {
             parts: ["a", "b"]
                 .map(|p| (p.to_string(), nxasm::identity()))
                 .to_vec(),
-            missing: Vec::new(),
             other_state: 0,
             empty_unsure: 0,
+            listed: Listed::default(),
+            over_limit: 0,
             key: "0123abcd".into(),
             part_format: PreviewFormat::InvPart,
         };
@@ -1143,9 +1720,10 @@ mod tests {
         moved.translation = [10.0, 0.0, 0.0];
         let plan = Plan {
             parts: vec![("screw".into(), nxasm::identity()), ("screw".into(), moved)],
-            missing: Vec::new(),
             other_state: 0,
             empty_unsure: 0,
+            listed: Listed::default(),
+            over_limit: 0,
             key: String::new(),
             part_format: PreviewFormat::InvPart,
         };
@@ -1174,9 +1752,10 @@ mod tests {
             parts: ["screw", "damaged"]
                 .map(|p| (p.to_string(), nxasm::identity()))
                 .to_vec(),
-            missing: Vec::new(),
             other_state: 0,
             empty_unsure: 0,
+            listed: Listed::default(),
+            over_limit: 0,
             key: String::new(),
             part_format: PreviewFormat::InvPart,
         };

@@ -7,7 +7,7 @@
 // (rows, keys, texts) are in js/quick-search-rules.js; js/shell.js starts it.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, api, badge, enc, focusReturn, h } from "./core.js";
+import { $, api, badge, enc, h } from "./core.js";
 import { pickerThumb, suggestItems } from "./bom-lines.js";
 import { openRevision } from "./revision.js";
 import { openPerson } from "./person.js";
@@ -160,7 +160,10 @@ export function initQuickSearch() {
     // after a mousedown on a row has chosen it
     setTimeout(function () { if (document.activeElement !== input) { close(); asked = ""; } }, 100);
   });
-  input.addEventListener("focus", function () {
-    if (!focusReturn.running && quickQuery(input.value)) { asked = ""; lookup(); }
-  });
+  // Only a click into the field or typing (and ↑/↓) opens the list, never the
+  // focus alone: coming back from another window gives the field the focus
+  // again, and the list would lie over the toolbar and take the next click.
+  input.addEventListener("click", lookup);
+  // leaving the window closes it: the field keeps the focus, so no blur above
+  window.addEventListener("blur", function () { close(); asked = ""; });
 }

@@ -9,7 +9,7 @@
 
 use std::io::Write;
 
-use super::{Instanced, Mesh};
+use super::{Instance, Instanced, Mesh};
 
 /// Supersampling factor (anti-aliasing).
 const SS: usize = 2;
@@ -25,6 +25,7 @@ pub fn png(mesh: &Mesh, size: u32) -> Option<Vec<u8>> {
 
 /// RGBA pixels of one mesh, see [`draw`].
 fn draw_mesh(mesh: &Mesh, size: usize) -> Option<Vec<u8>> {
+    let normals = corner_normals(&points(mesh, |p| p), &mesh.indices);
     draw(
         mesh.bounds(),
         |piece| {
@@ -32,6 +33,8 @@ fn draw_mesh(mesh: &Mesh, size: usize) -> Option<Vec<u8>> {
                 points: points(mesh, |p| p),
                 indices: &mesh.indices,
                 colors: &mesh.colors,
+                normals: &normals,
+                placed: None,
                 mirrored: false,
             })
         },
@@ -45,15 +48,32 @@ pub fn png_instanced(scene: &Instanced, size: u32) -> Option<Vec<u8>> {
     if size == 0 {
         return None;
     }
+    // once per part, turned with every occurrence; flat when all parts together
+    // are too large
+    let total: usize = scene.parts.iter().map(|part| part.indices.len() / 3).sum();
+    let normals: Vec<Vec<N>> = scene
+        .parts
+        .iter()
+        .map(|part| {
+            if total > SMOOTH_UP_TO {
+                Vec::new()
+            } else {
+                corner_normals(&points(part, |p| p), &part.indices)
+            }
+        })
+        .collect();
     let rgba = draw(
         scene.bounds(),
         |piece| {
             for instance in &scene.instances {
-                if let Some(part) = scene.parts.get(instance.part as usize) {
+                let n = instance.part as usize;
+                if let (Some(part), Some(own)) = (scene.parts.get(n), normals.get(n)) {
                     piece(Piece {
                         points: points(part, |p| instance.place(p)),
                         indices: &part.indices,
                         colors: &part.colors,
+                        normals: own,
+                        placed: Some(instance),
                         mirrored: instance.mirrored(),
                     })
                 }
@@ -97,7 +117,110 @@ struct Piece<'a> {
     points: Vec<V>,
     indices: &'a [u32],
     colors: &'a [u8],
+    /// One per triangle corner ([`corner_normals`]), or none: flat.
+    normals: &'a [N],
+    /// The occurrence the normals are turned by.
+    placed: Option<&'a Instance>,
     mirrored: bool,
+}
+
+/// Neighbouring triangles whose normals differ by more than 35° stay apart,
+/// as in the 3D viewer (`shared/js/viewer.js`).
+const CREASE_COS: f64 = 0.819_152;
+
+/// Models with more triangles (every part counted once) are drawn flat: the
+/// images are made inside the server process, and at this size the facets are
+/// smaller than a pixel.
+const SMOOTH_UP_TO: usize = 500_000;
+
+/// A stored normal.
+type N = [f32; 3];
+
+/// The smooth normal at every triangle corner, weighted by the corner angles
+/// of the triangles joined to it across edges that are not sharp. Empty for a
+/// mesh too large to smooth.
+fn corner_normals(points: &[V], indices: &[u32]) -> Vec<N> {
+    if indices.len() / 3 > SMOOTH_UP_TO {
+        return Vec::new();
+    }
+    let at = |i: u32| points.get(i as usize).copied().unwrap_or_default();
+    let mut faces = Vec::with_capacity(indices.len() / 3);
+    let mut angles = Vec::with_capacity(indices.len());
+    // (lower point, upper point, triangle)
+    let mut edges = Vec::with_capacity(indices.len());
+    for (t, triangle) in indices.chunks_exact(3).enumerate() {
+        let &[a, b, c] = triangle else { continue };
+        let (pa, pb, pc) = (at(a), at(b), at(c));
+        faces.push(unit(cross(sub(pb, pa), sub(pc, pa))));
+        for (p, q, r) in [(pa, pb, pc), (pb, pc, pa), (pc, pa, pb)] {
+            let (u, v) = (sub(q, p), sub(r, p));
+            let area = cross(u, v);
+            angles.push(dot(area, area).sqrt().atan2(dot(u, v)));
+        }
+        for (p, q) in [(a, b), (b, c), (c, a)] {
+            edges.push((p.min(q), p.max(q), t));
+        }
+    }
+    edges.sort_unstable();
+    fn find(parent: &mut [usize], mut x: usize) -> usize {
+        while let Some(&p) = parent.get(x) {
+            if p == x {
+                break;
+            }
+            let above = parent.get(p).copied().unwrap_or(p);
+            if let Some(slot) = parent.get_mut(x) {
+                *slot = above;
+            }
+            x = above;
+        }
+        x
+    }
+    let mut parent: Vec<usize> = (0..angles.len()).collect();
+    for run in edges.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+        // an edge of one or of more than two triangles is sharp
+        let &[(low, high, s), (_, _, t)] = run else {
+            continue;
+        };
+        let (Some(&m), Some(&n)) = (faces.get(s), faces.get(t)) else {
+            continue;
+        };
+        if m != [0.0; 3] && n != [0.0; 3] && dot(m, n).abs() < CREASE_COS {
+            continue;
+        }
+        for point in [low, high] {
+            let corner =
+                |t: usize| (t * 3..t * 3 + 3).find(|&c| indices.get(c).copied() == Some(point));
+            if let (Some(a), Some(b)) = (corner(s), corner(t)) {
+                let (a, b) = (find(&mut parent, a), find(&mut parent, b));
+                if let Some(slot) = parent.get_mut(a) {
+                    *slot = b;
+                }
+            }
+        }
+    }
+    let mut sums = vec![[0.0; 3]; angles.len()];
+    for (corner, &angle) in angles.iter().enumerate() {
+        let root = find(&mut parent, corner);
+        let face = faces.get(corner / 3).copied().unwrap_or_default();
+        let reference = faces.get(root / 3).copied().unwrap_or_default();
+        // flipped triangles count the same
+        let weight = if dot(face, reference) < 0.0 {
+            -angle
+        } else {
+            angle
+        };
+        if let Some(sum) = sums.get_mut(root) {
+            let [x, y, z] = *sum;
+            let [fx, fy, fz] = face;
+            *sum = [x + fx * weight, y + fy * weight, z + fz * weight];
+        }
+    }
+    (0..angles.len())
+        .map(|corner| {
+            let root = find(&mut parent, corner);
+            unit(sums.get(root).copied().unwrap_or_default()).map(|v| v as f32)
+        })
+        .collect()
 }
 
 fn points(mesh: &Mesh, place: impl Fn(V) -> V) -> Vec<V> {
@@ -165,7 +288,7 @@ fn draw(b: [f32; 6], each: impl Fn(&mut dyn FnMut(Piece)), size: usize) -> Optio
             })
             .collect();
         let has_colours = piece.colors.len() == piece.points.len() * 3;
-        for t in piece.indices.chunks_exact(3) {
+        for (number, t) in piece.indices.chunks_exact(3).enumerate() {
             let [ia, ib, ic] = match *t {
                 [a, b, c] => [a as usize, b as usize, c as usize],
                 _ => continue,
@@ -185,19 +308,38 @@ fn draw(b: [f32; 6], each: impl Fn(&mut dyn FnMut(Piece)), size: usize) -> Optio
             if piece.mirrored {
                 normal = normal.map(|v| -v);
             }
-            let shade = if dot(normal, view) >= 0.0 {
-                0.22 + 0.78 * dot(normal, light).clamp(0.0, 1.0)
-            } else {
-                0.12 // inside seen through an open mesh
-            };
+            let front = dot(normal, view) >= 0.0;
+            let shades = [0, 1, 2].map(|k| {
+                if !front {
+                    return 0.12; // inside seen through an open mesh
+                }
+                let smooth = piece
+                    .normals
+                    .get(number * 3 + k)
+                    .copied()
+                    .filter(|&s| s != [0.0; 3])
+                    .map(|s| {
+                        let s = s.map(f64::from);
+                        match piece.placed {
+                            Some(i) => unit(sub(i.place(s), i.place([0.0; 3]))),
+                            None => s,
+                        }
+                    });
+                // turned to the side the triangle faces
+                let n = match smooth {
+                    Some(s) if dot(s, normal) < 0.0 => s.map(|v| -v),
+                    Some(s) => s,
+                    None => normal,
+                };
+                0.22 + 0.78 * dot(n, light).clamp(0.0, 1.0)
+            });
             let base = if has_colours {
                 let c = |i: usize, k: usize| f64::from(*piece.colors.get(i * 3 + k).unwrap_or(&0));
                 [0, 1, 2].map(|k| (c(ia, k) + c(ib, k) + c(ic, k)) / 3.0)
             } else {
                 [150.0, 170.0, 192.0]
             };
-            let rgb = base.map(|v| (v * shade * 1.35).clamp(0.0, 255.0) as u8);
-            fill(&mut depth, &mut colour, w, [a, b, c], rgb);
+            fill(&mut depth, &mut colour, w, [a, b, c], base, shades);
         }
     });
     if depth.iter().all(|d| d.is_infinite()) {
@@ -207,8 +349,16 @@ fn draw(b: [f32; 6], each: impl Fn(&mut dyn FnMut(Piece)), size: usize) -> Optio
     Some(downsample(&depth, &colour, w, size))
 }
 
-/// Rasterises one triangle into the z-buffer.
-fn fill(depth: &mut [f64], colour: &mut [[u8; 3]], w: usize, [a, b, c]: [V; 3], rgb: [u8; 3]) {
+/// Rasterises one triangle into the z-buffer, the light at its corners
+/// (`shades`) blended across it.
+fn fill(
+    depth: &mut [f64],
+    colour: &mut [[u8; 3]],
+    w: usize,
+    [a, b, c]: [V; 3],
+    base: [f64; 3],
+    shades: [f64; 3],
+) {
     let area = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
     if area.abs() < 1e-12 || !area.is_finite() {
         return;
@@ -233,7 +383,8 @@ fn fill(depth: &mut [f64], colour: &mut [[u8; 3]], w: usize, [a, b, c]: [V; 3], 
             if let (Some(d), Some(col)) = (depth.get_mut(i), colour.get_mut(i)) {
                 if z > *d {
                     *d = z;
-                    *col = rgb;
+                    let shade = w0 * shades[0] + w1 * shades[1] + w2 * shades[2];
+                    *col = base.map(|v| (v * shade * 1.35).clamp(0.0, 255.0) as u8);
                 }
             }
         }
@@ -390,6 +541,31 @@ mod tests {
         shades.sort();
         shades.dedup();
         assert!(shades.len() >= 3, "{shades:?}");
+    }
+
+    #[test]
+    fn a_fold_is_smooth_and_a_cube_edge_stays_sharp() {
+        let mesh = cube();
+        let points = points(&mesh, |p| p);
+        let normals = corner_normals(&points, &mesh.indices);
+        assert_eq!(normals.len(), mesh.indices.len());
+        for n in &normals {
+            assert_eq!(n.iter().filter(|v| v.abs() > 1e-6).count(), 1, "{n:?}");
+        }
+        // two triangles 20 degrees apart, the second wound the other way
+        let (c, s) = (20f64.to_radians().cos(), 20f64.to_radians().sin());
+        let points = [
+            [0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [-1.0, 0.0, 0.0],
+            [c, 0.0, s],
+        ];
+        let normals = corner_normals(&points, &[0, 1, 2, 0, 1, 3]);
+        let shared = normals.first().copied().unwrap_or_default();
+        assert!(
+            (f64::from(shared[0].abs()) - 10f64.to_radians().sin()).abs() < 0.01,
+            "{shared:?}"
+        );
     }
 
     #[test]

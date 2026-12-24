@@ -44,6 +44,7 @@ mod scbridge;
 mod scprops;
 mod settings;
 mod signin;
+mod stepexport;
 mod stlexport;
 mod update;
 mod usage;
@@ -75,6 +76,8 @@ pub struct AppState {
     pub assistant_cancel: Mutex<Option<Arc<Notify>>>,
     /// The mesh requests of the 3D viewer, given up with the viewer.
     pub previews: abortable::Abandonable,
+    /// The times of the last download of the 3D viewer.
+    pub preview_timing: Mutex<api::Timing>,
     /// Cancel switch of the running upload (one per upload).
     pub upload_cancel: Mutex<Arc<AtomicBool>>,
     /// Cancel switch of the running Pack and Go download (one per download).
@@ -254,6 +257,7 @@ fn main() {
                 sign_in_cancel: Mutex::new(None),
                 assistant_cancel: Mutex::new(None),
                 previews: Default::default(),
+                preview_timing: Default::default(),
                 upload_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
                 package_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
                 agent: Mutex::new(None),
@@ -309,6 +313,7 @@ fn main() {
             commands::assistant_cancel,
             commands::file_bytes,
             commands::preview_cancel,
+            commands::preview_timing,
             commands::workspace_checkout,
             commands::workspace_checkout_many,
             commands::workspace_download,
@@ -406,6 +411,7 @@ fn main() {
             newfiles::new_files_unignore,
             newfiles::new_files_ignored,
             newrefs::new_files_used_by,
+            stepexport::save_step,
             stlexport::stl_export_folder,
             stlexport::stl_export_file,
             stlexport::stl_export_cancel,
@@ -479,6 +485,7 @@ mod shared_ui_tests {
         let html = include_str!("../ui/index.html");
         for url in [
             "/static/shared/css/skins.css",
+            "/static/shared/js/exact-measure.js",
             "/static/shared/js/viewer.js",
         ] {
             assert!(html.contains(url), "{url}");

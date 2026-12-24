@@ -764,6 +764,7 @@ pub async fn file_bytes(
     view: Option<String>,
     model_state: Option<String>,
     request: Option<u64>,
+    have: Option<Vec<String>>,
 ) -> CmdResult<tauri::ipc::Response> {
     let id: String = id
         .chars()
@@ -788,10 +789,29 @@ pub async fn file_bytes(
     let api = signed_in_api(&state)?;
     // the 3D viewer numbers its request and can give it up
     let bytes = match request {
-        Some(id) => state.previews.run(id, api.bytes(&path)).await?,
+        Some(id) => {
+            let have = have.unwrap_or_default();
+            let work = api.bytes_timed(&path, &have);
+            let (bytes, timing) = state.previews.run(id, work).await?;
+            *state
+                .preview_timing
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = timing;
+            bytes
+        }
         None => api.bytes(&path).await?,
     };
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// The times of the last download of the 3D viewer, for measuring
+/// (`ui/js/preview-timing.js`).
+#[tauri::command]
+pub fn preview_timing(state: State<'_, AppState>) -> crate::api::Timing {
+    *state
+        .preview_timing
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
 }
 
 /// The viewer that asked `file_bytes` for `request` is gone.
@@ -827,7 +847,7 @@ fn mesh_path_in_view(
 
 /// Asks for a target file with the native save dialog (from Rust, so the web
 /// view never chooses paths itself). `None` = cancelled.
-async fn ask_save_path(
+pub(crate) async fn ask_save_path(
     app: &AppHandle,
     suggested: &str,
     filter: (&str, &[&str]),
@@ -2177,6 +2197,7 @@ mod tests {
         "cancel_upload",
         "dismiss_update",
         "preview_cancel",
+        "preview_timing",
         "problem_report",
         "quit_app",
         "server_url_insecure",

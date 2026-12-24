@@ -1033,17 +1033,11 @@ needs an issue with a reason first (see *Direction*).
   Public prior work (`docs/src/research/inventor-public-readers.md`): design views of releases 2012–2027 are
   described in public (extend the reader to older files from it); model states are not. A comparison of that
   description with #649 to #651 is on the page *Inventor previews from the exact solid*.
-- [ ] Inventor previews from the exact solid (#655), research page *Inventor previews from the exact solid*
-  (`docs/src/research/inventor-exact-solid.md`): **not now** – the project that reads the solid makes no triangles,
-  `truck` can lose faces of its STEP text, the better mesher (`solidcore-tess`) is not on crates.io. Left: the trial on
-  the NIST parts (steps, measurements and pass criteria on the page); look again when a real file turns up whose
-  display mesh is missing or too coarse, or when `solidcore-tess` and `solidcore-step` are published.
-- [ ] STEP from an Inventor part on the server, without Inventor (candidate from #655, needs an issue first): vendor the
-  reader of the solid and the STEP writer of `solidcraft-autodesk-import` (MIT OR Apache-2.0, about 16,000 lines, no
-  kernel), run them in the preview child with `catch_unwind`, limits and a fuzz target; a part is exact or refused
-  with the reason.
-- [ ] Mass, area and volume that Inventor stores in the file (*Design Tracking Properties*, ids 58 to 61): find out
-  which id is what, the units and whether they are up to date at every save, before using them for the mass properties.
+- [ ] The exact solid of Inventor parts beside the preview (#655), research page *Inventor previews from the exact solid*
+  (`docs/src/research/inventor-exact-solid.md`). Done: the reader (`src/mesh/inventor/exact.rs`, vendored
+  `autodesk-brep`) that compares the solid with the display mesh; *Export STEP* without Inventor
+  (`services::step_export`, `GET /api/v1/files/{id}/step`, web and desktop viewer). Left: a check of the results in Inventor itself, the
+  exact solid of a model state other than the one of the file, and exact sizes for other CAD formats.
 - [ ] Move files to other folders without a check-out. Done: desktop *Move to…* (file row icon, `Ctrl/Cmd+click` picks
   several, right-click menu) with the preview of exactly the folder typed, all or nothing, *Undo*, the own working
   folder follows (`desktop/src/follow.rs`), the item folder follows its files (`POST /api/v1/files/move`,

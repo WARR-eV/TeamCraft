@@ -18,8 +18,8 @@
 //! construction copies. The preview takes the solid bodies (or every face
 //! of a part without one). Neighbouring faces share their boundary
 //! vertices bit for bit, so the vertices are welded on their exact values,
-//! and the mesh is refined along the stored normals with PN triangles, as
-//! for NX and SOLIDWORKS parts.
+//! and the mesh is refined along the stored normals with PN triangles, only
+//! where its edges are curved (flat faces stay whole, [`super::pn::refine_adaptive`]).
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -28,6 +28,12 @@ use anyhow::{anyhow, bail, Result};
 
 use super::{Mesh, MAX_TRIANGLES};
 use crate::invpart::{self, Segment, POINT3F, VECTOR3F};
+
+mod appearance;
+pub(crate) mod exact;
+
+/// A part file opened as a compound file.
+type Ole<'a> = cfb::CompoundFile<Cursor<&'a [u8]>>;
 
 /// The segment with the display tessellation of a part.
 pub(crate) const PART_GRAPHICS: &str = "PmGraphicsSegment";
@@ -42,6 +48,12 @@ const FACE_MESH: u32 = 0xD79A_D3F3;
 const TRIANGLES: u32 = 0xA79E_ACD2;
 /// B-rep face nodes that own face meshes.
 const FACE_NODES: [u32; 2] = [0x37DB_9D1E, 0x03E3_D90B];
+/// A list of references to other sections (1-based).
+const REFERENCES: u32 = 0x48EB_8607;
+/// The colour a face has of its own: 94 bytes, the diffuse colour (red,
+/// green, blue, opacity, each an `f32` from 0 to 1) at [`DIFFUSE_AT`].
+const FACE_COLOUR: u32 = 0xAF48_560F;
+const DIFFUSE_AT: usize = 36;
 /// Opens a body group: `u32 version, u8 solid`.
 const BODY_KIND: u32 = 0xB32B_F6A6;
 /// Offset of the owner key in a mesh header.
@@ -52,12 +64,14 @@ const HEADER: usize = 0x1A;
 type P = [f64; 3];
 
 /// One face mesh: positions (cm, exact `f32`), triangles, normals.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Face {
     points: Vec<[f32; 3]>,
     triangles: Vec<[u32; 3]>,
     normals: Vec<P>,
     solid: bool,
+    /// Red, green, blue, opacity of a face with a colour of its own.
+    colour: Option<[u8; 4]>,
 }
 
 /// The preview mesh of an Inventor part (bytes of the whole file).
@@ -67,25 +81,38 @@ pub(crate) fn read_part(data: &[u8]) -> Result<Mesh> {
 
 /// The preview mesh of one document of an Inventor part: `""` the file itself,
 /// else the storage of a model state (`/MemberDocs/<key>`,
-/// `invstates::member_storage`).
+/// `invstates::part_states`).
 pub(crate) fn read_document(data: &[u8], document: &str) -> Result<Mesh> {
-    let mut ole = cfb::CompoundFile::open(Cursor::new(data))
-        .map_err(|_| anyhow!("This is no Inventor file (no OLE compound file)."))?;
-    let found = invpart::segment_in(&mut ole, document, PART_GRAPHICS, MAX_SEGMENT)?;
+    let mut ole = open(data)?;
+    let faces = shown_faces(&mut ole, document)?;
+    let (mut mesh, counts) = build(&faces)?;
+    if let Some(look) = appearance::look(&mut ole, document) {
+        mesh.set_look(look);
+    }
+    mesh.set_paint(counts.into_iter().zip(faces.iter().map(|f| f.colour)));
+    Ok(mesh)
+}
+
+fn open(data: &[u8]) -> Result<Ole<'_>> {
+    cfb::CompoundFile::open(Cursor::new(data))
+        .map_err(|_| anyhow!("This is no Inventor file (no OLE compound file)."))
+}
+
+/// The face meshes the preview of a document shows, in the order of its
+/// triangles: those of the solid bodies, or all of a part without one.
+fn shown_faces(ole: &mut Ole<'_>, document: &str) -> Result<Vec<Face>> {
+    let found = invpart::segment_in(ole, document, PART_GRAPHICS, MAX_SEGMENT)?;
     let segment = found.ok_or_else(|| {
         anyhow!("This Inventor file stores no display tessellation – the preview image is shown instead.")
     })?;
-    let faces = faces(&segment)?;
-    let solid: Vec<&Face> = faces.iter().filter(|f| f.solid).collect();
-    let chosen = if solid.is_empty() {
-        faces.iter().collect()
-    } else {
-        solid
-    };
-    if chosen.iter().all(|f| f.triangles.is_empty()) {
+    let mut faces = faces(&segment)?;
+    if faces.iter().any(|f| f.solid) {
+        faces.retain(|f| f.solid);
+    }
+    if faces.iter().all(|f| f.triangles.is_empty()) {
         bail!("The Inventor part has no body (only sketches or work features).");
     }
-    build(&chosen)
+    Ok(faces)
 }
 
 /// A mesh section: (section index, class, in a solid body, payload).
@@ -96,13 +123,22 @@ fn faces(segment: &Segment) -> Result<Vec<Face>> {
     let mut meshes: HashMap<u32, Vec<Candidate>> = HashMap::new();
     let mut face_keys = std::collections::HashSet::new();
     let mut solid = true;
-    for section in segment.sections() {
-        let s = section?;
+    let sections = segment.sections().collect::<std::io::Result<Vec<_>>>()?;
+    // per owner key the colour of its face; `None` when two say different ones
+    let mut colours: HashMap<u32, Option<[u8; 4]>> = HashMap::new();
+    let mut before: Option<&invpart::Section> = None;
+    for s in &sections {
+        let list = before.replace(s).filter(|b| b.class == REFERENCES);
         match s.class {
             BODY_KIND => solid = s.payload.get(4).is_some_and(|&b| b != 0),
             c if FACE_NODES.contains(&c) => {
                 if let Some(key) = invpart::u32_at(s.payload, 0) {
                     face_keys.insert(key);
+                    let found = list.and_then(|l| face_colour(segment, &sections, l.payload));
+                    if let Some(colour) = found {
+                        let known = colours.entry(key).or_insert(Some(colour));
+                        *known = known.filter(|&k| k == colour);
+                    }
                 }
             }
             FACE_MESH | TRIANGLES => {
@@ -118,23 +154,25 @@ fn faces(segment: &Segment) -> Result<Vec<Face>> {
     }
     // per owner: its face mesh, else a simple triangle set owned by a face
     // node (other triangle sets are work planes and labels)
-    let mut chosen: Vec<(usize, bool, &[u8])> = Vec::new();
+    let mut chosen: Vec<(usize, bool, &[u8], Option<[u8; 4]>)> = Vec::new();
     for (owner, list) in &meshes {
         let pick = list
             .iter()
             .find(|m| m.1 == FACE_MESH)
             .or_else(|| face_keys.contains(owner).then(|| list.first()).flatten());
         if let Some(&(index, _, solid, payload)) = pick {
-            chosen.push((index, solid, payload));
+            let colour = colours.get(owner).copied().flatten();
+            chosen.push((index, solid, payload, colour));
         }
     }
     chosen.sort_by_key(|c| c.0);
     let mut out = Vec::with_capacity(chosen.len());
     let mut triangles = 0usize;
-    for (_, solid, payload) in chosen {
-        let face = face(segment, payload, solid).ok_or_else(|| {
+    for (_, solid, payload, colour) in chosen {
+        let mut face = face(segment, payload, solid).ok_or_else(|| {
             anyhow!("The Inventor part is damaged (a face mesh does not check out).")
         })?;
+        face.colour = colour;
         triangles += face.triangles.len();
         if triangles > MAX_TRIANGLES {
             bail!(
@@ -144,6 +182,36 @@ fn faces(segment: &Segment) -> Result<Vec<Face>> {
         out.push(face);
     }
     Ok(out)
+}
+
+/// The colour a face's list of references (`list`) names; `None` without
+/// one, or with several that differ.
+fn face_colour(segment: &Segment, sections: &[invpart::Section], list: &[u8]) -> Option<[u8; 4]> {
+    let references = invpart::Cursor::new(list, 0).array(segment)?;
+    let mut found = None;
+    for r in references.bytes.chunks_exact(4) {
+        let number = invpart::u32_at(r, 0)? & 0x7FFF_FFFF;
+        let target = sections.get(usize::try_from(number).ok()?.checked_sub(1)?)?;
+        if target.class != FACE_COLOUR || target.payload.len() != 94 {
+            continue;
+        }
+        let mut colour = [0u8; 4];
+        for (k, out) in colour.iter_mut().enumerate() {
+            let bytes = target
+                .payload
+                .get(DIFFUSE_AT + 4 * k..DIFFUSE_AT + 4 * k + 4)?;
+            let v = f32::from_le_bytes(bytes.try_into().ok()?);
+            if !(0.0..=1.0).contains(&v) {
+                return None;
+            }
+            *out = (v * 255.0).round() as u8;
+        }
+        if colour[3] == 0 || found.is_some_and(|f| f != colour) {
+            return None;
+        }
+        found = Some(colour);
+    }
+    found
 }
 
 /// The arrays of one face mesh (`None` when they do not check out).
@@ -194,18 +262,22 @@ fn face(segment: &Segment, payload: &[u8], solid: bool) -> Option<Face> {
         triangles,
         normals,
         solid,
+        colour: None,
     })
 }
 
 /// Welds the faces on their exact coordinates and refines them along the
-/// normals.
-fn build(faces: &[&Face]) -> Result<Mesh> {
+/// normals. Also returns how many triangles of the mesh each face has: they
+/// follow each other in the order of the faces.
+fn build(faces: &[Face]) -> Result<(Mesh, Vec<usize>)> {
     let mut points: Vec<P> = Vec::new();
     let mut welded: HashMap<[u32; 3], u32> = HashMap::new();
     let mut normals: Vec<P> = Vec::new();
     let mut triangles: Vec<[u32; 3]> = Vec::new();
     let mut normal_triangles: Vec<[u32; 3]> = Vec::new();
+    let mut counts = Vec::with_capacity(faces.len());
     for face in faces {
+        let before = triangles.len();
         let mut index = Vec::with_capacity(face.points.len());
         for p in &face.points {
             // -0.0 and 0.0 are the same vertex
@@ -237,13 +309,17 @@ fn build(faces: &[&Face]) -> Result<Mesh> {
         if !face.normals.is_empty() {
             normals.extend(&face.normals);
         }
+        counts.push(triangles.len() - before);
     }
+    // flat faces and straight edges stay uncut: an assembly of these parts has
+    // to be sent and drawn (the points are centimetres here)
     let level = super::pn::refine_level(triangles.len());
-    let (points, triangles) = if level > 1 {
-        super::pn::refine(&points, &triangles, &normals, &normal_triangles, level)
-    } else {
-        (points, triangles)
-    };
+    let (points, triangles, made) =
+        super::pn::refine_adaptive(&points, &triangles, &normals, &normal_triangles, level);
+    let mut made = made.into_iter();
+    for n in &mut counts {
+        *n = made.by_ref().take(*n).sum();
+    }
     if triangles.len() > MAX_TRIANGLES {
         bail!("The model has more than {MAX_TRIANGLES} triangles – more than the preview shows.");
     }
@@ -255,7 +331,7 @@ fn build(faces: &[&Face]) -> Result<Mesh> {
         mesh.vertex([p[0] * TO_MM, p[1] * TO_MM, p[2] * TO_MM]);
     }
     mesh.indices.extend(triangles.iter().flatten());
-    Ok(mesh)
+    Ok((mesh, counts))
 }
 
 fn unit(n: P) -> P {
@@ -330,6 +406,47 @@ mod tests {
 
     fn node(key: u32) -> (u8, Vec<u8>) {
         (5, key.to_le_bytes().to_vec())
+    }
+
+    /// A colour node: ambient and diffuse colour at 20 and 36.
+    fn colour(rgba: [f32; 4]) -> (u8, Vec<u8>) {
+        let mut p = vec![0u8; 94];
+        for (k, v) in rgba.iter().enumerate() {
+            p[DIFFUSE_AT + 4 * k..DIFFUSE_AT + 4 * k + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        (8, p)
+    }
+
+    #[test]
+    fn faces_with_a_colour_of_their_own() {
+        let classes = [&CLASSES[..], &[REFERENCES, FACE_COLOUR]].concat();
+        let mut sections = cube();
+        // a list in front of the node of the second face names the colour,
+        // which is the last section
+        let second = 1 + 2;
+        let number = sections.len() as u32 + 2;
+        sections.insert(
+            second,
+            (7, array(invpart::ELEM_KEYS, 1, &number.to_le_bytes())),
+        );
+        sections.push(colour([1.0, 0.0, 0.0, 1.0]));
+        let data = file(&[(PART_GRAPHICS, &classes, sections.clone())], &[]);
+        let mesh = read_part(&data).unwrap();
+        assert_eq!(mesh.look, None);
+        assert_eq!(
+            mesh.paint,
+            [crate::mesh::Paint {
+                first: 2,
+                triangles: 2,
+                color: [255, 0, 0, 255],
+            }]
+        );
+        // a reference that leads nowhere or elsewhere gives no colour
+        for wrong in [0u32, 1, number + 1, u32::MAX] {
+            sections[second] = (7, array(invpart::ELEM_KEYS, 1, &wrong.to_le_bytes()));
+            let data = file(&[(PART_GRAPHICS, &classes, sections.clone())], &[]);
+            assert_eq!(read_part(&data).unwrap().paint, [], "{wrong}");
+        }
     }
 
     /// A unit cube (cm) as six faces of two triangles each.
@@ -408,7 +525,8 @@ mod tests {
             std::env::temp_dir().join(format!("tc-member-{}.ipt", uuid::Uuid::new_v4().simple()));
         let members = |data: &[u8]| {
             std::fs::write(&path, data).unwrap();
-            crate::invstates::has_member_documents(&path).unwrap()
+            // without a record of the saved state, `[Primary]` is unsure
+            crate::invstates::part_states(&path).unwrap().primary_unsure
         };
         let solid = part(cube());
         let member = with_member(part(vec![body(false)]), &solid);
@@ -418,7 +536,7 @@ mod tests {
         assert!(read_document(&member, "/MemberDocs/x1").is_ok());
         assert!(read_document(&member, "/MemberDocs/none").is_err());
         std::fs::remove_file(&path).ok();
-        assert!(crate::invstates::has_member_documents(&path).is_err());
+        assert!(crate::invstates::part_states(&path).is_err());
     }
 
     fn edges_used_twice(mesh: &Mesh) -> bool {

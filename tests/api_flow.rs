@@ -4050,11 +4050,33 @@ async fn nx_assemblies_are_put_together_from_their_parts() {
     assert!(scene.parts.len() < scene.instances.len());
     assert_eq!(scene.drawn_triangles(), mesh.triangle_count());
     // its placements are stored as f32: equal up to the last digit
+    let part_count = scene.parts.len();
     let written = scene.flatten().bounds();
     assert!(
         written.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-3),
         "{written:?} {b:?}"
     );
+
+    // parts the viewer says it has are not sent again, the rest is the same
+    let bytes = &instanced.body;
+    let keys = &bytes[bytes.len() - part_count * 8..];
+    let had = keys[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let request = axum::http::Request::builder()
+        .uri(format!("{mesh_uri}?instances=1"))
+        .header("authorization", format!("Bearer {eng}"))
+        .header("x-teamcraft-have", format!("{had},not-a-key"))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let less = app.send(request).await;
+    assert_eq!(less.status, StatusCode::OK, "{}", less.text());
+    assert!(less.body.len() < bytes.len());
+    assert!(less.body.ends_with(keys));
+    // the first part's entry: no vertices, no indices
+    assert_eq!(&less.body[60..64], &[0; 4]);
+    assert_eq!(&less.body[68..72], &[0; 4]);
 
     let thumb = app
         .api(
@@ -4678,6 +4700,281 @@ async fn inventor_design_views_apply_inside_sub_assemblies() {
         )
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "not a view of Station");
+    app.teardown().await;
+}
+
+/// An assembly preview follows the rights of who asks and the newest state
+/// of the parts: a part in a restricted group is left out for who may not see
+/// it, and a part added or changed afterwards counts at once.
+#[tokio::test]
+async fn assembly_previews_follow_rights_and_new_versions() {
+    let Some(app) = common::setup_with(&[("TEAMCRAFT_MAX_UPLOAD_MB", "8")]).await else {
+        return;
+    };
+    let (_, eng) = app.user_in("eng", Role::Editor, &["GEARBOX"]).await;
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROCKET"]).await;
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/projects",
+            &erika,
+            Some(json!({ "code": "NTK", "name": "Need to know", "visibility": "restricted" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let assembly = app
+        .create_item(
+            &eng,
+            json!({ "item_type": "assembly", "name": "Station", "project": "GEARBOX" }),
+        )
+        .await;
+    let secret = app
+        .create_item(
+            &erika,
+            json!({ "item_type": "part", "name": "Secret part", "project": "NTK" }),
+        )
+        .await;
+    let nist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/nist");
+    let ctc =
+        std::fs::read(nist.join("ctc-01/inventor-2021/INV_nist_ctc_01_asme1_2021.ipt")).unwrap();
+    let ftc =
+        std::fs::read(nist.join("ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt")).unwrap();
+    let station = inventor_assembly(
+        &["ctc.ipt", "ftc.ipt"],
+        &[(0, "shown", [0.0; 3]), (1, "shown", [100.0, 0.0, 0.0])],
+        &[],
+    );
+    let own = format!("/api/v1/items/{assembly}/revisions/A/files");
+    let mut asm_id = String::new();
+    for (name, data) in [("Station.iam", &station), ("ctc.ipt", &ctc)] {
+        let r = app
+            .api_multipart(&own, &eng, &[(name, data.as_slice())], &[])
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{name}: {}", r.text());
+        if name == "Station.iam" {
+            asm_id = r.json()[0]["id"].as_str().unwrap().to_string();
+        }
+    }
+    let uri = format!("/api/v1/files/{asm_id}/mesh");
+    let shown = |token: String| {
+        let app = &app;
+        let uri = &uri;
+        async move {
+            let r = app.api(Method::GET, uri, &token, None).await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+            let mesh = teamcraft::mesh::Mesh::decode(&r.body).unwrap();
+            (mesh.parts, mesh.bounds()[3])
+        }
+    };
+    // the second part is not in TeamCraft yet
+    assert_eq!(shown(eng.clone()).await.0, 1);
+
+    // added later, in the restricted group: there at once, but only for its
+    // members, whoever asks first
+    let theirs = format!("/api/v1/items/{secret}/revisions/A/files");
+    let r = app
+        .api_multipart(&theirs, &erika, &[("ftc.ipt", ftc.as_slice())], &[])
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let (parts, far) = shown(erika.clone()).await;
+    assert_eq!(parts, 2);
+    assert!((far - 1031.5).abs() < 0.1, "{far}");
+    assert_eq!(shown(eng.clone()).await.0, 1);
+    assert_eq!(shown(erika.clone()).await.0, 2);
+
+    // membership given and taken away counts with the next request
+    let project = app.project_id("NTK").await;
+    let user = app.actor("eng").await.id;
+    sqlx::query("INSERT INTO project_members (project_id, user_id) VALUES ($1, $2)")
+        .bind(project)
+        .bind(user)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(shown(eng.clone()).await.0, 2);
+    sqlx::query("DELETE FROM project_members WHERE project_id = $1 AND user_id = $2")
+        .bind(project)
+        .bind(user)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(shown(eng.clone()).await.0, 1);
+
+    // a new version of the part: its shape at once (ctc-01 is 800 mm long)
+    let r = app
+        .api_multipart(&theirs, &erika, &[("ftc.ipt", ctc.as_slice())], &[])
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    assert_eq!(r.json()[0]["version"], 2, "{}", r.text());
+    let (parts, far) = shown(erika.clone()).await;
+    assert_eq!(parts, 2);
+    assert!((far - 1800.0).abs() < 0.1, "{far}");
+    app.teardown().await;
+}
+
+/// The list behind "may be shown in another model state": equal components
+/// together, and only those of files the reader may see.
+#[tokio::test]
+async fn components_of_another_model_state_are_named_to_those_who_may_see_them() {
+    let Some(app) = common::setup_with(&[("TEAMCRAFT_MAX_UPLOAD_MB", "8")]).await else {
+        return;
+    };
+    let (_, eng) = app.user_in("eng", Role::Editor, &["GEARBOX"]).await;
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROCKET"]).await;
+    let r = app
+        .api(
+            Method::POST,
+            "/api/v1/projects",
+            &erika,
+            Some(json!({ "code": "NTK", "name": "Need to know", "visibility": "restricted" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let assembly = app
+        .create_item(
+            &eng,
+            json!({ "item_type": "assembly", "name": "Station", "project": "GEARBOX" }),
+        )
+        .await;
+    let secret = app
+        .create_item(
+            &erika,
+            json!({ "item_type": "part", "name": "Secret part", "project": "NTK" }),
+        )
+        .await;
+    let nist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/nist");
+    let ctc =
+        std::fs::read(nist.join("ctc-01/inventor-2021/INV_nist_ctc_01_asme1_2021.ipt")).unwrap();
+    let ftc =
+        std::fs::read(nist.join("ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt")).unwrap();
+    let station = inventor_assembly(&["Holder.iam"], &[(0, "shown", [0.0; 3])], &[]);
+    // Holder has several model states that cannot be read: what it places may
+    // be shown in another one. ftc twice, the secret part once
+    let holder = {
+        let data = inventor_assembly(
+            &["ftc.ipt", "secret.ipt"],
+            &[
+                (0, "shown", [0.0; 3]),
+                (0, "shown", [0.0, 50.0, 0.0]),
+                (1, "shown", [100.0, 0.0, 0.0]),
+            ],
+            &[],
+        );
+        let mut ole = cfb::CompoundFile::open(std::io::Cursor::new(data)).unwrap();
+        ole.create_storage("/MemberDocs").unwrap();
+        ole.create_storage("/MemberDocs/x1").unwrap();
+        ole.flush().unwrap();
+        ole.into_inner().into_inner()
+    };
+    let own = format!("/api/v1/items/{assembly}/revisions/A/files");
+    let theirs = format!("/api/v1/items/{secret}/revisions/A/files");
+    let mut asm_id = String::new();
+    for (uri, token, name, data) in [
+        (&own, &eng, "Station.iam", &station),
+        (&own, &eng, "Holder.iam", &holder),
+        (&own, &eng, "ftc.ipt", &ftc),
+        (&theirs, &erika, "secret.ipt", &ctc),
+    ] {
+        let r = app
+            .api_multipart(uri, token, &[(name, data.as_slice())], &[])
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{name}: {}", r.text());
+        if name == "Station.iam" {
+            asm_id = r.json()[0]["id"].as_str().unwrap().to_string();
+        }
+    }
+    let uri = format!("/api/v1/files/{asm_id}/other-state");
+    let of = |number: &str, name: &str, component: &str, count: usize| {
+        json!({ "number": number, "code": "A", "name": name,
+            "component": component, "count": count })
+    };
+    let r = app.api(Method::GET, &uri, &erika, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        r.json(),
+        json!({ "total": 3, "parts": [
+            of(&assembly, "Station", "ftc.ipt", 2),
+            of(&secret, "Secret part", "secret.ipt", 1),
+        ] })
+    );
+    let r = app.api(Method::GET, &uri, &eng, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(
+        r.json(),
+        json!({ "total": 2, "parts": [of(&assembly, "Station", "ftc.ipt", 2)] })
+    );
+    assert!(!r.text().contains("secret"), "{}", r.text());
+    app.teardown().await;
+}
+
+/// The note for a part placed as `[Primary]`: silent when its file says that
+/// `[Primary]` was saved, there when it says another state.
+#[tokio::test]
+async fn a_part_saved_in_another_model_state_is_named_one_saved_in_primary_is_not() {
+    let Some(app) = common::setup_with(&[("TEAMCRAFT_MAX_UPLOAD_MB", "8")]).await else {
+        return;
+    };
+    let (_, eng) = app.user_in("eng", Role::Editor, &["GEARBOX"]).await;
+    let assembly = app
+        .create_item(
+            &eng,
+            json!({ "item_type": "assembly", "name": "Station", "project": "GEARBOX" }),
+        )
+        .await;
+    let ftc = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/cad/nist/ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt"),
+    )
+    .unwrap();
+    // a member document, and the record of the state saved (1: `[Primary]`)
+    let saved_in = |state: u32| {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut ole = cfb::CompoundFile::open(std::io::Cursor::new(ftc.clone())).unwrap();
+        ole.create_storage("/MemberDocs").unwrap();
+        ole.create_storage("/MemberDocs/x1").unwrap();
+        let mut record = vec![3, 0, 0x90, 0, 0, 0];
+        record.extend(state.to_le_bytes());
+        record.extend([0; 8]);
+        record.extend(b"PK\x03\x04");
+        let mut doc = ole.open_stream("/UFRxDoc").unwrap();
+        doc.seek(SeekFrom::End(0)).unwrap();
+        doc.write_all(&record).unwrap();
+        drop(doc);
+        ole.flush().unwrap();
+        ole.into_inner().into_inner()
+    };
+    let station = inventor_assembly(
+        &["one.ipt", "three.ipt"],
+        &[(0, "shown", [0.0; 3]), (1, "shown", [100.0, 0.0, 0.0])],
+        &[],
+    );
+    let (one, three) = (saved_in(1), saved_in(3));
+    let own = format!("/api/v1/items/{assembly}/revisions/A/files");
+    let mut asm_id = String::new();
+    for (name, data) in [
+        ("Station.iam", &station),
+        ("one.ipt", &one),
+        ("three.ipt", &three),
+    ] {
+        let r = app
+            .api_multipart(&own, &eng, &[(name, data.as_slice())], &[])
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{name}: {}", r.text());
+        if name == "Station.iam" {
+            asm_id = r.json()[0]["id"].as_str().unwrap().to_string();
+        }
+    }
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{asm_id}/other-state"),
+            &eng,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["total"], json!(1), "{}", r.text());
+    assert_eq!(r.json()["parts"][0]["component"], json!("three.ipt"));
     app.teardown().await;
 }
 

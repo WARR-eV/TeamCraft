@@ -144,6 +144,23 @@
   }
 
   /**
+   * The camera distance at which a model fills the view: every corner of its
+   * bounding box (min x, y, z, max x, y, z), turned by the view rotation
+   * `rot` (column-major 4 × 4) around the box's centre, lies inside the
+   * perspective frustum of `fovY` and `aspect` (width / height), with a
+   * small margin.
+   */
+  function fitDistance(bounds, rot, aspect, fovY) {
+    var f = 1 / Math.tan(fovY / 2), margin = 1.08, dist = 0;
+    for (var i = 0; i < 8; i++) {
+      var p = [0, 1, 2].map(function (a) { return (bounds[a + 3] - bounds[a]) / 2 * ((i >> a) & 1 ? 1 : -1); });
+      var r = [0, 1, 2].map(function (row) { return rot[row] * p[0] + rot[4 + row] * p[1] + rot[8 + row] * p[2]; });
+      dist = Math.max(dist, r[2] + margin * f * Math.max(Math.abs(r[0]) / aspect, Math.abs(r[1])));
+    }
+    return dist;
+  }
+
+  /**
    * Text and aria-pressed of the up-axis toggle (#526): a toggle button
    * "Z up", pressed while the model is shown Z-up (the default) and not
    * pressed while it is shown Y-up. The visible text is the accessible name
@@ -243,12 +260,60 @@
       if (at + 16 <= buffer.byteLength) {
         leftOut = { total: dv.getUint32(at, true), tooLarge: dv.getUint32(at + 4, true), failed: dv.getUint32(at + 8, true), otherState: dv.getUint32(at + 12, true) };
       }
+      at += 16;
     }
+    var partColors = flags & 32 ? partColorTable(buffer, at, 1) : null;
+    if (flags & 32) at = Math.ceil(at / 4) * 4 + 4;
+    var faceRuns = flags & 128 ? faceRunTables(buffer, at, [indices / 3]) : null;
     // flag 4: partial preview, face counts in the last 8 bytes (after the fields)
     var faces = flags & 4 && buffer.byteLength >= 56
       ? { shown: dv.getUint32(buffer.byteLength - 8, true), total: dv.getUint32(buffer.byteLength - 4, true) }
       : null;
-    return { positions: positions, indices: index, colors: colors, parts: parts, bounds: bounds, fields: fields, faces: faces, thinned: thinned, leftOut: leftOut };
+    return { positions: positions, indices: index, colors: colors, parts: parts, bounds: bounds, fields: fields, faces: faces, thinned: thinned, leftOut: leftOut, partColors: partColors, faceRuns: faceRuns };
+  }
+
+  /**
+   * The colours of single faces (flag 128): per part a count and that many
+   * runs of triangles, each { first, count } from the part's first triangle
+   * and `color` (red, green, blue, opacity). Sorted, without overlaps. Null
+   * when the data is not like that.
+   */
+  function faceRunTables(buffer, at, triangles) {
+    at = Math.ceil(at / 4) * 4;
+    var dv = new DataView(buffer), tables = [];
+    for (var p = 0; p < triangles.length; p++) {
+      if (at + 4 > buffer.byteLength) return null;
+      var n = dv.getUint32(at, true), runs = [], end = 0;
+      at += 4;
+      if (at + n * 12 > buffer.byteLength) return null;
+      for (var i = 0; i < n; i++, at += 12) {
+        var first = dv.getUint32(at, true), count = dv.getUint32(at + 4, true);
+        if (first < end || first + count > triangles[p]) return null;
+        end = first + count;
+        runs.push({ first: first, count: count, color: new Uint8Array(buffer, at + 8, 4) });
+      }
+      tables.push(runs);
+    }
+    return tables;
+  }
+
+  /** `triangles` cut into pieces to draw: the runs, and what lies between
+   *  them (`color` null: the part's colour, also for a run without opacity). */
+  function colorPieces(triangles, runs) {
+    var pieces = [], at = 0;
+    function add(first, count, color) {
+      var last = pieces[pieces.length - 1];
+      if (!count) return;
+      if (last && !color && !last.color) last.count += count;
+      else pieces.push({ first: first, count: count, color: color });
+    }
+    runs.forEach(function (r) {
+      add(at, r.first - at, null);
+      add(r.first, r.count, r.color[3] ? r.color : null);
+      at = r.first + r.count;
+    });
+    add(at, triangles - at, null);
+    return pieces;
   }
 
   function parseInstanced(buffer) {
@@ -277,6 +342,12 @@
         firstIndex: dv.getUint32(head + 8, true), indexCount: dv.getUint32(head + 12, true),
         first: 0, count: 0, box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
       };
+      // flag 64: the last bytes are the key of each part (its mesh, whatever
+      // places it)
+      if (flags & 64) {
+        g.key = Array.prototype.map.call(new Uint8Array(buffer, buffer.byteLength - (parts - p) * 8, 8),
+          function (b) { return (256 + b).toString(16).slice(1); }).join("");
+      }
       // the parts follow one another
       if (g.firstVertex !== usedVertices || g.firstIndex !== usedIndices) throw new Error(damaged);
       usedVertices += g.vertexCount;
@@ -308,10 +379,14 @@
       if (at + 16 <= buffer.byteLength) {
         leftOut = { total: dv.getUint32(at, true), tooLarge: dv.getUint32(at + 4, true), failed: dv.getUint32(at + 8, true), otherState: dv.getUint32(at + 12, true) };
       }
+      at += 16;
     }
+    var partColors = flags & 32 ? partColorTable(buffer, at, parts) : null;
+    if (flags & 32) at = Math.ceil(at / 4) * 4 + parts * 4;
+    var faceRuns = flags & 128 ? faceRunTables(buffer, at, groups.map(function (g) { return g.indexCount / 3; })) : null;
     return {
       positions: positions, indices: index, colors: colors, parts: bodies, bounds: bounds, fields: [],
-      faces: null, thinned: null, leftOut: leftOut, groups: groups, records: records
+      faces: null, thinned: null, leftOut: leftOut, groups: groups, records: records, partColors: partColors, faceRuns: faceRuns
     };
   }
 
@@ -376,9 +451,10 @@
   /**
    * The model point where the ray from `o` along `d` first meets a triangle
    * that `plane` (the section, or null) does not cut away, or null
-   * (Möller–Trumbore).
+   * (Möller–Trumbore). `at` (optional) is told which one: the number of the
+   * `triangle` in `mesh.indices` and the placement `m` of its occurrence.
    */
-  function rayHit(mesh, o, d, plane) {
+  function rayHit(mesh, o, d, plane, at) {
     var p = mesh.positions, idx = mesh.indices, best = Infinity, found = null;
     placements(mesh).forEach(function (place) {
       var ray = place.m ? intoPart(place.m, o, d) : { o: o, d: d };
@@ -404,9 +480,226 @@
         if (plane && hit[0] * plane[0] + hit[1] * plane[1] + hit[2] * plane[2] > plane[3]) continue;
         best = dist;
         found = hit;
+        if (at) { at.triangle = t / 3; at.m = place.m; }
       }
     });
     return found;
+  }
+
+  /**
+   * The draw calls of a model, part by part. `opts.pass` (with the alpha of the
+   * display mode): "solid" draws the opaque parts, "clear" the see-through
+   * ones; without it, every part. `opts.painted`: faces with a colour of their
+   * own show it; `opts.partColor(part)` sets the colour of a part of a model
+   * with a table and returns its opacity; `opts.base` is the colour of all
+   * that has none.
+   */
+  function drawParts(gl, loc, model, opts) {
+    var pass = opts.pass;
+    // whether something of this opacity belongs into this pass
+    function wanted(opacity) {
+      if (!pass) return true;
+      if ((opacity < 1) !== (pass === "clear")) return false;
+      gl.uniform1f(loc.alpha, opts.alpha * opacity);
+      return true;
+    }
+    model.draws.forEach(function (d) {
+      var opacity = model.table ? opts.partColor(d.part) : 1;
+      var pieces = opts.painted && d.pieces;
+      function draw(first, count) {
+        var offset = d.offset + first * 12;
+        if (model.points) gl.drawArrays(gl.POINTS, 0, count * 3);
+        else if (d.instances) gl.drawElementsInstanced(gl.TRIANGLES, count * 3, gl.UNSIGNED_INT, offset, d.instances);
+        else gl.drawElements(gl.TRIANGLES, count * 3, gl.UNSIGNED_INT, offset);
+      }
+      gl.bindVertexArray(d.vao);
+      if (!pieces) {
+        if (model.table ? wanted(opacity) : pass !== "clear") draw(0, d.count / 3);
+        return;
+      }
+      pieces.forEach(function (piece) {
+        var c = piece.color;
+        if (!wanted(c ? c[3] / 255 : opacity)) return;
+        if (c) {
+          // one colour for the whole piece instead of the points'
+          gl.disableVertexAttribArray(loc.col);
+          gl.vertexAttrib3f(loc.col, c[0] / 255, c[1] / 255, c[2] / 255);
+        } else if (model.table) {
+          opts.partColor(d.part);
+        }
+        draw(piece.first, piece.count);
+        if (!c) return;
+        // the face's colour stays set: not for what is drawn next
+        if (model.colored) gl.enableVertexAttribArray(loc.col);
+        else gl.vertexAttrib3f(loc.col, opts.base[0], opts.base[1], opts.base[2]);
+      });
+    });
+  }
+
+  // ---------------------------------------------------- what a click measures
+
+  /** The part (group number) a triangle of an assembly belongs to, or 0. */
+  function partOf(mesh, triangle) {
+    var groups = mesh.groups || [];
+    for (var r = 0; r < groups.length; r++) {
+      if (triangle * 3 >= groups[r].firstIndex && triangle * 3 < groups[r].firstIndex + groups[r].indexCount) return r;
+    }
+    return 0;
+  }
+
+  /** For the triangles of `indices[from … to]`: the triangles at every vertex,
+   *  as one list with a start per vertex (numbered from `low`). */
+  function vertexTriangles(indices, from, to) {
+    var low = Infinity, high = -1, i;
+    for (i = from; i < to; i++) {
+      if (indices[i] < low) low = indices[i];
+      if (indices[i] > high) high = indices[i];
+    }
+    var size = high < 0 ? 0 : high - low + 1, start = new Uint32Array(size + 1);
+    for (i = from; i < to; i++) start[indices[i] - low + 1]++;
+    for (var v = 0; v < size; v++) start[v + 1] += start[v];
+    var next = start.slice(0, size), list = new Uint32Array(to - from);
+    for (i = from; i < to; i++) list[next[indices[i] - low]++] = (i / 3) | 0;
+    return { low: low, start: start, list: list };
+  }
+
+  // Looking for a face stops here: more would hold the page up.
+  var FACE_TRIANGLES = 30000, FACE_MS = 40;
+  // Neighbouring flat facets are steps of one rounding when their widths differ
+  // by less than this factor; a flat face beside a rounding is far wider.
+  var SAME_STEP = 2.5;
+
+  /**
+   * The face under triangle `seed` as the mesh shows it: the triangles joined
+   * to it in one plane. When that facet is a step of a rounding – a neighbour
+   * without a sharp edge between them is about as wide – the other steps too,
+   * but not a flat face the rounding runs into. `around` is vertexTriangles of
+   * the part. Null when the face is too large to find quickly.
+   */
+  function faceRegion(positions, indices, around, seed) {
+    var started = Date.now(), taken = new Map();
+    // the normal of a triangle, as long as twice its area
+    function cross(t) {
+      var a = indices[t * 3] * 3, b = indices[t * 3 + 1] * 3, c = indices[t * 3 + 2] * 3;
+      var ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2];
+      var vx = positions[c] - positions[a], vy = positions[c + 1] - positions[a + 1], vz = positions[c + 2] - positions[a + 2];
+      return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    }
+    function cosine(m, n) {
+      var l = Math.hypot(m[0], m[1], m[2]) * Math.hypot(n[0], n[1], n[2]);
+      return l ? Math.abs(m[0] * n[0] + m[1] * n[1] + m[2] * n[2]) / l : 1;
+    }
+    // the flat facet of triangle `t`: its triangles, area and the edges it
+    // shares with triangles outside it; null beyond the limits
+    function facet(t) {
+      var one = { triangles: [t], area: 0, borders: [] }, first = cross(t);
+      taken.set(t, one);
+      for (var n = 0; n < one.triangles.length; n++) {
+        if (taken.size > FACE_TRIANGLES || (n % 512 === 511 && Date.now() - started > FACE_MS)) return null;
+        var own = one.triangles[n], normal = cross(own);
+        one.area += Math.hypot(normal[0], normal[1], normal[2]) / 2;
+        for (var e = 0; e < 3; e++) {
+          var a = indices[own * 3 + e], b = indices[own * 3 + (e + 1) % 3];
+          var v = a - around.low;
+          for (var i = around.start[v]; i < around.start[v + 1]; i++) {
+            var u = around.list[i];
+            if (u === own || (indices[u * 3] !== b && indices[u * 3 + 1] !== b && indices[u * 3 + 2] !== b)) continue;
+            if (taken.get(u) === one) continue;
+            var other = cross(u);
+            if (cosine(first, other) >= 0.99985) {
+              if (!taken.has(u)) {
+                taken.set(u, one);
+                one.triangles.push(u);
+                continue;
+              }
+            }
+            var dx = positions[b * 3] - positions[a * 3], dy = positions[b * 3 + 1] - positions[a * 3 + 1];
+            var dz = positions[b * 3 + 2] - positions[a * 3 + 2];
+            one.borders.push({ to: u, length: Math.hypot(dx, dy, dz), smooth: cosine(normal, other) >= CREASE_COS });
+          }
+        }
+      }
+      return one;
+    }
+    var start = facet(seed);
+    if (!start) return null;
+    var found = start.triangles.slice(), queue = [start];
+    start.queued = true;
+    for (var q = 0; q < queue.length; q++) {
+      var from = queue[q];
+      // the length each neighbouring facet shares with this one
+      var beside = new Map();
+      for (var k = 0; k < from.borders.length; k++) {
+        var border = from.borders[k];
+        if (!border.smooth) continue;
+        var next = taken.get(border.to) || facet(border.to);
+        if (!next) return null;
+        if (next !== from) beside.set(next, (beside.get(next) || 0) + border.length);
+      }
+      beside.forEach(function (shared, next) {
+        if (next.queued) return;
+        var width = from.area / shared, other = next.area / shared;
+        if (width > other * SAME_STEP || other > width * SAME_STEP) return;
+        next.queued = true;
+        queue.push(next);
+        for (var i = 0; i < next.triangles.length; i++) found.push(next.triangles[i]);
+      });
+      if (found.length > FACE_TRIANGLES || Date.now() - started > FACE_MS) return null;
+    }
+    return found;
+  }
+
+  /** The entry [first, count, …] of `ranges` that holds `triangle`. */
+  function findRange(ranges, triangle) {
+    return ranges.find(function (r) { return triangle >= r[0] && triangle < r[0] + r[1]; });
+  }
+
+  /** The border of a set of triangles: the edges only one of them has, as
+   *  pairs of vertex numbers. */
+  function regionOutline(indices, triangles) {
+    var edges = new Map(), low = Infinity;
+    triangles.forEach(function (t) {
+      for (var e = 0; e < 3; e++) low = Math.min(low, indices[t * 3 + e]);
+    });
+    triangles.forEach(function (t) {
+      for (var e = 0; e < 3; e++) {
+        var a = indices[t * 3 + e], b = indices[t * 3 + (e + 1) % 3];
+        var key = a < b ? (a - low) * 67108864 + b - low : (b - low) * 67108864 + a - low;
+        if (edges.has(key)) edges.delete(key);
+        else edges.set(key, [a, b]);
+      }
+    });
+    var out = [];
+    edges.forEach(function (pair) { out.push(pair[0], pair[1]); });
+    return out;
+  }
+
+  /** A point of a part where the placement `m` (or none) puts it. */
+  function placedPoint(m, x, y, z) {
+    return m ? [x * m[0] + y * m[3] + z * m[6] + m[9], x * m[1] + y * m[4] + z * m[7] + m[10], x * m[2] + y * m[5] + z * m[8] + m[11]]
+      : [x, y, z];
+  }
+
+  /** Where a model point shows on a canvas of w × h CSS pixels under the
+   *  column-major matrix `mvp`; null behind the camera. */
+  function screenPoint(mvp, p, w, h) {
+    var x = mvp[0] * p[0] + mvp[4] * p[1] + mvp[8] * p[2] + mvp[12];
+    var y = mvp[1] * p[0] + mvp[5] * p[1] + mvp[9] * p[2] + mvp[13];
+    var d = mvp[3] * p[0] + mvp[7] * p[1] + mvp[11] * p[2] + mvp[15];
+    return d > 0 ? [(x / d + 1) / 2 * w, (1 - y / d) / 2 * h] : null;
+  }
+
+  /**
+   * The dimension drawn in the view for two picks: what the exact data says
+   * (`exact`: TeamCraftExactMeasure.dimension), else the distance of the
+   * clicked points on the mesh. The text says which of the two it is.
+   */
+  function dimensionOf(a, b, exact, fixed) {
+    if (exact) {
+      return { text: exact.label + " (CAD)", cad: true, from: exact.from || a.point, to: exact.to || b.point };
+    }
+    var d = Math.hypot(b.point[0] - a.point[0], b.point[1] - a.point[1], b.point[2] - a.point[2]);
+    return { text: "≈ " + fixed(d) + " (mesh)", cad: false, from: a.point, to: b.point };
   }
 
   /**
@@ -459,12 +752,308 @@
    *                   every error on the canvas itself, so a failed preview is
    *                   never just an empty (dark) canvas; hidden once the model
    *                   is shown
+   * options.exact     () => Promise of the exact surfaces of the file (see
+   *                   exact-measure.js) or null; asked when *Measure* is
+   *                   switched on, so that showing a model waits for nothing.
+   *                   An error is shown as the reason why there are none
+   * options.shading   { get(key), set(key, shading) }: keeps the normals
+   *                   computed for a part of an assembly, so that the next view
+   *                   that places it does not compute them again
    * options.onReady   called when the model is shown
    * options.onError   called with the text of every error the viewer shows
    *                   (after the overlay shows it): the desktop adds *Report…*
    *
    * Returns { exportStl() → ArrayBuffer (binary STL), dispose() }.
    */
+  // Neighbouring triangles whose normals differ by more stay apart: the edge
+  // between them is sharp and is drawn as an edge (a 45° chamfer keeps both).
+  var CREASE_COS = Math.cos(35 * Math.PI / 180);
+  var SLICE = 5000;
+  // Triangles (every part counted once) computed for one view, and smoothed
+  // altogether, parts kept from earlier views included: the rest stays flat. A
+  // graphics card that cannot take even these leaves the whole model flat
+  // (applyShading).
+  var COMPUTE_UP_TO = 6000000, SMOOTH_UP_TO = 9000000;
+  // A slice of the computation: with its last step it stays near 8 ms. None
+  // runs this soon after the user moved the view.
+  var SLICE_MS = 5, IDLE_MS = 250;
+  // set when the graphics driver gave up on a smooth model: flat from then on
+  var FLAT_KEY = "teamcraft-viewer-flat";
+
+  // atan2(y, x) for y >= 0 within 0.005 rad: enough to weigh a normal, and much
+  // faster than Math.atan2 over millions of corners.
+  function cornerAngle(y, x) {
+    var ax = x < 0 ? -x : x, big = ax > y ? ax : y;
+    if (!big) return 0;
+    var r = (ax > y ? y : ax) / big, a = r * (0.7854 + 0.273 * (1 - r));
+    if (y > ax) a = 1.5708 - a;
+    return x < 0 ? 3.14159 - a : a;
+  }
+
+  /**
+   * Smooth normals and sharp edges of one part: its points and its triangles,
+   * numbered from the part's first point. A point on a sharp edge is split:
+   * the copies follow the part's own points (`source` names the point each
+   * copies), so the triangles keep their order. Nothing given is changed.
+   * Winding is ignored: flipped triangles shade the same.
+   *
+   * A generator that yields now and then; returns { index, normals (Int16, 4
+   * per point), source, edges (pairs of the part's points) }, which stays
+   * right for as long as the part's points and triangles do.
+   */
+  function* shadePart(positions, indices) {
+    var size = positions.length / 3, count = indices.length;
+    var index = new Uint32Array(indices);
+    var normals = new Int16Array(size * 4), source = [], edges = [], work = 0;
+
+    function store(vertex, x, y, z) {
+      if (vertex * 4 >= normals.length) {
+        var more = new Int16Array(normals.length * 2 + 64); // four values per point
+        more.set(normals);
+        normals = more;
+      }
+      var k = 32767 / (Math.sqrt(x * x + y * y + z * z) || 1);
+      normals[vertex * 4] = x * k;
+      normals[vertex * 4 + 1] = y * k;
+      normals[vertex * 4 + 2] = z * k;
+    }
+    var triangles = count / 3;
+    // unit normal per triangle (zero for a degenerate one) and the angle at every corner
+    var face = new Float32Array(count), angle = new Float32Array(count);
+    var start = new Uint32Array(size + 1);
+    for (var t = 0; t < triangles; t++) {
+      var i = t * 3;
+      var a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+      var ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2];
+      var vx = positions[c] - positions[a], vy = positions[c + 1] - positions[a + 1], vz = positions[c + 2] - positions[a + 2];
+      var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      var area = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      if (area > 0) {
+        face[t * 3] = nx / area;
+        face[t * 3 + 1] = ny / area;
+        face[t * 3 + 2] = nz / area;
+      }
+      var dot = ux * vx + uy * vy + uz * vz;
+      var atA = cornerAngle(area, dot), atB = cornerAngle(area, ux * ux + uy * uy + uz * uz - dot);
+      angle[t * 3] = atA;
+      angle[t * 3 + 1] = atB;
+      angle[t * 3 + 2] = Math.max(0, Math.PI - atA - atB);
+      for (var k = 0; k < 3; k++) start[indices[i + k] + 1]++;
+      if (++work >= SLICE) { work = 0; yield; }
+    }
+    // the corners of every vertex, one after another
+    var most = 0;
+    for (var v = 0; v < size; v++) {
+      if (start[v + 1] > most) most = start[v + 1];
+      start[v + 1] += start[v];
+    }
+    var next = start.slice(0, size), corners = new Uint32Array(count);
+    for (var n = 0; n < count; n++) corners[next[indices[n]]++] = n;
+    // per neighbour of the vertex at hand: the corners that share the edge to it
+    var seen = new Uint32Array(size), slot = new Uint32Array(size);
+    var parent = new Int32Array(most), near = new Uint32Array(most * 2);
+    var shared = new Uint32Array(most * 2), first = new Int32Array(most * 2), second = new Int32Array(most * 2);
+    var sum = new Float64Array(most * 3), made = new Int32Array(most);
+    var find = function (x) {
+      while (parent[x] !== x) x = parent[x] = parent[parent[x]];
+      return x;
+    };
+    for (v = 0; v < size; v++) {
+      var begin = start[v], degree = start[v + 1] - begin, neighbours = 0, d, e;
+      if (!degree) continue;
+      for (d = 0; d < degree; d++) {
+        parent[d] = d;
+        var corner = corners[begin + d], tri = corner - corner % 3;
+        for (e = 1; e < 3; e++) {
+          var w = indices[tri + (corner - tri + e) % 3];
+          if (w === v) continue;
+          if (seen[w] !== v + 1) {
+            seen[w] = v + 1;
+            slot[w] = neighbours;
+            near[neighbours] = w;
+            shared[neighbours] = 0;
+            neighbours++;
+          }
+          var at = slot[w];
+          if (shared[at] === 0) first[at] = d;
+          else if (shared[at] === 1) second[at] = d;
+          shared[at]++;
+        }
+      }
+      for (e = 0; e < neighbours; e++) {
+        var smooth = false;
+        if (shared[e] === 2) {
+          var p = corners[begin + first[e]], q = corners[begin + second[e]];
+          p -= p % 3;
+          q -= q % 3;
+          var cos = face[p] * face[q] + face[p + 1] * face[q + 1] + face[p + 2] * face[q + 2];
+          var both = (face[p] || face[p + 1] || face[p + 2]) && (face[q] || face[q + 1] || face[q + 2]);
+          // a degenerate triangle makes no edge
+          smooth = !both || Math.abs(cos) >= CREASE_COS;
+          if (smooth) parent[find(first[e])] = find(second[e]);
+        }
+        if (!smooth && v < near[e]) edges.push(v, near[e]);
+      }
+      // one normal per group of smoothly joined triangles, weighted by angle
+      sum.fill(0, 0, degree * 3);
+      for (d = 0; d < degree; d++) {
+        var root = find(d), here = corners[begin + d], ref = corners[begin + root];
+        var weight = angle[here];
+        here -= here % 3;
+        ref -= ref % 3;
+        if (face[here] * face[ref] + face[here + 1] * face[ref + 1] + face[here + 2] * face[ref + 2] < 0) weight = -weight;
+        sum[root * 3] += face[here] * weight;
+        sum[root * 3 + 1] += face[here + 1] * weight;
+        sum[root * 3 + 2] += face[here + 2] * weight;
+        made[d] = -1;
+      }
+      var groups = 0;
+      for (d = 0; d < degree; d++) {
+        var group = find(d);
+        if (made[group] < 0) {
+          made[group] = groups++ ? size + source.push(v) - 1 : v;
+          store(made[group], sum[group * 3], sum[group * 3 + 1], sum[group * 3 + 2]);
+        }
+        index[corners[begin + d]] = made[group];
+      }
+      work += degree;
+      if (work >= SLICE) { work = 0; yield; }
+    }
+    return {
+      index: index, normals: normals.slice(0, (size + source.length) * 4),
+      source: new Uint32Array(source), edges: new Uint32Array(edges)
+    };
+  }
+
+  /**
+   * `shadePart` for every part of a mesh, each once however often it is placed,
+   * put together for the buffers: the copies follow all the mesh's vertices.
+   * A part's result is kept in its group (`shading`): a mesh that takes over
+   * the group of one already shaded (the same points and triangles) does not
+   * compute it again. `mesh.indices` is not changed.
+   *
+   * With `chosen` (one flag per part) the other parts stay flat: their
+   * triangles as they are, no normals (the shader then takes the face's) and
+   * no edges.
+   *
+   * Yields like `shadePart`; returns { index, normals (Int16, 4 per vertex),
+   * source, edges (vertex pairs), edgeRanges (per part: first and count) }.
+   */
+  function* shadeSteps(mesh, chosen) {
+    var vertices = mesh.positions.length / 3;
+    var groups = mesh.groups || [{ firstIndex: 0, indexCount: mesh.indices.length, firstVertex: 0, vertexCount: vertices }];
+    var parts = [], copies = 0, lines = 0, r, k;
+    for (r = 0; r < groups.length; r++) {
+      var g = groups[r];
+      if (chosen && !chosen[r]) { parts.push(null); continue; }
+      if (!g.shading) {
+        var local = new Uint32Array(g.indexCount);
+        for (k = 0; k < g.indexCount; k++) local[k] = mesh.indices[g.firstIndex + k] - g.firstVertex;
+        g.shading = yield* shadePart(mesh.positions.subarray(g.firstVertex * 3, (g.firstVertex + g.vertexCount) * 3), local);
+      }
+      parts.push(g.shading);
+      copies += g.shading.source.length;
+      lines += g.shading.edges.length;
+    }
+    var index = new Uint32Array(mesh.indices.length), normals = new Int16Array((vertices + copies) * 4);
+    var source = new Uint32Array(copies), edges = new Uint32Array(lines), edgeRanges = [];
+    var copy = 0, line = 0;
+    for (r = 0; r < groups.length; r++) {
+      var part = parts[r], first = groups[r].firstVertex, size = groups[r].vertexCount;
+      yield;
+      if (!part) {
+        var from = groups[r].firstIndex;
+        index.set(mesh.indices.subarray(from, from + groups[r].indexCount), from);
+        edgeRanges.push({ first: line, count: 0 });
+        continue;
+      }
+      // a point of the part among all vertices of the mesh
+      var place = function (v) { return v < size ? first + v : vertices + copy + v - size; };
+      for (k = 0; k < part.index.length; k++) index[groups[r].firstIndex + k] = place(part.index[k]);
+      for (k = 0; k < part.edges.length; k++) edges[line + k] = place(part.edges[k]);
+      for (k = 0; k < part.source.length; k++) source[copy + k] = first + part.source[k];
+      normals.set(part.normals.subarray(0, size * 4), first * 4);
+      normals.set(part.normals.subarray(size * 4), (vertices + copy) * 4);
+      edgeRanges.push({ first: line, count: part.edges.length });
+      copy += part.source.length;
+      line += part.edges.length;
+    }
+    return { index: index, normals: normals, source: source, edges: edges, edgeRanges: edgeRanges };
+  }
+
+  /**
+   * The parts to smooth, in the order to do them: those with few triangles for
+   * their visible size first (the size of their box times how often they are
+   * placed). Each is taken while it fits: at most `smooth` triangles in all,
+   * of them at most `compute` in parts that have no shading yet.
+   */
+  function smoothingOrder(groups, compute, smooth) {
+    var parts = [];
+    groups.forEach(function (g, r) {
+      if (!g.indexCount || g.count === 0) return;
+      var x = g.box[3] - g.box[0], y = g.box[4] - g.box[1], z = g.box[5] - g.box[2];
+      var size = (x * x + y * y + z * z) * g.count;
+      var triangles = g.indexCount / 3;
+      parts.push({ part: r, triangles: triangles, kept: !!g.shading, density: size > 0 ? triangles / size : Infinity });
+    });
+    parts.sort(function (a, b) { return a.density === b.density ? a.part - b.part : a.density < b.density ? -1 : 1; });
+    var order = [], used = 0, computed = 0;
+    parts.forEach(function (p) {
+      var more = p.kept ? 0 : p.triangles;
+      if (used + p.triangles > smooth || computed + more > compute) return;
+      used += p.triangles;
+      computed += more;
+      order.push(p.part);
+    });
+    return order;
+  }
+
+  /** `shadeSteps` run to its end at once. */
+  function shade(mesh, chosen) {
+    var steps = shadeSteps(mesh, chosen), step;
+    do { step = steps.next(); } while (!step.done);
+    return step.value;
+  }
+
+  /** `data` (`width` values per vertex) with the copies `source` names appended. */
+  function withCopies(data, width, source) {
+    var out = new data.constructor(data.length + source.length * width);
+    out.set(data);
+    for (var i = 0; i < source.length; i++) {
+      for (var k = 0; k < width; k++) out[data.length + i * width + k] = data[source[i] * width + k];
+    }
+    return out;
+  }
+
+  /** The table of flag 32 at `at`: red, green, blue, opacity per part (opacity
+   *  0: the part has no colour of its own). Null when it is not all there. */
+  function partColorTable(buffer, at, parts) {
+    at = Math.ceil(at / 4) * 4;
+    return at + parts * 4 <= buffer.byteLength ? new Uint8Array(buffer, at, parts * 4) : null;
+  }
+
+  // How the model is drawn, and whether in the file's colours; kept per browser
+  // (the desktop app has its own).
+  var DISPLAY_KEY = "teamcraft-viewer-display", COLORS_KEY = "teamcraft-viewer-colors";
+  var DISPLAYS = [
+    { id: "shaded", label: "Shaded", faces: 1, edges: false },
+    { id: "edges", label: "Shaded with edges", faces: 1, edges: true },
+    { id: "wireframe", label: "Wireframe", faces: 0.08, edges: true },
+    { id: "transparent", label: "Transparent", faces: 0.35, edges: true }
+  ];
+
+  function displayMode(id) {
+    return DISPLAYS.filter(function (d) { return d.id === id; })[0] || DISPLAYS[0];
+  }
+
+  function stored(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  function keep(key, value) {
+    try { window.localStorage.setItem(key, value); } catch (e) { /* blocked */ }
+  }
+
   function mount(canvas, options) {
     options = options || {};
     var statusEl = options.statusEl || null;
@@ -654,24 +1243,32 @@
     canvas.addEventListener("webglcontextlost", function (e) {
       e.preventDefault();
       drawable = null;
+      if (layer) layer.textContent = "";
+      if (shadingSent) {
+        try { window.sessionStorage.setItem(FLAT_KEY, "1"); } catch (err) { /* blocked */ }
+      }
       fail("The graphics driver stopped the 3D view (WebGL context lost) – the model may be too large for this " +
-        "computer. Open the 3D viewer again to retry.");
+        "computer. Open the 3D viewer again to retry" + (shadingSent ? ": it is then drawn without smooth shading." : "."));
     });
 
-    // Flat shading from screen-space derivatives: no normals have to be
-    // transferred, and every face is lit from the viewer's side.
+    // No normals are transferred: the first frames shade every triangle flat
+    // (screen-space derivatives), then the normals computed here (shadeSteps)
+    // take over. Both are turned to the viewer, so mirrored parts and flipped
+    // triangles are lit like the others.
     // Section plane (model coordinates): fragments on its positive side are
     // cut away, so the inside shows; cut faces seen from behind stay dark.
     // aX, aY, aZ, aT place an occurrence (p·R + t); identity otherwise
-    var VERT = "#version 300 es\nin vec3 aPos; in vec3 aCol; in vec3 aX; in vec3 aY; in vec3 aZ; in vec3 aT;\n" +
-      "uniform mat4 uMvp; uniform mat4 uMv; uniform float uSize; out vec3 vView; out vec3 vCol; out vec3 vModel;\n" +
+    var VERT = "#version 300 es\nin vec3 aPos; in vec3 aCol; in vec3 aNormal; in vec3 aX; in vec3 aY; in vec3 aZ; in vec3 aT;\n" +
+      "uniform mat4 uMvp; uniform mat4 uMv; uniform float uSize; out vec3 vView; out vec3 vCol; out vec3 vModel; out vec3 vNormal;\n" +
       "void main() { vec3 p = aPos.x * aX + aPos.y * aY + aPos.z * aZ + aT;\n" +
+      "  vNormal = mat3(uMv) * (aNormal.x * aX + aNormal.y * aY + aNormal.z * aZ);\n" +
       "  vCol = aCol; vModel = p; vView = (uMv * vec4(p, 1.0)).xyz; gl_Position = uMvp * vec4(p, 1.0); gl_PointSize = uSize; }";
-    var FRAG = "#version 300 es\nprecision highp float; in vec3 vView; in vec3 vCol; in vec3 vModel;\n" +
-      "uniform bool uPoints; uniform bool uClipOn; uniform vec4 uClip; uniform float uAlpha; out vec4 frag;\n" +
+    var FRAG = "#version 300 es\nprecision highp float; in vec3 vView; in vec3 vCol; in vec3 vModel; in vec3 vNormal;\n" +
+      "uniform bool uPoints; uniform bool uSmooth; uniform bool uClipOn; uniform vec4 uClip; uniform float uAlpha; uniform float uTint; out vec4 frag;\n" +
       "void main() { if (uClipOn && dot(vModel, uClip.xyz) > uClip.w) discard;\n" +
-      "  if (uPoints) { frag = vec4(vCol, 1.0); return; }\n" +
+      "  if (uPoints) { frag = vec4(vCol * uTint, uAlpha); return; }\n" +
       "  vec3 n = normalize(cross(dFdx(vView), dFdy(vView)));\n" +
+      "  if (uSmooth && dot(vNormal, vNormal) > 0.0) { vec3 s = normalize(vNormal); n = dot(s, n) < 0.0 ? -s : s; }\n" +
       "  float d = max(dot(n, normalize(vec3(0.35, 0.55, 1.0))), 0.0);\n" +
       "  float rim = pow(1.0 - max(n.z, 0.0), 3.0) * 0.18;\n" +
       "  frag = vec4(vCol * (0.25 + 0.75 * d) + rim, uAlpha); }";
@@ -701,6 +1298,9 @@
     var loc = {
       pos: gl.getAttribLocation(program, "aPos"),
       col: gl.getAttribLocation(program, "aCol"),
+      normal: gl.getAttribLocation(program, "aNormal"),
+      smooth: gl.getUniformLocation(program, "uSmooth"),
+      tint: gl.getUniformLocation(program, "uTint"),
       place: ["aX", "aY", "aZ", "aT"].map(function (n) { return gl.getAttribLocation(program, n); }),
       mvp: gl.getUniformLocation(program, "uMvp"),
       mv: gl.getUniformLocation(program, "uMv"),
@@ -722,9 +1322,51 @@
     var ghost = null;
     // axis: -1 = off, 0/1/2 = X/Y/Z; at: 0..1 of the model's extent on it
     var section = { axis: -1, at: 0.5, flip: false };
-    // Point-to-point measurement: picked model points (0–2) and the decimals
-    // shown (remembered per browser).
-    var measure = { on: false, points: [], decimals: 2 };
+    // Point-to-point measurement: picked model points (0–2), the triangles
+    // they lie on and the decimals shown (remembered per browser).
+    var measure = { on: false, points: [], faces: [], decimals: 2 };
+    // what is highlighted: the picked faces (with `measure.points`) and the one
+    // under the pointer
+    var marks = [], hover = null;
+    // the exact surfaces of the file: not asked for, asked for, the answer
+    // (null: none), or the reason why there are none
+    var exact = { asked: false, surfaces: null, reason: "", mesh: null, fitting: null };
+    function askExact() {
+      if (exact.asked || !options.exact || !window.TeamCraftExactMeasure) return;
+      exact.asked = true;
+      options.exact().then(function (answer) {
+        exact.surfaces = answer || null;
+        if (measureView) measureView.show();
+        redraw();
+      }, function (err) {
+        exact.reason = (err && err.message) || String(err);
+        if (measureView) measureView.show();
+      });
+    }
+    // the answer if it is about the mesh shown, else null: somebody may have
+    // checked in another version since
+    function fittingSurfaces() {
+      if (!exact.surfaces || !loaded || !loaded.indices) return null;
+      if (exact.mesh !== loaded) {
+        exact.mesh = loaded;
+        exact.fitting = window.TeamCraftExactMeasure.forMesh(exact.surfaces, loaded.positions, loaded.indices);
+      }
+      return exact.fitting;
+    }
+    // why there are no dimensions from the CAD file, or ""
+    function exactReason() {
+      if (exact.reason || !exact.surfaces || !loaded || fittingSurfaces()) return exact.reason;
+      return "they are about another version of the file than the one shown.";
+    }
+    // what the CAD file says about the picked faces, or ""
+    function exactText() {
+      var surfaces = measure.faces.length ? fittingSurfaces() : null;
+      var tool = window.TeamCraftExactMeasure;
+      // the surfaces are those of one part, not of an occurrence in an assembly
+      if (!surfaces || measure.faces.some(function (f) { return f.m; })) return "";
+      var text = tool.text(surfaces, measure.faces.map(function (f) { return f.triangle; }), fixed);
+      return text && text + " (from the CAD file). ";
+    }
     // 3D notes of the shown version (options.notes: list/add/remove)
     var notes = [];
     var noting = false;
@@ -743,10 +1385,11 @@
     gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
     gl.disableVertexAttribArray(loc.col);
     gl.bindVertexArray(null);
+    var markVao = gl.createVertexArray();
 
-    // The model point under canvas pixel (x, y), or null. Points of a point
-    // cloud are not picked.
-    function pick(x, y) {
+    // The model point under canvas pixel (x, y), or null; `at` as in rayHit.
+    // Points of a point cloud are not picked.
+    function pick(x, y, at) {
       if (!loaded || !loaded.indices || !lastFrame) return null;
       var ndcX = 2 * x / canvas.clientWidth - 1, ndcY = 1 - 2 * y / canvas.clientHeight;
       var R = lastFrame.rot, c = view.center;
@@ -757,10 +1400,278 @@
       var o = back([0, 0, view.dist]);
       o = [o[0] + c[0], o[1] + c[1], o[2] + c[2]];
       var d = back([ndcX * lastFrame.aspect / lastFrame.f, ndcY / lastFrame.f, -1]);
-      return rayHit(loaded, o, d, clipPlane());
+      return rayHit(loaded, o, d, clipPlane(), at);
     }
 
-    function fixed(v) { return locale().decimal(v.toFixed(measure.decimals)); }
+    // The face under a hit: that of the CAD file when its data fits the mesh
+    // (`shape` null for a surface without dimensions), else that of the mesh.
+    function faceMark(hit, at) {
+      var part = partOf(loaded, at.triangle);
+      var g = loaded.groups ? loaded.groups[part] : null;
+      var from = g ? g.firstIndex : 0, to = g ? g.firstIndex + g.indexCount : loaded.indices.length;
+      // (`own`: the triangle counted within its part)
+      var mark = { point: hit, triangle: at.triangle, own: at.triangle - from / 3, m: at.m || null, part: part, shape: null, triangles: null };
+      var surfaces = !g && fittingSurfaces();
+      if (surfaces) {
+        var face = findRange(surfaces.faces, mark.own);
+        if (face) {
+          mark.triangles = [];
+          for (var t = face[0]; t < face[0] + face[1]; t++) mark.triangles.push(t);
+        }
+      }
+      // the face borders a mesh brings itself (per part: [first, count], counted
+      // within the part) need no guessing by angles
+      var ranges = !mark.triangles && loaded.faceRanges ? loaded.faceRanges[part] : null;
+      var range = ranges ? findRange(ranges, mark.own) : null;
+      if (range) {
+        mark.triangles = [];
+        for (var r = range[0]; r < range[0] + range[1]; r++) mark.triangles.push(from / 3 + r);
+      }
+      // in a very large part, or a very large face, only the point is marked
+      var flat = face && (surfaces.shapes[face[2]] || {}).kind === "plane";
+      if (((!face && !range) || flat) && to - from <= 3000000) {
+        var owner = g || loaded;
+        if (!owner.around) owner.around = vertexTriangles(loaded.indices, from, to);
+        var region = faceRegion(loaded.positions, loaded.indices, owner.around, at.triangle);
+        // a CAD face that leaves out triangles of its plane which belong to no
+        // other face is incomplete: the connected face of the mesh is lit
+        if (!face || (region && region.some(function (r) { return !findRange(surfaces.faces, r); }))) mark.triangles = region;
+      }
+      mark.triangles = mark.triangles || [];
+      var list = new Uint32Array(mark.triangles.length * 3);
+      mark.triangles.forEach(function (t, n) {
+        for (var k = 0; k < 3; k++) list[n * 3 + k] = loaded.indices[t * 3 + k];
+      });
+      // no vertex array bound: its own index buffer stays
+      gl.bindVertexArray(null);
+      mark.buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mark.buffer);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, list, gl.STATIC_DRAW);
+      mark.count = list.length;
+      var border = mark.triangles.length > 30000 ? [] : regionOutline(loaded.indices, mark.triangles);
+      // a very ragged border is not drawn: it would slow down every frame
+      mark.border = border.length > 8000 ? [] : border.map(function (v) {
+        var p = loaded.positions;
+        return placedPoint(mark.m, p[v * 3], p[v * 3 + 1], p[v * 3 + 2]);
+      });
+      return mark;
+    }
+
+    // the surface of a pick as the CAD file has it, also when its data arrived
+    // after the click; null without
+    function shapeOf(mark) {
+      var surfaces = !(loaded && loaded.groups) && fittingSurfaces();
+      var face = surfaces ? findRange(surfaces.faces, mark.own) : null;
+      return face ? surfaces.shapes[face[2]] || null : null;
+    }
+
+    // whether a hit lies on the face that is marked already
+    function onMark(mark, at) {
+      if (!mark || (mark.m ? mark.m.byteOffset : -1) !== (at.m ? at.m.byteOffset : -1)) return false;
+      return mark.triangle === at.triangle || mark.triangles.indexOf(at.triangle) !== -1;
+    }
+
+    function dropMark(mark) { if (mark) gl.deleteBuffer(mark.buffer); }
+
+    function dropHover() {
+      var had = !!hover;
+      window.clearTimeout(hoverTimer);
+      dropMark(hover);
+      hover = null;
+      return had;
+    }
+
+    function clearPicks() {
+      marks.forEach(dropMark);
+      dropHover();
+      marks = [];
+      measure.points = [];
+      measure.faces = [];
+    }
+
+    // the first and the second selection: orange and violet
+    var MARK_COLORS = [[0.91, 0.35, 0.05], [0.49, 0.23, 0.93]];
+
+    // the lit faces, over the model
+    function drawMarks() {
+      var list = marks.map(function (m, i) { return { mark: m, color: MARK_COLORS[i % 2], alpha: 0.65 }; });
+            if (!list.length) return;
+      gl.bindVertexArray(markVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, drawable.positionBuffer);
+      gl.enableVertexAttribArray(loc.pos);
+      gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.depthFunc(gl.LEQUAL);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(-1, -2);
+      // in the colour itself, whichever way the face is turned to the light
+      gl.uniform1i(loc.points, 1);
+      list.forEach(function (item) {
+        var m = item.mark.m;
+        if (m) loc.place.forEach(function (at, row) { gl.vertexAttrib3f(at, m[row * 3], m[row * 3 + 1], m[row * 3 + 2]); });
+        else unplaced();
+        gl.uniform1f(loc.alpha, item.alpha);
+        gl.vertexAttrib3f(loc.col, item.color[0], item.color[1], item.color[2]);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, item.mark.buffer);
+        gl.drawElements(gl.TRIANGLES, item.mark.count, gl.UNSIGNED_INT, 0);
+      });
+      unplaced();
+      gl.uniform1i(loc.points, drawable.points ? 1 : 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.depthFunc(gl.LESS);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.uniform1f(loc.alpha, 1);
+    }
+
+    // Borders and values of the measurement, drawn over the canvas: they follow
+    // the model and are never hidden in it.
+    var layer = null;
+    function svg(name, attributes) {
+      var el = document.createElementNS("http://www.w3.org/2000/svg", name);
+      Object.keys(attributes).forEach(function (k) { el.setAttribute(k, attributes[k]); });
+      layer.appendChild(el);
+      return el;
+    }
+    function css(color) { return "rgb(" + color.map(function (c) { return Math.round(c * 255); }).join(",") + ")"; }
+    function drawLayer() {
+      var shown = drawable && measure.on && lastFrame && (marks.length || hover);
+      if (!layer) {
+        if (!shown) return;
+        layer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        layer.setAttribute("class", "viewer-measure");
+        layer.setAttribute("aria-hidden", "true");
+        layer.style.position = "absolute";
+        layer.style.pointerEvents = "none";
+        layer.style.overflow = "hidden";
+        if (window.getComputedStyle(canvas.parentNode).position === "static") canvas.parentNode.style.position = "relative";
+        canvas.parentNode.insertBefore(layer, canvas.nextSibling);
+      }
+      layer.textContent = "";
+      if (!shown) return;
+      var w = canvas.clientWidth, h = canvas.clientHeight;
+      layer.style.left = canvas.offsetLeft + canvas.clientLeft + "px";
+      layer.style.top = canvas.offsetTop + canvas.clientTop + "px";
+      layer.setAttribute("width", w);
+      layer.setAttribute("height", h);
+      function at(p) { return screenPoint(lastFrame.mvp, p, w, h); }
+      // a coloured line in a white one: visible on every part and background
+      function line(d, color, width) {
+        svg("path", { d: d, fill: "none", stroke: "#fff", "stroke-width": width + 2.5, "stroke-linecap": "round" });
+        svg("path", { d: d, fill: "none", stroke: color, "stroke-width": width, "stroke-linecap": "round" });
+      }
+      function border(mark, color, width) {
+        var d = "";
+        for (var i = 0; i + 1 < mark.border.length; i += 2) {
+          var a = at(mark.border[i]), b = at(mark.border[i + 1]);
+          if (a && b) d += "M" + a[0].toFixed(1) + " " + a[1].toFixed(1) + "L" + b[0].toFixed(1) + " " + b[1].toFixed(1);
+        }
+        if (d) line(d, color, width);
+      }
+      function fill(mark, color) {
+        var d = "", p = loaded.positions;
+        mark.triangles.forEach(function (t) {
+          var c = [0, 1, 2].map(function (k) {
+            var v = loaded.indices[t * 3 + k] * 3;
+            return at(placedPoint(mark.m, p[v], p[v + 1], p[v + 2]));
+          });
+          if (!c[0] || !c[1] || !c[2]) return;
+          // wound one way, so that overlapping triangles add up, not cancel
+          if ((c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) < (c[1][1] - c[0][1]) * (c[2][0] - c[0][0])) c.reverse();
+          d += "M" + c.map(function (q) { return q[0].toFixed(1) + " " + q[1].toFixed(1); }).join("L") + "Z";
+        });
+        if (d) svg("path", { d: d, fill: color, "fill-opacity": 0.35 });
+      }
+      function dot(p, color) {
+        var s = at(p);
+        if (s) svg("circle", { cx: s[0], cy: s[1], r: 4.5, fill: color, stroke: "#fff", "stroke-width": 2 });
+      }
+      function label(x, y, text, color) {
+        var box = svg("rect", { rx: 4, fill: "#fff", stroke: color, "stroke-width": 1.5 });
+        var t = svg("text", { fill: "#111", "font-size": 13, "font-weight": 600, "text-anchor": "middle" });
+        t.textContent = text;
+        var width = (t.getComputedTextLength ? t.getComputedTextLength() : text.length * 7) + 12;
+        x = Math.max(width / 2 + 2, Math.min(w - width / 2 - 2, x));
+        y = Math.max(14, Math.min(h - 14, y));
+        t.setAttribute("x", x);
+        t.setAttribute("y", y + 4.5);
+        box.setAttribute("x", x - width / 2);
+        box.setAttribute("y", y - 11);
+        box.setAttribute("width", width);
+        box.setAttribute("height", 22);
+      }
+      if (hover && marks.length < 2) {
+        // a light fill over the face (small ones: every triangle is a path)
+        if (hover.triangles.length <= 2000) fill(hover, css(MARK_COLORS[marks.length]));
+        border(hover, css(MARK_COLORS[marks.length]), 1.5);
+        var here = at(hover.point);
+        if (here && !hover.triangles.length) {
+          svg("circle", { cx: here[0], cy: here[1], r: 4.5, fill: "none", stroke: css(MARK_COLORS[marks.length]), "stroke-width": 2 });
+        }
+      }
+      marks.forEach(function (m, i) { border(m, css(MARK_COLORS[i % 2]), 2); });
+      var dimension = null, a = null, b = null;
+      if (marks.length === 2) {
+        dimension = dimensionOf(marks[0], marks[1], exactDimension(), fixed);
+        a = at(dimension.from);
+        b = at(dimension.to);
+      }
+      if (a && b) {
+        var dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+        var nx = -dy / l * 6, ny = dx / l * 6;
+        line("M" + a[0] + " " + a[1] + "L" + b[0] + " " + b[1] +
+          "M" + (a[0] + nx) + " " + (a[1] + ny) + "L" + (a[0] - nx) + " " + (a[1] - ny) +
+          "M" + (b[0] + nx) + " " + (b[1] + ny) + "L" + (b[0] - nx) + " " + (b[1] - ny), "#1f2933", 2);
+      }
+      marks.forEach(function (m, i) { dot(m.point, css(MARK_COLORS[i % 2])); });
+      if (a && b) label((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 18, dimension.text, "#1f2933");
+      // one face picked: what the CAD file says about it, at the point
+      var shape = marks.length === 1 ? shapeOf(marks[0]) : null;
+      if (shape) {
+        var s = at(marks[0].point), words = window.TeamCraftExactMeasure.describe(shape, fixed);
+        if (s && words) label(s[0], s[1] - 22, words + " (CAD)", css(MARK_COLORS[0]));
+      }
+    }
+
+    // the exact data's dimension of the two picks, or null
+    function exactDimension() {
+      var tool = window.TeamCraftExactMeasure;
+      if (!tool || !tool.dimension) return null;
+      function selection(m) {
+        var shape = shapeOf(m);
+        return { type: shape ? "face" : "point", point: m.point, shape: shape, edge: null, placement: m.m };
+      }
+      return tool.dimension(selection(marks[0]), selection(marks[1]), fixed);
+    }
+
+    // the lines and the hovered face alone, without drawing the model again
+    var layerPending = false;
+    function refreshLayer() {
+      if (layerPending || disposed) return;
+      layerPending = true;
+      requestAnimationFrame(function () { layerPending = false; if (!disposed) drawLayer(); });
+    }
+
+    // The face under the pointer. Picking goes through the whole model: on a
+    // large one only once the pointer rests.
+    var hoverTimer = 0, pickTime = 0;
+    function hoverAt(x, y) {
+      window.clearTimeout(hoverTimer);
+      hoverTimer = window.setTimeout(function () {
+        if (disposed || !measure.on || marks.length === 2 || Object.keys(pointers).length) return;
+        var started = Date.now(), at = {}, hit = pick(x, y, at);
+        if (!hit || !onMark(hover, at)) {
+          var had = dropHover();
+          hover = hit ? faceMark(hit, at) : null;
+          if (hover || had) refreshLayer();
+        }
+        pickTime = Date.now() - started;
+      }, pickTime > 30 ? 160 : 30);
+    }
+
+    function fixed(v, digits) { return locale().decimal(v.toFixed(digits === undefined ? measure.decimals : digits)); }
 
     // [nx, ny, nz, d] of the section plane, or null when it is off.
     function clipPlane() {
@@ -773,9 +1684,13 @@
     }
 
     var drawable = null;
+    var displayList = null, shadingSent = false;
+    var display = displayMode(stored(DISPLAY_KEY));
+    var cadColors = stored(COLORS_KEY) !== "neutral";
     // zUp: CAD convention (NX, CATIA, FreeCAD, 3D printing); toggle for Y-up exports.
     var view = { yaw: -0.6, pitch: 0.45, dist: 1, center: [0, 0, 0], radius: 1, zUp: true };
-    var home = null;
+    var home = null, bounds = null;
+    var fittedDist = null; // the distance of the last fit
     var mouseScheme = storedMouseScheme();
     // Model and canvas colours from the skin tokens (skins.css); read again
     // when the system switches between light and dark (the System skin).
@@ -826,7 +1741,9 @@
       }
       // an assembly: one instanced draw per part, reading its placements
       var draws = mesh.groups
-        ? mesh.groups.filter(function (g) { return g.count && g.indexCount; }).map(function (g) {
+        ? mesh.groups.map(function (g, part) { return { g: g, part: part }; })
+          .filter(function (p) { return p.g.count && p.g.indexCount; }).map(function (p) {
+          var g = p.g;
           var vao = vertexArray();
           gl.bindBuffer(gl.ARRAY_BUFFER, rb);
           loc.place.forEach(function (at, row) {
@@ -834,19 +1751,229 @@
             gl.vertexAttribPointer(at, 3, gl.FLOAT, false, RECORD * 4, (g.first * RECORD + 1 + row * 3) * 4);
             gl.vertexAttribDivisor(at, 1);
           });
-          return { vao: vao, count: g.indexCount, offset: g.firstIndex * 4, instances: g.count };
+          return { vao: vao, part: p.part, count: g.indexCount, offset: g.firstIndex * 4, instances: g.count };
         })
-        : [{ vao: vertexArray(), count: mesh.indices ? mesh.indices.length : mesh.positions.length / 3, offset: 0, instances: 0 }];
+        : [{ vao: vertexArray(), part: 0, count: mesh.indices ? mesh.indices.length : mesh.positions.length / 3, offset: 0, instances: 0 }];
       gl.bindVertexArray(null);
-      return { draws: draws, points: !mesh.indices, colored: !!colors, colorBuffer: cb, colors: colors };
+      if (mesh.faceRuns) {
+        draws.forEach(function (d) {
+          var runs = mesh.faceRuns[d.part];
+          if (runs && runs.length) d.pieces = colorPieces(d.count / 3, runs);
+        });
+      }
+      var seeThrough = draws.some(function (d) {
+        return !!d.pieces && d.pieces.some(function (p) { return !!p.color && p.color[3] < 255; });
+      });
+      return {
+        seeThrough: seeThrough, draws: draws, points: !mesh.indices, colored: !!colors, colorBuffer: cb, colors: colors, table: mesh.partColors || null,
+        positionBuffer: pb, indexBuffer: ib, records: rb, smooth: false, edges: [], source: null
+      };
     }
 
-    function drawModel(model) {
+    // whether the graphics card refused something since the last call
+    function refused() {
+      var out = false;
+      for (var k = 0; k < 8; k++) {
+        var code = gl.getError();
+        if (code === gl.NO_ERROR) break;
+        if (code === gl.OUT_OF_MEMORY) out = true;
+      }
+      return out || gl.isContextLost();
+    }
+
+    // Normals and edges arrive after the first frame: split vertices are added
+    // to the buffers, the triangles get new indices in the same order. All of
+    // it goes into new buffers; when the graphics card cannot take them, the
+    // flat model stays as it is and false is returned.
+    function applyShading(mesh, model, shading) {
+      function placed(group) {
+        if (!group) return;
+        gl.bindBuffer(gl.ARRAY_BUFFER, model.records);
+        loc.place.forEach(function (at, row) {
+          gl.enableVertexAttribArray(at);
+          gl.vertexAttribPointer(at, 3, gl.FLOAT, false, RECORD * 4, (group.first * RECORD + 1 + row * 3) * 4);
+          gl.vertexAttribDivisor(at, 1);
+        });
+      }
+      var made = [];
+      // WebGL keeps a buffer to the kind of its first binding, and without a
+      // bound vertex array none of them is changed by filling it
+      function filled(data, usage, target) {
+        var b = gl.createBuffer();
+        made.push(b);
+        gl.bindBuffer(target || gl.ARRAY_BUFFER, b);
+        gl.bufferData(target || gl.ARRAY_BUFFER, data, usage || gl.STATIC_DRAW);
+        return b;
+      }
+      gl.bindVertexArray(null);
+      refused();
+      var positions = filled(withCopies(mesh.positions, 3, shading.source));
+      var colors = model.colors ? filled(withCopies(model.colors, 3, shading.source), mesh.fields.length ? gl.DYNAMIC_DRAW : null) : null;
+      var normals = filled(shading.normals);
+      var index = filled(shading.index, null, gl.ELEMENT_ARRAY_BUFFER);
+      var lines = filled(shading.edges, null, gl.ELEMENT_ARRAY_BUFFER);
+      if (refused()) {
+        made.forEach(function (b) { gl.deleteBuffer(b); });
+        return false;
+      }
+      function attributes() {
+        gl.bindBuffer(gl.ARRAY_BUFFER, positions);
+        gl.enableVertexAttribArray(loc.pos);
+        gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
+        if (colors) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, colors);
+          gl.vertexAttribPointer(loc.col, 3, gl.UNSIGNED_BYTE, true, 0, 0);
+        }
+      }
       model.draws.forEach(function (d) {
         gl.bindVertexArray(d.vao);
-        if (model.points) gl.drawArrays(gl.POINTS, 0, d.count);
-        else if (d.instances) gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_INT, d.offset, d.instances);
-        else gl.drawElements(gl.TRIANGLES, d.count, gl.UNSIGNED_INT, 0);
+        attributes();
+        gl.bindBuffer(gl.ARRAY_BUFFER, normals);
+        gl.enableVertexAttribArray(loc.normal);
+        gl.vertexAttribPointer(loc.normal, 3, gl.SHORT, true, 8, 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
+      });
+      // the edges: a vertex array per part like the triangles', with line indices
+      var old = model.edges;
+      model.edges = model.draws.map(function (draw) {
+        var group = mesh.groups ? mesh.groups[draw.part] : null, range = shading.edgeRanges[draw.part];
+        var vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        attributes();
+        placed(group);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lines);
+        return { vao: vao, part: draw.part, count: range.count, offset: range.first * 4, instances: draw.instances };
+      });
+      gl.bindVertexArray(null);
+      // applied a second time (kept parts first, then the others)
+      old.forEach(function (d) { gl.deleteVertexArray(d.vao); });
+      if (model.normalBuffer) gl.deleteBuffer(model.normalBuffer);
+      if (model.lineBuffer) gl.deleteBuffer(model.lineBuffer);
+      model.normalBuffer = normals;
+      model.lineBuffer = lines;
+      gl.deleteBuffer(model.positionBuffer);
+      gl.deleteBuffer(model.indexBuffer);
+      model.positionBuffer = positions;
+      model.indexBuffer = index;
+      if (colors) {
+        gl.deleteBuffer(model.colorBuffer);
+        model.colorBuffer = colors;
+        model.source = shading.source;
+      }
+      model.smooth = true;
+      applyColors(model);
+      return true;
+    }
+
+    // the file's colours, or every part in the neutral model colour (result
+    // fields are never replaced)
+    function applyColors(model) {
+      model.colored = !!model.colorBuffer && (cadColors || (!!loaded && loaded.fields.length > 0));
+      if (!model.colorBuffer) return;
+      model.draws.concat(model.edges).forEach(function (d) {
+        gl.bindVertexArray(d.vao);
+        if (model.colored) gl.enableVertexAttribArray(loc.col); else gl.disableVertexAttribArray(loc.col);
+      });
+      gl.bindVertexArray(null);
+    }
+
+    // the lists that need normals and edges say why they do nothing
+    function stayFlat() {
+      if (!displayList) return;
+      displayList.value = DISPLAYS[0].id;
+      displayList.disabled = true;
+      displayList.title = "Too large for this computer's graphics: drawn flat, without edges.";
+    }
+
+    // Computes the normals in slices, pausing while the view is moved. Parts
+    // kept from an earlier view are smooth at once.
+    function smoothLater(mesh, model) {
+      var flatOnly = false;
+      try { flatOnly = window.sessionStorage.getItem(FLAT_KEY) === "1"; } catch (e) { /* blocked */ }
+      var groups = mesh.groups, store = options.shading;
+      // kept parts go in first; they cost no computing
+      (flatOnly || !store || !groups ? [] : groups).forEach(function (g) {
+        var had = g.key && store.get(g.key);
+        if (had && had.index.length === g.indexCount && had.normals.length === (g.vertexCount + had.source.length) * 4) g.shading = had;
+      });
+      var order = flatOnly ? [] : groups ? smoothingOrder(groups, COMPUTE_UP_TO, SMOOTH_UP_TO)
+        : mesh.indices.length / 3 <= COMPUTE_UP_TO ? [0] : [];
+      if (!order.length) { stayFlat(); return; }
+      var chosen = null, missing = [];
+      if (groups) {
+        chosen = [];
+        order.forEach(function (r) {
+          if (groups[r].shading) chosen[r] = true;
+          else missing.push(r);
+        });
+      }
+      // false: nothing more to do
+      function apply(shading) {
+        shadingSent = true;
+        if (!applyShading(mesh, model, shading)) {
+          if (!model.smooth) stayFlat();
+          return false;
+        }
+        canvas.setAttribute("data-smooth", "true");
+        redraw();
+        return true;
+      }
+      function failed() {
+        // the typed arrays did not fit into memory: what is shown stays
+        if (!model.smooth) stayFlat();
+      }
+      if (groups && missing.length < order.length) {
+        try {
+          if (!apply(shade(mesh, chosen)) || !missing.length) return;
+        } catch (e) { failed(); return; }
+      }
+      function* work() {
+        for (var n = 0; n < missing.length; n++) {
+          var g = groups[missing[n]];
+          var local = new Uint32Array(g.indexCount);
+          for (var k = 0; k < g.indexCount; k++) local[k] = mesh.indices[g.firstIndex + k] - g.firstVertex;
+          g.shading = yield* shadePart(mesh.positions.subarray(g.firstVertex * 3, (g.firstVertex + g.vertexCount) * 3), local);
+          // kept at once: the next view may come before the end
+          if (store && g.key) store.set(g.key, g.shading);
+          chosen[missing[n]] = true;
+          yield;
+        }
+        return yield* shadeSteps(mesh, chosen);
+      }
+      var steps = work();
+      function slice() {
+        if (disposed || drawable !== model) return;
+        if (Object.keys(pointers).length || Date.now() - movedAt < IDLE_MS) {
+          window.setTimeout(slice, IDLE_MS);
+          return;
+        }
+        var until = Date.now() + SLICE_MS, step;
+        try {
+          do { step = steps.next(); } while (!step.done && Date.now() < until);
+          if (!step.done) { window.setTimeout(slice, 0); return; }
+          apply(step.value);
+        } catch (e) { failed(); }
+      }
+      // after the first frame is on screen
+      window.requestAnimationFrame(function () { window.setTimeout(slice, 0); });
+    }
+
+    // the colour of a part from the table of the file; the neutral one without
+    function partColor(model, part) {
+      var t = model.table, own = cadColors && t[part * 4 + 3] > 0;
+      if (!model.colored) {
+        gl.vertexAttrib3f(loc.col, own ? t[part * 4] / 255 : baseColor[0], own ? t[part * 4 + 1] / 255 : baseColor[1],
+          own ? t[part * 4 + 2] / 255 : baseColor[2]);
+      }
+      return own ? t[part * 4 + 3] / 255 : 1;
+    }
+
+    function drawModel(model, pass, alpha) {
+      // result fields are never recoloured
+      var painted = cadColors && !(loaded && loaded.fields.length);
+      drawParts(gl, loc, model, {
+        pass: pass, alpha: alpha, painted: painted, base: baseColor,
+        partColor: function (part) { return partColor(model, part); }
       });
     }
 
@@ -856,7 +1983,7 @@
       if (!f || !drawable || !drawable.colorBuffer) return;
       fieldColors(f, drawable.colors);
       gl.bindBuffer(gl.ARRAY_BUFFER, drawable.colorBuffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, drawable.colors);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, drawable.source ? withCopies(drawable.colors, 3, drawable.source) : drawable.colors);
       if (legendView) legendView.show(f);
       redraw();
     }
@@ -936,19 +2063,22 @@
         show: function () {
           var q = measure.points;
           if (!measure.on) result.textContent = "";
-          else if (q.length === 0) result.textContent = "Click a point on the model.";
-          else if (q.length === 1) result.textContent = "Click a second point.";
+          else if (q.length === 0) {
+            result.textContent = "Click a point on the model." +
+              (exactReason() ? " No dimensions from the CAD file: " + exactReason() : "");
+          } else if (q.length === 1) result.textContent = exactText() + "Click a second point.";
           else {
             var dx = q[1][0] - q[0][0], dy = q[1][1] - q[0][1], dz = q[1][2] - q[0][2];
-            result.textContent = "Distance " + fixed(Math.hypot(dx, dy, dz)) +
+            result.textContent = exactText() + "Distance of the points " + fixed(Math.hypot(dx, dy, dz)) +
               " (ΔX " + fixed(Math.abs(dx)) + locale().listSeparator() + "ΔY " + fixed(Math.abs(dy)) +
-              locale().listSeparator() + "ΔZ " + fixed(Math.abs(dz)) + ", model units)";
+              locale().listSeparator() + "ΔZ " + fixed(Math.abs(dz)) + ", model units, measured on the mesh)";
           }
         }
       };
       measureBtn.addEventListener("click", function () {
         measure.on = !measure.on;
-        measure.points = [];
+        clearPicks();
+        if (measure.on) askExact();
         measureBtn.setAttribute("aria-pressed", String(measure.on));
         canvas.classList.toggle("viewer-measuring", measure.on);
         measureView.show();
@@ -1051,13 +2181,54 @@
     var measureView = null;
     var sectionEl = null;
 
+    // Display mode and colours: native lists, so the keyboard works them.
+    function displayControls(mesh) {
+      function list(label, entries, value, change) {
+        var select = document.createElement("select");
+        select.className = "small";
+        select.setAttribute("aria-label", label);
+        select.title = label;
+        entries.forEach(function (o) {
+          var opt = document.createElement("option");
+          opt.value = o.id;
+          opt.textContent = o.label;
+          select.appendChild(opt);
+        });
+        select.value = value;
+        select.addEventListener("change", function () { change(select.value); redraw(); });
+        return select;
+      }
+      displayList = list("Display", DISPLAYS, display.id, function (id) {
+        display = displayMode(id);
+        keep(DISPLAY_KEY, id);
+      });
+      var lists = [displayList];
+      // result fields have their own legend and are never recoloured
+      if ((mesh.colors || mesh.partColors || mesh.faceRuns) && !mesh.fields.length) {
+        var colorList = list("Colors", [{ id: "cad", label: "Colors: from CAD" }, { id: "neutral", label: "Colors: neutral" }],
+          cadColors ? "cad" : "neutral", function (id) {
+            cadColors = id === "cad";
+            keep(COLORS_KEY, id);
+            if (drawable) applyColors(drawable);
+          });
+        // the part colours read from a CAD file are not all it shows
+        if (mesh.partColors || mesh.faceRuns) {
+          colorList.title = "Colors may differ from the CAD program: read are the colours of parts and their faces, not " +
+            "those given in an assembly or a design view, nor textures and decals.";
+        }
+        lists.push(colorList);
+      }
+      return lists;
+    }
+
     function frame(mesh) {
       var b = mesh.bounds;
       var size = [b[3] - b[0], b[4] - b[1], b[5] - b[2]];
       view.center = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
       view.radius = Math.max(Math.hypot(size[0], size[1], size[2]) / 2, 1e-6);
-      view.dist = view.radius * 2.8;
-      home = { yaw: view.yaw, pitch: view.pitch, dist: view.dist, center: view.center.slice() };
+      bounds = b;
+      view.dist = fittedDist = fitted();
+      home = { yaw: view.yaw, pitch: view.pitch, center: view.center.slice() };
       function fmt(v) { return (Math.round(v * 100) / 100).toLocaleString(locale().language()); }
       function count(n) { return n.toLocaleString(locale().language()); }
       var what = mesh.indices
@@ -1089,7 +2260,7 @@
       var model = multiply(rot, translation(-c[0], -c[1], -c[2]));
       var viewM = multiply(translation(0, 0, -view.dist), model);
       var proj = perspective(Math.PI / 4, w / h, Math.max(view.dist - view.radius * 4, view.radius / 100), view.dist + view.radius * 4);
-      lastFrame = { rot: rot, f: 1 / Math.tan(Math.PI / 8), aspect: w / h };
+      lastFrame = { rot: rot, f: 1 / Math.tan(Math.PI / 8), aspect: w / h, mvp: multiply(proj, viewM) };
       gl.useProgram(program);
       gl.uniformMatrix4fv(loc.mvp, false, multiply(proj, viewM));
       gl.uniformMatrix4fv(loc.mv, false, viewM);
@@ -1099,14 +2270,55 @@
       gl.uniform1i(loc.clipOn, plane ? 1 : 0);
       if (plane) gl.uniform4f(loc.clip, plane[0], plane[1], plane[2], plane[3]);
       unplaced();
-      gl.uniform1f(loc.alpha, 1);
+      gl.uniform1f(loc.tint, 1);
+      gl.uniform1i(loc.smooth, drawable.smooth ? 1 : 0);
       if (!drawable.colored) gl.vertexAttrib3f(loc.col, baseColor[0], baseColor[1], baseColor[2]);
-      drawModel(drawable);
+      // until the edges are there, every mode draws the faces solid
+      var mode = drawable.smooth ? display : DISPLAYS[0];
+      gl.uniform1f(loc.alpha, mode.faces);
+      function blend(on) {
+        if (on) {
+          gl.enable(gl.BLEND);
+          gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        } else gl.disable(gl.BLEND);
+        gl.depthMask(!on);
+      }
+      if (mode.faces < 1) blend(true);
+      else if (mode.edges) {
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(1, 1);
+      }
+      drawModel(drawable, "solid", mode.faces);
+      // the see-through parts of the file, over the others
+      if (drawable.table || drawable.seeThrough) {
+        blend(true);
+        drawModel(drawable, "clear", mode.faces);
+      }
+      blend(false);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.uniform1f(loc.alpha, 1);
+      gl.uniform1i(loc.smooth, 0);
+      if (mode.edges) {
+        // thin dark lines; without faces they must stand out from the background
+        var darkView = clearColor[0] + clearColor[1] + clearColor[2] < 1.5;
+        gl.uniform1i(loc.points, 1);
+        gl.uniform1f(loc.tint, mode.id === "wireframe" && darkView ? 1.4 : 0.3);
+        if (!drawable.colored) gl.vertexAttrib3f(loc.col, baseColor[0], baseColor[1], baseColor[2]);
+        drawable.edges.forEach(function (d) {
+          if (drawable.table) partColor(drawable, d.part);
+          gl.bindVertexArray(d.vao);
+          if (d.instances) gl.drawElementsInstanced(gl.LINES, d.count, gl.UNSIGNED_INT, d.offset, d.instances);
+          else gl.drawElements(gl.LINES, d.count, gl.UNSIGNED_INT, d.offset);
+        });
+        gl.uniform1i(loc.points, drawable.points ? 1 : 0);
+        gl.uniform1f(loc.tint, 1);
+      }
+      drawMarks();
       // the compared model on top: where it sticks out of the model, it is
       // red; where it lies inside, the model hides it
       if (ghost) {
         gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
         gl.uniform1f(loc.alpha, 0.45);
         gl.vertexAttrib3f(loc.col, 0.9, 0.25, 0.2);
@@ -1115,8 +2327,8 @@
         gl.disable(gl.BLEND);
         gl.uniform1f(loc.alpha, 1);
       }
-      // notes (blue) and measured points with their line (red), always on top
-      function markers(points, color, line) {
+      // notes (blue), always on top (measurements are drawn over the canvas)
+      function markers(points, color) {
         if (!points.length) return;
         var flat = [];
         points.forEach(function (q) { flat.push(q[0], q[1], q[2]); });
@@ -1128,13 +2340,12 @@
         gl.uniform1i(loc.points, 1);
         gl.uniform1f(loc.size, Math.max(4, Math.round(7 * dpr)));
         gl.vertexAttrib3f(loc.col, color[0], color[1], color[2]);
-        if (line && points.length === 2) gl.drawArrays(gl.LINES, 0, 2);
         gl.drawArrays(gl.POINTS, 0, points.length);
         gl.enable(gl.DEPTH_TEST);
       }
-      markers(notes.map(function (n) { return [n.x, n.y, n.z]; }), [0.15, 0.45, 0.9], false);
-      markers(measure.points, [0.85, 0.2, 0.15], true);
+      markers(notes.map(function (n) { return [n.x, n.y, n.z]; }), [0.15, 0.45, 0.9]);
       gl.bindVertexArray(null);
+      drawLayer();
     }
 
     var pending = false;
@@ -1142,6 +2353,29 @@
       if (pending || disposed) return;
       pending = true;
       requestAnimationFrame(function () { pending = false; if (!disposed) render(); });
+    }
+
+    // the distance that fills the canvas as it is now, in the current direction
+    function fitted() {
+      var rot = multiply(rotationX(view.pitch), rotationY(view.yaw));
+      if (view.zUp) rot = multiply(rot, rotationX(-Math.PI / 2));
+      var aspect = canvas.clientWidth > 0 && canvas.clientHeight > 0 ? canvas.clientWidth / canvas.clientHeight : 1.6;
+      return Math.max(view.radius * 0.1, fitDistance(bounds, rot, aspect, Math.PI / 4));
+    }
+
+    // the whole model again, centred and filling the canvas; the direction stays
+    function fit() {
+      if (!home) return;
+      view.center = home.center.slice();
+      view.dist = fittedDist = fitted();
+      redraw();
+    }
+
+    // after the canvas changed its size: fit again only while the model is still
+    // as it was fitted – a place zoomed or panned to stays
+    function resized() {
+      if (home && view.dist === fittedDist && view.center.join() === home.center.join()) fit();
+      else redraw();
     }
 
     function zoom(factor) {
@@ -1175,9 +2409,8 @@
 
     function reset() {
       if (!home) return;
-      view.yaw = home.yaw; view.pitch = home.pitch; view.dist = home.dist;
-      view.center = home.center.slice();
-      redraw();
+      view.yaw = home.yaw; view.pitch = home.pitch;
+      fit();
     }
 
     // ---------------------------------------------------------------- input
@@ -1185,6 +2418,11 @@
     var pointers = {};
     var pinch = null;
     var downAt = null;
+    var movedAt = 0;
+    function moved() { movedAt = Date.now(); }
+    canvas.addEventListener("wheel", moved, { passive: true });
+    canvas.addEventListener("keydown", moved);
+    canvas.addEventListener("pointerup", moved);
     canvas.addEventListener("pointerdown", function (e) {
       canvas.setPointerCapture(e.pointerId);
       pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
@@ -1198,7 +2436,8 @@
       if (e.button !== 0) return;
       if (!(measure.on || noting) || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4) return;
       var rect = canvas.getBoundingClientRect();
-      var hit = pick(e.clientX - rect.left, e.clientY - rect.top);
+      var at = {};
+      var hit = pick(e.clientX - rect.left, e.clientY - rect.top, at);
       if (!hit) return;
       if (noting) {
         var text = window.prompt("Note at this point:");
@@ -1207,14 +2446,23 @@
         }
         return;
       }
-      if (measure.points.length === 2) measure.points = [];
+      if (marks.length === 2) clearPicks();
+      dropHover();
+      marks.push(faceMark(hit, at));
       measure.points.push(hit);
+      measure.faces.push(at);
       if (measureView) measureView.show();
       redraw();
     });
     canvas.addEventListener("pointermove", function (e) {
       var prev = pointers[e.pointerId];
-      if (!prev) return;
+      if (!prev) {
+        if (measure.on && e.pointerType === "mouse") {
+          var box = canvas.getBoundingClientRect();
+          hoverAt(e.clientX - box.left, e.clientY - box.top);
+        }
+        return;
+      }
       var ids = Object.keys(pointers);
       if (ids.length === 2) {
         var other = pointers[ids[0] == e.pointerId ? ids[1] : ids[0]];
@@ -1236,6 +2484,7 @@
     function release(e) { delete pointers[e.pointerId]; pinch = null; }
     canvas.addEventListener("pointerup", release);
     canvas.addEventListener("pointercancel", release);
+    canvas.addEventListener("pointerleave", function () { if (dropHover()) refreshLayer(); });
     canvas.addEventListener("wheel", function (e) {
       if (e.ctrlKey) return; // Ctrl + wheel zooms the page, not the model
       e.preventDefault();
@@ -1253,6 +2502,13 @@
         case "+": case "=": zoom(0.85); break;
         case "-": case "_": zoom(1 / 0.85); break;
         case "0": reset(); break;
+        // drops the current selection
+        case "Escape":
+          if (!measure.on || !marks.length) return;
+          clearPicks();
+          if (measureView) measureView.show();
+          redraw();
+          break;
         default: return;
       }
       e.preventDefault();
@@ -1268,7 +2524,7 @@
       upBtn.addEventListener("click", function () {
         view.zUp = !view.zUp;
         showUp();
-        redraw();
+        if (home) fit(); else redraw();
       });
     }
     window.addEventListener("resize", redraw);
@@ -1307,6 +2563,12 @@
           canvas.insertAdjacentElement("beforebegin", legendView.el);
         }
         sectionEl = sectionControls();
+        if (mesh.indices) {
+          var before = sectionEl.firstChild;
+          displayControls(mesh).forEach(function (el) { sectionEl.insertBefore(el, before); });
+          applyColors(drawable);
+          smoothLater(mesh, drawable);
+        }
         canvas.insertAdjacentElement("afterend", sectionEl);
         canvas.setAttribute("data-ready", "true");
         overlay(null, null);
@@ -1314,7 +2576,7 @@
         // *Export STL* applies (null) or why not (#526)
         var left = leftOutNote(mesh.leftOut, function (n) { return n.toLocaleString(locale().language()); });
         if (options.onReady) {
-          options.onReady({ stlBlocker: stlExportBlocker(mesh), stlNote: incomplete(mesh.leftOut) ? "The STL is incomplete: " + left : "" });
+          options.onReady({ stlBlocker: stlExportBlocker(mesh), otherState: mesh.leftOut ? mesh.leftOut.otherState : 0, stlNote: incomplete(mesh.leftOut) ? "The STL is incomplete: " + left : "" });
         }
         redraw();
       })
@@ -1353,11 +2615,14 @@
     return {
       exportStl: exportStl,
       compare: compare,
+      resized: resized,
       dispose: function () {
         disposed = true;
         if (scheme && scheme.removeEventListener) scheme.removeEventListener("change", onScheme);
         if (legendView) legendView.el.remove();
         if (sectionEl) sectionEl.remove();
+        if (layer) layer.remove();
+        window.clearTimeout(hoverTimer);
         windowListeners.forEach(function (l) { window.removeEventListener(l[0], l[1]); });
         var lose = gl.getExtension("WEBGL_lose_context");
         if (lose) lose.loseContext();
@@ -1367,7 +2632,8 @@
 
   window.TeamCraftViewer = {
     mount: mount, checkMesh: checkMesh, dragAction: dragAction, MOUSE_SCHEMES: MOUSE_SCHEMES,
-    leftOutNote: leftOutNote, parseMesh: parseMesh, rayHit: rayHit, stlBytes: stlBytes, triangleCount: triangleCount, stlExportBlocker: stlExportBlocker, upToggle: upToggle, showStlButton: showStlButton
+    leftOutNote: leftOutNote, fitDistance: fitDistance, parseMesh: parseMesh, colorPieces: colorPieces, drawParts: drawParts, partOf: partOf, vertexTriangles: vertexTriangles,
+    faceRegion: faceRegion, regionOutline: regionOutline, placedPoint: placedPoint, screenPoint: screenPoint, dimensionOf: dimensionOf, shade: shade, smoothingOrder: smoothingOrder, withCopies: withCopies, displayMode: displayMode, rayHit: rayHit, stlBytes: stlBytes, triangleCount: triangleCount, stlExportBlocker: stlExportBlocker, upToggle: upToggle, showStlButton: showStlButton
   };
 
   // Web pages: <canvas id="viewer-canvas" data-src [data-name]>.
@@ -1390,7 +2656,17 @@
         });
       });
     }
+    // exact dimensions: <canvas data-exact="/file-versions/{id}/surfaces">
+    var exactUrl = canvas.getAttribute("data-exact");
     var viewer = mount(canvas, {
+      exact: exactUrl ? function () {
+        return fetch(exactUrl, { credentials: "same-origin" }).then(function (r) {
+          return r.json().then(function (json) {
+            if (!r.ok) throw new Error((json && json.error && json.error.message) || "the server answered " + r.status + ".");
+            return json;
+          });
+        });
+      } : null,
       notes: notesUrl ? {
         list: function () { return notesRequest("GET", notesUrl); },
         add: function (p, body) { return notesRequest("POST", notesUrl, { x: p[0], y: p[1], z: p[2], body: body }); },

@@ -158,6 +158,25 @@ preview of a part is the display tessellation in `PmGraphicsSegment`
   solid), welded on their exact coordinates and refined along the normals
   like NX parts, and shown in millimetres.
 
+A part is shown in the diffuse colour and opacity of its active appearance
+(`src/mesh/inventor/appearance.rs`, read by the vendored crate
+`autodesk-appearance` from the property sets and `PmAppSegment`); a part whose
+appearance lays an image over its colour gets a colour that stands in for the
+image, for the few images in that module's table (an approximation; the images
+are not in the file), and stays neutral for any other. A face with a colour
+of its own has it in `PmGraphicsSegment`: a list of references (class
+`48EB8607`) in front of the face node names a colour node (class `AF48560F`,
+diffuse colour at byte 36). Appearances given in an assembly or a design view,
+textures and decals are not read.
+
+The **exact solid** of a part lies beside it in `PmBRepSegment`
+(`src/mesh/inventor/exact.rs`, read by the vendored crate `autodesk-brep`): one
+section of class `F645595C` with all bodies, and one of class `CC0F7521` per
+body with its kind (byte 10, 0 = solid) and its number (byte 15, `i32`). It is
+compared face by face with the display tessellation, and used only where both
+agree. See
+[Research: Inventor previews from the exact solid](../research/inventor-exact-solid.md).
+
 An assembly is put together from the previews of its part and
 sub-assembly files (`src/invplace.rs`): the referenced files and the
 visibility of each occurrence come from the stream `UFRxDoc`, the

@@ -2,6 +2,7 @@
 // TeamCraft Desktop – Connect and sign in.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
+import { previewParts } from "./preview-parts.js";
 import { $, call, clear, errorText, h, invoke, state, toast, withBuild } from "./core.js";
 import { enterShell } from "./shell.js";
 import { RETRY_MS, failedStart } from "./connect-rules.js";
@@ -11,6 +12,8 @@ import { RETRY_MS, failedStart } from "./connect-rules.js";
 // ======================================================================
 
 export function showConnect(step, error) {
+  // signed out, expired or another server: no preview parts of before
+  previewParts.clear();
   $("shell").classList.add("hidden");
   $("connect").classList.remove("hidden");
   $("server-form").classList.toggle("hidden", step !== "server");

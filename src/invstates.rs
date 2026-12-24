@@ -55,6 +55,8 @@ const MAX_DOC: u64 = 32 * 1024 * 1024;
 /// Model states and entries per state read at most.
 const MAX_STATES: usize = 1_000;
 const MAX_ENTRIES: usize = 100_000;
+/// Entries of all states of a table together at most.
+const MAX_ALL_ENTRIES: usize = 150_000;
 /// Bytes read at most while looking for the table, all places it could start
 /// taken together.
 const MAX_SEARCH: usize = 64 * 1024 * 1024;
@@ -110,6 +112,17 @@ pub struct ModelStates {
 }
 
 impl ModelStates {
+    /// The size of the table, in records.
+    pub fn weight(&self) -> usize {
+        self.states
+            .iter()
+            .map(|s| {
+                let entries = s.entries.values().map(|e| 1 + e.component.len() / 256);
+                1 + s.name.len() / 256 + entries.sum::<usize>()
+            })
+            .sum()
+    }
+
     /// The name of the state that was active at the last save; `None` when
     /// several states say the same and it cannot be told which.
     pub fn active(&self) -> Option<&str> {
@@ -253,6 +266,7 @@ fn table(
 ) -> Option<Vec<(String, bool, Vec<Entry>)>> {
     let mut out: Vec<(String, bool, Vec<Entry>)> = Vec::new();
     let mut names = HashSet::new();
+    let mut all = 0usize;
     for _ in 0..count {
         if d.get(at) != Some(&2) {
             return None;
@@ -263,6 +277,10 @@ fn table(
         }
         budget.take(end + 25 - at)?;
         let (list, after) = entries(d, end + 25, budget)?;
+        all = all.saturating_add(list.len());
+        if all > MAX_ALL_ENTRIES {
+            return None;
+        }
         let mut ids = HashSet::new();
         if !list.iter().all(|e| ids.insert(e.id)) {
             return None;
@@ -358,51 +376,73 @@ pub(crate) fn member_keys<F: Read + Seek>(ole: &cfb::CompoundFile<F>) -> Vec<Str
     }
 }
 
-/// The key of the member document of the model state `state`: the table of
-/// states names it behind the state's name (`01 01 00 00`, then the key).
-pub(crate) fn member_key(d: &[u8], keys: &[String], state: &str) -> Option<String> {
-    let mut name = u32::try_from(state.encode_utf16().count())
-        .ok()?
-        .to_le_bytes()
-        .to_vec();
-    name.extend(state.encode_utf16().flat_map(u16::to_le_bytes));
-    name.extend([1, 1, 0, 0]);
-    d.windows(name.len()).enumerate().find_map(|(at, w)| {
-        if w != name.as_slice() {
-            return None;
+/// The key of the member document of each model state: the table of states
+/// names it behind the state's name (`01 01 00 00`, then the key). Of
+/// several places for one name the first counts.
+fn member_documents(d: &[u8], keys: &[String]) -> HashMap<String, String> {
+    let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
+    let mut out = HashMap::new();
+    let mut seen = 0;
+    for (at, _) in d.windows(4).enumerate().filter(|(_, w)| *w == [1, 1, 0, 0]) {
+        let Some((key, _)) = text(d, at + 4, 64) else {
+            continue;
+        };
+        if !keys.contains(key.as_str()) {
+            continue;
         }
-        let (key, _) = text(d, at + name.len(), 64)?;
-        keys.contains(&key).then_some(key)
+        // the name ends here, and its length is in front of it
+        for units in 1..=MAX_STATE_NAME {
+            let Some(start) = at.checked_sub(units * 2 + 4) else {
+                break;
+            };
+            if u32_at(d, start) != u32::try_from(units).ok() {
+                continue;
+            }
+            if let Some((name, end)) = text(d, start, MAX_STATE_NAME) {
+                if end == at {
+                    out.entry(name).or_insert_with(|| key.clone());
+                }
+            }
+        }
+        seen += 1;
+        if seen >= MAX_STATES {
+            break;
+        }
+    }
+    out
+}
+
+/// The id of the model state a file with several states was saved in (1:
+/// `[Primary]`); the record stands in front of the package appended to
+/// `UFRxDoc`.
+fn saved_state(d: &[u8]) -> Option<u32> {
+    const HEAD: [u8; 6] = [3, 0, 0x90, 0, 0, 0];
+    d.windows(HEAD.len()).enumerate().find_map(|(at, w)| {
+        let package = d.get(at + 18..at + 22) == Some(b"PK\x03\x04".as_slice());
+        (w == HEAD && u32_at(d, at + 10) == Some(0) && package)
+            .then(|| u32_at(d, at + 6))
+            .flatten()
     })
 }
 
-/// The storage with the document of the model state `state` of the file at
-/// `path` (e.g. `/MemberDocs/x…`), whose `RSeStorage` holds that state's
-/// shape; `None` for `[Primary]` (the main document) and for a state without
-/// a member document.
-pub fn member_storage(path: &Path, state: &str) -> io::Result<Option<String>> {
-    if is_primary(state) {
-        return Ok(None);
-    }
-    let file = io::BufReader::new(std::fs::File::open(path)?);
-    let Ok(mut ole) = cfb::CompoundFile::open(file) else {
-        return Ok(None);
-    };
-    let keys = member_keys(&ole);
-    let Ok(doc) = invpart::read_stream(&mut ole, Path::new("/UFRxDoc"), MAX_DOC) else {
-        return Ok(None);
-    };
-    Ok(member_key(&doc, &keys, state).map(|key| format!("{MEMBERS}/{key}")))
+/// What a part file says about its model states.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PartStates {
+    /// The main document may hold the shape of another state than
+    /// `[Primary]`: there are member documents, and the file does not say
+    /// that `[Primary]` was active when it was saved.
+    pub primary_unsure: bool,
+    /// By state name, the storage (e.g. `/MemberDocs/x…`) whose `RSeStorage`
+    /// holds that state's shape.
+    pub documents: HashMap<String, String>,
 }
 
-/// Whether the part at `path` has documents of model states besides the main
-/// one. Which state such a part was saved in is not stored in it, so the main
-/// document need not be its `[Primary]`. Only the directory is read; an error
-/// means the file could not be read, not that it has none.
-pub fn has_member_documents(path: &Path) -> io::Result<bool> {
+/// [`PartStates`] of the file at `path`, read once for all states. An error
+/// means the file could not be read, not that it has no states.
+pub fn part_states(path: &Path) -> io::Result<PartStates> {
     let file = io::BufReader::new(std::fs::File::open(path)?);
-    match cfb::CompoundFile::open(file) {
-        Ok(ole) => Ok(!member_keys(&ole).is_empty()),
+    let mut ole = match cfb::CompoundFile::open(file) {
+        Ok(ole) => ole,
         // not a compound file: that does not change
         Err(e)
             if matches!(
@@ -410,10 +450,27 @@ pub fn has_member_documents(path: &Path) -> io::Result<bool> {
                 io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
             ) =>
         {
-            Ok(false)
+            return Ok(PartStates::default())
         }
-        Err(e) => Err(e),
+        Err(e) => return Err(e),
+    };
+    let keys = member_keys(&ole);
+    if keys.is_empty() {
+        return Ok(PartStates::default());
     }
+    let Ok(doc) = invpart::read_stream(&mut ole, Path::new("/UFRxDoc"), MAX_DOC) else {
+        return Ok(PartStates {
+            primary_unsure: true,
+            documents: HashMap::new(),
+        });
+    };
+    Ok(PartStates {
+        primary_unsure: saved_state(&doc) != Some(1),
+        documents: member_documents(&doc, &keys)
+            .into_iter()
+            .map(|(name, key)| (name, format!("{MEMBERS}/{key}")))
+            .collect(),
+    })
 }
 
 #[cfg(test)]
@@ -557,6 +614,17 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_table_with_too_many_entries_gives_no_states() {
+        let each = MAX_ALL_ENTRIES / 3;
+        let said: Vec<Said> = (0..each as u32).map(|id| (id, true, "")).collect();
+        let names = ["A", "B", "C", "D"];
+        let states: Vec<(&str, &[Said])> = names.iter().map(|&n| (n, said.as_slice())).collect();
+        let most = MAX_ALL_ENTRIES / each;
+        assert!(read(&states_doc(&states[..most], 0)).is_some());
+        assert!(read(&states_doc(&states[..=most], 0)).is_none());
+    }
+
+    #[test]
     fn a_table_that_does_not_add_up_gives_no_states() {
         let a: &[Said] = &[(3, true, "")];
         let b: &[Said] = &[];
@@ -580,12 +648,29 @@ pub(crate) mod tests {
     #[test]
     fn the_member_key_follows_the_state_name() {
         let mut d = vec![0; 7];
-        d.extend(text16("Short"));
-        d.extend([1, 1, 0, 0]);
-        d.extend(text16("xKey"));
-        let keys = vec!["xKey".to_string()];
-        assert_eq!(member_key(&d, &keys, "Short"), Some("xKey".to_string()));
-        assert_eq!(member_key(&d, &keys, "Long"), None);
-        assert_eq!(member_key(&d, &[], "Short"), None);
+        for (name, key) in [("Short", "xKey"), ("Short", "yKey"), ("Other", "zKey")] {
+            d.extend(text16(name));
+            d.extend([1, 1, 0, 0]);
+            d.extend(text16(key));
+        }
+        let keys = vec!["xKey".to_string(), "yKey".to_string()];
+        let found = member_documents(&d, &keys);
+        // the first place counts; a key without a document is none
+        assert_eq!(found.len(), 1);
+        assert_eq!(found.get("Short").map(String::as_str), Some("xKey"));
+        assert!(member_documents(&d, &[]).is_empty());
+    }
+
+    #[test]
+    fn the_saved_state_stands_before_the_package() {
+        let mut d = vec![9; 5];
+        d.extend([3, 0, 0x90, 0, 0, 0]);
+        d.extend(2u32.to_le_bytes());
+        d.extend(0u32.to_le_bytes());
+        d.extend(100u32.to_le_bytes());
+        d.extend(b"PK\x03\x04");
+        assert_eq!(saved_state(&d), Some(2));
+        d.truncate(d.len() - 1);
+        assert_eq!(saved_state(&d), None);
     }
 }

@@ -15,6 +15,9 @@ see the notices in the README.
 
 ### Added
 
+- **The 3D viewer of the desktop app names the components that may be shown
+  in another model state**, with a link to each item
+  (`GET /files/{id}/other-state`).
 - **The BOM says when it differs from the CAD file.** The revision and BOM
   pages show how many lines do, and for an Inventor assembly with model
   states which state the quantities are of. *Create BOM from CAD references*
@@ -28,6 +31,44 @@ see the notices in the README.
   the line made from the CAD file, or without one by their sum, and changes
   only that line (before: one of the lines, chosen by chance). A check-in
   never changes a part with several lines.
+- **Measuring shows in the model**: the face under the pointer lights up, the
+  picked faces stay lit, and the distance of the two points stands on a line in
+  the view. What the CAD file says about one picked face stands at the point.
+  *Escape* drops the selection.
+- **3D viewer display**: rounded faces are shaded smooth and sharp edges stay
+  sharp. A list chooses *Shaded*, *Shaded with edges*, *Wireframe* or
+  *Transparent*, and a second one the colours of the CAD file or a neutral one,
+  where the preview has colours. The choice is kept per browser. In very large
+  assemblies the parts with very many triangles for their size stay flat and
+  without edges, as does a model the graphics card cannot take.
+- **Inventor parts in their colour.** The 3D preview shows a part, alone or in
+  an assembly, in the colour of its Inventor appearance, and single faces in a
+  colour of their own, both read from the part's file. Colours given in an
+  assembly or in a design view, and images such as textures and decals are not
+  read, so the preview can differ from Inventor. A part with a textured
+  appearance (carbon fibre, steel) is shown in one colour that stands in for
+  the image; other textures leave the part neutral.
+- **Inventor parts as STEP files, without Inventor.** *Export STEP* in the 3D
+  viewer (browser and desktop app) and `GET /api/v1/files/{id}/step` give an
+  `.ipt` as a STEP file with its exact shape. The server reads the solid that
+  Inventor stored in the file and compares it with the 3D preview first: when
+  they differ, or the solid is not closed, you get the reason instead of a
+  wrong file. A part that was not saved in its model state *[Primary]*, or that
+  has the same body twice in one place, says so in a note and in the name of the
+  file.
+- **Exact dimensions in the 3D viewer.** In an Inventor part *Measure* names the
+  diameter and length of a bore, the radius of a fillet, the distance of two
+  faces or axes and the angle between them as they stand in the CAD file
+  (browser and desktop app; `GET /api/v1/files/{id}/surfaces`). Every value says
+  where it comes from: *from the CAD file* or *measured on the mesh*.
+- Assembly previews: the server can leave out the part meshes a viewer already
+  has (`X-Teamcraft-Have` on the mesh routes with `instances=1`), so that
+  changing the design view or model state does not send the same parts again.
+  The desktop app keeps up to 192 MB of part meshes in memory until it signs
+  out.
+- Desktop app: the time of each 3D preview load can be measured. With
+  `localStorage.setItem("teamcraft-preview-timing", "1")` the app writes the
+  steps (server, download, parsing, upload, first picture) to the console.
 - **Testing builds say that they are one.** A server or desktop app built with
   `TEAMCRAFT_BUILD_LABEL` (a short text such as
   `Testing build, 24 Dec 2026, 15:10`) shows it beside the version number:
@@ -35,7 +76,6 @@ see the notices in the README.
   tooltip), *About*, `teamcraft --version` and crash reports. `GET /api/v1`
   adds it as `build`. Version numbers, update checks and releases are
   unchanged.
-
 - **Inventor model states** (#650, #654): the preview of an assembly shows the
   model state it was saved in – suppressed components are left out, every
   component has the state the assembly gives it – and the BOM from the CAD
@@ -119,9 +159,7 @@ see the notices in the README.
   routes `GET /api/v1/files/{id}/design-views` and
   `GET /api/v1/file-versions/{id}/design-views`; the mesh routes take
   `?view=<name>`. A name the file does not have is refused (400), so no
-  preview is composed or cached for it. The answer has the fields
-  `model_states` (empty) and `active_model_state` (null) for later: the model
-  states are not read yet (#650). Assemblies of older Inventor releases whose
+  preview is composed or cached for it. Assemblies of older Inventor releases whose
   components all have a stored title offer no list yet; a desktop app
   connected to an older server shows none.
 - **Desktop app: the file list follows the server (#603).** The *Files* view –
@@ -154,14 +192,12 @@ see the notices in the README.
   in the design view it was saved with, when TeamCraft can read the design
   views of the file. *Open in…* in the drop-down next to the button chooses
   another one, and the app remembers the choice for the item on this computer.
-  Model states work the same way in the app and the add-in; the server does
-  not read their names from the file yet. Without the add-in, or with an older
+  Model states work the same way. Without the add-in, or with an older
   one, the file opens as before and the app says in one line what the choice
   needs. The add-in opens only `.iam` files inside the TeamCraft working
   folder; new messages `open`, `open_ack` and `open_done` of the local
   protocol `teamcraft.cad` (still version 1, announced in `capabilities`).
-  Update the add-in (`install.ps1`) to use it. Not tried in Inventor yet:
-  steps 21 to 30 of the manual test in `plugins/cad-addins/README.md`.
+  Update the add-in (`install.ps1`) to use it.
 - **Find people in the desktop app's search (#608):** the suggestions under
   the search field of the title bar also list up to five people whose name or
   username matches. A click opens the **page of a person** in a tab: the
@@ -191,6 +227,12 @@ see the notices in the README.
 
 ### Changed
 
+- 3D previews of Inventor parts and assemblies leave flat faces and straight
+  edges uncut. They are smaller and load faster; rounded surfaces, areas,
+  volumes and STL files are as before.
+- **3D viewer: more room for the model.** A model opens filling the view (web
+  and desktop). The desktop app has a *Large view* button (Esc goes back) and
+  uses the full width when the revision has only one model.
 - The *Favorites* folder of the vault leaves archived items out like the other
   folders; managers and administrators see them with *Show archived items*
   (#652). `GET /api/v1/favorites` still answers all favorites, now with
@@ -213,24 +255,27 @@ see the notices in the README.
 - **Desktop app: 3D preview requests** end when the viewer is closed or shows
   something else (another design view or model state), instead of being
   transferred to the end.
+- Desktop: the lines of the *Structure* tab are low again in a small window.
+  Narrow columns were squeezed and wrapped word by word, so only two or
+  three lines fitted on a 1366 × 768 screen.
+- Desktop: the suggestions under the search field no longer open by
+  themselves when you come back to the window, where they lay over the toolbar
+  and took the first click. A click into the field, typing or ↓ opens them.
 - **Desktop app and Inventor add-in: a question Inventor asks while opening is
   no longer hidden** (#656). Opening an assembly from the desktop app brings
   Inventor to the front. The app says *Opened* only once Inventor is done;
   until then that Inventor is opening the file and may be waiting for an
   answer, and the same on a second attempt.
-
 - **Inventor assemblies: names stored across two sectors are found.** A file
   name that lay across two sectors of the assembly file was not found, so the
   part was missing under *References* and in the BOM from the CAD file. The
   names now also come from the assembly's file table. Files already stored
   are read again in the background after the update; then use *Create BOM
   from CAD references* on the affected assemblies.
-
 - **Desktop app: the window stays above the taskbar.** On a small screen
   (1366×768, or 1920×1080 at 150 %) the window reached behind the taskbar and
   hid the buttons of dialogs. At the start, and when a CAD add-in brings it to
   the front, it now fits into the usable part of its screen.
-
 - **Large assemblies lost parts in the 3D preview without a word:** once the
   next part would have gone over 8 million triangles, it and every part after
   it were missing – also depending on the design view. The viewer (browser and
@@ -479,7 +524,6 @@ see the notices in the README.
   seeds; `pdftext` is under the no-panic lints.
 
 ### Mixed versions
-
 - *Show archived items* in the desktop app needs a server with this version;
   against an older one the box does not appear. The question about old copies
   works with every server that has the CAD archive. An older desktop app never

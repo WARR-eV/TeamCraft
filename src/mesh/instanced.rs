@@ -1,11 +1,42 @@
 //! An assembly with every part mesh once and a placement per occurrence:
 //! [`Instanced`], and its `TCMESH02` wire format for the viewer.
 
+use std::collections::{HashSet, VecDeque};
+use std::io::{self, Read, Seek, SeekFrom};
+use std::ops::Range;
+
 use anyhow::{bail, Context, Result};
+use sha2::{Digest, Sha256};
 
 use super::*;
 
 const MAGIC: &[u8; 8] = b"TCMESH02";
+/// Flag: the last 8 bytes per part are its [`PartKey`].
+const KEYED: u32 = 64;
+/// What a part's mesh is: a hash of its points, triangles and colours. A
+/// viewer that has the mesh of a key need not be sent it again
+/// ([`Instanced::without_parts`]).
+pub type PartKey = [u8; 8];
+
+fn part_key(part: &Mesh) -> PartKey {
+    let mut hasher = Sha256::new();
+    for n in [part.vertex_count(), part.indices.len(), part.colors.len()] {
+        hasher.update((n as u64).to_le_bytes());
+    }
+    for v in &part.positions {
+        hasher.update(v.to_le_bytes());
+    }
+    for v in &part.indices {
+        hasher.update(v.to_le_bytes());
+    }
+    hasher.update(&part.colors);
+    let digest = hasher.finalize();
+    let mut key = PartKey::default();
+    for (key, byte) in key.iter_mut().zip(digest) {
+        *key = byte;
+    }
+    key
+}
 /// Colour of parts without own colour when others have one (as
 /// [`Mesh::append_placed`] fills them).
 const NEUTRAL: [u8; 3] = [176, 188, 200];
@@ -144,7 +175,8 @@ impl Instanced {
     /// 0   "TCMESH02"
     /// 8   u32 vertices (of the distinct parts)   12  u32 indices (of the distinct parts)
     /// 16  u32 bodies drawn
-    /// 20  u32 flags (1 = colours, 16 = parts of the assembly left out)
+    /// 20  u32 flags (1 = colours, 16 = parts of the assembly left out,
+    ///                32 = looks of the parts)
     /// 24  f32 × 6 bounding box of all occurrences
     /// 48  u32 parts P, u32 occurrences N
     /// 56  P × (u32 first vertex, u32 vertices, u32 first index, u32 indices)
@@ -153,7 +185,15 @@ impl Instanced {
     ///     u8 × 3·vertices (colours, padded to 4 bytes)
     ///     with flag 16: u32 placed parts, u32 left out as too large, u32 not converted,
     ///                   u32 drawn in the shape of another model state
+    ///     with flag 32: P × (u8 red, green, blue, opacity); opacity 0 = the
+    ///                   part has no look of its own
+    ///     with flag 128: P × (u32 n, n × (u32 first triangle of the part,
+    ///                   u32 triangles, u8 red, green, blue, opacity))
+    ///     with flag 64, as the last bytes: P × 8 bytes, the key of each part
     /// ```
+    ///
+    /// A part with a look needs no colours: they are only written (for all
+    /// parts) when another part has colours without a look.
     ///
     /// A new magic, not a flag: a viewer that knows only `TCMESH01` would
     /// draw every part once, at its own origin. The server sends this form
@@ -161,7 +201,14 @@ impl Instanced {
     pub fn encode(&self) -> Vec<u8> {
         let vertices: usize = self.parts.iter().map(Mesh::vertex_count).sum();
         let indices: usize = self.parts.iter().map(|p| p.indices.len()).sum();
-        let coloured = self.parts.iter().any(|p| !p.colors.is_empty());
+        // looks say the colour once per part; vertex colours are written only
+        // for colours they cannot say
+        let coloured = self
+            .parts
+            .iter()
+            .any(|p| !p.colors.is_empty() && p.look.is_none());
+        let looks = self.parts.iter().any(|p| p.look.is_some());
+        let painted = self.parts.iter().any(|p| !p.paint.is_empty());
         let mut out = Vec::with_capacity(
             56 + self.parts.len() * 16
                 + self.instances.len() * 52
@@ -176,7 +223,11 @@ impl Instanced {
             .filter_map(|i| self.part(i))
             .map(|p| p.parts.max(1))
             .sum();
-        let flags = u32::from(coloured) | (u32::from(self.left_out.is_some()) << 4);
+        let flags = u32::from(coloured)
+            | (u32::from(self.left_out.is_some()) << 4)
+            | (u32::from(looks) << 5)
+            | (u32::from(painted) << 7)
+            | KEYED;
         for v in [vertices as u32, indices as u32, bodies.max(1), flags] {
             out.extend_from_slice(&v.to_le_bytes());
         }
@@ -231,7 +282,118 @@ impl Instanced {
                 out.extend_from_slice(&v.to_le_bytes());
             }
         }
+        if looks {
+            for part in &self.parts {
+                out.extend_from_slice(&part.look.unwrap_or_default());
+            }
+        }
+        if painted {
+            for part in &self.parts {
+                write_paint(&mut out, &part.paint);
+            }
+        }
+        // last, so that they are found from the end whatever comes before
+        for part in &self.parts {
+            out.extend_from_slice(&part_key(part));
+        }
         out
+    }
+
+    /// `source` ([`Instanced::encode`] output of `len` bytes) without the
+    /// meshes of the parts in `have`: those keep their place in the part
+    /// table, with 0 vertices and 0 indices. Only the header, the part table
+    /// and the keys are read here; the rest is read from `source` while the
+    /// answer is read, so that a request holds no mesh in memory. `None` when
+    /// there is nothing to leave out or `source` is not a keyed assembly.
+    pub fn without_parts<R: Read + Seek>(
+        mut source: R,
+        len: u64,
+        have: &HashSet<PartKey>,
+    ) -> Option<PartialMesh<R>> {
+        let mut head = [0u8; 56];
+        source.seek(SeekFrom::Start(0)).ok()?;
+        source.read_exact(&mut head).ok()?;
+        if !Self::is(&head) || u32_le(&head, 20).ok()? & KEYED == 0 {
+            return None;
+        }
+        let u = |data: &[u8], at: usize| u32_le(data, at).ok().map(u64::from);
+        let (vertices, indices, flags) = (u(&head, 8)?, u(&head, 12)?, u(&head, 20)?);
+        let (part_count, instance_count) = (u(&head, 48)?, u(&head, 52)?);
+        let colour_size = if flags & 1 == 1 { 3 } else { 0 };
+        // 32-bit counts: none of these sums overflows 64 bits
+        let placements = 56 + part_count * 16;
+        let positions = placements + instance_count * 52;
+        let index_values = positions + vertices * 12;
+        let colour_values = index_values + indices * 4;
+        let rest = (colour_values + vertices * colour_size).div_ceil(4) * 4;
+        let keys = len.checked_sub(part_count * 8)?;
+        if keys < rest {
+            return None;
+        }
+        // both fit, the file is longer than they are
+        let mut table = vec![0u8; usize::try_from(part_count * 16).ok()?];
+        source.read_exact(&mut table).ok()?;
+        let mut names = vec![0u8; usize::try_from(part_count * 8).ok()?];
+        source.seek(SeekFrom::Start(keys)).ok()?;
+        source.read_exact(&mut names).ok()?;
+        // (first vertex, vertices, first index, indices, kept)
+        let mut parts = Vec::with_capacity(table.len() / 16);
+        for (entry, key) in table.chunks_exact(16).zip(names.chunks_exact(8)) {
+            let key = PartKey::try_from(key).ok()?;
+            let part = (u(entry, 0)?, u(entry, 4)?, u(entry, 8)?, u(entry, 12)?);
+            if part.0 + part.1 > vertices || part.2 + part.3 > indices {
+                return None;
+            }
+            parts.push((part, !have.contains(&key)));
+        }
+        if parts.iter().all(|(_, kept)| *kept) {
+            return None;
+        }
+        let kept = || parts.iter().filter(|(_, kept)| *kept).map(|(p, _)| *p);
+        let new_vertices: u64 = kept().map(|p| p.1).sum();
+        let new_indices: u64 = kept().map(|p| p.3).sum();
+        // parts that overlap would make the answer larger than the file
+        if new_vertices > vertices || new_indices > indices {
+            return None;
+        }
+        head[8..12].copy_from_slice(&(new_vertices as u32).to_le_bytes());
+        head[12..16].copy_from_slice(&(new_indices as u32).to_le_bytes());
+        let mut start = head.to_vec();
+        let (mut first_vertex, mut first_index) = (0, 0);
+        for ((_, v, _, i), kept) in &parts {
+            let (v, i) = if *kept { (*v, *i) } else { (0, 0) };
+            for n in [first_vertex, v, first_index, i] {
+                start.extend_from_slice(&(n as u32).to_le_bytes());
+            }
+            first_vertex += v;
+            first_index += i;
+        }
+        let mut pieces = VecDeque::from([Piece::Bytes(start)]);
+        let mut range = |from: u64, to: u64| match pieces.back_mut() {
+            Some(Piece::File(before)) if before.end == from => before.end = to,
+            _ if from < to => pieces.push_back(Piece::File(from..to)),
+            _ => {}
+        };
+        range(placements, positions);
+        for (first, v, _, _) in kept() {
+            range(positions + first * 12, positions + (first + v) * 12);
+        }
+        for (_, _, first, i) in kept() {
+            range(index_values + first * 4, index_values + (first + i) * 4);
+        }
+        for (first, v, _, _) in kept() {
+            let first = colour_values + first * colour_size;
+            range(first, first + v * colour_size);
+        }
+        let padding = (4 - new_vertices * colour_size % 4) % 4;
+        pieces.push_back(Piece::Bytes(vec![0; padding as usize]));
+        pieces.push_back(Piece::File(rest..len));
+        let len = pieces.iter().map(Piece::len).sum();
+        Some(PartialMesh {
+            source,
+            pieces,
+            len,
+        })
     }
 
     /// Reads [`Instanced::encode`] output (thumbnails, tests). Every size is
@@ -253,7 +415,15 @@ impl Instanced {
         let index_values = positions + vertices * 12;
         let colour_values = index_values + indices * 4;
         let end = (colour_values + colours).div_ceil(4) * 4;
-        if data.len() < end {
+        // what follows: the counts left out and, at the very end, the keys
+        let tail = if flags & 16 == 16 { 16 } else { 0 }
+            + if flags & 32 == 32 { part_count * 4 } else { 0 }
+            + if flags & KEYED as usize != 0 {
+                part_count * 8
+            } else {
+                0
+            };
+        if data.len() < end + tail {
             bail!("truncated mesh");
         }
         let floats = |from: usize, to: usize| -> Result<Vec<f32>> {
@@ -293,6 +463,24 @@ impl Instanced {
                 ..Mesh::default()
             });
         }
+        if flags & 32 == 32 {
+            let from = end + if flags & 16 == 16 { 16 } else { 0 };
+            let looks = range(data, from, from + part_count * 4)?;
+            for (part, look) in parts.iter_mut().zip(looks.chunks_exact(4)) {
+                let [r, g, b, opacity] = <[u8; 4]>::try_from(look).context("truncated mesh")?;
+                if opacity > 0 {
+                    part.set_look([r, g, b, opacity]);
+                }
+            }
+        }
+        if flags & 128 == 128 {
+            let mut at = end
+                + if flags & 16 == 16 { 16 } else { 0 }
+                + if flags & 32 == 32 { part_count * 4 } else { 0 };
+            for part in &mut parts {
+                part.paint = read_paint(data, &mut at, part.indices.len() / 3)?;
+            }
+        }
         let mut instances = Vec::with_capacity(instance_count);
         for k in 0..instance_count {
             let at = placements + k * 52;
@@ -325,6 +513,71 @@ impl Instanced {
             instances,
             left_out,
         })
+    }
+}
+
+/// A mesh file without some of its parts ([`Instanced::without_parts`]),
+/// read piece by piece from the file.
+pub struct PartialMesh<R> {
+    source: R,
+    pieces: VecDeque<Piece>,
+    len: u64,
+}
+
+enum Piece {
+    Bytes(Vec<u8>),
+    File(Range<u64>),
+}
+
+impl Piece {
+    fn len(&self) -> u64 {
+        match self {
+            Piece::Bytes(bytes) => bytes.len() as u64,
+            Piece::File(range) => range.end - range.start,
+        }
+    }
+}
+
+impl<R> PartialMesh<R> {
+    /// The bytes of the whole answer.
+    #[allow(clippy::len_without_is_empty)]
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+}
+
+impl<R: Read + Seek> Read for PartialMesh<R> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        while let Some(piece) = self.pieces.front_mut() {
+            if piece.len() == 0 {
+                self.pieces.pop_front();
+                continue;
+            }
+            let most = out
+                .len()
+                .min(usize::try_from(piece.len()).unwrap_or(usize::MAX));
+            let Some(out) = out.get_mut(..most) else {
+                return Ok(0);
+            };
+            return match piece {
+                Piece::Bytes(bytes) => {
+                    for (to, from) in out.iter_mut().zip(bytes.drain(..most)) {
+                        *to = from;
+                    }
+                    Ok(most)
+                }
+                Piece::File(range) => {
+                    self.source.seek(SeekFrom::Start(range.start))?;
+                    let read = self.source.read(out)?;
+                    if read == 0 && most > 0 {
+                        return Err(io::ErrorKind::UnexpectedEof.into());
+                    }
+                    range.start += read as u64;
+                    Ok(read)
+                }
+            };
+        }
+        Ok(0)
     }
 }
 
@@ -393,6 +646,84 @@ mod tests {
         for cut in [40, bytes.len() - 4] {
             assert!(Instanced::decode(&bytes[..cut]).is_err(), "cut at {cut}");
         }
+    }
+
+    #[test]
+    fn looks_are_written_once_per_part() {
+        let mut scene = scene();
+        scene.parts[1] = triangle(Vec::new());
+        let plain = scene.encode();
+        scene.parts[1].set_look([1, 2, 3, 4]);
+        let bytes = scene.encode();
+        // no vertex colours, four bytes per part
+        assert_eq!(bytes.len(), plain.len() + 8);
+        // the table comes before the two keys
+        let at = bytes.len() - 16 - 8;
+        assert_eq!(bytes[at..at + 8], [0, 0, 0, 0, 1, 2, 3, 4]);
+        let back = Instanced::decode(&bytes).unwrap();
+        assert_eq!(back.parts, scene.parts);
+        assert!(Instanced::decode(&bytes[..bytes.len() - 4]).is_err());
+        // with vertex colours of another part and parts left out
+        scene.parts[0] = triangle(vec![9; 9]);
+        scene.left_out = Some(LeftOut {
+            total: 4,
+            too_large: 0,
+            failed: 1,
+            other_state: 0,
+        });
+        let back = Instanced::decode(&scene.encode()).unwrap();
+        assert_eq!(back.parts, scene.parts);
+        assert_eq!(back.left_out, scene.left_out);
+        // face colours come with every answer, also for a part left out
+        scene.parts[1].set_paint([(1, Some([9, 8, 7, 6]))]);
+        let bytes = scene.encode();
+        assert_eq!(Instanced::decode(&bytes).unwrap().parts, scene.parts);
+        let have = scene.parts.iter().map(part_key).collect();
+        let small = without(&bytes, &have).unwrap();
+        // the counts left out, the looks, the face colours and the keys
+        let tail = bytes.len() - (16 + 2 * 4 + (4 + 4 + 12) + 2 * 8);
+        assert!(small.ends_with(&bytes[tail..]));
+    }
+
+    fn without(bytes: &[u8], have: &HashSet<PartKey>) -> Option<Vec<u8>> {
+        let source = io::Cursor::new(bytes);
+        let mut partial = Instanced::without_parts(source, bytes.len() as u64, have)?;
+        let len = partial.len();
+        let mut out = Vec::new();
+        partial.read_to_end(&mut out).unwrap();
+        assert_eq!(out.len() as u64, len);
+        Some(out)
+    }
+
+    #[test]
+    fn parts_the_viewer_has_are_left_out_and_nothing_else() {
+        let mut scene = scene();
+        scene.left_out = Some(LeftOut {
+            total: 4,
+            too_large: 0,
+            failed: 1,
+            other_state: 0,
+        });
+        let bytes = scene.encode();
+        let keys: Vec<PartKey> = scene.parts.iter().map(part_key).collect();
+        assert_ne!(keys[0], keys[1]);
+        assert!(bytes.ends_with(&[keys[0], keys[1]].concat()));
+        assert_eq!(without(&bytes, &HashSet::new()), None);
+        assert_eq!(without(&bytes[..60], &HashSet::from([keys[0]])), None);
+
+        let small = without(&bytes, &HashSet::from([keys[0]])).unwrap();
+        // header: only the second part's 3 vertices and 3 indices
+        assert_eq!(&small[8..16], &[3, 0, 0, 0, 3, 0, 0, 0]);
+        // 36 bytes of points, 12 of indices and 9 of colours less (padded)
+        assert_eq!(bytes.len() - small.len(), 56);
+        // placements, the counts left out and the keys are the same
+        let placements = 56 + 2 * 16..56 + 2 * 16 + 3 * 52;
+        assert_eq!(small[placements.clone()], bytes[placements]);
+        assert!(small.ends_with(&bytes[bytes.len() - 32..]));
+
+        let none = without(&bytes, &keys.into_iter().collect()).unwrap();
+        assert_eq!(&none[8..16], &[0; 8]);
+        assert_eq!(none.len(), 56 + 2 * 16 + 3 * 52 + 16 + 16);
     }
 
     #[test]

@@ -37,8 +37,13 @@ use crate::{
 /// Zstandard segments (#271), cached as failed before. 4: Creo parts in
 /// millimetres (inch parts were 25.4 times too small), turned Creo parts.
 /// 5: hollows inside STEP solids (`BREP_WITH_VOIDS`): the shell the file
-/// turns over is turned, so its volume is taken off (it was added).
-pub const CACHE_VERSION: u32 = 5;
+/// turns over is turned, so its volume is taken off (it was added). 6: the
+/// colour of Inventor parts. 7: Inventor parts are refined only where they
+/// are curved. 8: faces of Inventor parts with their own colour. 9: curved
+/// edges of Inventor parts in as many pieces as before 7. 10: parts whose
+/// area or volume the lighter mesh would change are refined fully again.
+/// 11: a colour that stands in for known textures of Inventor parts.
+pub const CACHE_VERSION: u32 = 11;
 
 /// The most conversions `TEAMCRAFT_PREVIEW_PARALLEL` may run at the same time.
 pub const MAX_PARALLEL: usize = 64;
@@ -63,6 +68,51 @@ pub fn auto_parallel() -> usize {
 /// [`auto_parallel`] for a machine with `cores` CPU cores.
 pub fn auto_parallel_for(cores: usize) -> usize {
     cores.saturating_sub(1).clamp(1, MAX_AUTO_PARALLEL)
+}
+
+/// Assembly plans at the same time: each keeps up to
+/// `services::assemblies::MAX_KEPT` records of the files it reads.
+pub const MAX_PLANS: usize = 4;
+
+/// The [`MAX_PLANS`] slots for planning assembly previews. Plans in the
+/// background (thumbnails) never take all of them, so that a viewer does not
+/// wait behind a list of pictures.
+struct PlanSlots {
+    all: Arc<Semaphore>,
+    background: Arc<Semaphore>,
+}
+
+/// A slot for one plan, free again when dropped.
+pub struct PlanSlot {
+    _background: Option<OwnedSemaphorePermit>,
+    _slot: OwnedSemaphorePermit,
+}
+
+impl PlanSlots {
+    fn new(slots: usize) -> Self {
+        PlanSlots {
+            all: Arc::new(Semaphore::new(slots)),
+            background: Arc::new(Semaphore::new(slots.saturating_sub(1).max(1))),
+        }
+    }
+
+    async fn take(&self, background: bool) -> AppResult<PlanSlot> {
+        let closed = |e: tokio::sync::AcquireError| {
+            AppError::Other(anyhow::anyhow!("preview queue closed: {e}"))
+        };
+        let _background = match background {
+            true => Some(
+                self.background
+                    .clone()
+                    .acquire_owned()
+                    .await
+                    .map_err(closed)?,
+            ),
+            false => None,
+        };
+        let _slot = self.all.clone().acquire_owned().await.map_err(closed)?;
+        Ok(PlanSlot { _background, _slot })
+    }
 }
 
 /// Thumbnails drawn and assembly previews composed at the same time
@@ -414,6 +464,12 @@ impl PreviewFormat {
         }
     }
 
+    /// Whether the server reads an exact solid beside the preview mesh
+    /// (`mesh::inventor_step`).
+    pub fn has_exact_solid(self) -> bool {
+        self == PreviewFormat::InvPart
+    }
+
     pub fn is_point_cloud(self) -> bool {
         matches!(
             self,
@@ -456,9 +512,29 @@ pub struct StlSettings {
     pub unit_mm: Option<f64>,
 }
 
-/// STL files kept per blob: every deviation is a file of its own, and who
-/// exports chooses it.
-const STL_KEPT: usize = 4;
+/// STL or STEP files kept per blob: every deviation and every product name is
+/// a file of its own, and who exports chooses it.
+const EXPORTS_KEPT: usize = 4;
+
+/// What the preview process makes from the exact solid of an Inventor part
+/// ([`run_exact_job`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExactJob {
+    /// The part as a STEP file with this product name.
+    Step { output: PathBuf, product: String },
+    /// The exact surfaces under the preview mesh ([`crate::mesh::Surfaces`]
+    /// as JSON).
+    Surfaces { output: PathBuf },
+}
+
+impl ExactJob {
+    /// The file the job writes.
+    pub fn output(&self) -> &Path {
+        match self {
+            ExactJob::Step { output, .. } | ExactJob::Surfaces { output } => output,
+        }
+    }
+}
 
 /// Converts the file at `input` (tests and tools).
 pub fn convert_file(format: PreviewFormat, input: &Path) -> anyhow::Result<Vec<u8>> {
@@ -590,6 +666,40 @@ pub fn run_stl_job(
     crate::mesh::write_stl(&mesh, unit_mm, &mut out)?;
     out.flush()?;
     Ok(mesh)
+}
+
+/// One job on the exact solid of the Inventor part at `input` (`teamcraft
+/// preview-mesh --step` and `--surfaces`). `format` names the part and its model state like
+/// for [`run_job`]. The solid is compared with the preview mesh of the same
+/// document; where they differ, the error says so.
+pub fn run_exact_job(
+    format: &str,
+    input: &Path,
+    job: &ExactJob,
+    max_input_bytes: u64,
+) -> anyhow::Result<()> {
+    let document = if format == PreviewFormat::InvPart.as_str() {
+        ""
+    } else {
+        format
+            .strip_prefix(INVENTOR_STATE)
+            .ok_or_else(|| anyhow::anyhow!("no exact solid is read from the format '{format}'"))?
+    };
+    check_size(input, max_input_bytes)?;
+    let data = std::fs::read(input)?;
+    match job {
+        ExactJob::Step { output, product } => {
+            std::fs::write(
+                output,
+                crate::mesh::inventor_step(document, &data, product)?,
+            )?;
+        }
+        ExactJob::Surfaces { output } => {
+            let surfaces = crate::mesh::inventor_surfaces(document, &data)?;
+            std::fs::write(output, serde_json::to_vec(&surfaces)?)?;
+        }
+    }
+    Ok(())
 }
 
 /// The mass properties of a preview mesh (per unit density, model units),
@@ -726,6 +836,8 @@ pub struct Previews {
     running: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// The slots of [`Previews::render`].
     renders: Arc<Semaphore>,
+    /// Assembly plans at the same time.
+    plans: PlanSlots,
     /// One render per cache entry at a time.
     turns: Turns,
     /// STL exports at the same time: half of the slots, so that the previews
@@ -752,6 +864,7 @@ impl Previews {
             limits,
             running: Mutex::new(HashMap::new()),
             renders: Arc::new(Semaphore::new(MAX_RENDERS)),
+            plans: PlanSlots::new(MAX_PLANS),
             turns: Turns::default(),
             exports: Semaphore::new((limits.parallel / 2).max(1)),
         }
@@ -792,6 +905,13 @@ impl Previews {
         })
         .await
         .map_err(|e| AppError::Other(anyhow::anyhow!("render task failed: {e}")))
+    }
+
+    /// Waits for a slot for planning an assembly preview; a waiting request
+    /// waits, it is not refused. `background`: nobody is looking at a viewer
+    /// that waits for this plan.
+    pub async fn plan_slot(&self, background: bool) -> AppResult<PlanSlot> {
+        self.plans.take(background).await
     }
 
     /// The cache directory (`<vault>/previews`), also of the thumbnails.
@@ -902,6 +1022,7 @@ impl Previews {
                 signature: None,
                 mass: Some(tmp.clone()),
                 stl: None,
+                exact: None,
                 time_limit: Duration::from_secs(60),
                 max_input_bytes: u64::MAX,
                 memory_bytes: self.limits.max_memory_bytes,
@@ -971,6 +1092,176 @@ impl Previews {
         } else {
             self.mesh(vault, sha256, format).await?
         };
+        let settings = StlSettings {
+            deviation_mm: deviation_um.map(|um| f64::from(um) / 1000.0),
+            unit_mm,
+        };
+        let export = Export {
+            name: format!("stl-{key}"),
+            path,
+            err_path,
+            what: "STL",
+            failure: stl_failure,
+        };
+        self.export(vault, sha256, export, |tmp| Job {
+            format: if tessellated {
+                format.as_str().into()
+            } else {
+                CACHED_MESH.into()
+            },
+            input,
+            output: None,
+            signature: None,
+            mass: None,
+            stl: Some((tmp, settings)),
+            exact: None,
+            time_limit: format.time_limit(),
+            max_input_bytes: if tessellated {
+                self.limits.max_bytes(format)
+            } else {
+                u64::MAX
+            },
+            memory_bytes: self.limits.max_memory_bytes,
+        })
+        .await
+    }
+
+    /// What is cached from the exact solid of a blob under `name`
+    /// (`<kind>-<key>`), and the reason why there is none.
+    fn exact_paths(&self, sha256: &str, name: &str, ext: &str) -> AppResult<(PathBuf, PathBuf)> {
+        let (mesh, _) = self.paths(sha256)?;
+        let version = exact_version();
+        let file = |ext: &str| mesh.with_file_name(format!("{sha256}.{name}.{version}.{ext}"));
+        Ok((file(ext), file("err")))
+    }
+
+    /// The STEP file of an Inventor part (`services::step_export`): from the
+    /// cache, or made from the exact solid in the isolated preview process.
+    /// `product`: the name of the part in the file. Failures are cached like
+    /// failed previews, under a name of their own: they say nothing about the
+    /// preview.
+    pub async fn step(
+        &self,
+        vault: &Vault,
+        sha256: &str,
+        format: PreviewFormat,
+        product: &str,
+    ) -> AppResult<PathBuf> {
+        if !format.has_exact_solid() {
+            return Err(AppError::BadRequest(
+                "Only Inventor parts (.ipt) are exported as STEP.".into(),
+            ));
+        }
+        let key: String = <sha2::Sha256 as sha2::Digest>::digest(product)
+            .iter()
+            .take(6)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let name = format!("step-{key}");
+        let (path, err_path) = self.exact_paths(sha256, &name, "step")?;
+        let export = Export {
+            name,
+            path,
+            err_path,
+            what: "STEP",
+            failure: step_failure,
+        };
+        let product = product.to_string();
+        self.exact(vault, sha256, format, export, |output| ExactJob::Step {
+            output,
+            product,
+        })
+        .await
+    }
+
+    /// The exact surfaces under the preview mesh of an Inventor part
+    /// ([`crate::mesh::Surfaces`] as JSON), made and cached like
+    /// [`Self::step`].
+    pub async fn surfaces(
+        &self,
+        vault: &Vault,
+        sha256: &str,
+        format: PreviewFormat,
+    ) -> AppResult<PathBuf> {
+        if !format.has_exact_solid() {
+            return Err(AppError::BadRequest(
+                "Only Inventor parts (.ipt) have exact dimensions.".into(),
+            ));
+        }
+        let name = "surfaces-all".to_string();
+        let (path, err_path) = self.exact_paths(sha256, &name, "json")?;
+        let export = Export {
+            name,
+            path,
+            err_path,
+            what: "surfaces",
+            failure: surfaces_failure,
+        };
+        self.exact(vault, sha256, format, export, |output| ExactJob::Surfaces {
+            output,
+        })
+        .await
+    }
+
+    /// An export made from the exact solid of a part.
+    async fn exact(
+        &self,
+        vault: &Vault,
+        sha256: &str,
+        format: PreviewFormat,
+        export: Export,
+        job: impl FnOnce(PathBuf) -> ExactJob,
+    ) -> AppResult<PathBuf> {
+        self.check_isolated()?;
+        self.check_size(vault, sha256, format, &export.err_path)
+            .await?;
+        let input = vault.object_path(sha256)?;
+        self.export(vault, sha256, export, |output| Job {
+            format: format.as_str().into(),
+            input,
+            output: None,
+            signature: None,
+            mass: None,
+            stl: None,
+            exact: Some(job(output)),
+            time_limit: format.time_limit(),
+            max_input_bytes: self.limits.max_bytes(format),
+            memory_bytes: self.limits.max_memory_bytes,
+        })
+        .await
+    }
+
+    /// The reader of the exact solid can panic or run away on a damaged file
+    /// (`mesh::inventor_step`): without the isolated process it runs in
+    /// developer builds and tests only.
+    fn check_isolated(&self) -> AppResult<()> {
+        if self.worker.is_some() || cfg!(debug_assertions) {
+            return Ok(());
+        }
+        Err(AppError::BadRequest(
+            "The exact solid is read in a process of its own only, and this server cannot start \
+             one (its program is not called teamcraft)."
+                .into(),
+        ))
+    }
+
+    /// An export from the cache, or made by the job that `job` describes for
+    /// a temporary output. The newest [`EXPORTS_KEPT`] of a blob and kind are
+    /// kept.
+    async fn export(
+        &self,
+        vault: &Vault,
+        sha256: &str,
+        export: Export,
+        job: impl FnOnce(PathBuf) -> Job,
+    ) -> AppResult<PathBuf> {
+        let Export {
+            name,
+            path,
+            err_path,
+            what,
+            failure,
+        } = export;
         if let Some(found) = cached(&path, &err_path).await? {
             return Ok(found);
         }
@@ -983,7 +1274,7 @@ impl Previews {
         tokio::fs::create_dir_all(&dir).await.map_err(|e| {
             AppError::Other(anyhow::anyhow!("cannot create {}: {e}", dir.display()))
         })?;
-        self.exclusive(format!("{sha256}.stl-{key}"), async {
+        self.exclusive(format!("{sha256}.{name}"), async {
             if let Some(found) = cached(&path, &err_path).await? {
                 return Ok(found);
             }
@@ -994,32 +1285,10 @@ impl Previews {
                 .map_err(|e| AppError::Other(anyhow::anyhow!("export queue closed: {e}")))?;
             let _slot = self.slot().await?;
             let tmp = dir.join(format!(
-                "{sha256}.{}.stl.tmp",
+                "{sha256}.{}.export.tmp",
                 uuid::Uuid::new_v4().simple()
             ));
-            let settings = StlSettings {
-                deviation_mm: deviation_um.map(|um| f64::from(um) / 1000.0),
-                unit_mm,
-            };
-            let job = Job {
-                format: if tessellated {
-                    format.as_str().into()
-                } else {
-                    CACHED_MESH.into()
-                },
-                input,
-                output: None,
-                signature: None,
-                mass: None,
-                stl: Some((tmp.clone(), settings)),
-                time_limit: format.time_limit(),
-                max_input_bytes: if tessellated {
-                    self.limits.max_bytes(format)
-                } else {
-                    u64::MAX
-                },
-                memory_bytes: self.limits.max_memory_bytes,
-            };
+            let job = job(tmp.clone());
             let outcome = match &self.worker {
                 Some(exe) => run_worker(exe, &job).await,
                 None => run_in_process(&job).await,
@@ -1027,14 +1296,14 @@ impl Previews {
             match outcome {
                 Ok(()) => {
                     tokio::fs::rename(&tmp, &path).await.map_err(|e| {
-                        AppError::Other(anyhow::anyhow!("cannot store the STL file: {e}"))
+                        AppError::Other(anyhow::anyhow!("cannot store the {what} file: {e}"))
                     })?;
                     trim_exports(&dir, sha256, &path).await;
                     Ok(path.clone())
                 }
                 Err(message) => {
                     let _ = tokio::fs::remove_file(&tmp).await;
-                    let message = stl_failure(message);
+                    let message = failure(message);
                     let _ = tokio::fs::write(&err_path, &message).await;
                     trim_exports(&dir, sha256, &err_path).await;
                     Err(AppError::BadRequest(message))
@@ -1119,6 +1388,7 @@ impl Previews {
                 signature: Some(tmp.clone()),
                 mass: None,
                 stl: None,
+                exact: None,
                 time_limit: Duration::from_secs(60),
                 max_input_bytes: u64::MAX,
                 memory_bytes: self.limits.max_memory_bytes,
@@ -1221,6 +1491,7 @@ impl Previews {
                 signature: None,
                 mass: None,
                 stl: None,
+                exact: None,
                 time_limit: format.time_limit(),
                 max_input_bytes: self.limits.max_bytes(format),
                 memory_bytes: self.limits.max_memory_bytes,
@@ -1319,6 +1590,7 @@ impl Previews {
             signature: (!format.is_point_cloud()).then(|| sig_tmp.clone()),
             mass: None,
             stl: None,
+            exact: None,
             time_limit: format.time_limit(),
             max_input_bytes: self.limits.max_bytes(format),
             memory_bytes: self.limits.max_memory_bytes,
@@ -1358,6 +1630,25 @@ impl Previews {
     }
 }
 
+/// An export in the cache ([`Previews::export`]).
+struct Export {
+    /// Kind and settings, as in the file name: `<kind>-<key>`.
+    name: String,
+    path: PathBuf,
+    /// Where the reason goes when there is none.
+    err_path: PathBuf,
+    /// `STL` or `STEP`, for messages.
+    what: &'static str,
+    /// Puts a failure of the preview process in the words of the export.
+    failure: fn(String) -> String,
+}
+
+/// The version in the names of what is made from the exact solid: that of
+/// the cache and that of the reader.
+fn exact_version() -> String {
+    format!("v{CACHE_VERSION}x{}", crate::mesh::EXACT_VERSION)
+}
+
 /// The part of the name of a cached STL export that says how it was made.
 fn stl_key(deviation_um: Option<u32>, unit_mm: Option<f64>) -> String {
     let deviation = deviation_um.map_or_else(|| "p".to_string(), |um| format!("d{um}"));
@@ -1367,11 +1658,34 @@ fn stl_key(deviation_um: Option<u32>, unit_mm: Option<f64>) -> String {
     deviation + &unit
 }
 
+/// Whether the preview process ran into its time or memory limit.
+fn beyond_limits(message: &str) -> bool {
+    message.starts_with("The model is too complex to preview")
+        || message.starts_with("The preview needs more memory")
+}
+
+/// A failure of the preview process in the words of a STEP export.
+fn step_failure(message: String) -> String {
+    if beyond_limits(&message) {
+        return "The STEP file cannot be made within the time and memory limits of the server."
+            .into();
+    }
+    message
+}
+
+/// The same for the exact surfaces.
+fn surfaces_failure(message: String) -> String {
+    if beyond_limits(&message) {
+        return "The exact dimensions cannot be read within the time and memory limits of the \
+                server."
+            .into();
+    }
+    message
+}
+
 /// A failure of the preview process in the words of an STL export.
 fn stl_failure(message: String) -> String {
-    if message.starts_with("The model is too complex to preview")
-        || message.starts_with("The preview needs more memory")
-    {
+    if beyond_limits(&message) {
         return "The STL file cannot be made within the time and memory limits of the server – \
                 a larger deviation needs less."
             .into();
@@ -1379,10 +1693,17 @@ fn stl_failure(message: String) -> String {
     message
 }
 
-/// Removes the oldest exports of a blob beyond [`STL_KEPT`]; `made` is the
-/// newest one.
+/// Removes the oldest exports of a blob beyond [`EXPORTS_KEPT`], of the kind
+/// (`stl-`, `step-`, `surfaces-`) of `made`, the newest one.
 async fn trim_exports(dir: &Path, sha256: &str, made: &Path) {
-    let prefix = format!("{sha256}.stl-");
+    let name = made.file_name().and_then(|n| n.to_str());
+    let Some((kind, _)) = name
+        .and_then(|n| n.strip_prefix(sha256))
+        .and_then(|n| n.split_once('-'))
+    else {
+        return;
+    };
+    let prefix = format!("{sha256}{kind}-");
     let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
         return;
     };
@@ -1404,7 +1725,7 @@ async fn trim_exports(dir: &Path, sha256: &str, made: &Path) {
         others.push((modified, path));
     }
     others.sort();
-    let excess = others.len().saturating_sub(STL_KEPT - 1);
+    let excess = others.len().saturating_sub(EXPORTS_KEPT - 1);
     for (_, path) in others.into_iter().take(excess) {
         let _ = tokio::fs::remove_file(path).await;
     }
@@ -1442,7 +1763,7 @@ async fn read_mass(path: &Path) -> Option<AppResult<massprops::Geometry>> {
 }
 
 /// One run of the preview process (see [`run_job`], with `stl`
-/// [`run_stl_job`]).
+/// [`run_stl_job`], with `exact` [`run_exact_job`]).
 struct Job {
     format: std::borrow::Cow<'static, str>,
     input: PathBuf,
@@ -1451,6 +1772,8 @@ struct Job {
     mass: Option<PathBuf>,
     /// An STL export instead: where to, and how.
     stl: Option<(PathBuf, StlSettings)>,
+    /// A job on the exact solid of an Inventor part instead.
+    exact: Option<ExactJob>,
     time_limit: Duration,
     /// Largest input the process opens (the process checks it again).
     max_input_bytes: u64,
@@ -1488,6 +1811,17 @@ async fn run_worker(exe: &Path, job: &Job) -> Result<(), String> {
         if let Some(mm) = settings.unit_mm {
             command.arg("--unit-mm").arg(mm.to_string());
         }
+    }
+    match &job.exact {
+        Some(ExactJob::Step { output, product }) => {
+            command.arg("--step").arg(output);
+            // one argument: the name may begin with a hyphen
+            command.arg(format!("--product={product}"));
+        }
+        Some(ExactJob::Surfaces { output }) => {
+            command.arg("--surfaces").arg(output);
+        }
+        None => {}
     }
     let child = command
         .env_clear()
@@ -1535,16 +1869,20 @@ pub(crate) fn forward_sandbox_warnings(child: &str, stderr: &[u8]) {
 
 /// The job on a blocking thread (tests and unusual installations).
 async fn run_in_process(job: &Job) -> Result<(), String> {
-    let (format, input, output, signature, mass, stl, max_input) = (
+    let (format, input, output, signature, mass, stl, exact, max_input) = (
         job.format.clone(),
         job.input.clone(),
         job.output.clone(),
         job.signature.clone(),
         job.mass.clone(),
         job.stl.clone(),
+        job.exact.clone(),
         job.max_input_bytes,
     );
     let task = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        if let Some(exact) = exact {
+            return run_exact_job(&format, &input, &exact, max_input).map_err(|e| e.to_string());
+        }
         if let Some((stl, settings)) = stl {
             return run_stl_job(&format, &input, &stl, settings, max_input)
                 .map(drop)
@@ -1584,10 +1922,22 @@ pub enum CacheEntry<'a> {
     Unknown,
 }
 
+/// `v<N>` or `v<N>x<M>` (see [`exact_version`]).
+fn is_version(s: &str) -> bool {
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    s.strip_prefix('v')
+        .is_some_and(|s| match s.split_once('x') {
+            Some((cache, reader)) => number(cache) && number(reader),
+            None => number(s),
+        })
+}
+
 /// Classifies a file name of the preview cache: the meshes and failures of
 /// this module (`<sha256>.v<N>.tcm|err`), their shape signatures
-/// (`<sha256>.v<N>.s<M>.json`), the STL exports
-/// (`<sha256>.stl-<key>.v<N>.stl|err`) and the thumbnails of [`crate::thumbnail`]
+/// (`<sha256>.v<N>.s<M>.json`), the STL and STEP exports
+/// (`<sha256>.stl-<key>.v<N>.stl|err`, `<sha256>.step-<key>.v<N>x<M>.step|err`),
+/// the exact surfaces (`<sha256>.surfaces-all.v<N>x<M>.json|err`)
+/// and the thumbnails of [`crate::thumbnail`]
 /// (`<sha256>.thumb.v<N>.png|bmp|jpg|none`); every temporary name ends in
 /// `.tmp`.
 pub fn cache_entry(name: &str) -> CacheEntry<'_> {
@@ -1606,9 +1956,18 @@ pub fn cache_entry(name: &str) -> CacheEntry<'_> {
     if rest.ends_with(".tmp") {
         return CacheEntry::Temporary;
     }
-    // composed assembly previews: `asm-<hex key>.v<N>.tcm`
+    // composed assembly previews: `asm-<hex key>.v<N>.tcm`, and their picture
+    // `asm-<hex key>.v<N>.t<M>.png`
     if let Some((key, tail)) = rest.strip_prefix("asm-").and_then(|r| r.split_once('.')) {
         if !key.is_empty() && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+            if tail.starts_with('v') && tail.ends_with(".png") {
+                let now = format!("v{CACHE_VERSION}.t{}.png", crate::thumbnail::CACHE_VERSION);
+                return if tail == now {
+                    CacheEntry::Current(sha256)
+                } else {
+                    CacheEntry::Stale
+                };
+            }
             if let Some(n) = tail.strip_prefix('v').and_then(|t| t.strip_suffix(".tcm")) {
                 if n == CACHE_VERSION.to_string() {
                     return CacheEntry::Current(sha256);
@@ -1619,21 +1978,30 @@ pub fn cache_entry(name: &str) -> CacheEntry<'_> {
             }
         }
     }
-    // STL exports: `stl-<key>.v<N>.stl|err`
-    if let Some((key, tail)) = rest.strip_prefix("stl-").and_then(|r| r.split_once('.')) {
-        if !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            let version = tail
-                .strip_suffix(".stl")
-                .or_else(|| tail.strip_suffix(".err"))
-                .and_then(|t| t.strip_prefix('v'));
-            if let Some(n) = version {
-                if n == CACHE_VERSION.to_string() {
-                    return CacheEntry::Current(sha256);
-                }
-                if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) {
-                    return CacheEntry::Stale;
-                }
-            }
+    // exports: `<kind>-<key>.<version>.<ending>|err`
+    for (kind, ending, now) in [
+        ("stl", "stl", format!("v{CACHE_VERSION}")),
+        ("step", "step", exact_version()),
+        ("surfaces", "json", exact_version()),
+    ] {
+        let Some((key, tail)) = rest
+            .strip_prefix(kind)
+            .and_then(|r| r.strip_prefix('-'))
+            .and_then(|r| r.split_once('.'))
+        else {
+            continue;
+        };
+        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            continue;
+        }
+        let version = tail
+            .rsplit_once('.')
+            .filter(|(_, ext)| *ext == ending || *ext == "err")
+            .map(|(version, _)| version);
+        match version {
+            Some(version) if version == now => return CacheEntry::Current(sha256),
+            Some(version) if is_version(version) => return CacheEntry::Stale,
+            _ => {}
         }
     }
     let mesh = format!("v{CACHE_VERSION}.");
@@ -1992,6 +2360,92 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    #[tokio::test]
+    async fn step_exports_are_cached_per_name_and_leave_the_preview_alone() {
+        let root = std::env::temp_dir().join(format!("teamcraft-preview-{}", uuid::Uuid::new_v4()));
+        let vault = Vault::open(&root).await.unwrap();
+        let previews = Previews::new(&vault, PreviewLimits::default());
+        let ring = include_bytes!(
+            "../tests/fixtures/cad/nist/ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt"
+        );
+        let part = vault.store_bytes(ring).await.unwrap();
+        let ipt = PreviewFormat::InvPart;
+        let export = |name| previews.step(&vault, &part.sha256, ipt, name);
+        let first = export("-ring").await.unwrap();
+        let text = std::fs::read_to_string(&first).unwrap();
+        assert!(text.contains("PRODUCT('-ring'"), "{}", &text[..400]);
+        assert_eq!(first, export("-ring").await.unwrap(), "from the cache");
+        let second = export("disc").await.unwrap();
+        assert_ne!(first, second);
+        for name in ["a", "b", "c"] {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            export(name).await.unwrap();
+        }
+        assert!(!first.exists(), "the oldest export is gone");
+
+        // a file without a solid: remembered, but not as a failed preview
+        let bad = vault.store_bytes(b"this is no part").await.unwrap();
+        let refused = previews.step(&vault, &bad.sha256, ipt, "a").await;
+        assert!(matches!(refused, Err(AppError::BadRequest(_))));
+        let dir = previews.paths(&bad.sha256).unwrap().1;
+        assert!(!dir.exists(), "no failure of the preview");
+        let kept = std::fs::read_dir(dir.parent().unwrap()).unwrap().count();
+        assert_eq!(kept, 1, "the reason, no temporary file");
+
+        for other in [PreviewFormat::Step, PreviewFormat::InvAssembly] {
+            let refused = previews.step(&vault, &part.sha256, other, "a").await;
+            assert!(matches!(refused, Err(AppError::BadRequest(_))));
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn step_failures_speak_of_the_export() {
+        let time = "The model is too complex to preview (no result within 60 s).".to_string();
+        assert!(step_failure(time).starts_with("The STEP file cannot be made"));
+        let memory = describe_failure(true, "", 64 * MIB);
+        assert!(step_failure(memory).starts_with("The STEP file cannot be made"));
+        assert_eq!(step_failure("No solid.".into()), "No solid.");
+        let time = "The model is too complex to preview (no result within 60 s).".to_string();
+        assert!(surfaces_failure(time).starts_with("The exact dimensions cannot be read"));
+        assert_eq!(surfaces_failure("No solid.".into()), "No solid.");
+    }
+
+    #[tokio::test]
+    async fn exact_surfaces_belong_to_the_mesh_of_the_preview() {
+        let root = std::env::temp_dir().join(format!("teamcraft-preview-{}", uuid::Uuid::new_v4()));
+        let vault = Vault::open(&root).await.unwrap();
+        let previews = Previews::new(&vault, PreviewLimits::default());
+        let ring = include_bytes!(
+            "../tests/fixtures/cad/nist/ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt"
+        );
+        let part = vault.store_bytes(ring).await.unwrap();
+        let ipt = PreviewFormat::InvPart;
+        let path = previews.surfaces(&vault, &part.sha256, ipt).await.unwrap();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert_eq!(cache_entry(name), CacheEntry::Current(&part.sha256));
+        let bytes = std::fs::read(&path).unwrap();
+        let found: crate::mesh::Surfaces = serde_json::from_slice(&bytes).unwrap();
+        let mesh = previews.mesh(&vault, &part.sha256, ipt).await.unwrap();
+        let mesh = std::fs::read(mesh).unwrap();
+        let indices = u32::from_le_bytes(mesh[12..16].try_into().unwrap());
+        assert_eq!(found.triangles * 3, indices as usize);
+        let shown = crate::mesh::Mesh::decode(&mesh).unwrap();
+        assert_eq!(found.mesh, shown.fingerprint());
+        assert_eq!((found.shown, found.faces.len()), (8, 8));
+
+        // remembered beside the preview, not as its failure
+        let bad = vault.store_bytes(b"this is no part").await.unwrap();
+        let refused = previews.surfaces(&vault, &bad.sha256, ipt).await;
+        assert!(matches!(refused, Err(AppError::BadRequest(_))));
+        assert!(!previews.paths(&bad.sha256).unwrap().1.exists());
+        for other in [PreviewFormat::Step, PreviewFormat::InvAssembly] {
+            let refused = previews.surfaces(&vault, &part.sha256, other).await;
+            assert!(matches!(refused, Err(AppError::BadRequest(_))));
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     #[test]
     fn stl_failures_speak_of_the_export() {
         let time = "The model is too complex to preview (no result within 180 s).".to_string();
@@ -2031,6 +2485,19 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    #[tokio::test]
+    async fn pictures_leave_a_plan_slot_for_the_viewer() {
+        let slots = PlanSlots::new(2);
+        let short = std::time::Duration::from_millis(20);
+        let picture = slots.take(true).await.unwrap();
+        let second = tokio::time::timeout(short, slots.take(true)).await;
+        assert!(second.is_err(), "a second picture waits");
+        let viewer = tokio::time::timeout(short, slots.take(false)).await;
+        assert!(viewer.is_ok());
+        drop(picture);
+        assert!(tokio::time::timeout(short, slots.take(true)).await.is_ok());
+    }
+
     #[test]
     fn cache_names_are_classified() {
         let sha = "ab".repeat(32);
@@ -2042,6 +2509,7 @@ mod tests {
             limits: PreviewLimits::default(),
             running: Mutex::new(HashMap::new()),
             renders: Arc::new(Semaphore::new(1)),
+            plans: PlanSlots::new(1),
             turns: Turns::default(),
             exports: Semaphore::new(1),
         };
@@ -2052,7 +2520,23 @@ mod tests {
         let (stl, stl_err) = previews
             .stl_paths(&sha, &stl_key(Some(10), Some(25.4)))
             .unwrap();
-        for path in [&mesh, &err, &sig, &asm, &mass, &stl, &stl_err] {
+        let (step, step_err) = previews
+            .exact_paths(&sha, "step-0123456789ab", "step")
+            .unwrap();
+        let (surfaces, no_surfaces) = previews.exact_paths(&sha, "surfaces-all", "json").unwrap();
+        for path in [
+            &mesh,
+            &err,
+            &sig,
+            &asm,
+            &mass,
+            &stl,
+            &stl_err,
+            &step,
+            &step_err,
+            &surfaces,
+            &no_surfaces,
+        ] {
             let name = path.file_name().unwrap().to_str().unwrap();
             assert_eq!(cache_entry(name), CacheEntry::Current(&sha), "{name}");
         }
@@ -2060,8 +2544,13 @@ mod tests {
             let name = format!("{sha}.thumb.v{}.{ext}", crate::thumbnail::CACHE_VERSION);
             assert_eq!(cache_entry(&name), CacheEntry::Current(&sha), "{name}");
         }
+        let thumb = crate::thumbnail::CACHE_VERSION;
+        let picture = format!("{sha}.asm-0123abcd.v{CACHE_VERSION}.t{thumb}.png");
+        assert_eq!(cache_entry(&picture), CacheEntry::Current(&sha));
         let old = CACHE_VERSION + 7;
         for name in [
+            format!("{sha}.asm-0123abcd.v{CACHE_VERSION}.png"),
+            format!("{sha}.asm-0123abcd.v{CACHE_VERSION}.t{}.png", thumb + 7),
             format!("{sha}.v{old}.tcm"),
             format!("{sha}.v{old}.err"),
             format!("{sha}.v{CACHE_VERSION}.s{}.json", shape::VERSION + 7),
@@ -2070,13 +2559,16 @@ mod tests {
             format!("{sha}.asm-0123abcd.v{old}.tcm"),
             format!("{sha}.stl-d10u25400.v{old}.stl"),
             format!("{sha}.stl-p.v{old}.err"),
+            format!("{sha}.step-0123456789ab.v{CACHE_VERSION}x99.step"),
+            format!("{sha}.step-0123456789ab.v{old}x1.err"),
+            format!("{sha}.surfaces-all.v{CACHE_VERSION}x99.json"),
         ] {
             assert_eq!(cache_entry(&name), CacheEntry::Stale, "{name}");
         }
         for name in [
             format!("{sha}.0123abcd.tmp"),
             format!("{sha}.0123abcd.sig.tmp"),
-            format!("{sha}.0123abcd.stl.tmp"),
+            format!("{sha}.0123abcd.export.tmp"),
             format!("{sha}.thumb.v{CACHE_VERSION}.png.4711.tmp"),
         ] {
             assert_eq!(cache_entry(&name), CacheEntry::Temporary, "{name}");
@@ -2088,6 +2580,9 @@ mod tests {
             format!("{sha}.notes.txt"),
             format!("{sha}.stl-../x.v{CACHE_VERSION}.stl"),
             format!("{sha}.stl-d10.stl"),
+            format!("{sha}.stl-d10.v{CACHE_VERSION}.step"),
+            format!("{sha}.step-01/23.v{CACHE_VERSION}x1.step"),
+            format!("{sha}.step-0123.v{CACHE_VERSION}x.step"),
             format!("{}.v2.tcm", "ab".repeat(31)),
             "é".repeat(40),
         ] {

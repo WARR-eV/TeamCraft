@@ -137,6 +137,24 @@ test("measuring hits the placed occurrence, the nearest one, behind the section 
   assert.equal(down(5, 5, null), null);
 });
 
+test("a hit names its triangle and occurrence, a miss nothing", () => {
+  const one = parseMesh(mesh());
+  one.positions.set([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  one.indices.set([0, 1, 2]);
+  const at = {};
+  assert.ok(rayHit(one, [0.2, 0.2, 9], [0, 0, -1], null, at));
+  assert.equal(at.triangle, 0);
+  assert.ok(!at.m, "a part is not placed");
+  const placed = parseMesh(assembly([{ m: same }, { m: turned }]));
+  const there = {};
+  assert.ok(rayHit(placed, [9.75, 0.25, 20], [0, 0, -1], null, there));
+  assert.equal(there.triangle, 0, "of the shared part");
+  assert.ok(there.m);
+  const none = {};
+  assert.equal(rayHit(placed, [5, 5, 20], [0, 0, -1], null, none), null);
+  assert.deepEqual(none, {});
+});
+
 test("too many triangles for one STL file are refused", () => {
   const model = parseMesh(assembly([{ m: same }]));
   model.groups[0].count = 15000001;
@@ -144,3 +162,13 @@ test("too many triangles for one STL file are refused", () => {
 });
 
 console.log(n + " tests passed");
+
+test("the key of each part is read from the end of a keyed assembly", () => {
+  const plain = new Uint8Array(assembly([{ m: same }]));
+  assert.equal(parseMesh(plain.buffer).groups[0].key, undefined);
+  const keyed = new Uint8Array(plain.length + 8);
+  keyed.set(plain);
+  keyed.set([0, 1, 2, 3, 250, 251, 252, 255], plain.length);
+  new DataView(keyed.buffer).setUint32(20, 64, true);
+  assert.equal(parseMesh(keyed.buffer).groups[0].key, "00010203fafbfcff");
+});

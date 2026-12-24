@@ -49,6 +49,12 @@ ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 # SketchUp 3-2020 files (classic MFC container): the Rust port of OpenSKP (MIT),
 # vendored unchanged because it is not on crates.io – see vendor/README.md
 openskp = { path = "vendor/openskp", version = "1.8.0" }
+# The exact solid of Inventor parts and its STEP file (MIT OR Apache-2.0): nine
+# unchanged files of solidcraft-autodesk-import, no dependencies – see
+# vendor/README.md. Called only in the isolated preview process.
+autodesk-brep = { path = "vendor/autodesk-brep", version = "0.5.1" }
+# The colour of Inventor parts: three unchanged files of the same project
+autodesk-appearance = { path = "vendor/autodesk-appearance", version = "0.5.1" }
 # SMTP for e-mail notifications (MIT); rustls/ring/webpki-roots as reqwest already uses
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "hostname"] }
 minijinja = "2"

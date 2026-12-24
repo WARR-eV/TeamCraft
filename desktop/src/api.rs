@@ -77,6 +77,25 @@ fn field_entry(fields: &[(&str, String)], field: &str, name: &str) -> Option<Val
 /// The assistant runs several model and tool steps (server limit: 240 s).
 const ASSISTANT_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// The preview part keys sent at most.
+const MAX_HAVE: usize = 440;
+
+/// Those of `have` that are keys (16 hex digits), [`MAX_HAVE`] at most.
+fn have_keys(have: &[String]) -> Vec<&str> {
+    have.iter()
+        .map(String::as_str)
+        .filter(|k| k.len() == 16 && k.bytes().all(|b| b.is_ascii_hexdigit()))
+        .take(MAX_HAVE)
+        .collect()
+}
+
+/// How long the parts of one download took ([`Api::bytes_timed`]).
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub struct Timing {
+    pub headers_ms: u64,
+    pub body_ms: u64,
+}
+
 /// An error as the UI shows it.
 #[derive(Clone, Debug, Serialize)]
 pub struct ApiError {
@@ -208,6 +227,39 @@ impl Api {
         Ok(resp.bytes().await?.to_vec())
     }
 
+    /// [`Self::bytes`] with the time until the answer's headers were there
+    /// and the time its body took (received and uncompressed).
+    /// `have`: the keys of the preview parts the app kept, named in
+    /// `X-Teamcraft-Have`; a server that knows the header leaves their meshes
+    /// out, an older one ignores it.
+    pub async fn bytes_timed(
+        &self,
+        path: &str,
+        have: &[String],
+    ) -> Result<(Vec<u8>, Timing), ApiError> {
+        let url = self.url(path)?;
+        let start = std::time::Instant::now();
+        let mut request = self.request(Method::GET, &url);
+        let keys = have_keys(have);
+        // short header lines, under 8 KB together (MAX_HAVE)
+        for keys in keys.chunks(200) {
+            request = request.header("x-teamcraft-have", keys.join(","));
+        }
+        let mut resp = request.send().await?;
+        // a proxy that takes less header: once more for the whole mesh
+        if !keys.is_empty() && matches!(resp.status().as_u16(), 400 | 413 | 431 | 502) {
+            resp = self.request(Method::GET, &url).send().await?;
+        }
+        let resp = ensure_ok(resp).await?;
+        let headers = start.elapsed();
+        let bytes = resp.bytes().await?.to_vec();
+        let timing = Timing {
+            headers_ms: headers.as_millis() as u64,
+            body_ms: (start.elapsed() - headers).as_millis() as u64,
+        };
+        Ok((bytes, timing))
+    }
+
     /// Streams a resource into a file: written next to it first
     /// (`<name>.teamcraft-download`), renamed over `dest` only when complete.
     /// `cancel` stops it at any step – also while the server is still
@@ -221,6 +273,19 @@ impl Api {
         cancel: &AtomicBool,
         on_bytes: &(dyn Fn(u64, Option<u64>) + Send + Sync),
     ) -> Result<u64, ApiError> {
+        let (written, _) = self.download_noted(path, dest, cancel, on_bytes).await?;
+        Ok(written)
+    }
+
+    /// [`Self::download_to`], and what the server says about the file (the
+    /// header `X-TeamCraft-Note`), if anything.
+    pub async fn download_noted(
+        &self,
+        path: &str,
+        dest: &Path,
+        cancel: &AtomicBool,
+        on_bytes: &(dyn Fn(u64, Option<u64>) + Send + Sync),
+    ) -> Result<(u64, Option<String>), ApiError> {
         let url = self.url(path)?;
         let mut tmp = dest.as_os_str().to_owned();
         tmp.push(".teamcraft-download");
@@ -228,6 +293,8 @@ impl Api {
         let work = async {
             let mut resp = ensure_ok(self.request(Method::GET, &url).send().await?).await?;
             let total = resp.content_length();
+            let note = resp.headers().get("x-teamcraft-note");
+            let note = note.and_then(|n| n.to_str().ok()).map(str::to_string);
             let mut file = tokio::fs::File::create(&tmp).await?;
             let mut written = 0u64;
             on_bytes(0, total);
@@ -237,15 +304,15 @@ impl Api {
                 on_bytes(written, total);
             }
             file.flush().await?;
-            Ok(written)
+            Ok((written, note))
         };
         // the file handle lives inside `work`: dropped (closed) before the
         // partial file is removed, which Windows requires
         let result =
             crate::abortable::until_cancelled(work, cancel, "Cancelled – no file was written.")
                 .await;
-        let written = match result {
-            Ok(n) => n,
+        let done = match result {
+            Ok(done) => done,
             Err(e) => {
                 let _ = tokio::fs::remove_file(&tmp).await;
                 return Err(e);
@@ -258,7 +325,7 @@ impl Api {
                 dest.display()
             )));
         }
-        Ok(written)
+        Ok(done)
     }
 
     /// Streams a file into `dest` for the working folder through a partial
@@ -595,6 +662,18 @@ async fn error_of(resp: reqwest::Response) -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_part_keys_are_named() {
+        let have = [
+            "0123456789abcdef".to_string(),
+            "short".to_string(),
+            "0123456789abcde\n".to_string(),
+        ];
+        assert_eq!(have_keys(&have), ["0123456789abcdef"]);
+        let many = vec!["0".repeat(16); MAX_HAVE + 1];
+        assert_eq!(have_keys(&many).len(), MAX_HAVE);
+    }
 
     #[test]
     fn api_paths() {

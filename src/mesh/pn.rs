@@ -14,7 +14,8 @@
 //!   the edge stays straight.
 //!
 //! Each triangle is then split into `level²` triangles on the cubic Bézier
-//! patch through its edge curves. On the cylinders of an NX part this cuts
+//! patch through its edge curves ([`refine_adaptive`] leaves straight edges
+//! and flat faces whole). On the cylinders of an NX part this cuts
 //! the deviation from the true surface from tenths of a millimetre to a few
 //! micrometres.
 
@@ -179,11 +180,99 @@ pub(crate) fn refine(
     normal_triangles: &[[u32; 3]],
     level: usize,
 ) -> (Vec<P>, Vec<[u32; 3]>) {
-    let point = |i: u32| points.get(i as usize).copied().unwrap_or_default();
-    let normal = |i: u32| normals.get(i as usize).copied().unwrap_or_default();
     if level < 2 {
         return (points.to_vec(), triangles.to_vec());
     }
+    let (points, triangles, _) =
+        subdivide(points, triangles, normals, normal_triangles, level, false);
+    (points, triangles)
+}
+
+/// An edge whose tangents turn less than this from its chord is straight
+/// (radians).
+const STRAIGHT: f64 = 0.05 * std::f64::consts::PI / 180.0;
+
+/// The lighter mesh of [`refine_adaptive`] is used when its area and volume
+/// differ from the fully refined one by no more than this part of them.
+const SAME: f64 = 1e-4;
+
+/// [`refine`], leaving straight edges and flat faces whole where that changes
+/// neither area nor volume by more than [`SAME`]: areas, masses and STL files
+/// come from the same mesh. Curved edges are cut into `level` pieces as
+/// there. A body that would change more is refined fully. Both triangles of
+/// an edge cut it alike, so the mesh stays closed. Also returns how many
+/// triangles each input triangle became; they follow each other in the
+/// input's order.
+pub(crate) fn refine_adaptive(
+    points: &[P],
+    triangles: &[[u32; 3]],
+    normals: &[P],
+    normal_triangles: &[[u32; 3]],
+    level: usize,
+) -> (Vec<P>, Vec<[u32; 3]>, Vec<usize>) {
+    if level < 2 {
+        let made = vec![1; triangles.len()];
+        return (points.to_vec(), triangles.to_vec(), made);
+    }
+    let light = subdivide(points, triangles, normals, normal_triangles, level, true);
+    let full = subdivide(points, triangles, normals, normal_triangles, level, false);
+    let (area, volume) = measured(&light.0, &light.1);
+    let (full_area, full_volume) = measured(&full.0, &full.1);
+    if (area - full_area).abs() <= SAME * full_area
+        && (volume - full_volume).abs() <= SAME * full_volume.abs()
+    {
+        light
+    } else {
+        full
+    }
+}
+
+/// Area and enclosed volume (signed, seen from the first point) of a mesh.
+fn measured(points: &[P], triangles: &[[u32; 3]]) -> (f64, f64) {
+    let origin = points.first().copied().unwrap_or_default();
+    let point = |i: u32| sub(points.get(i as usize).copied().unwrap_or_default(), origin);
+    let (mut area, mut volume) = (0.0, 0.0);
+    for t in triangles {
+        let [a, b, c] = t.map(point);
+        area += length(cross(sub(b, a), sub(c, a))) / 2.0;
+        volume += dot(a, cross(b, c)) / 6.0;
+    }
+    (area, volume)
+}
+
+/// Into how many pieces the cubic from `pa` to `pb` (control points `c1`,
+/// `c2`) is cut: `level` when it is curved, else one.
+fn pieces(pa: P, c1: P, c2: P, pb: P, level: usize) -> usize {
+    let chord = sub(pb, pa);
+    let angle = |a: P, b: P| length(cross(a, b)).atan2(dot(a, b));
+    let turn = angle(sub(c1, pa), chord) + angle(chord, sub(pb, c2));
+    if length(chord) > 0.0 && turn > STRAIGHT {
+        level
+    } else {
+        1
+    }
+}
+
+fn bezier(pa: P, c1: P, c2: P, pb: P, t: f64) -> P {
+    let s = 1.0 - t;
+    add(
+        add(mul(pa, s * s * s), mul(c1, 3.0 * s * s * t)),
+        add(mul(c2, 3.0 * s * t * t), mul(pb, t * t * t)),
+    )
+}
+
+/// The work of [`refine`] (`adaptive` = false: every edge in `level` pieces) and
+/// [`refine_adaptive`].
+fn subdivide(
+    points: &[P],
+    triangles: &[[u32; 3]],
+    normals: &[P],
+    normal_triangles: &[[u32; 3]],
+    level: usize,
+    adaptive: bool,
+) -> (Vec<P>, Vec<[u32; 3]>, Vec<usize>) {
+    let point = |i: u32| points.get(i as usize).copied().unwrap_or_default();
+    let normal = |i: u32| normals.get(i as usize).copied().unwrap_or_default();
     // normals at both ends of every edge, one pair per incident triangle
     // (stored low index first)
     let mut sides: HashMap<(u32, u32), Vec<(P, P)>> = HashMap::new();
@@ -218,30 +307,50 @@ pub(crate) fn refine(
         }
     };
 
-    let n = level;
-    let nf = n as f64;
+    // pieces of every edge
+    let cuts: HashMap<(u32, u32), usize> = controls
+        .iter()
+        .filter(|_| adaptive)
+        .map(|(&(a, b), &(c1, c2))| {
+            let n = pieces(point(a), c1, c2, point(b), level);
+            ((a, b), n)
+        })
+        .collect();
+    let cut = |a: u32, b: u32| cuts.get(&key(a, b)).copied().unwrap_or(level);
+
     let mut out_points = points.to_vec();
-    let mut out_triangles = Vec::with_capacity(triangles.len() * n * n);
+    let mut out_triangles = Vec::new();
+    let mut made = Vec::with_capacity(triangles.len());
     let mut edge_points: HashMap<(u32, u32, usize), u32> = HashMap::new();
-    let mut edge_point = |out: &mut Vec<P>, a: u32, b: u32, i: usize| -> u32 {
+    // point `i` of the `n` pieces of the triangle's grid on the edge a → b:
+    // one of the edge's own points (the nearest, the same from both sides)
+    let mut edge_point = |out: &mut Vec<P>, a: u32, b: u32, i: usize, n: usize| -> u32 {
         let (a, b, i) = if a < b { (a, b, i) } else { (b, a, n - i) };
-        *edge_points.entry((a, b, i)).or_insert_with(|| {
-            let (pa, pb) = (point(a), point(b));
+        let own = cut(a, b);
+        let j = (2 * i * own + n - 1) / (2 * n);
+        if j == 0 {
+            return a;
+        }
+        if j >= own {
+            return b;
+        }
+        *edge_points.entry((a, b, j)).or_insert_with(|| {
             let (c1, c2) = directed(a, b);
-            let t = i as f64 / nf;
-            let s = 1.0 - t;
-            let p = add(
-                add(mul(pa, s * s * s), mul(c1, 3.0 * s * s * t)),
-                add(mul(c2, 3.0 * s * t * t), mul(pb, t * t * t)),
-            );
-            out.push(p);
+            let t = j as f64 / own as f64;
+            out.push(bezier(point(a), c1, c2, point(b), t));
             (out.len() - 1) as u32
         })
     };
 
-    let mut grid = vec![0u32; (n + 1) * (n + 1)];
+    let mut grid = vec![0u32; (level + 1) * (level + 1)];
     for t in triangles {
         let [i0, i1, i2] = *t;
+        let ks = [cut(i0, i1), cut(i1, i2), cut(i2, i0)];
+        let n = ks.into_iter().max().unwrap_or(1);
+        let nf = n as f64;
+        // an edge cut less than the grid: its points fall together
+        let uneven = ks.iter().any(|&k| k < n);
+        let before = out_triangles.len();
         let p = [point(i0), point(i1), point(i2)];
         let (b01, b10) = directed(i0, i1);
         let (b12, b21) = directed(i1, i2);
@@ -263,11 +372,11 @@ pub(crate) fn refine(
                 } else if j == n {
                     i2
                 } else if j == 0 {
-                    edge_point(&mut out_points, i0, i1, i)
+                    edge_point(&mut out_points, i0, i1, i, n)
                 } else if i == 0 {
-                    edge_point(&mut out_points, i0, i2, j)
+                    edge_point(&mut out_points, i0, i2, j, n)
                 } else if k == 0 {
-                    edge_point(&mut out_points, i1, i2, j)
+                    edge_point(&mut out_points, i1, i2, j, n)
                 } else {
                     let (u, w, x) = (i as f64 / nf, j as f64 / nf, k as f64 / nf);
                     let terms = [
@@ -294,16 +403,22 @@ pub(crate) fn refine(
             }
         }
         let at = |i: usize, j: usize| grid.get(i * (n + 1) + j).copied().unwrap_or(i0);
+        let mut emit = |t: [u32; 3]| {
+            if !uneven || (t[0] != t[1] && t[1] != t[2] && t[2] != t[0]) {
+                out_triangles.push(t);
+            }
+        };
         for i in 0..n {
             for j in 0..(n - i) {
-                out_triangles.push([at(i, j), at(i + 1, j), at(i, j + 1)]);
+                emit([at(i, j), at(i + 1, j), at(i, j + 1)]);
                 if i + j + 1 < n {
-                    out_triangles.push([at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]);
+                    emit([at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]);
                 }
             }
         }
+        made.push(out_triangles.len() - before);
     }
-    (out_points, out_triangles)
+    (out_points, out_triangles, made)
 }
 
 #[cfg(test)]
@@ -395,6 +510,58 @@ mod tests {
             .iter()
             .filter(|p| p[0].hypot(p[1]) < 0.95)
             .all(|p| p[2].abs() < 1e-9 || (p[2] - 1.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn adaptive_refinement_leaves_area_and_volume() {
+        for segments in [8, 16, 64] {
+            let (points, tris, normals, ntris) = cylinder(segments);
+            let (full, full_tris) = refine(&points, &tris, &normals, &ntris, 3);
+            let (fine, fine_tris, made) = refine_adaptive(&points, &tris, &normals, &ntris, 3);
+            assert!(closed(&fine_tris), "both sides of an edge cut it alike");
+            assert_eq!(made.len(), tris.len());
+            assert_eq!(made.iter().sum::<usize>(), fine_tris.len());
+            // the rim keeps every point the full refinement gives it
+            let rim = fine
+                .iter()
+                .filter(|p| (p[2] - 1.0).abs() < 1e-9 && p[0].hypot(p[1]) > 0.99)
+                .count();
+            assert_eq!(rim, 3 * segments as usize);
+            let (a, v) = measured(&fine, &fine_tris);
+            let (full_a, full_v) = measured(&full, &full_tris);
+            assert!((a / full_a - 1.0).abs() <= SAME, "{a} {full_a}");
+            assert!((v / full_v - 1.0).abs() <= SAME, "{v} {full_v}");
+            // a finely stored cylinder is round enough to be lighter
+            if segments == 64 {
+                assert!(fine_tris.len() < full_tris.len(), "{}", fine_tris.len());
+            }
+        }
+    }
+
+    #[test]
+    fn a_flat_face_stays_whole() {
+        let points = [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ];
+        let tris = [[0, 1, 2], [0, 2, 3]];
+        let normals = [[0.0, 0.0, 1.0]];
+        let (fine, fine_tris, made) = refine_adaptive(&points, &tris, &normals, &[[0; 3]; 2], 3);
+        assert_eq!((fine.len(), fine_tris.len()), (4, 2));
+        assert_eq!(made, [1, 1]);
+    }
+
+    #[test]
+    fn edges_cut_differently_stay_closed() {
+        for segments in 4..40 {
+            let (points, tris, normals, ntris) = cylinder(segments);
+            for level in [2, 3] {
+                let (_, fine, _) = subdivide(&points, &tris, &normals, &ntris, level, true);
+                assert!(closed(&fine), "{segments} segments, level {level}");
+            }
+        }
     }
 
     #[test]

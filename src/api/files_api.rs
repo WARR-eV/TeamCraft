@@ -94,8 +94,7 @@ pub(super) async fn file_mesh(
 ) -> AppResult<Response> {
     let file = files::get(&st.db, &me, id).await?;
     let sha = file.sha256.clone();
-    let gzip = web::accepts_gzip(&headers);
-    web::mesh_response(&st, &me, &file, &sha, gzip, &query).await
+    web::mesh_response(&st, &me, &file, &sha, &headers, &query).await
 }
 
 /// 3D preview mesh of a file version.
@@ -108,8 +107,7 @@ pub(super) async fn version_mesh(
 ) -> AppResult<Response> {
     let (version, _) = files::get_version(&st.db, &me, id).await?;
     let file = files::get(&st.db, &me, version.file_id).await?;
-    let gzip = web::accepts_gzip(&headers);
-    web::mesh_response(&st, &me, &file, &version.sha256, gzip, &query).await
+    web::mesh_response(&st, &me, &file, &version.sha256, &headers, &query).await
 }
 
 pub(super) async fn file_meta(
@@ -273,4 +271,50 @@ pub(super) async fn version_design_views(
     let states =
         crate::services::assemblies::model_states(&st, &version.sha256, &file.format).await?;
     Ok(Json(design_views_json(views, states)))
+}
+
+/// `GET /files/{id}/other-state`: the components of an assembly preview that
+/// may be shown in another model state (the note of the 3D viewer), with
+/// `?view=` and `?model_state=` of the preview. Only files the caller may see
+/// are in the preview, so only those are named.
+pub(super) async fn file_other_state(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(id): Path<Uuid>,
+    axum::extract::Query(query): axum::extract::Query<web::MeshQuery>,
+) -> AppResult<Json<Value>> {
+    let file = files::get(&st.db, &me, id).await?;
+    other_state(&st, &me, &file, &file.sha256, &query).await
+}
+
+/// `GET /file-versions/{id}/other-state`: the same for one version.
+pub(super) async fn version_other_state(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(id): Path<Uuid>,
+    axum::extract::Query(query): axum::extract::Query<web::MeshQuery>,
+) -> AppResult<Json<Value>> {
+    let (version, _) = files::get_version(&st.db, &me, id).await?;
+    let file = files::get(&st.db, &me, version.file_id).await?;
+    other_state(&st, &me, &file, &version.sha256, &query).await
+}
+
+async fn other_state(
+    st: &AppState,
+    me: &crate::auth::Actor,
+    file: &crate::models::FileRecord,
+    sha256: &str,
+    query: &web::MeshQuery,
+) -> AppResult<Json<Value>> {
+    let found = crate::services::assemblies::other_state(
+        st,
+        me,
+        file.revision_id,
+        sha256,
+        &file.format,
+        query.view.as_deref(),
+        query.model_state.as_deref(),
+    )
+    .await?;
+    Ok(Json(json!(found)))
 }

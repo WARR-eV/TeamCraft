@@ -822,7 +822,7 @@ decided_at, decision_note, checked_out ("B by Jane Doe" or null), used_in}`.
 | Worklist                | `GET /worklist` (check-outs, reviews, impacts and `impact_groups`, statistics, `archive_requests_to_decide`, `my_archive_requests`), `POST /worklist/checkin-all`; `GET /activity?limit=&exclude_self=&include=&exclude=` – the recent activity the caller may see (audit entries, newest first, 1–50, default 15, redacted like the web dashboard's *Recent activity*; the desktop Home tab, #513); `exclude_self=true` leaves out the caller's own entries, `include=` / `exclude=` take comma-separated user ids (only / never these people, at most 50 each, `400` for a malformed id) – without them everyone, also for administrators and managers (only the web dashboard hides their own entries by default); the web UI has the same rows as an HTML fragment at `/dashboard/activity` (without `exclude_self` the reader's default) and its people picker at `/users/suggest?q=` (`{"people": [{id, username, display_name, active}]}`, at most 10; deactivated users only for administrators)                                                                                                                                                                                                                                 |
 | Live feed               | `GET /feed?since=` (what changed since a cursor, with the caller's rights), `GET /feed/stream` (server-sent events: `ready`, `change`) – see above                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Users                   | `GET /users/suggest?q=` (active people by username or display name) and `GET /users/{id}/overview` (their latest check-ins and current check-outs, as far as the caller may see them), #608, see [People](#people); `GET /users/{id}/holdings` – what a user still holds (check-outs, open change orders, pending reviews, change requests, owned items, memberships, tokens), as the caller may see it: administrators, and group managers for the groups they manage; `POST /users/{id}/offboard` `{hand_over_to?: username, release_checkouts?, revoke_tokens?, confirm_no_manager?}` – administrators deactivate a leaver in one step (see [When someone leaves](../admin/users.md#when-someone-leaves))                                                     |
-| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574; `?view=<name>`: a design view of an Inventor assembly, see below), `/stl` (a part as binary STL, #608, see [below](#a-part-as-an-stl-file)), `/design-views`, `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                           |
+| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574; `?view=<name>`: a design view of an Inventor assembly, see below), `/stl` (a part as binary STL, #608, see [below](#a-part-as-an-stl-file)), `/step` (an Inventor part as STEP, see [below](#an-inventor-part-as-a-step-file)), `/surfaces` (its exact dimensions, see [below](#the-exact-surfaces-of-an-inventor-part)), `/design-views`, `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                           |
 | Uploads                 | `POST /uploads`, `PATCH/HEAD/GET/DELETE /uploads/{id}`, `POST /uploads/{id}/finish` – chunked, resumable uploads of large files                                                                                                                                                                                                                                                                                                                                                                                                              |
 | BOM                     | `GET/POST …/bom` (`rule=latest\|released\|as_released`, `expand=true`), `PATCH/DELETE /bom-lines/{id}`, `…/package` (Pack and Go ZIP); the expanded tree has `project_id` per line (`null` for restricted placeholders)                                                                                                                                                                                                                                                                                                                      |
 | BOM import              | `POST /bom-imports` (new assembly), `POST …/bom/import` (into a checked-out revision); multipart `file` = CSV/Excel table or STEP assembly, `dry_run=true` returns the plan (with `attribute_columns`, `unused_columns`, per item `classification` and `attributes`)                                                                                                                                                                                                                                                                         |
@@ -862,7 +862,8 @@ revision: the preview image of its main CAD file – the assembly before the
 part before a model file before the drawing before a JT file, the first by
 name on a tie (the picture at the top of the revision page). It is the
 image of `GET /files/{id}/thumbnail` of that file (PNG, BMP or JPEG) with
-`ETag: "<sha256>-thumb"`; a request with that `If-None-Match` answers
+`ETag: "<sha256>-thumb<N>"` (`<N>` changes when pictures are drawn
+anew); a request with that `If-None-Match` answers
 `304 Not Modified` (also on `/files/{id}/thumbnail`) – except for assemblies
 whose picture may be put together from their parts' previews (it changes
 with a component while the assembly file stays the same). 404 when no file has a
@@ -923,6 +924,30 @@ preview mesh `TCMESH01`: of an assembly, every occurrence written out. With
 placement per occurrence (layout in `src/mesh/instanced.rs`); other files are
 `TCMESH01` either way.
 
+`GET /files/{id}/other-state` (and `/file-versions/{id}/other-state`, scope
+`read`, the file's read permission, `?view=` and `?model_state=` as for the
+mesh) names what the preview may show in another model state:
+
+```json
+{ "total": 4, "parts": [
+  { "number": "PRT-000012", "code": "A", "name": "Cover",
+    "component": "cover.ipt", "count": 3 }
+] }
+```
+
+`total` counts every occurrence; `parts` lists at most 100, the most frequent
+first. Only files the caller may see are in a preview, so only those are named.
+The server plans the preview again for it, in a plan slot and within its time
+limit; nothing of the list is cached.
+
+A `TCMESH02` ends with an 8-byte key per part (flag 64). A viewer that keeps
+part meshes may name the keys it has, each as 16 hex digits, comma separated,
+in the header `X-Teamcraft-Have` (several headers are fine): the parts named
+then come with 0 vertices and 0 indices in the part table and without their
+meshes. The assembly is planned and checked for the request's user all the
+same, so a part that user may no longer see is not placed. Up to 4000 keys
+are read.
+
 `GET /files/{id}/mesh?view=<name>` (and `/file-versions/{id}/mesh?view=`)
 returns the assembly as that view shows it, also inside its sub-assemblies: a
 sub-assembly shows the design view the chosen one sets for it, otherwise its
@@ -951,6 +976,61 @@ cloud, a simulation result, a file without 3D preview, or a STEP part that
 cannot be tessellated completely. `404`: no such file, or one the caller may
 not see. In a restricted group with a read log the request is logged like a
 download of the file.
+
+### An Inventor part as a STEP file
+
+`GET /files/{id}/step` and `GET /file-versions/{id}/step` (scope `read`, the
+file's read permission) answer an Inventor part (`.ipt`) as a STEP file: AP214
+in millimetres, `model/step`, named like the file with the ending `.step` (a
+version: `bracket.v2.step`). It is made from the exact solid in the file, see
+[Inventor parts as STEP files](../guide/files.md#inventor-parts-as-step-files).
+The first request waits for the conversion (usually well under a second, at
+most one minute), later ones are answered from the cache. When the part has
+model states and may not have been saved in *[Primary]*, the header
+`X-TeamCraft-Note` says so in a sentence, and ` (model state as saved)` stands
+behind the name of the file and of the part in it. The same goes for a part
+that has one body more than once in the same place, with ` (same body more than
+once)`.
+
+`400` with the reason: no Inventor part, no solid body, a solid that is not
+closed or cannot be read, or one that differs from the 3D preview. `404`: no
+such file, or one the caller may not see. In a restricted group with a read log
+the request is logged like a download of the file.
+
+### The exact surfaces of an Inventor part
+
+`GET /files/{id}/surfaces` and `GET /file-versions/{id}/surfaces` (scope `read`,
+the file's read permission) name the exact surfaces under the triangles of the
+preview mesh of an Inventor part (`.ipt`), in millimetres:
+
+```json
+{
+  "version": 4,
+  "triangles": 1536,
+  "mesh": 2750558417,
+  "shown": 8,
+  "faces": [[0, 256, 0], [256, 128, 1]],
+  "shapes": [
+    { "kind": "cylinder", "origin": [0, 0, 0], "axis": [0, 0, 1], "radius": 16.0,
+      "length": 1.5, "turn": 360.0, "hollow": true },
+    { "kind": "plane", "origin": [0, 0, 1.5], "normal": [0, 0, 1] }
+  ]
+}
+```
+
+* `faces`: `[first triangle, number of triangles, index into shapes]` in the
+  order of the mesh of the same version (`…/mesh`). Faces without a sure
+  dimension are missing; `shown` counts all.
+* `mesh`: a fingerprint of that mesh, MurmurHash3 (32 bit, seed 0) of the bytes
+  of its vertices and triangles. Compare it before use: another version of the
+  file can have as many `triangles`.
+* `kind`: `plane`, `cylinder` (`turn` in degrees of the full turn, `length` is
+  `null` without two straight ends), `cone` (`half_angle` in degrees, `radius`
+  at `origin`), `sphere`, `torus` (`major`, `minor`). `hollow`: the material is
+  outside, as around a bore.
+
+`400` with the reason: no Inventor part, no solid body, or a solid that is not
+the one of the 3D preview. `404`: no such file, or one the caller may not see.
 
 ### People
 

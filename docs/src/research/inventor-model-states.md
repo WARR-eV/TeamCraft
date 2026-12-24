@@ -223,16 +223,46 @@ parts).
 * A state the file does not offer is never replaced silently: the preview
   shows what was saved and counts the parts as possibly shown in another
   model state.
+* A table with more than 150 000 entries over all states is not read; the
+  quantities from it are then "not known", never wrong.
 * The table is searched with a fixed budget of bytes read for the whole file.
   A state that names an occurrence twice makes the table unreadable.
 * A part's shape in a state other than `[Primary]` is in its member document.
-  Which state a part itself was saved in cannot be told from its table (no
-  entries), so a part saved in another state and placed as `[Primary]` is
-  drawn as saved. So the preview warns for every `[Primary]` part that has
-  member documents.
+  Its main document need not be `[Primary]`, so the file has to say which
+  state was active when it was saved (next section). Without that, the
+  preview warns for a `[Primary]` part that has member documents.
   Comparing the main graphics segment with the members' was tried as a sharper
-  sign and dropped: that saving in a state leaves both alike is not shown by
-  any file (in the two parts with members, the main document equals none).
+  sign and dropped: it does not tell the saved state.
+
+### Which state was active at the last save
+
+In a file with several states, `UFRxDoc` holds once, in front of the package
+appended to it:
+
+```text
+03 00 90 00 00 00 | u32 state id | u32 0 | u32 length | package ("PK…")
+```
+
+Id 1 is `[Primary]`; other states have higher ids, which are not their place
+in the table. TeamCraft only asks whether the id is 1.
+
+Checked (2026-12-24):
+
+* 18 saved versions of three assemblies of one project, each with two to four
+  states. The active state is known without this field, from the list
+  repeated under `___LODFactoryRep`: 8 had `[Primary]` active, all with id 1;
+  10 had another state active, none with id 1.
+* Test files made with Inventor 2027.2: one part saved three times with
+  `[Primary]`, another state and `[Primary]` active (ids 1, 2, 1), and one
+  assembly saved with its second state active (id 2). The part saved with the
+  other state active kept the `[Primary]` shape in its main document.
+* A file whose only other state was deleted has neither the table nor member
+  documents nor the field.
+
+Not checked: which releases wrote the project's files and whether older ones
+write the field (without it the preview warns); deleting one of several
+states; parts from a real project with `[Primary]` active (the two with member
+documents there have other ids).
 
 ## Open
 

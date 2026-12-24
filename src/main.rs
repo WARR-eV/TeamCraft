@@ -173,6 +173,15 @@ enum Command {
         /// With --stl: millimetres per length unit of the file.
         #[arg(long, requires = "stl")]
         unit_mm: Option<f64>,
+        /// Write an Inventor part as a STEP file, from its exact solid, instead.
+        #[arg(long, conflicts_with_all = ["output", "signature", "mass_properties", "stl"])]
+        step: Option<std::path::PathBuf>,
+        /// With --step: the name of the part in the file.
+        #[arg(long, requires = "step", default_value = "part")]
+        product: String,
+        /// Write the exact surfaces under the preview of an Inventor part (JSON) instead.
+        #[arg(long, conflicts_with_all = ["output", "signature", "mass_properties", "stl", "step"])]
+        surfaces: Option<std::path::PathBuf>,
         /// Refuse an input file larger than this before opening it.
         #[arg(long, default_value_t = u64::MAX)]
         max_input_bytes: u64,
@@ -372,6 +381,9 @@ fn main() -> ExitCode {
         stl,
         deviation,
         unit_mm,
+        step,
+        product,
+        surfaces,
         max_input_bytes,
         max_memory_bytes,
     }) = &cli.command
@@ -383,6 +395,19 @@ fn main() -> ExitCode {
                 unit_mm: *unit_mm,
             };
             return export_stl(format, input, stl, settings, *max_input_bytes);
+        }
+        if let Some(step) = step {
+            let job = teamcraft::preview::ExactJob::Step {
+                output: step.clone(),
+                product: product.clone(),
+            };
+            return exact_solid(format, input, &job, *max_input_bytes);
+        }
+        if let Some(surfaces) = surfaces {
+            let job = teamcraft::preview::ExactJob::Surfaces {
+                output: surfaces.clone(),
+            };
+            return exact_solid(format, input, &job, *max_input_bytes);
         }
         return preview_mesh(
             format,
@@ -924,6 +949,32 @@ fn export_stl(
             println!("{} triangles", mesh.triangle_count());
             ExitCode::SUCCESS
         }
+        Err(e) => {
+            eprintln!("Error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `teamcraft preview-mesh --step` and `--surfaces`: a job on the exact solid
+/// of an Inventor part, errors as the last line of stderr.
+fn exact_solid(
+    format: &str,
+    input: &std::path::Path,
+    job: &teamcraft::preview::ExactJob,
+    max_input_bytes: u64,
+) -> ExitCode {
+    // the panic messages of the reader are not meant for users
+    std::panic::set_hook(Box::new(|_| {}));
+    match teamcraft::preview::confine_job(input, &[job.output()], max_input_bytes) {
+        Ok(confined) => teamcraft::sandbox::warn_unconfined(confined),
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
+    match teamcraft::preview::run_exact_job(format, input, job, max_input_bytes) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("Error: {e}");
             ExitCode::FAILURE

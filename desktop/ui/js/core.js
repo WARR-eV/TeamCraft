@@ -414,7 +414,8 @@ export function toast(text, kind, action, inputs) {
   setTimeout(function () {
     el.classList.add("leaving"); // app.css fades it out in 150 ms
     setTimeout(function () { el.remove(); }, 160);
-  }, kind === "error" ? 9000 : 4500);
+  // long texts stay as long as errors
+  }, kind === "error" || text.length > 120 ? 9000 : 4500);
 }
 
 /**
@@ -509,19 +510,13 @@ function holdBackground() {
   Array.prototype.forEach.call(root.children, function (el) { el.inert = el !== top; });
 }
 
-/** Set while a closing dialog gives the focus back: the search field does not
- *  look up its suggestions again for that (quick-search.js). */
-export var focusReturn = { running: false };
-
 /** The focus goes back to `opener`, where it was before the dialog. After a
  *  button (`stay` false) only the place is kept: `Tab` goes on from there, but
  *  an `Enter` held or pressed once more does not open the dialog again. */
 function giveFocusBack(opener, stay) {
   if (!opener || opener === document.body || !opener.isConnected) return;
-  focusReturn.running = true;
   opener.focus({ preventScroll: true });
   if (!stay) opener.blur();
-  focusReturn.running = false;
 }
 
 /** The window of this app comes to the front while the user types in another

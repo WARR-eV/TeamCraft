@@ -544,7 +544,9 @@ and 3D viewer as the web interface; the models are converted by the server,
 and *Loading* or the reason a model cannot be shown appears on the canvas of
 the *3D viewer* tab (see [Files](files.md), also for rotating, panning and
 the mouse setting below the view); point clouds (PTS, XYZ, LAS, E57) and simulation results with a result field have no
-*Export STL*, and a thinned cloud says so below the view. An Inventor assembly with design views gets the *Design
+*Export STL*, and a thinned cloud says so below the view. *Large view* shows
+the model and its controls over the whole window; Esc goes back. An Inventor part has *Export STEP…* for its
+[exact shape](files.md#inventor-parts-as-step-files). An Inventor assembly with design views gets the *Design
 view* list next to *Reset view* (see [Files](files.md)); with a server older than this version the list is
 not shown. *Settings → Appearance*: *TeamCraft* (the
 default) follows the light or dark
@@ -597,7 +599,8 @@ whose username or name matches; a click opens
 [their page](#the-page-of-a-person). Click a row, or ↑/↓ and Enter, to open the item in
 a tab; the last row, *Search everything for …*, or Enter without a chosen row
 shows all results in the Search view (also the text inside files); Esc closes
-the list. When the full search finds nothing, the Search view offers the
+the list, as does leaving the window. It opens again when you click into the
+field, type or press ↓ – not by itself when you come back to the window. When the full search finds nothing, the Search view offers the
 similar items under *Did you mean one of these?* (see
 [Full-text search](files.md#full-text-search)).
 
