@@ -182,7 +182,7 @@ export function renderChange(tab, body, toolbar) {
     ]),
     moreMenu([
       withdraw.place === "more" ? { label: withdraw.label, icon: "cancel", danger: true, disabled: !withdraw.enabled, run: doWithdraw, title: withdraw.title } : null,
-      { label: "Open in browser", separated: withdraw.place === "more", icon: "web", run: function () { call("open_web", { path: "/changes/" + c.id }).catch(function (e) { toast(errorText(e), "error"); }); }, title: "Open this change in the web UI (items, reopen …)" },
+      { label: "Open in browser", separated: withdraw.place === "more", icon: "web", run: openInBrowser, title: "Open this change in the web UI (items, reopen …)" },
       { label: "Refresh", icon: "refresh", run: reloadActive, shortcut: "F5", title: "Load this change again" }
     ])
   ]);
@@ -196,7 +196,15 @@ export function renderChange(tab, body, toolbar) {
     rejected: "Rejected: fix the revisions, then reopen and resubmit in the web UI – or cancel the change here.",
     released: "Released: all revisions of this change are released."
   };
-  if (hints[c.status]) body.appendChild(h("p.notice.info", { text: hints[c.status] }));
+  function openInBrowser() {
+    call("open_web", { path: "/changes/" + c.id }).catch(function (e) { toast(errorText(e), "error"); });
+  }
+  if (hints[c.status]) {
+    var note = h("p.notice.info", { text: hints[c.status] });
+    // reopening is the web UI's: a link there instead of only its name (#513 T28)
+    if (c.status === "rejected") note.append(" ", h("button.link", { type: "button", on: { click: openInBrowser } }, "Open in browser"));
+    body.appendChild(note);
+  }
 
   if (canReview) {
     body.appendChild(h("section.panel.review-panel", null, [h("h2", { text: "Your review" }),

@@ -636,6 +636,10 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   now), T9 a getting-started block on desktop Home, T13 the explorer's number link that opens (not chosen), T17 the
   amber of priority and impact (not chosen), T21 the Ko-fi pill (not chosen); screenshots of the new layouts
   (`scripts/screenshots.sh`) and a visual check of the desktop app (no Node.js or desktop build here)
+- [x] UI review #513, smaller points: T20 the signed-in 404 has a neutral line and an `h1` (app shell and
+  5xx-only report details came with #524); T12 web: confirmation when withdrawing somebody else's request, the
+  creator named when withdrawing their change; T28 *Open in browser* link in the desktop note of a rejected change;
+  T7 ellipsis on the web search hint. **Left:** those points checked by eye in the web UI and the desktop app
 
 **Tests with real data**
 

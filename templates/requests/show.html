@@ -25,8 +25,10 @@
     <form method="post" action="/requests/{{ request.id }}/reopen"><button type="submit">Take up again</button></form>
     {% endif %}
     {% if can.withdraw %}
-    <form method="post" action="/requests/{{ request.id }}/withdraw">
-      <button class="danger" type="submit" title="Take {{ request.number }} back at once">Withdraw</button>
+    {#- an administrator withdrawing for somebody else is asked first (#513 T12) -#}
+    <form method="post" action="/requests/{{ request.id }}/withdraw"
+          {% if request.requested_by != me.id %}data-confirm="Withdraw {{ request.number }} as an administrator? {{ request.requested_by_name }} requested it, not you."{% endif %}>
+      <button class="danger" type="submit" title="Take {{ request.number }} back{% if request.requested_by == me.id %} at once{% endif %}">Withdraw</button>
     </form>
     {% endif %}
   </div>
