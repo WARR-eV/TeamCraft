@@ -38,7 +38,7 @@
       <button id="viewer-up" class="small viewer-up" type="button" title="Switch between Z-up (most CAD programs, 3D printing) and Y-up models (glTF, games)">Z up</button>
       <button id="viewer-reset" class="small" type="button" title="Back to the initial view (double-click)">Reset view</button>
       {% if design_views %}<form class="inline viewer-views" method="get" action="{% if is_current %}/files/{{ file.id }}/preview{% else %}/file-versions/{{ shown.id }}/preview{% endif %}">
-        <select id="viewer-design-view" name="view" class="small" data-autosubmit aria-label="Design view of the assembly" title="Design view (Inventor): which components are shown. Sub-assemblies show their own active view.">
+        <select id="viewer-design-view" name="view" class="small" data-autosubmit aria-label="Design view of the assembly" title="Design view (Inventor): which components are shown. Sub-assemblies show the view the chosen one sets for them.">
           {% for v in design_views %}<option value="{{ v.name }}" {% if v.name == chosen_view %}selected{% endif %}>{{ v.name }}{% if v.name == active_view %} (active){% endif %}</option>{% endfor %}
         </select>
         <noscript><button class="small" type="submit">Show</button></noscript>

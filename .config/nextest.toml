@@ -53,6 +53,8 @@ test(=llm::http::tests::network_errors_do_not_carry_the_url)
 slow-timeout = { period = "10s", terminate-after = 3 }
 
 # Unit tests that are slow by design (debug build: 0.3 s to 15 s locally).
+# The STL exports: six STEP conversions, three files flushed to the vault and
+# waits so that the exports differ in age.
 # The triangle limit builds 8 million triangles (22 s and hundreds of MB on
 # the Windows runner): it runs alone, so it does not starve the tests next
 # to it – the vault tests timed out on every retry while it ran.
@@ -89,5 +91,6 @@ test(=auth::tests::password_hash_round_trip)
 | test(=backupcrypt::tests::roundtrips_at_chunk_boundaries)
 | test(=llm::http::tests::redirects_are_not_followed_and_the_key_stays_on_the_host)
 | test(=templates::tests::every_rendered_page_is_accessible)
+| test(=preview::tests::stl_exports_are_cached_per_deviation_and_trimmed)
 """
 slow-timeout = { period = "10s", terminate-after = 3 }
