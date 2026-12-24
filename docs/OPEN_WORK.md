@@ -904,8 +904,9 @@ real files and belong to section 3 once such files are at hand.
   view *[Primary]* is active, a warning at the check-in when a model state is older than its components, the choice when
   Inventor is only started by the click. Left for Inventor: *Settings →
   CAD add-ins* (install, update, remove) is built but not tried on a computer with Inventor; the add-in files in the
-  released installers (CI has no Inventor API assembly – a decision, see `desktop/README.md` *CAD add-in files in the
-  installer*), a note there about a machine-wide copy of IT, a machine-wide
+  released installers (prepared: `pack-release.ps1` and `packaging/cad-addin-pin.json`, release checklist *The CAD
+  add-in in the installers*; the pin stays empty until Autodesk confirms in writing that the built add-in may be
+  passed on, or the project has fitting developer access), a note there about a machine-wide copy of IT, a machine-wide
   install (the `CadAddins` policy is done: 0 = no link, the add-in says so), a **signed** add-in (Inventor 2027 blocks
   unsigned add-ins until *Block* is unticked in
   its Add-In Manager), a re-test in Inventor of the panel fixes of 2026-12-12 and of the follow-ups of 2026-12-14

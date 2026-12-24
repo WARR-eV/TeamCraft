@@ -211,6 +211,10 @@ jobs:
       # it gets, the notes (policy, files missing, Inventor 2027)
       - name: Test the rules of the CAD add-in settings
         run: node scripts/desktop-cad-addin-setup-rules.test.mjs
+      # release.yml puts a built add-in into the installers only as pinned:
+      # hash, file list, address, source tree
+      - name: Test the check of the pinned CAD add-in
+        run: node scripts/cad-addin-pin.test.mjs
       # the model state and design view an Inventor assembly opens in (#656):
       # when there is a choice, what one click opens, what is remembered
       - name: Test the model state and design view rules

@@ -209,8 +209,11 @@ Where the app keeps its data:
 ## CAD add-in files in the installer
 
 The add-in's DLLs are built against the Inventor API assembly of an installed
-Inventor. CI has none and must not get one, so **the released installers carry
-no add-in** and *Settings → CAD add-ins* says so. On a Windows computer with
+Inventor. CI has none and must not get one: the release workflow only takes over
+a build that `packaging/cad-addin-pin.json` pins ([release
+checklist](../docs/src/dev/release-checklist.md#the-cad-add-in-in-the-installers)).
+Nothing is pinned yet, so **the released installers carry no add-in** and
+*Settings → CAD add-ins* says so. On a Windows computer with
 Inventor 2025 or later, the .NET 8 SDK and `cargo tauri` an installer with it
 is built like this (from the repository root):
 

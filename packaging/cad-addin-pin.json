@@ -1,0 +1,4 @@
+{
+  "comment": "The built Inventor add-in the Windows x64 installers carry (docs/src/dev/release-checklist.md, \"The CAD add-in in the installers\"). null: the installers are built without it. Otherwise {url, sha256, version, tree} as pack-release.ps1 prints them.",
+  "addin": null
+}

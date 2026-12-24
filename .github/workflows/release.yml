@@ -273,11 +273,27 @@ jobs:
         if: runner.os == 'Windows' && runner.arch == 'ARM64'
         shell: bash
         run: cargo install tauri-cli --version "^2" --locked
+      # The Inventor add-in cannot be built here (no Inventor API assembly):
+      # the Windows x64 installers carry the one packaging/cad-addin-pin.json
+      # pins, built on a computer with Inventor. No entry: built without it,
+      # said in the log. An entry that does not check out fails the job
+      # (docs/src/dev/release-checklist.md, "The CAD add-in in the installers").
+      - name: CAD add-in (Windows x64)
+        id: addin
+        if: runner.os == 'Windows' && matrix.arch == 'x64'
+        shell: bash
+        run: node scripts/cad-addin-pin.mjs --out desktop/cad-addins/inventor
       - name: Build the installers
         working-directory: desktop
         shell: bash
+        env:
+          CAD_ADDIN: ${{ steps.addin.outputs.bundle }}
         # Bundling is off in tauri.conf.json so that local builds stay fast.
-        run: cargo tauri build --bundles ${{ matrix.bundles }} --config '{"bundle":{"active":true}}'
+        run: |
+          set -euo pipefail
+          config=(--config '{"bundle":{"active":true}}')
+          if [ "${CAD_ADDIN:-}" = true ]; then config+=(--config tauri.cad-addins.conf.json); fi
+          cargo tauri build --bundles ${{ matrix.bundles }} "${config[@]}"
       - name: Collect
         shell: bash
         run: |
