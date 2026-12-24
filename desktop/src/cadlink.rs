@@ -1394,6 +1394,9 @@ impl Hub {
                 place: true,
                 file: file_name(path).to_string(),
                 answer: Some(tx),
+                done: None,
+                words: None,
+                remark: String::new(),
             };
             inner.openings.insert(id, opening);
             rx
@@ -1660,6 +1663,7 @@ impl Hub {
                     ok,
                     text: text.clone(),
                     window,
+                    busy: false,
                 };
                 let heard = opening
                     .answer
@@ -1806,6 +1810,7 @@ pub trait Desk: Clone + Send + Sync + 'static {
 }
 
 /// One add-in, until it goes or breaks the protocol.
+#[cfg(any(unix, test))]
 pub async fn connection<S, D>(hub: Arc<Hub>, desk: D, stream: S)
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
@@ -2161,7 +2166,14 @@ pub async fn open_chosen(
             let mut pending = String::new();
             let ended = match end {
                 Some(mut end) => match tokio::time::timeout(DONE_WAIT, &mut end).await {
-                    Ok(ended) => ended.ok(),
+                    Ok(Ok(ended)) => Some(ended),
+                    // the CAD program or its add-in went: no `open_done` comes
+                    Ok(Err(_)) => {
+                        return Chosen::Failed(format!(
+                            "Inventor closed before {} was open.",
+                            file_name(&want.path)
+                        ));
+                    }
                     Err(_) => {
                         // from here on a late `open_done` is told by itself;
                         // one that came just now is still here
@@ -3702,6 +3714,22 @@ mod tests {
             Chosen::Failed("waiting".into())
         );
         let _rx = answered.await.unwrap();
+        // the add-in goes before open_done: nothing more would come
+        let (tx, mut gone) = mpsc::channel(16);
+        let other = hub.connect(tx).unwrap();
+        greet(&hub, other, "2026.2", &[CAN_OPEN]);
+        let addin = hub.clone();
+        let answered = tokio::spawn(async move {
+            let line: Value = serde_json::from_str(&gone.recv().await.unwrap()).unwrap();
+            let ack = json!({"t": "open_ack", "id": line["id"], "ok": true, "text": ""});
+            addin.step(other, &ack.to_string());
+            addin.disconnect(other);
+        });
+        assert_eq!(
+            open_chosen(&hub, &inventor, true, &path, root, &choice).await,
+            Chosen::Failed("Inventor closed before chassis.iam was open.".into())
+        );
+        answered.await.unwrap();
         // the group asks for 2026: an Inventor 2025 is not asked
         assert!(matches!(
             open_chosen(&hub, &inventor, false, &path, root, &choice).await,
