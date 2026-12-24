@@ -50,6 +50,9 @@ desktop/binaries/
 desktop/local-server/
 .pg-download/
 
+# Desktop installer "with CAD add-in": built add-in files staged by install.ps1 -StageTo
+desktop/cad-addins/
+
 # CAD add-ins (.NET): build output of dotnet build / test
 plugins/cad-addins/**/bin/
 plugins/cad-addins/**/obj/

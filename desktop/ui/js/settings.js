@@ -7,6 +7,7 @@ import { label } from "/static/shared/js/format.js";
 import { LANGUAGES, negotiate, t } from "/static/shared/js/i18n.js";
 import { applySkin } from "./skins.js";
 import { settingInputs } from "./report-inputs.js";
+import { cadAddinSettings } from "./cad-addin-setup.js";
 import { checkServerUrl, showConnect } from "./connect.js";
 import { atRisk, checkUpdate, checkoutsWithChanges, forgetWorklist, localChangesList, refreshWorklistCount, sendLocalChanges, showDonateTag } from "./shell.js";
 import { changeWorkspaceDir } from "./workspace.js";
@@ -87,6 +88,7 @@ export function openSettings() {
   } } });
   var notifyBox = h("div.stack");
   var notify = notificationSettings(notifyBox);
+  var addinBox = h("div.stack.cad-addins");
   var updateCheck = h("input", { type: "checkbox", checked: !!state.session.update_check, disabled: fixedByPolicy("update_check"), on: { change: function () {
     var on = updateCheck.checked;
     call("set_update_check", { enabled: on }).then(function () {
@@ -152,6 +154,8 @@ export function openSettings() {
       "and you are told at once when a CAD program saves files you have not checked out"]),
     h("label.check", null, [getAtStart, "When TeamCraft starts, get the latest version of outdated files – files you changed are never overwritten"]),
     h("p.hint", { text: "Only the assembly is locked. Its parts are copied read-only into your working folder, so it opens in the CAD program; parts you changed locally are never overwritten and are listed in the report. Switch off to copy only the assembly." }),
+    h("h3", { text: "CAD add-ins" }),
+    addinBox,
     // the administrator may have turned local agents off (TEAMCRAFT_LOCAL_AGENTS):
     // then only why, and where the company AI is
     h("h3", { text: t("settings.agents") }),
@@ -226,6 +230,7 @@ export function openSettings() {
     }
   ], { wide: true });
   notify.load();
+  cadAddinSettings(addinBox);
 }
 
 /** Switching the connection or adding an account: the window reloads with

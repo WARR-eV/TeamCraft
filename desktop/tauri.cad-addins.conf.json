@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "resources": {
+      "cad-addins/inventor/": "cad-addins/inventor/"
+    }
+  }
+}

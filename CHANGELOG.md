@@ -36,6 +36,20 @@ see the notices in the README.
   *Check in all*, offboarding and season handover) are now English and
   German. Error messages and most pages are still English only. `GET
   /api/v1/me` gains `language`. Migration 0083 adds `users.language`.
+- **CAD add-ins:** the TeamCraft window can now be asked from Inventor to
+  check out several parts at once, to check in all your check-outs, to get the
+  outdated files of what is open, and to add a new file to TeamCraft. Each one
+  asks or opens its usual dialog first. After a Get or a new item, Inventor
+  shows the new state at once.
+- **Desktop app: *Settings → CAD add-ins*** installs, updates and removes the
+  TeamCraft add-in for Autodesk Inventor 2025 and later for the Windows user,
+  without administrator rights, and shows its state per found Inventor. It
+  writes and deletes only the add-in's own files, changes nothing while
+  Inventor runs, and follows the policy `CadAddins` = 0 (no install or update).
+  It needs an installer that carries the add-in files; **the released
+  installers do not yet** – there the app says so and the install script stays
+  the way. `install.ps1 -StageTo <folder>` and `tauri.cad-addins.conf.json`
+  build such an installer on a computer with Inventor.
 - **Design views of Inventor assemblies in the 3D viewer:** an Inventor
   assembly with design views (*View representations*) gets a *Design view*
   list in the toolbar of the 3D viewer – in the browser and in the desktop
