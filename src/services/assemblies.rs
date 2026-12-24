@@ -719,8 +719,9 @@ const COMPOSE_RULES: &[u8] = b"\0compose-rules:3";
 /// stay). 2: the design views apply to the components inside sub-assemblies
 /// (#649, #651). 3: model states (#650, #654). 4: parts in the shape of
 /// their model state. 5: components and placements come from the document of
-/// the model state.
-const INVENTOR_RULES: &[u8] = b"\0inventor-rules:5";
+/// the model state. 6: the design views decide in every assembly saved by
+/// Inventor 2024 or later.
+const INVENTOR_RULES: &[u8] = b"\0inventor-rules:6";
 
 fn too_large_to_preview() -> AppError {
     AppError::BadRequest("This assembly is too large to preview.".into())

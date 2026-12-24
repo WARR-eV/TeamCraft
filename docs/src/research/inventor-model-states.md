@@ -185,7 +185,7 @@ occurrence.
 | Which model state each occurrence places (BOM row = file + state)| **done**                                                        | the pairs of the table; equal to Inventor, one level down too (#650)   |
 | Part number / iProperties per model state                        | open                                                            | stored somewhere else than the shared iProperty streams; not looked at |
 | Suppressed features of a part per model state (3D preview)       | hard                                                            | the display tessellation is stored for the active state only (likely) |
-| Design views of an assembly: switch in the 3D viewer             | **done** for files with a record without a title                | paths and links in `DesignViewSegment`; switch in the viewer (2026-12-19, sub-assemblies 2026-12-24) |
+| Design views of an assembly: switch in the 3D viewer             | **done** for files of Inventor 2024 and later                   | paths and links in `DesignViewSegment`; switch in the viewer (2026-12-19, sub-assemblies 2026-12-24) |
 | Design views of older files (Inventor 2019–2025)                 | publicly described                                                            | see [Public readers](inventor-public-readers.md)                                                           |
 
 ## The bytes of the table (2026-12-24)
@@ -315,10 +315,11 @@ model state.
 **Design views: done** (`src/invplace.rs`, `services/assemblies.rs`;
 2026-12-19, completed 2026-12-24):
 
-* An assembly takes the visibility from its design views as soon as **one**
-  occurrence record has no title (before: only when none had one). An
-  assembly whose records all have a title keeps the flag `0x40`: that was
-  checked with files of Inventor 2019 to 2022.
+* An assembly saved by Inventor 2024 or later (layout 15 of `UFRxDoc`) takes
+  the visibility from its design views, and so does any other as soon as
+  **one** occurrence record has no title. An older assembly whose records all
+  have a title keeps the flag `0x40`: that was checked with files of Inventor
+  2019 to 2022.
 * The paths are kept: a path of one id hides that occurrence, a longer one a
   component inside the sub-assembly. Paths that start at an occurrence the
   assembly no longer has are left out. An entry that says *shown* never

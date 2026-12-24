@@ -10,11 +10,12 @@
 //!   ```
 //!
 //!   In the older sample files every record carries its title, and flag
-//!   `0x40` means *not visible*. Inventor 2027 stores a title only for some
-//!   records (#649; `n` = 0 for the others) and uses the flag for components
-//!   with the BOM structure *Reference*, which are visible; what is hidden
-//!   is said by the design view shown (below). One record without a title is
-//!   enough to take the design views instead of the flag.
+//!   `0x40` means *not visible*. Since Inventor 2024 a title is stored only
+//!   for some records (#649; `n` = 0 for the others; all or none of a file
+//!   can have one), and the flag marks components with the BOM structure
+//!   *Reference*, which are visible; what is hidden is said by the design
+//!   view shown (below). The stream starts with the `u16` number of its
+//!   layout ([`VIEWS_SINCE`]), which tells the two apart.
 //!
 //!   The records are followed by property blocks that are not walked here,
 //!   so they are found by scanning for exactly this shape with known ids.
@@ -98,6 +99,10 @@ use crate::nxasm::{Component, Kind};
 
 /// The segment with the occurrence placements.
 pub const PLACEMENTS: &str = "AmRxSegment";
+/// The layout of `UFRxDoc` since which the design views say what is hidden:
+/// 15 in every assembly saved by Inventor 2024 to 2027 seen, 12 in those of
+/// 2019 to 2021.
+const VIEWS_SINCE: u16 = 15;
 /// Occurrence placement section.
 const OCCURRENCE: u32 = 0x2327_92BC;
 /// A set of overrides: a path of occurrence ids and refs to overrides.
@@ -529,6 +534,8 @@ struct Assembly {
     states: Option<ModelStates>,
     /// There are more overrides than are read ([`MAX_OVERRIDES`]).
     cut: bool,
+    /// The number of the layout of `UFRxDoc`.
+    layout: u16,
 }
 
 /// Where one document of the file places its occurrences.
@@ -569,12 +576,12 @@ impl Assembly {
             .chain(self.members.values())
     }
 
-    /// Whether the design views say what is hidden, not flag 0x40: some
-    /// record has no title, like in every file of Inventor 2027 (which can
-    /// keep a few with one). The older files the flag was checked with have
-    /// a title in every record.
-    fn untitled(&self) -> bool {
-        self.occurrences.iter().any(|o| !o.titled)
+    /// Whether the design views say what is hidden, not flag 0x40: the
+    /// layout is that of Inventor 2024 or later, or some record has no
+    /// title. The older files the flag was checked with have a title in
+    /// every record.
+    fn views_decide(&self) -> bool {
+        self.layout >= VIEWS_SINCE || self.occurrences.iter().any(|o| !o.titled)
     }
 }
 
@@ -593,6 +600,7 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
     let Ok(doc) = invpart::read_stream(ole, Path::new("/UFRxDoc"), MAX_DOC) else {
         return Ok(None);
     };
+    let layout = u16_at(&doc, 0).unwrap_or(0);
     let states = invstates::read(&doc);
     let members = invstates::members(ole, &doc, states.as_ref());
     let mut saved = None;
@@ -643,6 +651,7 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
                 skipped: false,
                 states,
                 cut: false,
+                layout,
             }
         }
         None => {
@@ -658,6 +667,7 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
                 skipped,
                 states,
                 cut,
+                layout,
             }
         }
     };
@@ -707,13 +717,14 @@ fn views_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Option
     Ok(assembly.and_then(|a| views_of(ole, &a)))
 }
 
-/// The design views of `assembly`, the contents of `ole`; `None` when its
-/// records all have a title or its view segment is missing or unreadable.
+/// The design views of `assembly`, the contents of `ole`; `None` when they do
+/// not say what is hidden ([`Assembly::views_decide`]) or the view segment is
+/// missing or unreadable.
 fn views_of<F: Read + Seek>(
     ole: &mut cfb::CompoundFile<F>,
     assembly: &Assembly,
 ) -> Option<DesignViews> {
-    if !assembly.untitled() {
+    if !assembly.views_decide() {
         return None;
     }
     // those of the document saved last: other copies can lag behind
@@ -932,7 +943,7 @@ impl Stored {
     /// rules.
     fn shown(&self, view: Option<&str>, state: Option<&str>) -> Found {
         let assembly = &self.assembly;
-        let untitled = assembly.untitled();
+        let views_decide = assembly.views_decide();
         // what the view shown says about every occurrence, by its id
         let mut said = self
             .views
@@ -979,7 +990,7 @@ impl Stored {
                 continue;
             }
             let mut rules = said.remove(&o.id).unwrap_or_default();
-            if !untitled && !o.flag {
+            if !views_decide && !o.flag {
                 rules.entries.push(ViewEntry {
                     path: Vec::new(),
                     hidden: true,
@@ -1627,6 +1638,8 @@ mod tests {
         suppressed: &[u32],
     ) -> Vec<u8> {
         let mut d = vec![0x55; 0x50];
+        // the layout of Inventor 2019 to 2021
+        d.splice(..2, 12u16.to_le_bytes());
         d.extend((files.len() as u32).to_le_bytes());
         d.extend(text16(""));
         d.extend(0u32.to_le_bytes());
@@ -2678,6 +2691,28 @@ mod tests {
         assert_eq!(ids(&components(&bytes).unwrap()), [1, 3]);
         // listed for the assembly above, marked as hidden
         assert_eq!(rules_of(&bytes, 2).entries, [hides(&[])]);
+    }
+
+    #[test]
+    fn since_inventor_2024_the_design_views_decide_also_when_every_record_has_a_title() {
+        let mut doc = doc(
+            &[(1, r"C:\A\Shaft.ipt"), (2, r"C:\A\Bolt.ipt")],
+            &[
+                (1, 1, "Shaft:1", true),
+                (1, 2, "Shaft:2", false),
+                (2, 3, "Bolt:1", true),
+            ],
+        );
+        doc.splice(..2, VIEWS_SINCE.to_le_bytes());
+        let views = design_views("Front", &[("Default", &[], &[]), ("Front", &[&[3]], &[])]);
+        let bytes = with_views(doc.clone(), Some(views));
+        // flag 0x40 (BOM structure Reference) hides nothing
+        assert_eq!(shown(&bytes, None), [1, 2]);
+        assert_eq!(shown(&bytes, Some("Default")), [1, 2, 3]);
+        let listed = design_views_of(&bytes).unwrap().views;
+        assert_eq!(listed.len(), 3, "the primary view and the two stored");
+        // nor does it without design views
+        assert_eq!(shown(&with_views(doc, None), None), [1, 2, 3]);
     }
 
     #[test]
