@@ -220,9 +220,6 @@ pub struct Session {
     pub watch_folder: bool,
     /// Outdated copies are replaced when the app starts.
     pub get_at_start: bool,
-    /// The user (or a policy) settled where the files go: without that the
-    /// start replaces nothing by itself.
-    pub workspace_confirmed: bool,
     /// After a crash, ask at the next start whether to share the report.
     pub crash_prompt: bool,
     /// Show the *Support us on Ko-fi* tag once at this start (#403): the
@@ -260,10 +257,6 @@ pub async fn session(app: AppHandle) -> CmdResult<Session> {
             checkout_parts: s.checkout_parts != Some(false),
             watch_folder: s.watch_folder != Some(false),
             get_at_start: s.get_at_start != Some(false),
-            workspace_confirmed: workspace_confirmed(
-                &s,
-                policy::current().workspace_root.is_some(),
-            ),
             report_url: policy::current().report_target(s.report_url.clone()),
             crash_prompt: policy::current().crash_prompt(s.crash_prompt),
             donate_tag: policy::current().donate_tag(s.donate_tag),
@@ -281,12 +274,6 @@ pub async fn session(app: AppHandle) -> CmdResult<Session> {
         })
     })
     .await
-}
-
-/// Whether the working folder is settled: chosen in the settings or the
-/// wizard, set by a policy, or confirmed by finishing *Getting started*.
-fn workspace_confirmed(s: &Settings, by_policy: bool) -> bool {
-    by_policy || s.workspace_dir.is_some() || profiles::onboarding(s).as_deref() == Some("done")
 }
 
 /// Whether the configured server is the app's local test server.
@@ -2158,23 +2145,6 @@ mod tests {
         "update_restart",
         "workspace_cancel",
     ];
-
-    #[test]
-    fn the_working_folder_is_confirmed_by_a_choice_a_policy_or_the_wizard() {
-        let mut s = Settings::default();
-        assert!(
-            !workspace_confirmed(&s, false),
-            "the default folder, never confirmed"
-        );
-        assert!(workspace_confirmed(&s, true));
-        s.onboarding = Some("dismissed".into());
-        assert!(!workspace_confirmed(&s, false));
-        s.onboarding = Some("done".into());
-        assert!(workspace_confirmed(&s, false));
-        s.onboarding = None;
-        s.workspace_dir = Some(PathBuf::from("/home/u/CAD"));
-        assert!(workspace_confirmed(&s, false));
-    }
 
     /// Every command without `async` in src/ is one of [`MAIN_THREAD_COMMANDS`],
     /// and none uses `#[tauri::command(async)]`: that runs its work on a

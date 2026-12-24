@@ -519,13 +519,13 @@ export function outdatedButtonText(n) {
 /**
  * Whether the start of the app gets the outdated files by itself: once per
  * start (`done`), only when the app started signed in – the run of the first
- * sign-in shows the user around instead –, with the working folder settled
- * (`session.workspace_confirmed`; an older backend sends none: no) and not
- * switched off in the settings (`session.get_at_start`).
+ * sign-in shows the user around instead –, and not switched off in the
+ * settings (`session.get_at_start`). The working folder needs no question of
+ * its own: a copy is outdated only where the user got files before, which
+ * *Getting started* takes as a chosen folder too.
  */
 export function getsAtStart(session, ctx) {
-  return !!(session && ctx && ctx.signedInAtStart === true && !ctx.done &&
-    session.workspace_confirmed === true && session.get_at_start !== false);
+  return !!(session && ctx && ctx.signedInAtStart === true && !ctx.done && session.get_at_start !== false);
 }
 
 /** `drop(rev, row)` for the outdated rows at the places `gets`

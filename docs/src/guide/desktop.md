@@ -337,9 +337,7 @@ check-outs and reviews, and a **local working folder**:
   replaced, it comes back, the message names it and the others are still
   done; the folder is checked again afterwards. The button is not shown
   when nothing is outdated. **When TeamCraft starts** it does the same once
-  by itself – not in the run in which you first sign in, and only when the
-  working folder is settled: chosen in *Settings → Workspace*, set by your
-  organization, or confirmed by finishing *Getting started*. Switch it off with
+  by itself, but not in the run in which you first sign in. Switch it off with
   *Settings → When TeamCraft starts, get the latest version of outdated
   files*. **Discard my changes** – the small ↶ beside the wrench
   (for a file changed without a check-out it has a frame and is a little
