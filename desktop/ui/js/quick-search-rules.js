@@ -6,8 +6,9 @@
 // As the user types, the items whose number, name or file name match are
 // listed with their picture, best first (the server ranks them: the exact
 // number, a number or a word of the name that starts with the text, …), then
-// items with a similar number or name (a typing error), then one row that runs
-// the full search – as Enter without a chosen row does.
+// people by username or display name (#608), then items with a similar number
+// or name (a typing error), then one row that runs the full search – as Enter
+// without a chosen row does.
 
 /** Shortest text that is looked up (the server answers nothing shorter). */
 export var QUICK_MIN_CHARS = 2;
@@ -22,20 +23,22 @@ export function quickQuery(text) {
 }
 
 /**
- * The rows of the list for the suggestions `items` of the text `q`: the
- * matches, the similar items (marked `similar` by the server) after them with
- * a heading before the first, and last the row *Search everything*.
- * Each row: `{ kind: "item", item, first_similar }` or `{ kind: "all", query }`.
+ * The rows of the list for the suggestions `items` and `people` of the text
+ * `q`: the matching items, the people, the similar items (marked `similar` by
+ * the server) – the latter two with a heading before the first – and last the
+ * row *Search everything*. Each row: `{ kind: "item", item, first_similar }`,
+ * `{ kind: "person", person, first_person }` or `{ kind: "all", query }`.
  */
-export function quickRows(items, q) {
+export function quickRows(items, q, people) {
   var list = Array.isArray(items) ? items : [];
+  var found = (Array.isArray(people) ? people : []).filter(function (p) { return p && p.id; });
   var matches = list.filter(function (it) { return it && !it.similar; });
   var similar = list.filter(function (it) { return it && it.similar; });
-  var rows = matches.concat(similar).map(function (it, i) {
-    return { kind: "item", item: it, first_similar: !!it.similar && i === matches.length };
-  });
-  rows.push({ kind: "all", query: q });
-  return rows;
+  function itemRow(it, i) { return { kind: "item", item: it, first_similar: !!it.similar && i === 0 }; }
+  return matches.map(itemRow)
+    .concat(found.map(function (p, i) { return { kind: "person", person: p, first_person: i === 0 }; }))
+    .concat(similar.map(itemRow))
+    .concat([{ kind: "all", query: q }]);
 }
 
 /** The highlighted row after ↑ or ↓ among `count` rows; -1 = none. Wraps around. */
@@ -47,11 +50,13 @@ export function quickMove(active, count, key) {
 }
 
 /**
- * What Enter does: `{ open: item }` for a highlighted item, otherwise
- * `{ search: true }` – the full search of the typed text, as before.
+ * What Enter does: `{ open: item }` for a highlighted item, `{ person }` for a
+ * highlighted person, otherwise `{ search: true }` – the full search of the
+ * typed text, as before.
  */
 export function quickEnter(rows, active) {
   var row = Array.isArray(rows) ? rows[active] : null;
+  if (row && row.kind === "person") return { person: row.person };
   return row && row.kind === "item" ? { open: row.item } : { search: true };
 }
 
@@ -64,13 +69,15 @@ export function quickHint(item) {
 }
 
 /** The status line for screen readers and under an empty list. */
-export function quickStatus(items, q) {
+export function quickStatus(items, q, people) {
   var list = Array.isArray(items) ? items : [];
+  var persons = Array.isArray(people) ? people.length : 0;
   var matches = list.filter(function (it) { return it && !it.similar; }).length;
   var similar = list.length - matches;
-  if (!list.length) return "No item matches “" + q + "” – Enter searches everything, also inside files.";
+  if (!list.length && !persons) return "No item matches “" + q + "” – Enter searches everything, also inside files.";
   var parts = [];
   if (matches) parts.push(matches + " match" + (matches === 1 ? "" : "es"));
+  if (persons) parts.push(persons + (persons === 1 ? " person" : " people"));
   if (similar) parts.push(similar + " similar");
   return parts.join(", ") + " – ↑/↓ and Enter open one";
 }

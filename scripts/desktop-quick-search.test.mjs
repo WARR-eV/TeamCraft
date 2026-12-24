@@ -63,6 +63,21 @@ test("Enter opens the highlighted item, otherwise it searches everything", () =>
   assert.deepEqual(quickEnter(null, 0), { search: true });
 });
 
+test("people come after the matches and before the similar items (#608)", () => {
+  const people = [{ id: "u1", username: "leo", display_name: "Leo" }, { id: "u2", username: "leonie", display_name: "Leonie" }];
+  const rows = quickRows([item("PRT-1"), item("PRT-9", { similar: true })], "leo", people);
+  assert.deepEqual(rows.map((r) => r.kind), ["item", "person", "person", "item", "all"]);
+  assert.deepEqual(rows.map((r) => !!r.first_person), [false, true, false, false, false]);
+  assert.deepEqual(rows.map((r) => !!r.first_similar), [false, false, false, true, false]);
+  assert.deepEqual(quickEnter(rows, 2), { person: people[1] });
+  assert.equal(quickEnter(rows, 3).open.number, "PRT-9");
+  // an older server, a failed lookup or a damaged entry: no person row
+  assert.deepEqual(quickRows([], "leo", undefined), [{ kind: "all", query: "leo" }]);
+  assert.deepEqual(quickRows([], "leo", [null, { username: "leo" }]), [{ kind: "all", query: "leo" }]);
+  assert.equal(quickStatus([], "leo", people), "2 people – ↑/↓ and Enter open one");
+  assert.equal(quickStatus([item("PRT-1")], "leo", people.slice(0, 1)), "1 match, 1 person – ↑/↓ and Enter open one");
+});
+
 test("the hint says why an item is listed", () => {
   assert.equal(quickHint(item("PRT-1")), "");
   assert.equal(quickHint(item("PRT-1", { matched_file: "bracket.ipt" })), "Found in bracket.ipt");

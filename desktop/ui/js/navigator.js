@@ -22,11 +22,11 @@ import { createPlanned, newFilesStep, noticeMissingNewFiles, planNewItems } from
 import { creationOrder } from "./checkin-new-rules.js";
 import { getProjectsDialog, projectItems } from "./group-sync.js";
 import { formatKinds, importFolderDialog } from "./folder-import.js";
-import { renderFiles } from "./browser.js";
+import { archivedSwitch, archivedWanted, drawPickBar, remarkRows, renderFiles } from "./browser.js";
 import { additionPrompt, ageText, batchSummary, companionNote, newFolderText } from "./new-files.js";
 import { checkedOutClass, favouriteKey, isMineLock, normalizeFavourite, suggestionKey } from "./files-view.js";
 import { cutLevel, describeNode, normalizeMode, pathKey, quantityText, rootNodes, usageBadge } from "./structure.js";
-import { thumbIco } from "./list-thumbs.js";
+import { moveThumbs, thumbIco, watchThumbs } from "./list-thumbs.js";
 import { resultCount } from "./quick-search-rules.js";
 import { emptyActionLabel, emptyGroupHint, noGroupsHint, noNewFilesHint, worklistHint } from "./empty-rules.js";
 import { t } from "/static/shared/js/i18n.js";
@@ -201,6 +201,10 @@ function otherGroups() {
   return state.projects.filter(function (p) { return p.active && state.me.projects.indexOf(p.id) === -1; });
 }
 
+/** The list Home shows: {project, mode, list, bar, count, opts} – what a live
+ *  update loads again (refreshHome); null while no group is chosen. */
+var home = null;
+
 /** Home: a file browser of the active project group (issue #255); the
  *  project is chosen on the Projects page. */
 export function drawHome() {
@@ -208,6 +212,7 @@ export function drawHome() {
   var nav = $("navigator");
   var p = activeProject();
   clear(nav);
+  home = null;
   if (!p) {
     nav.appendChild(navHead("Files", []));
     var mine = myGroups();
@@ -240,26 +245,167 @@ export function drawHome() {
       try { localStorage.setItem(SORT_KEY, sort.value); } catch (e) { /* storage off */ }
       drawHome();
     } } }, SORTS.map(function (o) { return h("option", { value: o[0], selected: o[0] === homeSort() }, "Sort by " + o[1].toLowerCase()); }));
-    nav.appendChild(h("div.row.nav-sort", null, [sort, count]));
+    // Files: the archived items too, for who may see them (browser.js)
+    var archived = navMode() === "files" ? archivedSwitch(p, function () { drawHome(); }) : null;
+    nav.appendChild(h("div.row.nav-sort", null, [sort, archived, count]));
   }
   nav.appendChild(list);
-  var items = function () { return loadProjectItems(p, list, count, { nameFirst: true, sort: homeSort() }); };
+  watchNavPress(nav);
+  home = { project: p, mode: navMode(), list: list, bar: bar, count: count, archived: archived, opts: null };
+  fillHome(home);
+}
+
+/** Loads the rows of Home into `parts.list`: the list shown (drawHome), or
+ *  one beside it (refreshHome). */
+function fillHome(parts) {
+  var p = parts.project;
+  var items = function () { return loadProjectItems(p, parts.list, parts.count, { nameFirst: true, sort: homeSort() }); };
+  if (parts.mode !== "files") { items(); return; }
   // Files: the folders and files of the group (browser.js); a server that
   // cannot list them yet gets the items instead
-  if (navMode() === "files") {
-    renderFiles(p, list, {
-      sort: homeSort(), count: count, olderServer: items, bar: bar, reload: function () { drawHome(); },
-      favourite: favouriteFolder(p), atTop: !!showGroupTop[p.code], declined: suggestionDeclined(p),
-      actions: {
-        favour: function (path) { setFavouriteFolder(p, path); drawHome(); },
-        showTop: function (on) {
-          if (on) showGroupTop[p.code] = true; else delete showGroupTop[p.code];
-          drawHome();
-        },
-        decline: function () { declineSuggestion(p); drawHome(); }
-      }
+  parts.opts = {
+    sort: homeSort(), count: parts.count, olderServer: items, bar: parts.bar, reload: function () { drawHome(); },
+    // a list drawn beside the shown one (refreshHome) has no switch of its own
+    archived: archivedWanted(), archivedSwitch: parts.archived,
+    favourite: favouriteFolder(p), atTop: !!showGroupTop[p.code], declined: suggestionDeclined(p),
+    actions: {
+      favour: function (path) { setFavouriteFolder(p, path); drawHome(); },
+      showTop: function (on) {
+        if (on) showGroupTop[p.code] = true; else delete showGroupTop[p.code];
+        drawHome();
+      },
+      decline: function () { declineSuggestion(p); drawHome(); }
+    }
+  };
+  renderFiles(p, parts.list, parts.opts);
+}
+
+// ------------------------------------------------ the list follows the server (#603)
+//
+// A change made elsewhere – a new file, a moved one, an archived item – shows
+// in the list of Home without *Refresh*: shell.js followLists calls
+// refreshHome when the live feed names one. The rows are loaded into a list
+// beside the one shown and take its place in one go, so nothing flickers and
+// the scroll position, the open folders, the pictures and the focus stay.
+
+function homeShown(parts) {
+  return !!parts && home === parts && state.view === "home" && parts.list.isConnected;
+}
+
+/** What Home shows now, as live-rules.js listTouched asks for it, or null. */
+export function homeView() {
+  var parts = home;
+  if (!homeShown(parts)) return null;
+  return {
+    project: parts.project.code, mode: parts.mode,
+    shows: function (item) {
+      return Array.prototype.some.call(parts.list.querySelectorAll(".node[data-item]"), function (n) { return n.getAttribute("data-item") === item; });
+    }
+  };
+}
+
+/** Loads the list of Home again beside the one shown (see above). Rows that
+ *  cannot be loaded change nothing, and a list paged further with *show …
+ *  more* stays as it is until *Refresh*. Never rejects. */
+export function refreshHome() {
+  return drawBeside(home, 5).catch(function () { /* the list stays as it is */ });
+}
+
+function drawBeside(shown, tries) {
+  if (!homeShown(shown)) return Promise.resolve();
+  // a list still loading may have been asked for before the change
+  return settled(shown.list).then(function (ready) {
+    if (!ready || !homeShown(shown) || paged(shown.list)) return;
+    var open = openFolders(), asked = Date.now();
+    var fresh = { project: shown.project, mode: shown.mode, list: h("ul.tree"), bar: h("div.home-root"), count: h("span.count"), opts: null };
+    fillHome(fresh);
+    return settled(fresh.list).then(function (done) {
+      if (!done || fresh.list.querySelector(".notice.error")) return;
+      return afterNavPress().then(function () {
+        if (!homeShown(shown) || paged(shown.list)) return;
+        // a folder opened or closed meanwhile: the new rows do not show it
+        if (openFolders() !== open || shown.list.querySelector(".loading")) return tries > 1 ? drawBeside(shown, tries - 1) : undefined;
+        takeOver(shown, fresh);
+        remarkRows(asked);
+      });
     });
-  } else items();
+  });
+}
+
+/** Resolves with true once no level of the list is loading any more, with
+ *  false when that takes longer than 20 s. */
+function settled(list) {
+  return new Promise(function (resolve) {
+    if (!list.querySelector(".loading")) { resolve(true); return; }
+    var watch = new MutationObserver(function () { if (!list.querySelector(".loading")) end(true); });
+    var timer = setTimeout(function () { end(false); }, 20000);
+    function end(ok) { watch.disconnect(); clearTimeout(timer); resolve(ok); }
+    watch.observe(list, { childList: true, subtree: true });
+  });
+}
+
+/** Whether a level on the page shows more than its first page of rows. */
+function paged(list) {
+  return list.hasAttribute("data-paged") ||
+    Array.prototype.some.call(list.querySelectorAll("[data-paged]"), function (ul) { return !ul.closest("ul.hidden"); });
+}
+
+function openFolders() {
+  return Object.keys(state.expanded).filter(function (k) { return state.expanded[k]; }).sort().join("\n");
+}
+
+/** The rows of a list, each with an id that a new drawing gives it again: what
+ *  it stands for, and which of its appearances it is (*Structure* shows a
+ *  shared part more than once). */
+function rowIds(list) {
+  var seen = {};
+  return Array.prototype.map.call(list.querySelectorAll(".node"), function (node) {
+    var key = ["data-folder", "data-item", "data-rev", "data-file"].map(function (a) { return node.getAttribute(a) || ""; }).join("\n");
+    seen[key] = (seen[key] || 0) + 1;
+    return { node: node, id: key + "\n" + seen[key] };
+  });
+}
+
+function buttonName(b) { return b.getAttribute("aria-label") || b.textContent; }
+
+/** The list of `fresh` takes the place of the list of `shown`. */
+function takeOver(shown, fresh) {
+  var nav = $("navigator"), top = nav.scrollTop;
+  var before = rowIds(shown.list), active = document.activeElement;
+  // the row with the focus, and the first row in view when the list is scrolled
+  var focused = active && shown.list.contains(active) ? before.filter(function (r) { return r.node.contains(active); })[0] : null;
+  var button = focused && focused.node !== active ? buttonName(active) : null;
+  var edge = nav.getBoundingClientRect().top, anchor = null;
+  if (top > 0) before.some(function (r) {
+    var box = r.node.getBoundingClientRect();
+    if (!box.height || box.bottom <= edge) return false;
+    anchor = { id: r.id, top: box.top };
+    return true;
+  });
+  moveThumbs(shown.list, fresh.list);
+  // the elements themselves, not their rows: the functions behind the rows
+  // (*show … more*, *Move to…*) draw into the list they were made for
+  ["list", "count", "bar"].forEach(function (part) {
+    if (part === "bar" && shown.bar.outerHTML === fresh.bar.outerHTML) return;
+    if (shown[part].parentNode) shown[part].parentNode.replaceChild(fresh[part], shown[part]);
+    shown[part] = fresh[part];
+  });
+  shown.opts = fresh.opts;
+  if (shown.opts) drawPickBar(shown.project, shown.opts);
+  watchThumbs(shown.list);
+  // another tab came to the front while the rows were loading (tabs.js activate)
+  shown.list.querySelectorAll(".node.selected").forEach(function (n) {
+    if (state.active !== "rev:" + n.getAttribute("data-item") + ":" + n.getAttribute("data-rev")) n.classList.remove("selected");
+  });
+  var after = rowIds(shown.list);
+  var find = function (id) { return (after.filter(function (r) { return r.id === id; })[0] || {}).node || null; };
+  var first = anchor && find(anchor.id);
+  nav.scrollTop = first ? nav.scrollTop + first.getBoundingClientRect().top - anchor.top : top;
+  var row = focused && find(focused.id);
+  if (row) {
+    var same = button && Array.prototype.filter.call(row.querySelectorAll("button"), function (b) { return buttonName(b) === button; })[0];
+    (same || row).focus({ preventScroll: true });
+  }
 }
 
 /** A project group to choose; `active` marks the current one. */
@@ -427,7 +573,7 @@ export function renderWorklist() {
 // swallow the click: while a pointer is pressed in the navigator a redraw
 // waits and runs right after the release (after the click it ends in). The
 // focused field or button and the caret in a text field stay.
-var navPress = { ready: false, down: false, pending: false, timer: 0 };
+var navPress = { ready: false, down: false, pending: false, timer: 0, waiting: [] };
 var worklistFrame = 0;
 
 function watchNavPress(nav) {
@@ -449,10 +595,18 @@ function endNavPress() {
   if (!navPress.down) return;
   navPress.down = false;
   clearTimeout(navPress.timer);
+  navPress.waiting.splice(0).forEach(function (go) { setTimeout(go, 0); });
   if (!navPress.pending) return;
   navPress.pending = false;
   // a task later: after the click this release ends in
   setTimeout(redrawWorklist, 0);
+}
+
+/** Resolves at once, or – while a pointer is pressed in the navigator – after
+ *  the click the press ends in. */
+function afterNavPress() {
+  if (!navPress.down) return Promise.resolve();
+  return new Promise(function (resolve) { navPress.waiting.push(resolve); });
 }
 
 /** Draws the worklist again when it is shown: in the next frame – requests
@@ -1507,6 +1661,8 @@ function markTwins(number) {
 /** The parts of an assembly, one level, loaded when it is expanded. */
 function loadStructureChildren(n, key, ul, showAll) {
   clear(ul);
+  // *show all*: a live update would cut it back (refreshHome)
+  if (showAll) ul.setAttribute("data-paged", ""); else ul.removeAttribute("data-paged");
   ul.appendChild(h("li.loading", { text: "Loading" }));
   return api("GET", "/items/" + enc(n.item_number) + "/revisions/" + enc(n.code) + "/structure?rule=" + structureRule()).then(function (r) {
     clear(ul);

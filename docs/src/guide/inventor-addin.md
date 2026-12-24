@@ -112,6 +112,23 @@ it once and save them, so they find it at its new place.
 Without a sign-in in the desktop app, TeamCraft only says *sign in first,
 then try again*.
 
+## Opening an assembly from TeamCraft
+
+When you open an assembly from the desktop app (*Check out and open*, *Open in
+CAD*), the add-in opens it in the **design view** the file was saved with, or
+in the one you chose with *Open in…* there – see
+[Check out and open](desktop.md#check-out-and-open). By itself Inventor opens
+the design view *[Primary]*, which is locked: what you show or hide in it is
+not saved. The add-in opens a chosen **model state** the same way; the desktop
+app offers them once the server reads their names from the file, which it does
+not do yet.
+
+For that Inventor has to be running, with the panel saying *signed in as …*,
+and work with the project file of your working folder. If Inventor cannot open
+the assembly as chosen – the name was changed or deleted on this computer, for
+example –, the add-in opens it without the choice, and the panel and TeamCraft
+say so.
+
 ## When TeamCraft is not running
 
 The panel says *TeamCraft is not running.* and offers **Start TeamCraft**
@@ -232,6 +249,9 @@ report a problem.
 - A request from the add-in is a request, not an order: the desktop app
   checks that the file is in your working folder and came from TeamCraft,
   and you decide in the TeamCraft window.
+- The desktop app can ask the add-in for one thing: to open an assembly. The
+  add-in opens only `.iam` files inside your TeamCraft working folder, and
+  never changes Inventor's project.
 
 Details for administrators and reviewers:
 [threat model](../dev/threat-model.md#cad-add-ins), protocol:
@@ -242,4 +262,8 @@ Details for administrators and reviewers:
 - installing and updating from the desktop app (*Settings → CAD add-ins*);
 - an add-in for Siemens NX, SOLIDWORKS or Solid Edge;
 - machine-wide installation for all users of a computer;
-- *Check out* of a whole assembly from Inventor – use the desktop app.
+- *Check out* of a whole assembly from Inventor – use the desktop app;
+- another design view in an assembly that is open already – switch it in
+  Inventor;
+- a hint while you work in the locked design view *[Primary]*, and a warning
+  at the check-in when a model state of the assembly is older than its parts.
