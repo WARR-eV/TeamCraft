@@ -35,6 +35,11 @@ export function openTab(tab) {
   else {
     if (tab.sub) existing.sub = tab.sub;
     if (tab.viewerFile) { existing.viewerFile = tab.viewerFile; existing.viewerVersion = null; }
+    if (tab.viewerViewOf) {
+      existing.viewerViewOf = tab.viewerViewOf;
+      existing.viewerState = tab.viewerState;
+      existing.viewerView = tab.viewerView;
+    }
   }
   activate(tab.key);
 }
@@ -45,9 +50,11 @@ export function openTab(tab) {
  * new revision's. `data` is that revision's payload (revision.js
  * fetchRevision), loaded beforehand so the switch paints once, without a
  * "Loading" state in between. A tab that already shows the target gives way:
- * there is one tab per revision.
+ * there is one tab per revision. `shown` (optional): the assembly file and the
+ * model state and design view it opens in ({viewerFile, viewerViewOf,
+ * viewerState, viewerView}, as the 3D viewer keeps them).
  */
-export function retargetTab(tab, data, sub) {
+export function retargetTab(tab, data, sub, shown) {
   var key = "rev:" + data.rev.item_number + ":" + data.rev.code;
   var wasActive = state.active === tab.key;
   var twin = state.tabs.findIndex(function (t) { return t.key === key && t !== tab; });
@@ -59,7 +66,10 @@ export function retargetTab(tab, data, sub) {
   tab.title = revisionTitle(data);
   tab.sub = sub || "overview";
   tab.data = data;
-  tab.viewerFile = null;
+  tab.viewerFile = shown ? shown.viewerFile : null;
+  tab.viewerViewOf = shown ? shown.viewerViewOf : null;
+  tab.viewerState = shown ? shown.viewerState : null;
+  tab.viewerView = shown ? shown.viewerView : null;
   tab.viewerVersion = null;
   tab.recheckLocal = null;
   if (wasActive) activate(key);

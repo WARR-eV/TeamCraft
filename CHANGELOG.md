@@ -29,6 +29,12 @@ on a computer with Inventor.
 - **The 3D viewer of the desktop app names the components that may be shown
   in another model state**, with a link to each item
   (`GET /files/{id}/other-state`).
+- **Model states and design views in the Graph tab of the desktop app.** Of an
+  Inventor assembly the tab shows the components of the chosen model state with
+  their number of instances, marks what the design view hides with a
+  crossed-out eye, and names the state and view a component is placed in when
+  they are not *[Primary]*. A click on a sub-assembly opens it in that state and
+  view (`GET /files/{id}/components`).
 - **The BOM says when it differs from the CAD file.** The revision and BOM
   pages show how many lines do, and for an Inventor assembly with model
   states which state the quantities are of. *Create BOM from CAD references*
@@ -560,8 +566,8 @@ on a computer with Inventor.
   *Files*. Change requests whose affected items somebody cannot all see can
   no longer be triaged or decided by them, in any app.
 - **0.3.2 desktop app, a 0.3.1 server:** it works, no notice; what needs the
-  new server is missing: the lists of design views and model states, *Show
-  archived items*, the difference between BOM and CAD file, and people in the
+  new server is missing: the lists of design views and model states (in the
+  *Graph* tab too, which then shows the BOM), *Show archived items*, the difference between BOM and CAD file, and people in the
   search (and with them *Export STL…* on their page). *Measure* measures on
   the mesh. *Export STEP…* is there but ends in an error. The question about
   old copies of archived items works.

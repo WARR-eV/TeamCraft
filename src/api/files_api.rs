@@ -299,6 +299,52 @@ pub(super) async fn version_other_state(
     other_state(&st, &me, &file, &version.sha256, &query).await
 }
 
+/// `GET /files/{id}/components`: what an Inventor assembly places on its top
+/// level in a model state and a design view, with the state and the view it
+/// gives each component (`?view=` and `?model_state=` as for the preview).
+/// Only items the caller may see are named.
+pub(super) async fn file_components(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(id): Path<Uuid>,
+    axum::extract::Query(query): axum::extract::Query<web::MeshQuery>,
+) -> AppResult<Json<Value>> {
+    let file = files::get(&st.db, &me, id).await?;
+    components(&st, &me, &file, &file.sha256, &query).await
+}
+
+/// `GET /file-versions/{id}/components`: the same for one version.
+pub(super) async fn version_components(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(id): Path<Uuid>,
+    axum::extract::Query(query): axum::extract::Query<web::MeshQuery>,
+) -> AppResult<Json<Value>> {
+    let (version, _) = files::get_version(&st.db, &me, id).await?;
+    let file = files::get(&st.db, &me, version.file_id).await?;
+    components(&st, &me, &file, &version.sha256, &query).await
+}
+
+async fn components(
+    st: &AppState,
+    me: &crate::auth::Actor,
+    file: &crate::models::FileRecord,
+    sha256: &str,
+    query: &web::MeshQuery,
+) -> AppResult<Json<Value>> {
+    let found = crate::services::assemblies::components(
+        st,
+        me,
+        file.revision_id,
+        sha256,
+        &file.format,
+        query.view.as_deref(),
+        query.model_state.as_deref(),
+    )
+    .await?;
+    Ok(Json(json!(found)))
+}
+
 async fn other_state(
     st: &AppState,
     me: &crate::auth::Actor,

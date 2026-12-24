@@ -1213,6 +1213,192 @@ pub async fn other_state(
     Ok(OtherState { total, parts })
 }
 
+/// What an Inventor assembly places on its top level ([`components`]).
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Components {
+    /// The components of the file could be read; otherwise the lists say
+    /// nothing.
+    pub read: bool,
+    /// The model state asked for is what is listed; `false` when the file has
+    /// states that cannot be read (listed is what was saved last).
+    pub exact: bool,
+    /// In the order of the assembly.
+    pub components: Vec<PlacedComponent>,
+    /// Placed components with no file the actor may see.
+    pub missing: usize,
+    /// Item numbers of files the assembly names and does not place in this
+    /// model state.
+    pub not_placed: Vec<String>,
+}
+
+/// A component file as the assembly shows it: one entry for every model
+/// state and design view it is placed in.
+#[derive(Debug, serde::Serialize)]
+pub struct PlacedComponent {
+    pub number: String,
+    pub code: String,
+    /// The lifecycle state of the revision.
+    pub state: String,
+    pub item_type: String,
+    pub name: String,
+    pub file_id: Uuid,
+    pub filename: String,
+    /// The model state and the design view of the component; `null` when the
+    /// file does not say it for certain.
+    pub model_state: Option<String>,
+    pub design_view: Option<String>,
+    pub count: usize,
+    /// How many of `count` the design view of the assembly hides.
+    pub hidden: usize,
+}
+
+#[derive(sqlx::FromRow)]
+struct ComponentFile {
+    key: String,
+    file_id: Uuid,
+    filename: String,
+    revision_id: Uuid,
+    number: String,
+    code: String,
+    state: String,
+    item_type: String,
+    name: String,
+}
+
+/// The components an Inventor assembly places on its top level in a model
+/// state and a design view (checked like those of [`plan`]), found like the
+/// parts of its preview. What the view hides is listed and counted.
+pub async fn components(
+    st: &AppState,
+    actor: &Actor,
+    revision_id: Uuid,
+    sha256: &str,
+    format: &str,
+    view: Option<&str>,
+    state: Option<&str>,
+) -> AppResult<Components> {
+    let view = checked_view(st, sha256, format, view).await?;
+    let state = checked_state(st, sha256, format, state).await?;
+    if format != "inventor-assembly" {
+        return Ok(Components::default());
+    }
+    let path = st.vault.object_path(sha256)?;
+    let read = tokio::task::spawn_blocking(move || {
+        let stored = invplace::Stored::open(&path).ok().flatten()?;
+        if stored.too_large() || stored.weight() > MAX_KEPT {
+            return None;
+        }
+        let (kind, exact) = stored.kind(view.as_deref(), state.as_deref());
+        let Kind::Assembly(placed) = kind else {
+            return None;
+        };
+        let names: Vec<String> = stored.file_names().map(str::to_lowercase).collect();
+        Some((placed, exact, names))
+    })
+    .await
+    .map_err(|e| AppError::Other(anyhow::anyhow!("reading the assembly failed: {e}")))?;
+    let Some((placed, exact, names)) = read else {
+        return Ok(Components::default());
+    };
+    let family = Family::Inventor;
+    let mut keys: Vec<String> = placed.iter().map(|c| family.key(c)).collect();
+    keys.extend(names);
+    let mut found = resolve(&st.db, actor, revision_id, &keys).await?;
+    found.retain(|_, file| family.accepts(&file.format));
+    let files = component_files(&st.db, actor, &found).await?;
+
+    let mut out = Components {
+        read: true,
+        exact,
+        ..Components::default()
+    };
+    let mut listed: HashMap<(String, Option<String>, Option<String>), usize> = HashMap::new();
+    let mut shown: HashSet<String> = HashSet::new();
+    for c in &placed {
+        let key = family.key(c);
+        let Some(file) = files.get(&key) else {
+            out.missing += 1;
+            continue;
+        };
+        shown.insert(key.clone());
+        let occurrence = c.occurrence.as_ref();
+        // without a table of states that can be read nothing is certain
+        let model_state = occurrence.filter(|_| exact).map(|o| {
+            if invstates::is_primary(&o.state) {
+                invstates::PRIMARY_STATE.to_string()
+            } else {
+                o.state.clone()
+            }
+        });
+        let design_view = occurrence.map(|o| o.rules.view().to_string());
+        let hidden = occurrence.is_some_and(|o| o.rules.is_hidden());
+        let at = *listed
+            .entry((key, model_state.clone(), design_view.clone()))
+            .or_insert_with(|| {
+                out.components.push(PlacedComponent {
+                    number: file.number.clone(),
+                    code: file.code.clone(),
+                    state: file.state.clone(),
+                    item_type: file.item_type.clone(),
+                    name: file.name.clone(),
+                    file_id: file.file_id,
+                    filename: file.filename.clone(),
+                    model_state,
+                    design_view,
+                    count: 0,
+                    hidden: 0,
+                });
+                out.components.len() - 1
+            });
+        out.components[at].count += 1;
+        out.components[at].hidden += usize::from(hidden);
+    }
+    let not_placed: std::collections::BTreeSet<String> = files
+        .iter()
+        .filter(|(key, _)| !shown.contains(*key))
+        .map(|(_, file)| file.number.clone())
+        .collect();
+    out.not_placed = not_placed.into_iter().collect();
+    Ok(out)
+}
+
+/// The files and items of what [`resolve`] found, by its keys.
+async fn component_files(
+    pool: &PgPool,
+    actor: &Actor,
+    found: &HashMap<String, Found>,
+) -> AppResult<HashMap<String, ComponentFile>> {
+    let revisions: HashSet<Uuid> = found.values().map(|f| f.revision_id).collect();
+    let revisions: Vec<Uuid> = revisions.into_iter().collect();
+    let keys: Vec<&str> = found.keys().map(String::as_str).collect();
+    let rows = sqlx::query_as::<_, ComponentFile>(sql!(
+        "SELECT lower(f.filename) AS key, f.id AS file_id, f.filename, r.id AS revision_id,
+                i.number, r.code, r.state, i.item_type, r.name
+         FROM files f
+         JOIN revisions r ON r.id = f.revision_id
+         JOIN items i ON i.id = r.item_id
+         WHERE r.id = ANY($1) AND lower(f.filename) = ANY($2) AND {}
+         ORDER BY f.filename",
+        access::item_visible("i", 3)
+    ))
+    .bind(&revisions)
+    .bind(&keys)
+    .bind(&actor.hidden_projects)
+    .fetch_all(pool)
+    .await?;
+    let mut out = HashMap::new();
+    for row in rows {
+        // the same name can be in other revisions found for other names
+        if found
+            .get(&row.key)
+            .is_some_and(|f| f.revision_id == row.revision_id)
+        {
+            out.entry(row.key.clone()).or_insert(row);
+        }
+    }
+    Ok(out)
+}
+
 /// A cache key made from another one and what sets the variant apart.
 fn derived_key<'a>(base: &str, what: impl IntoIterator<Item = &'a str>) -> String {
     let mut hasher = Sha256::new();

@@ -896,6 +896,13 @@ impl Stored {
         self.assembly.cut
     }
 
+    /// The names of all files the assembly names, also those it places in
+    /// another model state only or nowhere any more.
+    pub fn file_names(&self) -> impl Iterator<Item = &str> {
+        let files = self.assembly.files.iter().map(|f| file_name(&f.path));
+        files.chain(self.assembly.former.iter().map(String::as_str))
+    }
+
     /// The size of what is kept, in records.
     pub fn weight(&self) -> usize {
         let views = self.views.as_ref().map_or(0, |views| {

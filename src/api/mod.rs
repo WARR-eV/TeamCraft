@@ -418,6 +418,8 @@ pub fn router(state: &AppState) -> Router<AppState> {
             "/file-versions/{id}/design-views",
             get(version_design_views),
         )
+        .route("/files/{id}/components", get(file_components))
+        .route("/file-versions/{id}/components", get(version_components))
         .route("/files/{id}/other-state", get(file_other_state))
         .route("/file-versions/{id}/other-state", get(version_other_state))
         .route(

@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/graph-rules.js");
 const src = fs.readFileSync(file, "utf8");
-const { graphAloneText, graphSkippedText, neighbours } = await import(
+const { componentsPath, graphAloneText, graphAssemblies, graphMissingText, graphSkippedText, hiddenMark, neighbours,
+  nodeTags, placedChoice } = await import(
   "data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
@@ -80,7 +81,73 @@ test("an assembly: BOM children and references below, parents above; instances a
   assert.equal(nodes[0].qty, 5);
 });
 
+// ---- model states and design views of an Inventor assembly ----
+
+const line = (number, quantity) => ({ child_number: number, child_latest_code: "A", child_latest_state: "in_work",
+  child_type: "part", child_name: number, quantity });
+const comp = (number, count, extra) => ({ number, code: "A", state: "in_work", item_type: "part", name: number, file_id: "f-" + number,
+  filename: number + ".ipt", model_state: "[Primary]", design_view: "[Primary]", count, hidden: 0, ...extra });
+const assembly = {
+  rev: { item_number: "ASM-1", code: "A", item_type: "assembly" },
+  bom: [line("PRT-1", 9), line("PRT-2", 1), line("GLUE", 1)],
+  refs: { ...noRefs, outgoing: [
+    { to_number: "PRT-3", to_latest_code: "A", to_latest_state: "in_work", to_name: "three" },
+    { to_number: "PRT-4", to_latest_code: "A", to_latest_state: "in_work", to_name: "four" },
+    { to_number: "DOC-1", to_latest_code: "A", to_latest_state: "in_work", to_name: "Spec" }] }
+};
+
+test("the model state decides which components are drawn and how many", () => {
+  const placed = { read: true, components: [comp("PRT-1", 4), comp("PRT-3", 2), comp("ASM-1", 1)], not_placed: ["PRT-2", "PRT-4"] };
+  const nodes = neighbours(assembly, placed);
+  // PRT-2 and PRT-4 are not in this state; the glue and the document are not the file's business
+  assert.deepEqual(brief(nodes), ["down:bom:PRT-1/A", "down:reference:PRT-3/A", "down:bom:GLUE/A", "down:reference:DOC-1/A"]);
+  assert.deepEqual(nodes.map((x) => x.qty), [4, 2, 1, undefined]);
+});
+
+test("a component in two model states is two nodes, each with its own state, view and count", () => {
+  const placed = { read: true, not_placed: [], components: [
+    comp("ASM-2", 3, { model_state: "Open", design_view: "Service", hidden: 1 }), comp("ASM-2", 1, { hidden: 1 })] };
+  const nodes = neighbours({ rev: { item_number: "ASM-1" }, bom: [line("ASM-2", 4)], refs: noRefs }, placed);
+  assert.deepEqual(nodes.map((x) => [x.number, x.modelState, x.designView, x.qty, x.fileId]),
+    [["ASM-2", "Open", "Service", 3, "f-ASM-2"], ["ASM-2", "[Primary]", "[Primary]", 1, "f-ASM-2"]]);
+  assert.deepEqual(nodeTags(nodes[0]).map((t) => t.what + ": " + t.name), ["Model state: Open", "Design view: Service"]);
+  assert.deepEqual(nodeTags(nodes[1]), [], "the primary ones are not named");
+  assert.deepEqual(hiddenMark(nodes[0]), { short: "1", text: "1 of 3 hidden in this design view" });
+  assert.deepEqual(hiddenMark(nodes[1]), { short: "", text: "Hidden in this design view" });
+  assert.equal(hiddenMark({ qty: 2, hidden: 0 }), null);
+});
+
+test("an assembly whose components cannot be read is drawn from its BOM", () => {
+  const plain = brief(neighbours(assembly));
+  assert.deepEqual(brief(neighbours(assembly, { read: false, components: [], not_placed: [] })), plain);
+  assert.deepEqual(brief(neighbours(assembly, null)), plain);
+  assert.equal(plain.length, 6);
+});
+
+test("a sub-assembly opens in the state and view it is placed in", () => {
+  const answer = { active: "Default", views: [{ name: "[Primary]" }, { name: "Default" }, { name: "Service" }],
+    active_model_state: "Open", model_states: [{ name: "[Primary]" }, { name: "Open" }] };
+  assert.deepEqual(placedChoice(answer, "[Primary]", "Service"), { state: "[Primary]", view: "Service", lost: [] });
+  assert.deepEqual(placedChoice(answer, "Open", "Default"), { state: null, view: null, lost: [] }, "the ones of the last save");
+  assert.deepEqual(placedChoice(answer, "Gone", "[Primary]"), { state: null, view: "[Primary]", lost: ["Gone"] });
+  assert.deepEqual(placedChoice(answer, null, null), { state: null, view: null, lost: [] }, "not known: as saved");
+  // a file with one model state and no design views has nothing to choose
+  assert.deepEqual(placedChoice({ active: null, views: [], active_model_state: null, model_states: [] }, "[Primary]", "[Primary]"),
+    { state: null, view: null, lost: [] });
+});
+
+test("the request and the files it is for", () => {
+  assert.equal(componentsPath("f1", { state: null, view: null }), "/files/f1/components");
+  assert.equal(componentsPath("f1", { state: "No cover", view: "Front & Top" }), "/files/f1/components?view=Front%20%26%20Top&model_state=No%20cover");
+  const files = [{ id: 1, format_info: { preview: "inventor-assembly" } }, { id: 2, format_info: { preview: "step" } }, { id: 3 }];
+  assert.deepEqual(graphAssemblies(files).map((f) => f.id), [1]);
+  assert.deepEqual(graphAssemblies(undefined), []);
+});
+
 test("the notes", () => {
+  assert.equal(graphMissingText(0), null);
+  assert.equal(graphMissingText(1), "1 component of this assembly is not in TeamCraft, or you may not see it.");
+  assert.equal(graphMissingText(3), "3 components of this assembly are not in TeamCraft, or you may not see them.");
   assert.equal(graphAloneText("PRT-000009"), "PRT-000009 has no BOM children, references or assemblies that use it.");
   assert.equal(graphSkippedText(0, 30), null);
   assert.equal(graphSkippedText(12, 60), "12 of 60 neighbours shown without preview and complexity – open one to see its details.");

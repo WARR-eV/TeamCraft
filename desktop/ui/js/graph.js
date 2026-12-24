@@ -17,7 +17,7 @@
 // has no build step).
 
 import { api, enc, errorText, h, invoke, toast } from "./core.js";
-import { graphAloneText, graphSkippedText, neighbours } from "./graph-rules.js";
+import { componentsPath, graphAloneText, graphAssemblies, graphMissingText, graphSkippedText, hiddenMark, neighbours, nodeTags, placedChoice } from "./graph-rules.js";
 import { fmtNum, label } from "/static/shared/js/format.js";
 import { typeIcon } from "./navigator.js";
 import { fetchRevision } from "./revision.js";
@@ -114,7 +114,7 @@ function placeArc(list, a0, a1, minRadius) {
   var biggest = list.reduce(function (m, x) { return Math.max(m, x.size); }, 60);
   // enough radius that the gap between neighbours clears the widest card
   var perGap = n > 1 ? span / (n - 1) : span;
-  var byGap = n > 1 ? (biggest * 1.3) / perGap : 0;
+  var byGap = n > 1 ? (biggest * 1.3 + tagRoom(list)) / perGap : 0;
   var r = Math.max(minRadius, byGap);
   list.forEach(function (x, idx) {
     var a = n === 1 ? (a0 + a1) / 2 : a0 + perGap * idx;
@@ -123,18 +123,24 @@ function placeArc(list, a0, a1, minRadius) {
   });
 }
 
+/** Room for the names above the cards of a list (nodeTags). */
+var TAG_HEIGHT = 15;
+function tagRoom(list) {
+  return TAG_HEIGHT * list.reduce(function (m, n) { return Math.max(m, nodeTags(n).length); }, 0);
+}
+
 /** Many neighbours: centred rows stacked away from the centre (sign +1 =
  *  below, -1 = above), so the scene grows with √n instead of n. */
 function placeRows(list, sign, minRadius) {
   var n = list.length;
   var biggest = list.reduce(function (m, x) { return Math.max(m, x.size); }, 60);
-  var cell = biggest * 1.2;
+  var cell = biggest * 1.2, line = cell + tagRoom(list);
   var cols = Math.max(ARC_MAX, Math.ceil(Math.sqrt(n * 2.5)));
   list.forEach(function (x, idx) {
     var row = Math.floor(idx / cols), col = idx % cols;
     var inRow = Math.min(cols, n - row * cols);
     x.x = (col - (inRow - 1) / 2) * cell;
-    x.y = sign * (minRadius + biggest / 2 + row * cell);
+    x.y = sign * (minRadius + biggest / 2 + row * line);
   });
 }
 
@@ -144,8 +150,9 @@ function layout(center, nodes) {
   var down = nodes.filter(function (n) { return n.dir === "down"; });
   var up = nodes.filter(function (n) { return n.dir === "up"; });
   var minR = center.size / 2 + 90;
-  if (down.length > ARC_MAX) placeRows(down, 1, minR); else placeArc(down, 35 * rad, 145 * rad, minR);
-  if (up.length > ARC_MAX) placeRows(up, -1, minR); else placeArc(up, 215 * rad, 325 * rad, minR);
+  var minDown = minR + tagRoom(down), minUp = minR + tagRoom([center]);
+  if (down.length > ARC_MAX) placeRows(down, 1, minDown); else placeArc(down, 35 * rad, 145 * rad, minDown);
+  if (up.length > ARC_MAX) placeRows(up, -1, minUp); else placeArc(up, 215 * rad, 325 * rad, minUp);
   center.x = 0; center.y = 0;
 }
 
@@ -171,6 +178,40 @@ function thumbInto(img, sha, id) {
   p.then(function (u) { img.src = u; img.classList.remove("hidden"); }, function () { /* no image */ });
 }
 
+/** A small line icon, 24 × 24 units: "view" an eye, "hidden" the eye crossed
+ *  out, "state" stacked layers. */
+var ICONS = {
+  view: ["M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+  state: ["M12 3l9 5-9 5-9-5z", "M3 13l9 5 9-5"]
+};
+ICONS.hidden = ICONS.view.concat(["M4 3l16 18"]);
+function icon(name) {
+  var el = svg("svg", { viewBox: "0 0 24 24", class: "g-icon", "aria-hidden": "true" });
+  ICONS[name].forEach(function (d) { el.appendChild(svg("path", { d: d })); });
+  return el;
+}
+
+/** The names above a card: the model state and the design view it is shown
+ *  in, unless they are the primary ones. Long names are cut, the title has
+ *  them whole. Null when there is nothing to name. */
+function tagRow(n) {
+  var tags = nodeTags(n);
+  if (!tags.length) return null;
+  return h("div.g-tags", null, tags.map(function (t) {
+    return h("span.g-tag", { title: t.what + ": " + t.name }, [icon(t.kind), h("span", { text: t.name })]);
+  }));
+}
+
+/** Puts a node's card and the names above it into its holder. */
+function fillCard(holder, n, isCenter, onOpen) {
+  var card = nodeCard(n, isCenter, onOpen);
+  var tags = tagRow(n);
+  holder.textContent = "";
+  holder.appendChild(card);
+  if (tags) holder.appendChild(tags);
+  return card;
+}
+
 /** The HTML card of one node (in the cards layer). */
 function nodeCard(n, isCenter, onOpen) {
   var cls = "g-node state-" + (n.state || "unknown") + " type-" + (n.type || "unknown") + (isCenter ? " is-center" : "") +
@@ -182,15 +223,20 @@ function nodeCard(n, isCenter, onOpen) {
     thumb.appendChild(img);
   }
   thumb.appendChild(h("span.g-glyph", { text: typeIcon(n.type) })); // fallback / sits behind the image
-  var caption = n.fileName || (n.number + (n.code ? "/" + n.code : ""));
+  var caption = n.placedFile || n.fileName || (n.number + (n.code ? "/" + n.code : ""));
   var badges = [];
+  var mark = hiddenMark(n);
+  if (mark) badges.push(h("span.g-badge.g-hidden", { title: mark.text, role: "img", "aria-label": mark.text }, [icon("hidden"), mark.short || null]));
   if (n.complexity) badges.push(h("span.g-badge", { title: n.complexity + " BOM children" }, "⚙ " + n.complexity));
-  if (n.rel === "reference") badges.push(h("span.g-badge.g-ref", { title: "Reference, not a BOM child" }, "ref"));
+  // a component of the assembly shown needs no mark: its line is dashed
+  if (n.rel === "reference" && !n.fileId) badges.push(h("span.g-badge.g-ref", { title: "Reference, not a BOM child" }, "ref"));
   if (n.dir === "up") badges.push(h("span.g-badge.g-up", { title: n.via ? "Its file references this (" + n.via + ")" :
     n.inBom ? "Has this item in its BOM" : "Uses this item" }, "uses"));
   var card = h("div." + cls.split(" ").join("."), {
     role: "button", tabindex: "0",
     title: n.number + (n.code ? "/" + n.code : "") + " · " + (n.name || "") + "\n" +
+      nodeTags(n).map(function (t) { return t.what + ": " + t.name + "\n"; }).join("") + (mark ? mark.text + "\n" : "") +
+      (n.rel === "reference" && n.fileId ? "Not in the BOM\n" : "") +
       (isCenter ? "Open the overview" : (n.type === "assembly" ? "Go to its graph" : "Go to its overview") +
         " (" + NEW_TAB_KEY + "+click: in a tab of its own)"),
     on: {
@@ -209,11 +255,12 @@ function nodeCard(n, isCenter, onOpen) {
   return card;
 }
 
-/** "×4" in the top-left corner of a BOM child: how many instances of it the
- *  centre assembly contains (summed over its BOM lines), also for ×1, so every
- *  child reads the same. Null for references, users and the centre itself. */
+/** "×4" in the top-left corner of a child: how many instances of it the
+ *  centre assembly contains (in the model state shown, otherwise summed over
+ *  its BOM lines), also for ×1, so every child reads the same. Null for other
+ *  references, users and the centre itself. */
 function quantityChip(n) {
-  if (n.rel !== "bom" || n.qty == null) return null;
+  if (n.qty == null) return null;
   var q = Math.round(n.qty * 1e4) / 1e4; // units like m or kg keep their decimals
   var text = fmtNum(n.qty, 4);
   return h("span.g-qty", { title: text + (q === 1 ? " instance" : " instances") + " in this assembly", "aria-label": "Quantity " + text }, "×" + text);
@@ -241,7 +288,7 @@ function draw(pane, center, nodes, onOpen) {
     // right-click menu (item-menu.js, #417) on cards of an openable revision
     var holder = h("div.g-card", n.number && n.code ? { "data-item": n.number, "data-rev": n.code } : null);
     placeCard(holder, n);
-    holder.appendChild(nodeCard(n, isCenter, onOpen));
+    fillCard(holder, n, isCenter, onOpen);
     layer.appendChild(holder);
     n._card = holder;
   }
@@ -278,7 +325,7 @@ function draw(pane, center, nodes, onOpen) {
     var minX = 0, minY = 0, maxX = 0, maxY = 0;
     all.forEach(function (n) {
       minX = Math.min(minX, n.x - n.size / 2); maxX = Math.max(maxX, n.x + n.size / 2);
-      minY = Math.min(minY, n.y - n.size / 2); maxY = Math.max(maxY, n.y + n.size / 2);
+      minY = Math.min(minY, n.y - n.size / 2 - tagRoom([n])); maxY = Math.max(maxY, n.y + n.size / 2);
     });
     var pad = 40;
     var w = pane.clientWidth || 800, hgt = pane.clientHeight || 600;
@@ -388,17 +435,68 @@ function nodeHasStructure(n) {
  * latest request wins; one that the user moved away from (another sub-tab,
  * the tab closed) is dropped. `arrive(data)` returns the sub-tab to show and
  * updates the trail; `failed()` runs when the revision cannot be loaded.
+ * `shownAs(data)` resolves to the assembly file, model state and design view
+ * it opens in (retargetTab), or to null.
  */
-function travel(tab, number, code, arrive, failed) {
+function travel(tab, number, code, shownAs, arrive, failed) {
   var token = tab.travel = (tab.travel || 0) + 1;
   var from = tab.key, sub = tab.sub;
   fetchRevision(number, code).then(function (data) {
+    return shownAs(data).then(function (shown) { return { data: data, shown: shown }; });
+  }).then(function (r) {
     if (tab.travel !== token || tab.key !== from || tab.sub !== sub || findTab(from) !== tab) return;
-    retargetTab(tab, data, arrive(data));
+    retargetTab(tab, r.data, arrive(r.data), r.shown);
   }, function (err) {
     if (tab.travel !== token) return;
     toast(errorText(err), "error");
     if (failed) failed();
+  });
+}
+
+/** What a file is shown as in this tab, the way the 3D viewer keeps it, so
+ *  both show the same; null when nothing was chosen. */
+function shownOf(tab) {
+  if (!tab.viewerFile || tab.viewerVersion || tab.viewerViewOf !== tab.viewerFile + "/") return null;
+  return { viewerFile: tab.viewerFile, viewerViewOf: tab.viewerViewOf,
+    viewerState: tab.viewerState || null, viewerView: tab.viewerView || null };
+}
+
+function shownIn(fileId, modelState, designView) {
+  return { viewerFile: fileId, viewerViewOf: fileId + "/", viewerState: modelState || null, viewerView: designView || null };
+}
+
+/** The design views and model states of an assembly file, asked for once per
+ *  loaded revision; null from an older server. */
+function viewsOf(data, fileId) {
+  var known = data.cadViews = data.cadViews || {};
+  if (!known[fileId]) known[fileId] = api("GET", "/files/" + enc(fileId) + "/design-views").then(null, function () {
+    delete known[fileId];
+    return null;
+  });
+  return known[fileId];
+}
+
+/** What an assembly file places as chosen, asked for once per loaded
+ *  revision and choice. */
+function componentsOf(data, fileId, chosen) {
+  var known = data.cadPlaced = data.cadPlaced || {};
+  var path = componentsPath(fileId, chosen);
+  if (!known[path]) known[path] = api("GET", path).then(null, function (err) {
+    delete known[path];
+    throw err;
+  });
+  return known[path];
+}
+
+/** The model state and design view the assembly above places the node `n` in. */
+function placedAs(data, n) {
+  var file = graphAssemblies(data.files).filter(function (f) { return f.id === n.fileId; })[0];
+  if (!file || (!n.modelState && !n.designView)) return Promise.resolve(null);
+  return viewsOf(data, file.id).then(function (answer) {
+    if (!answer) return null;
+    var chosen = placedChoice(answer, n.modelState, n.designView);
+    if (chosen.lost.length) toast(n.number + "/" + n.code + " has no “" + chosen.lost.join("”, “") + "” any more: shown as last saved.", "info");
+    return shownIn(file.id, chosen.state, chosen.view);
   });
 }
 
@@ -407,17 +505,24 @@ function visit(tab, n, ownTab) {
   // the tab's own item: its overview, in the same tab – nothing to go back from
   if (n.dir === "center") { tab.sub = "overview"; renderActive(); return; }
   if (ownTab) {
-    openTab({ key: revKey(n.number, n.code), kind: "revision", number: n.number, code: n.code,
-      title: n.number + "/" + n.code, sub: nodeHasStructure(n) ? "graph" : "overview" });
+    var own = { key: revKey(n.number, n.code), kind: "revision", number: n.number, code: n.code,
+      title: n.number + "/" + n.code, sub: nodeHasStructure(n) ? "graph" : "overview" };
+    if (!n.fileId || own.sub !== "graph") { openTab(own); return; }
+    fetchRevision(n.number, n.code).then(function (data) {
+      return placedAs(data, n).then(function (shown) { openTab(Object.assign(own, shown)); });
+    }).catch(function (err) { toast(errorText(err), "error"); });
     return;
   }
   var trail = tab.trail || [];
   var prev = trail[trail.length - 1];
-  var here = { number: tab.number, code: tab.code, sub: "graph", title: tab.title };
+  var here = { number: tab.number, code: tab.code, sub: "graph", title: tab.title, shown: shownOf(tab) };
+  var isBack = sameRevision(prev, n.number, n.code);
   busy(tab, n);
   travel(tab, n.number, n.code, function (data) {
+    return isBack ? Promise.resolve(prev.shown) : placedAs(data, n);
+  }, function (data) {
     // stepping onto the item one came from is the way back, not a new step
-    if (sameRevision(prev, n.number, n.code)) { tab.trail = trail.slice(0, -1); return prev.sub; }
+    if (isBack) { tab.trail = trail.slice(0, -1); return prev.sub; }
     tab.trail = trail.concat([here]).slice(-TRAIL_MAX);
     return data.rev.item_type === "assembly" || (data.bom || []).length ? "graph" : "overview";
   }, function () { busy(tab, null); });
@@ -439,7 +544,7 @@ function goBack(tab) {
   var trail = tab.trail || [];
   var prev = trail[trail.length - 1];
   if (!prev) return;
-  travel(tab, prev.number, prev.code, function () {
+  travel(tab, prev.number, prev.code, function () { return Promise.resolve(prev.shown); }, function () {
     tab.trail = trail.slice(0, -1);
     return prev.sub;
   }, function () {
@@ -452,37 +557,121 @@ function goBack(tab) {
 /** The Graph sub-tab: the tab's revision in the middle. */
 export function revGraph(tab, el) {
   var d = tab.data;
-  // answers for an older render (the tab shows something else meanwhile) are dropped
-  function live() { return tab.sub === "graph" && tab.data === d && pane.isConnected; }
+  var assemblies = graphAssemblies(d.files);
+  var assembly = assemblies.filter(function (f) { return f.id === tab.viewerFile; })[0] || assemblies[0] || null;
+  var turn = 0; // the latest drawing; answers for an older one are dropped
   function open(n, e) { visit(tab, n, !!e && (e.ctrlKey || e.metaKey)); }
 
   var pane = h("div.graph-pane");
+  var choices = h("div.row.graph-selects", { hidden: true });
+  var notes = h("div.graph-notes", { role: "status" });
   el.appendChild(legend());
+  el.appendChild(choices);
+  el.appendChild(notes);
   el.appendChild(pane);
 
   // The assemblies whose BOM uses the item come from the where-used list
   // (#518), which the revision payload does not carry: the overview's
   // *At a glance* may have loaded it already, otherwise it is loaded here
   // before the first paint. Without it (an older server, an error) the graph
-  // shows the rest. Until it answers, a loading line stands above the empty
-  // canvas, so a slow server does not leave a blank pane.
-  if (d.whereUsed) { drawGraph(); return; }
-  var loading = h("p.graph-note.graph-loading.loading", { text: "Loading the graph" });
-  el.insertBefore(loading, pane);
-  api("GET", "/items/" + enc(d.rev.item_number) + "/where-used").then(function (list) {
+  // shows the rest. Of an Inventor assembly the server also says what it
+  // places in the model state and design view shown. Until both answer, a
+  // loading line stands above the empty canvas, so a slow server does not
+  // leave a blank pane.
+  if (d.whereUsed && !assembly) { drawGraph(null, null); return; }
+  notes.appendChild(h("p.graph-note.graph-loading.loading", { text: "Loading the graph" }));
+  var usedBy = d.whereUsed ? null : api("GET", "/items/" + enc(d.rev.item_number) + "/where-used").then(function (list) {
     d.whereUsed = list;
-  }, function () { /* drawn without the BOM parents */ }).then(function () {
-    if (!live()) return;
-    loading.remove();
-    drawGraph();
+  }, function () { /* drawn without the BOM parents */ });
+  Promise.all([assembly && viewsOf(d, assembly.id), assembly && placedNow(), usedBy]).then(function (r) {
+    if (!onScreen()) return;
+    var answer = r[1] && r[1].read ? r[0] : null; // an older server: the BOM only, nothing to choose
+    if (answer) offerChoices(answer);
+    drawGraph(answer && r[1], answer);
   });
+
+  function onScreen() { return tab.sub === "graph" && tab.data === d && pane.isConnected; }
+
+  /** The model state and design view chosen for the assembly; null: as saved. */
+  function chosen() {
+    var s = shownOf(tab);
+    return s && s.viewerFile === assembly.id ? { state: s.viewerState, view: s.viewerView } : { state: null, view: null };
+  }
+
+  /** What the assembly places as chosen. A choice the file does not have (any
+   *  more) is given up. Null from a server that does not say it. */
+  function placedNow() {
+    var c = chosen();
+    return componentsOf(d, assembly.id, c).then(null, function () {
+      if (!c.state && !c.view) return null;
+      Object.assign(tab, shownIn(assembly.id));
+      return componentsOf(d, assembly.id, chosen()).then(null, function () { return null; });
+    });
+  }
+
+  /** The lists of assemblies, model states and design views, like those of
+   *  the 3D viewer; each only when there is something to choose. */
+  function offerChoices(answer) {
+    var now = chosen();
+    function list(text, title, options, onChange) {
+      var sel = h("select.small", { title: title, on: { change: function () { onChange(sel.value); } } },
+        options.map(function (o) { return h("option", { value: o.value, selected: o.selected, text: o.text }); }));
+      choices.appendChild(h("label.graph-choice", null, [text, sel]));
+      choices.hidden = false;
+    }
+    function named(names, active, selected, asSaved) {
+      var out = !active && asSaved ? [{ value: "", selected: !selected, text: asSaved }] : [];
+      return out.concat(names.map(function (name) {
+        return { value: name === active ? "" : name, selected: name === (selected || active), text: name + (name === active ? " (active)" : "") };
+      }));
+    }
+    function name(x) { return x.name; }
+    if (assemblies.length > 1) list("Assembly", "The assembly file the graph shows", assemblies.map(function (f) {
+      return { value: f.id, selected: f === assembly, text: f.filename };
+    }), function (id) { tab.viewerVersion = null; Object.assign(tab, shownIn(id)); renderActive(); });
+    var states = (answer.model_states || []).map(name), views = (answer.views || []).map(name);
+    if (states.length > 1) list("Model state", "Model state (Inventor): which components the assembly has and in which state",
+      named(states, answer.active_model_state, now.state, "As saved"), function (v) { choose(v, chosen().view, answer); });
+    if (views.length > 1) list("Design view", "Design view (Inventor): components it hides are marked with a crossed-out eye",
+      named(views, answer.active, now.view), function (v) { choose(chosen().state, v, answer); });
+  }
+
+  /** Another model state or design view: the lists keep the focus, the graph
+   *  stays until the new one is there. */
+  function choose(modelState, designView, answer) {
+    tab.viewerVersion = null;
+    Object.assign(tab, shownIn(assembly.id, modelState, designView));
+    var mine = ++turn;
+    pane.classList.add("is-stale");
+    componentsOf(d, assembly.id, chosen()).then(function (placed) {
+      if (mine !== turn || !onScreen()) return;
+      drawGraph(placed.read ? placed : null, answer);
+    }, function (err) {
+      if (mine !== turn || !onScreen()) return;
+      toast(errorText(err), "error");
+      // nothing old may stand under the new choice
+      var empty = h("div.graph-pane");
+      pane.replaceWith(empty);
+      pane = empty;
+      notes.textContent = "";
+      note("The graph of this model state and design view could not be loaded.");
+    });
+  }
 
   /** A note above the canvas, where it is in view (#519). */
   function note(text) {
-    if (text) el.insertBefore(h("p.graph-note", { text: text }), pane);
+    if (text) notes.appendChild(h("p.graph-note", { text: text }));
   }
 
-  function drawGraph() {
+  /** Draws the graph; `placed`: what the assembly places as chosen, `answer`:
+   *  its model states and design views (both null: the BOM only). */
+  function drawGraph(placed, answer) {
+    var mine = ++turn;
+    function live() { return mine === turn && onScreen(); }
+    notes.textContent = "";
+    var fresh = h("div.graph-pane");
+    pane.replaceWith(fresh);
+    pane = fresh;
     var center = {
       number: d.rev.item_number, code: d.rev.code, name: d.rev.name, type: d.rev.item_type,
       state: d.rev.state, complexity: (d.bom || []).length, dir: "center", rel: "center"
@@ -492,9 +681,16 @@ export function revGraph(tab, el) {
     else if ((d.files || [])[0]) center.fileName = d.files[0].filename;
     nodeInfo[key(center.number, center.code)] = { type: center.type, complexity: center.complexity,
       fileName: center.fileName || null, thumbId: center.thumbId || null, thumbSha: center.thumbSha || null };
-    var nodes = neighbours(d);
+    if (answer) {
+      var now = chosen();
+      center.placedFile = assembly.filename;
+      center.modelState = now.state || answer.active_model_state;
+      center.designView = now.view || answer.active;
+    }
+    var nodes = neighbours(d, placed);
     center.size = nodeSize(center.complexity, true);
     nodes.forEach(function (n) { n.size = nodeSize(n.complexity, false); });
+    note(placed && graphMissingText(placed.missing));
 
     if (!nodes.length) {
       layout(center, nodes);
@@ -539,8 +735,7 @@ function redraw(center, nodes, open) {
     if (!n._card) return;
     placeCard(n._card, n);
     var hadFocus = n._card.contains(document.activeElement);
-    var fresh = nodeCard(n, n.dir === "center", open);
-    n._card.textContent = ""; n._card.appendChild(fresh);
+    var fresh = fillCard(n._card, n, n.dir === "center", open);
     if (hadFocus) fresh.focus({ preventScroll: true });
   });
   nodes.forEach(function (n) {
