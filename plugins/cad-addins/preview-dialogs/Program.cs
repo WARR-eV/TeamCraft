@@ -125,6 +125,10 @@ namespace TeamCraft.Cad.Preview
                     Console.WriteLine($"CUT {name}: {control.GetType().Name} {control.Width}x{control.Height} needs {needed.Width}x{needed.Height}: {control.Text}");
                 }
             }
+            if (control is ScrollableControl { AutoScroll: true } s && s.AccessibleName == "Files")
+            {
+                Console.WriteLine($"LIST {name}: height {s.Height}, content {s.DisplayRectangle.Height}, scrollbar {s.VerticalScroll.Visible}, client width {s.ClientSize.Width} of {s.Width}");
+            }
             foreach (Control child in control.Controls)
             {
                 FindCut(name, child);

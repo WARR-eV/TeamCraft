@@ -13,7 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\core\TeamCraft.Cad.Core.csproj" />
-    <Compile Include="..\windows\StatusPanel.cs;..\windows\PanelModel.cs;..\windows\PanelTheme.cs;..\windows\PanelControls.cs;..\windows\PanelList.cs" Link="panel\%(Filename).cs" />
+    <Compile Include="..\windows\StatusPanel.cs;..\windows\PanelModel.cs;..\windows\PanelTheme.cs;..\windows\PanelControls.cs;..\windows\PanelList.cs;..\windows\FileNames.cs" Link="panel\%(Filename).cs" />
     <EmbeddedResource Include="..\inventor\icons\png\**\*.png" LogicalName="TeamCraft.Icons.%(RecursiveDir)%(Filename).png" />
   </ItemGroup>
 </Project>

@@ -102,35 +102,7 @@ namespace TeamCraft.Cad.Windows
 
     internal static class PanelPaint
     {
-        // cut in the middle: the end of a file name often says which one it is
-        public static string Middle(string text, Font font, int width)
-        {
-            int Wide(string s) => System.Windows.Forms.TextRenderer.MeasureText(s, font, Size.Empty, System.Windows.Forms.TextFormatFlags.NoPrefix).Width;
-            if (Wide(text) <= width)
-            {
-                return text;
-            }
-            string Cut(int keep)
-            {
-                var tail = ((keep * 3) + 4) / 5;
-                return text.Substring(0, keep - tail) + "\u2026" + text.Substring(text.Length - tail);
-            }
-            var low = 0;
-            var high = text.Length - 1;
-            while (low < high)
-            {
-                var mid = (low + high + 1) / 2;
-                if (Wide(Cut(mid)) <= width)
-                {
-                    low = mid;
-                }
-                else
-                {
-                    high = mid - 1;
-                }
-            }
-            return Cut(low);
-        }
+        public static string Middle(string text, Font font, int width) => FileNames.Middle(text, font, width);
 
         public static GraphicsPath Round(Rectangle r, int radius)
         {

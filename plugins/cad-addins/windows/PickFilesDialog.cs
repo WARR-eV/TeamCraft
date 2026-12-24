@@ -49,6 +49,15 @@ namespace TeamCraft.Cad.Windows
                 ForeColor = ForeColor,
                 AccessibleName = "Files",
                 TabIndex = 1,
+                FormattingEnabled = true,
+            };
+            // a long name keeps its end; the items themselves stay whole
+            list.Format += (_, e) =>
+            {
+                if (e.ListItem is string name)
+                {
+                    e.Value = FileNames.Middle(name, list.Font, list.ClientSize.Width - list.ItemHeight);
+                }
             };
             DarkScroll(list);
             list.BeginUpdate();
