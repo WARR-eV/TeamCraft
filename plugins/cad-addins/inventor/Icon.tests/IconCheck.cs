@@ -40,6 +40,8 @@ internal static class IconCheck
             }
         }
 
+        Check(((IPicture)IconPictures.Sliders("dark", 32)).Type == 3, "options icon");
+
         // the picture is an icon of the right size, and its corner stays transparent
         var picture = (IPicture)IconPictures.Picture("light", "action-check-out", 32)!;
         Check(picture.Type == 3, "picture type " + picture.Type);

@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MPL-2.0
+using TeamCraft.Cad;
+
+namespace TeamCraft.InventorAddIn
+{
+    /// <summary>
+    /// The one place where the ribbon meets the actions a desktop app may or
+    /// may not have (welcome.capabilities).
+    /// </summary>
+    internal sealed class RibbonActions
+    {
+        public const string CheckOutMany = "check_out_many";
+        public const string CheckInAllOpen = "check_in_all";
+        public const string GetOutdatedOpen = "get_outdated";
+        public const string NewItemFromFile = "new_item";
+
+        private readonly CadSession session;
+
+        public RibbonActions(CadSession session) => this.session = session;
+
+        /// <summary>The connected desktop app has this action.</summary>
+        public bool Offers(string capability) => session.Offers(capability);
+
+        public bool AnyToCheckOut => session.CanCheckOut.Count > 0;
+
+        public bool AnyOutdated => session.OutdatedCount > 0;
+
+        public void CheckOutSeveral() => session.CheckOutMany(session.CanCheckOut);
+
+        public void CheckInAll() => session.CheckInAll();
+
+        public void GetOutdated() => session.GetOutdated();
+
+        public bool NewItem(string path) => session.NewItem(path);
+    }
+}

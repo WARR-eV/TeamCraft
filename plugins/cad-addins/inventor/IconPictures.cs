@@ -63,6 +63,28 @@ namespace TeamCraft.InventorAddIn
             return bitmap == null ? null : ToPicture(bitmap);
         }
 
+        /// <summary>Three sliders, for "Options", in the ink colour of the icon set (icons/render.py).</summary>
+        public static object Sliders(string folder, int size)
+        {
+            using var bitmap = new Bitmap(size, size);
+            using (var g = Graphics.FromImage(bitmap))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.ScaleTransform(size / 24f, size / 24f);
+                var ink = folder == "dark" ? Color.FromArgb(0xb8, 0xc1, 0xcc) : Color.FromArgb(0x4a, 0x54, 0x64);
+                using var pen = new Pen(ink, 2);
+                using var knob = new SolidBrush(ink);
+                var knobs = new[] { 15, 8, 13 };
+                for (var i = 0; i < knobs.Length; i++)
+                {
+                    var y = 6 + (i * 6);
+                    g.DrawLine(pen, 3, y, 21, y);
+                    g.FillEllipse(knob, knobs[i] - 2.5f, y - 2.5f, 5, 5);
+                }
+            }
+            return ToPicture(bitmap);
+        }
+
         /// <summary>
         /// An IPictureDisp that holds an icon made of the bitmap: an icon keeps
         /// the transparency, which a picture of a bitmap loses. The picture owns
