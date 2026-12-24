@@ -136,8 +136,8 @@ impl Descriptor {
 }
 
 /// What the flag word of a file record says, read the same way by both
-/// readers of the file table (`invplace` too). Other bits, also higher ones,
-/// say nothing about these two.
+/// readers of the file table (`invplace` too). Behind the last record other
+/// bytes follow: a word of `0x100` or more is no flag word and says nothing.
 pub(crate) struct RecordFlags {
     /// An iPart/iAssembly member: its member name and factory id follow the
     /// flags.
@@ -148,6 +148,7 @@ pub(crate) struct RecordFlags {
 }
 
 pub(crate) fn record_flags(flags: u32) -> RecordFlags {
+    let flags = if flags < 0x100 { flags } else { 0 };
     RecordFlags {
         member: flags & 0x20 != 0,
         not_placed: flags & 0x10 != 0,
@@ -176,10 +177,9 @@ fn descriptor_at(data: &[u8], i: usize) -> Option<Descriptor> {
     }
     let mut count = u16_at(data, id_at + 4)?;
     let mut end = id_at + 6;
-    // the flags lie in the gap before the next descriptor. Behind the last one
-    // other bytes follow: a word of that size is no flag word
-    let flags = u32_at(data, id_at + 12).filter(|&f| f < 0x100);
-    let flags = record_flags(flags.and_then(|f| u32::try_from(f).ok()).unwrap_or(0));
+    // the flags lie in the gap before the next descriptor
+    let flags = u32_at(data, id_at + 12).and_then(|f| u32::try_from(f).ok());
+    let flags = record_flags(flags.unwrap_or(0));
     if flags.not_placed {
         count = 0;
     }
@@ -218,6 +218,15 @@ fn descriptor_table(data: &[u8]) -> Vec<Descriptor> {
         break;
     }
     out
+}
+
+/// Every file of the descriptor table with the number of its occurrences,
+/// suppressed ones included.
+pub(crate) fn descriptor_counts(data: &[u8]) -> Vec<(String, u32)> {
+    descriptor_table(data)
+        .into_iter()
+        .map(|d| (d.name, d.count))
+        .collect()
 }
 
 /// The tag of a property in an occurrence record: `01 t 01 00 00 00 t`.

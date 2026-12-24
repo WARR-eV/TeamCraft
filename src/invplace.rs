@@ -461,6 +461,8 @@ struct Assembly {
     overrides: Vec<Override>,
     files: Vec<FileRef>,
     occurrences: Vec<Record>,
+    /// An occurrence section could not be read: some occurrence is missing.
+    skipped: bool,
     /// The model states of a file that has several.
     states: Option<ModelStates>,
 }
@@ -479,7 +481,7 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
     let Some(segment) = invpart::segment(ole, PLACEMENTS, MAX_SEGMENT)? else {
         return Ok(None);
     };
-    let (placements, overrides) = placements(&segment)?;
+    let (placements, overrides, skipped) = placements(&segment)?;
     let Ok(doc) = invpart::read_stream(ole, Path::new("/UFRxDoc"), MAX_DOC) else {
         return Ok(None);
     };
@@ -494,6 +496,7 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
         overrides,
         files,
         occurrences,
+        skipped,
         states,
     }))
 }
@@ -556,21 +559,21 @@ fn uses_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Option<
     if states.is_none() && several {
         return Ok(None);
     }
-    let complete = assembly.occurrences.len() >= assembly.placements.len()
+    let mut complete = !assembly.skipped
+        && assembly.occurrences.len() >= assembly.placements.len()
         && assembly.occurrences.iter().all(|o| o.file != 0)
         && states.as_ref().is_none_or(|s| {
             s.clone()
                 .complete(|id| assembly.placements.contains_key(&id))
                 .is_some_and(|c| c.states.len() == s.states.len())
         });
+    let mut of_file: HashMap<u32, Vec<u32>> = HashMap::new();
+    for o in &assembly.occurrences {
+        of_file.entry(o.file).or_default().push(o.id);
+    }
     let mut files: HashMap<String, FileUse> = HashMap::new();
     for f in &assembly.files {
-        let own: Vec<u32> = assembly
-            .occurrences
-            .iter()
-            .filter(|o| o.file == f.id)
-            .map(|o| o.id)
-            .collect();
+        let own = of_file.get(&f.id).map_or(&[][..], Vec::as_slice);
         let used = states.as_ref().map_or(0, |s| {
             s.states
                 .iter()
@@ -583,6 +586,16 @@ fn uses_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Option<
         entry.placed |= !own.is_empty();
         entry.states = entry.states.max(used);
     }
+    // the file table also says how often each file is placed: one it places
+    // and no occurrence was found for is not known to be unused
+    complete &= crate::invasm::descriptor_counts(&doc)
+        .iter()
+        .filter(|(_, count)| *count > 0)
+        .all(|(name, _)| {
+            files
+                .get(&crate::cadrefs::count_key(name))
+                .is_some_and(|f| f.placed)
+        });
     Ok(Some(FileUses {
         saved: states.as_ref().and_then(|s| s.active().map(str::to_string)),
         several: states.is_some(),
@@ -724,7 +737,7 @@ pub fn state_counts(path: &Path) -> io::Result<Option<Vec<(String, u32)>>> {
     let Some(state) = assembly.states.as_ref().and_then(|s| s.shown(None)) else {
         return Ok(unknown);
     };
-    if assembly.occurrences.len() < assembly.placements.len() {
+    if assembly.skipped || assembly.occurrences.len() < assembly.placements.len() {
         return Ok(Some(Vec::new()));
     }
     // a record without a file places one that cannot be told: then no file
@@ -924,8 +937,9 @@ fn pose(m: &[[f64; 4]; 4]) -> ([[f64; 3]; 3], [f64; 3]) {
     (rotation, [t(0), t(1), t(2)])
 }
 
-/// Placements by occurrence id, and overrides by path from this assembly.
-type Placements = (HashMap<u32, Placement>, Vec<Override>);
+/// Placements by occurrence id, overrides by path from this assembly, and
+/// whether an occurrence section could not be read.
+type Placements = (HashMap<u32, Placement>, Vec<Override>, bool);
 
 /// The placement of every occurrence id of the segment, and the overrides
 /// it gives components further down (paths from this assembly).
@@ -934,6 +948,7 @@ fn placements(segment: &invpart::Segment) -> io::Result<Placements> {
     // section index -> (child key, kind, matrix)
     let mut poses: HashMap<usize, (u32, u32, [[f64; 4]; 4])> = HashMap::new();
     let mut sets: Vec<(Vec<u32>, Vec<u32>)> = Vec::new();
+    let mut skipped = false;
     for section in segment.sections() {
         let s = section?;
         let p = s.payload;
@@ -963,9 +978,11 @@ fn placements(segment: &invpart::Segment) -> io::Result<Placements> {
             at += 4;
         }
         let Some((m, end)) = matrix(p, at) else {
+            skipped = true;
             continue;
         };
         if p.len().checked_sub(end) != Some(TAIL) {
+            skipped = true;
             continue;
         }
         if let (Some(id), Some(key)) = (u32_at(p, end + 112), u32_at(p, end + 120)) {
@@ -996,7 +1013,7 @@ fn placements(segment: &invpart::Segment) -> io::Result<Placements> {
             });
         }
     }
-    Ok((out, overrides))
+    Ok((out, overrides, skipped))
 }
 
 /// A packed matrix at `at` and where it ends.
@@ -1395,19 +1412,34 @@ mod tests {
         );
         // a state lists only the occurrences it says something about
         let primary = [(2, true, "")];
+        // the table says once for Spare.ipt and no record places it: unsure
+        let mut unsure = d.clone();
+        unsure.extend(crate::invstates::tests::states_doc(
+            &[("[Primary]", &primary[..]), ("Full", &[])],
+            0,
+        ));
+        // then its flags say it is placed nowhere
+        let spare = file_rec(3, r"C:\a\Spare.ipt");
+        let at = d.windows(spare.len()).position(|w| w == spare).unwrap();
+        let flags = at + spare.len() - 4;
+        d[flags..flags + 4].copy_from_slice(&0x10u32.to_le_bytes());
         d.extend(crate::invstates::tests::states_doc(
             &[("[Primary]", &primary[..]), ("Full", &[])],
             0,
         ));
-        let bytes = assembly(
-            vec![
-                (0, placement(1, [0.0; 3], true)),
-                (0, placement(2, [1.0, 0.0, 0.0], false)),
-            ],
-            d,
-        );
-        let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
-        let uses = uses_in(&mut ole).unwrap().unwrap();
+        let read = |d: Vec<u8>| {
+            let bytes = assembly(
+                vec![
+                    (0, placement(1, [0.0; 3], true)),
+                    (0, placement(2, [1.0, 0.0, 0.0], false)),
+                ],
+                d,
+            );
+            let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
+            uses_in(&mut ole).unwrap().unwrap()
+        };
+        assert!(!read(unsure).complete);
+        let uses = read(d);
         assert_eq!(uses.saved.as_deref(), Some("[Primary]"));
         assert!(uses.several && uses.complete, "{uses:?}");
         let of = |name: &str| uses.files[name];

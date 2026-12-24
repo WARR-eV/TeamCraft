@@ -161,8 +161,9 @@ pub struct PlannedChild {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ObsoleteLine {
     /// Where the CAD file still uses the part, for an Inventor assembly (`0 in
-    /// [Primary], used in 2 other model states`); only *not placed in any
-    /// model state* means unused.
+    /// [Primary], used in 2 other model states`); only *not placed directly in
+    /// this assembly in any model state* means unused here (a sub-assembly
+    /// may still hold the part).
     pub model_states: Option<String>,
     pub line_id: Uuid,
     pub find_number: i32,
@@ -565,27 +566,34 @@ async fn hidden_names(
 /// (`rescan-references` renews them), so this and the notice on the revision
 /// page ([`differences`]) say the same.
 pub async fn plan(st: &AppState, actor: &Actor, revision_id: Uuid) -> AppResult<Plan> {
-    let rev = revisions::get(&st.db, actor, RevisionId(revision_id)).await?;
-    access::ensure_visible(actor, rev.project_id, access::not_found_revision())?;
-    let mut conn = st.db.acquire().await?;
-    let mut plan = plan_on(&mut conn, actor, &rev, true).await?;
+    let mut plan = stored_plan(st, actor, revision_id).await?;
     if !plan.to_remove.is_empty() {
-        tell_model_states(st, &mut conn, actor, rev.id, &mut plan.to_remove).await?;
+        tell_model_states(st, actor, revision_id, &mut plan.to_remove).await?;
     }
     Ok(plan)
 }
 
+/// [`plan`] without the notes of the lines to remove: no file is read.
+async fn stored_plan(st: &AppState, actor: &Actor, revision_id: Uuid) -> AppResult<Plan> {
+    let rev = revisions::get(&st.db, actor, RevisionId(revision_id)).await?;
+    access::ensure_visible(actor, rev.project_id, access::not_found_revision())?;
+    let mut conn = st.db.acquire().await?;
+    plan_on(&mut conn, actor, &rev, true).await
+}
+
 /// Says on every line to remove where the Inventor assemblies still use its
 /// part: the counts are those of one model state. Read from the stored files,
-/// only when there is such a line.
+/// only when there is such a line, and without holding a database connection.
 async fn tell_model_states(
     st: &AppState,
-    conn: &mut PgConnection,
     actor: &Actor,
     revision_id: Uuid,
     lines: &mut [ObsoleteLine],
 ) -> AppResult<()> {
-    let (files, rows) = load_files(conn, actor, revision_id).await?;
+    let (files, rows) = {
+        let mut conn = st.db.acquire().await?;
+        load_files(&mut conn, actor, revision_id).await?
+    };
     let assemblies: Vec<String> = rows
         .into_iter()
         .filter(|r| r.format == "inventor-assembly")
@@ -596,13 +604,7 @@ async fn tell_model_states(
     }
     let mut read = Vec::new();
     for sha256 in assemblies {
-        let path = st.vault.object_path(&sha256)?;
-        let uses = tokio::task::spawn_blocking(move || crate::invplace::file_uses(&path))
-            .await
-            .map_err(|e| {
-                AppError::Other(anyhow::anyhow!("reading the model states failed: {e}"))
-            })?;
-        read.push(uses.ok().flatten());
+        read.push(uses_of(st, &sha256).await?);
     }
     for line in lines {
         let names: HashSet<String> = files
@@ -614,6 +616,34 @@ async fn tell_model_states(
         line.model_states = Some(model_states_note(&read, &names));
     }
     Ok(())
+}
+
+/// Assemblies whose file uses are remembered at most.
+const REMEMBERED_USES: usize = 100;
+
+/// [`crate::invplace::file_uses`] of a stored assembly. Remembered: the
+/// content of a hash never changes.
+async fn uses_of(st: &AppState, sha256: &str) -> AppResult<Option<crate::invplace::FileUses>> {
+    static KNOWN: LazyLock<Mutex<HashMap<String, Option<crate::invplace::FileUses>>>> =
+        LazyLock::new(Default::default);
+    let known = || KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(uses) = known().get(sha256) {
+        return Ok(uses.clone());
+    }
+    let path = st.vault.object_path(sha256)?;
+    let uses = tokio::task::spawn_blocking(move || crate::invplace::file_uses(&path))
+        .await
+        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the model states failed: {e}")))?;
+    // a file that cannot be read just now is asked again
+    let Ok(uses) = uses else {
+        return Ok(None);
+    };
+    let mut known = known();
+    if known.len() >= REMEMBERED_USES {
+        known.clear();
+    }
+    known.insert(sha256.to_string(), uses.clone());
+    Ok(uses)
 }
 
 /// The note of a line to remove; `read`: per assembly where its files are
@@ -646,7 +676,7 @@ fn model_states_note(
     } else if unsure {
         "may be used in another model state: not all of them could be read".to_string()
     } else if !placed {
-        "not placed in any model state".to_string()
+        "not placed directly in this assembly in any model state".to_string()
     } else if several {
         "suppressed in every model state".to_string()
     } else {
@@ -878,7 +908,7 @@ pub async fn apply(
             "Choose at least one child to add or line to remove.".into(),
         ));
     }
-    let plan = plan(st, actor, revision_id).await?;
+    let plan = stored_plan(st, actor, revision_id).await?;
     let by_number: HashMap<&str, &PlannedChild> = plan
         .children
         .iter()
@@ -1737,7 +1767,10 @@ mod tests {
             note(uses(true, 2, true)),
             "0 in [Primary], used in 2 other model states"
         );
-        assert_eq!(note(uses(false, 0, true)), "not placed in any model state");
+        assert_eq!(
+            note(uses(false, 0, true)),
+            "not placed directly in this assembly in any model state"
+        );
         assert_eq!(note(uses(true, 0, true)), "suppressed in every model state");
         assert!(note(uses(false, 0, false)).starts_with("may be used"));
         assert!(note(None).starts_with("may be used"));

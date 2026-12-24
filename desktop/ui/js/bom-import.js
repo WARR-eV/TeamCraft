@@ -79,7 +79,7 @@ export function bomFromCadDialog(rev) {
       return;
     }
     var rows = p.children.map(function (c) {
-      var box = h("input", { type: "checkbox", checked: cadPlanSelected(c), disabled: c.status === "circular" || c.status === "already_in_bom" || !!c.by_hand });
+      var box = h("input", { type: "checkbox", checked: cadPlanSelected(c) && !c.by_hand, disabled: c.status === "circular" || c.status === "already_in_bom" || !!c.by_hand });
       boxes.push({ box: box, child: c });
       return {
         cells: [
