@@ -49,6 +49,7 @@ namespace TeamCraft.InventorAddIn
             this.session = session;
             actions = new RibbonActions(session);
             theme = ThemeFolder();
+            DialogStyle.PreferDark = theme == "dark";
             WindowsHost.Guard("screen dpi", () =>
             {
                 using var screen = Graphics.FromHwnd(new IntPtr(app.MainFrameHWND));
@@ -178,6 +179,7 @@ namespace TeamCraft.InventorAddIn
                     return;
                 }
                 theme = now;
+                DialogStyle.PreferDark = theme == "dark";
                 panel.Dark = theme == "dark";
                 // API help: ButtonDefinition.StandardIcon, ButtonDefinition.LargeIcon (get/set)
                 foreach (var b in buttons)
