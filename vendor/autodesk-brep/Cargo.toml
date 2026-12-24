@@ -1,0 +1,10 @@
+[package]
+name = "autodesk-brep"
+version = "0.5.1"
+edition = "2021"
+description = "Reader of the exact solid stored in Autodesk Inventor parts and STEP writer: nine unchanged files of the crate autodesk-core of solidcraft-autodesk-import"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/patrickiel/solidcraft-autodesk-import"
+publish = false
+
+[dependencies]

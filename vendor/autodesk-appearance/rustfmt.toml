@@ -1,0 +1,2 @@
+# Unchanged copies: `cargo fmt --all` leaves this folder alone.
+disable_all_formatting = true
