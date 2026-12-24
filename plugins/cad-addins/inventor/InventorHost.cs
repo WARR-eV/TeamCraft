@@ -124,18 +124,18 @@ namespace TeamCraft.InventorAddIn
                 }
 
                 // the stale documents and everything using them
-                var affected = new HashSet<string>(stale.Select(d => d.FullDocumentName), StringComparer.OrdinalIgnoreCase);
-                var queue = new Queue<Inv._Document>(stale);
-                while (queue.Count > 0)
+                var users = SaveOrder.WithUsers(stale, d => d.ReferencingDocuments.Cast<Inv._Document>(), d => d.FullDocumentName);
+                // closing would throw a never saved document away: close nothing.
+                // Its own references are asked too, in case it is not listed as a user
+                var unsaved = users.Where(d => string.IsNullOrEmpty(d.FullFileName))
+                    .Concat(app.Documents.Cast<Inv._Document>().Where(d => string.IsNullOrEmpty(d.FullFileName) && Used(d).Any(targets.Contains)))
+                    .Select(d => d.DisplayName).Distinct().ToList();
+                if (unsaved.Count > 0)
                 {
-                    foreach (Inv._Document user in queue.Dequeue().ReferencingDocuments)
-                    {
-                        if (affected.Add(user.FullDocumentName))
-                        {
-                            queue.Enqueue(user);
-                        }
-                    }
+                    MessageBox.Show(Owner, $"Save {Names(unsaved)} first – it uses a file that has to be loaded again and was never saved. Nothing was closed.", "TeamCraft – Reload", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return false;
                 }
+                var affected = new HashSet<string>(users.Select(d => d.FullDocumentName).Where(n => !string.IsNullOrEmpty(n)), StringComparer.OrdinalIgnoreCase);
 
                 var close = new List<Inv._Document>();
                 var kept = new List<string>();
