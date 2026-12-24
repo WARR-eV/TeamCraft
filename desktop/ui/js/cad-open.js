@@ -204,9 +204,12 @@ export function openWithCad(rev, file) {
     // reused: the running Inventor with the working folder's project (#350)
     // or the running SOLIDWORKS (#557) opened it; note: why a running one
     // was not used, the chosen model state and design view or why not (#656)
-    toast("Opened " + file.filename + " in " + (plan.program ? plan.label : "the default application") +
-      (plan.reused ? " (the instance that was already running)" : "") +
-      (plan.fallback ? " – " + plan.reason : "") + (plan.note ? " – " + plan.note : ""), plan.note ? "info" : null);
+    // pending: the program is not done with the file yet, maybe because it
+    // asks something – "Opened" follows with the event cad-open-ended
+    var said = plan.pending || "Opened " + file.filename + " in " + (plan.program ? plan.label : "the default application") +
+      (plan.reused ? " (the instance that was already running)" : "");
+    var more = [plan.fallback ? plan.reason : "", plan.note].filter(Boolean).join(" – ");
+    toast(said + (more ? " – " + more : ""), plan.note || plan.pending ? "info" : null);
     return plan;
   });
 }

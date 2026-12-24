@@ -153,6 +153,13 @@ such a file once and save them, so they find it at its new place.
 Without a sign-in in the desktop app, TeamCraft only says *sign in first,
 then try again*.
 
+**Inventor asks something while it opens** (for example *Would you like to
+update the assembly now?*). Opening from the desktop app brings Inventor to
+the front; answer the question there – TeamCraft never answers or hides it.
+Until Inventor is done, the desktop app says that Inventor is opening the file
+and may be waiting for an answer, and *Opened* only afterwards. Opening
+another assembly meanwhile says the same and brings Inventor to the front.
+
 ## Model, placing and search
 
 **Check assembly.** With an assembly active, choose *Check assembly*.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
+using System.Runtime.InteropServices;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -162,6 +163,34 @@ namespace TeamCraft.Cad.Windows
 
         /// <inheritdoc/>
         public long MainWindow => Owner?.Handle.ToInt64() ?? 0;
+
+        /// <inheritdoc/>
+        public void ToFront() => Guard("bring the window to the front", () =>
+        {
+            var window = Owner?.Handle ?? IntPtr.Zero;
+            if (window == IntPtr.Zero)
+            {
+                return;
+            }
+            if (IsIconic(window))
+            {
+                ShowWindow(window, 9 /* SW_RESTORE */);
+            }
+            // a question in front of the main window, when there is one
+            SetForegroundWindow(GetLastActivePopup(window));
+        });
+
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr window);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr window, int command);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr window);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetLastActivePopup(IntPtr window);
 
         /// <inheritdoc/>
         public abstract bool OpenDocument(string path, string? modelState, string? designView);

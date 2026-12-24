@@ -42,7 +42,7 @@ new version.
 | `watch` | `add`, `remove`: lists of paths, together at most **64** | the documents open in the CAD program, **incremental**; an assembly that loads hundreds of parts sends several lines. At most 4096 watched paths per connection |
 | `event` | `kind`, `path`, `old_path` for `saved_as` and `renamed` | `opened`, `first_change` (the user's first change of a document after it was opened; a change the CAD program makes by itself, such as Inventor updating an assembly as it opens it, is not one), `saved`, `saved_as`, `renamed`, `closed`. Only refreshes the state – the desktop app never acts on an event |
 | `intent` | `id` (number, unique per connection), `action`, `path`; `paths` for `check_out_many` | the user asks for an [action](#actions) |
-| `open_ack` | `id` of the `open`, `ok`, `text`, `window` (number or `null`) | the answer to an `open`, **before** the CAD program loads the file: taken (`window` is the handle of its main window, which the desktop app brings to the front; `text` is empty or a remark for the user: the assembly was open already) or refused (`text` says why) |
+| `open_ack` | `id` of the `open`, `ok`, `text`, `window` (number or `null`) | the answer to an `open`, **before** the CAD program loads the file: taken (`window` is the handle of its main window, which the desktop app brings to the front; `text` is empty or a remark for the user: the assembly was open already) or refused (`text` says why; `busy`, only when `true`: because an earlier file is still opening) |
 | `open_done` | `id`, `result`, `text` | the file of a taken `open` is loaded `as_asked`, `plain` (without the choice) or `failed` to open; `text` says the last two |
 | `active` | `path` (string or `null`) | the assembly being edited now, `null` when none is; sent on every change, and after `welcome`, only to an app whose `welcome` names `place`. The app uses it for nothing but showing *Place in Inventor* |
 | `place_ack` | `id` of the `place`, `ok`, `text`, `window` (number or `null`) | the answer to a `place`, before anything is loaded: taken or refused (`text` says why) |
@@ -175,7 +175,17 @@ in…*), or the file was saved in them. The add-in takes the request only when
   `open_names` in the vectors pins both;
 - the CAD program works with `project`, when it is not `null` – the add-in
   never changes the project;
-- it is not still opening an earlier one.
+- it is not still opening an earlier one. This refusal carries
+  `"busy": true`: the desktop app then opens nothing else either.
+
+The click that asks for the file is the user's: before it sends `open`, the
+desktop app allows the add-in's process (on Windows, the one at the other end
+of the pipe) to take the foreground, and the add-in brings the CAD program to
+the front – also for a refusal with `busy`. A question the CAD program asks
+while it loads is then visible; neither side answers or suppresses it. The
+desktop app says *Opened* only with `open_done`; until then, after a few
+seconds, that the program is opening the file and may be waiting for an
+answer.
 
 It answers first and loads then: a large assembly blocks the CAD program for
 minutes. Refused, or without a capable add-in, the desktop app opens the file

@@ -268,9 +268,10 @@ namespace TeamCraft.Cad
         /// file: taken (<paramref name="text"/> may hold a remark for the
         /// user), or refused with the reason in <paramref name="text"/>.
         /// <paramref name="window"/> is the CAD program's main window, which
-        /// the desktop app brings to the front (0: none).
+        /// the desktop app brings to the front (0: none). <paramref name="busy"/>:
+        /// refused because the program is still opening an earlier file.
         /// </summary>
-        public static string OpenAck(long id, bool ok, string text, long window) => Write(w =>
+        public static string OpenAck(long id, bool ok, string text, long window, bool busy = false) => Write(w =>
         {
             w.WriteString("t", "open_ack");
             w.WriteNumber("id", id);
@@ -283,6 +284,10 @@ namespace TeamCraft.Cad
             else
             {
                 w.WriteNull("window");
+            }
+            if (busy)
+            {
+                w.WriteBoolean("busy", true);
             }
         });
 

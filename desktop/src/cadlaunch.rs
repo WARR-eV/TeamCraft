@@ -419,6 +419,9 @@ pub struct OpenPlan {
     pub reused: bool,
     /// Why a running instance was not used (empty = nothing to say).
     pub note: String,
+    /// Not empty: the program is still opening the file, and this is what to
+    /// say instead of "Opened".
+    pub pending: String,
 }
 
 impl OpenPlan {
@@ -454,6 +457,7 @@ pub fn plan(installed: &[Installed], wish: &Wish) -> OpenPlan {
         fallback,
         reused: false,
         note: String::new(),
+        pending: String::new(),
     };
     let file = wish.file_family.as_str();
     if file.is_empty() {
@@ -502,6 +506,7 @@ pub fn plan(installed: &[Installed], wish: &Wish) -> OpenPlan {
                 fallback: !exact,
                 reused: false,
                 note: String::new(),
+                pending: String::new(),
             }
         }
         None => system(
@@ -1511,6 +1516,16 @@ pub fn open_in_running(
         let _ = (runner, file, root, any_version, failed);
         Reuse::NewInstance(String::new())
     }
+}
+
+/// Lets the process `pid` (a connected CAD add-in's) bring its windows to the
+/// front; only works right after a click of the user. Windows; elsewhere
+/// nothing happens.
+pub fn allow_foreground(pid: u32) {
+    #[cfg(windows)]
+    foreground::allow(pid);
+    #[cfg(not(windows))]
+    let _ = pid;
 }
 
 /// Brings the main window of a running `program` to the front, as its

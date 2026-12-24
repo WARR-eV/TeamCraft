@@ -3073,11 +3073,17 @@ pub async fn workspace_open_cad(
         let hub = &state.cad_link;
         let chosen = cadlink::open_chosen(hub, program, any_version, &path, &root, choice).await;
         match chosen {
-            cadlink::Chosen::Taken { other, note } => {
+            cadlink::Chosen::Taken {
+                other,
+                note,
+                pending,
+            } => {
                 plan.reused_by(other);
+                plan.pending = pending;
                 plan.note = cadlaunch::join_notes(&got_project, &note);
                 return Ok(plan);
             }
+            cadlink::Chosen::Failed(why) => return Err(ApiError::local(why)),
             cadlink::Chosen::Without(note) => {
                 got_project = cadlaunch::join_notes(&got_project, &note);
             }

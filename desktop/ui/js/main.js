@@ -192,8 +192,8 @@ export function boot() {
     var p = e.payload || {};
     toast((p.program || "The program") + " could not open " + (p.file || "the file") + (p.reason ? ": " + p.reason : "."), "error", "Opening in a running CAD program", [["program", p.program], ["file", p.file]]);
   });
-  // the add-in could not use the chosen model state or design view (#656,
-  // src/cadlink.rs): it says so after the assembly is loaded
+  // an open through the CAD add-in ended after "… is opening" was shown, or
+  // without the chosen model state or design view (#656, src/cadlink.rs)
   TAURI.event.listen("cad-open-ended", function (e) {
     var p = e.payload || {};
     if (p.text) toast(p.text, p.failed ? "error" : "info", "Opening in a running CAD program");

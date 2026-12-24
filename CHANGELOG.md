@@ -182,6 +182,12 @@ see the notices in the README.
 
 ### Fixed
 
+- **Desktop app and Inventor add-in: a question Inventor asks while opening is
+  no longer hidden** (#656). Opening an assembly from the desktop app brings
+  Inventor to the front. The app says *Opened* only once Inventor is done;
+  until then that Inventor is opening the file and may be waiting for an
+  answer, and the same on a second attempt.
+
 - **Inventor assemblies: names stored across two sectors are found.** A file
   name that lay across two sectors of the assembly file was not found, so the
   part was missing under *References* and in the BOM from the CAD file. The

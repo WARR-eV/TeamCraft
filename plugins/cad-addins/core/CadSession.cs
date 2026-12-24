@@ -561,11 +561,16 @@ namespace TeamCraft.Cad
         private void OnOpen(OpenRequest o)
         {
             var refusal = opening
-                ? $"{FileName(o.Path)} has to wait: another assembly is still opening."
+                ? $"{FileName(o.Path)} has to wait: Inventor is still opening another assembly. It may be waiting for an answer."
                 : OpenRules.Refusal(o, host.ActiveProject);
             if (refusal != null)
             {
-                transport.Send(Protocol.OpenAck(o.Id, false, refusal, 0));
+                if (opening)
+                {
+                    // the user clicked again: show them what Inventor waits for
+                    host.ToFront();
+                }
+                transport.Send(Protocol.OpenAck(o.Id, false, refusal, 0, busy: opening));
                 return;
             }
             opening = true;
@@ -573,6 +578,8 @@ namespace TeamCraft.Cad
             var remark = docs.ContainsKey(o.Path)
                 ? $"{FileName(o.Path)} was open in Inventor already – it may still show another model state or design view."
                 : "";
+            // before it loads: a question it asks while loading is then in front
+            host.ToFront();
             transport.Send(Protocol.OpenAck(o.Id, true, remark, host.MainWindow));
             host.Post(() =>
             {

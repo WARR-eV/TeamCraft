@@ -113,6 +113,9 @@ pub const OPEN_RESULTS: [&str; 3] = ["as_asked", "plain", "failed"];
 /// CAD program loads the file, so no answer means that the program is busy –
 /// and takes the request as soon as it is free.
 const OPEN_WAIT: Duration = Duration::from_secs(8);
+/// How long the app then waits for `open_done` before it says that the file
+/// is still opening; a later `open_done` is told when it comes.
+const DONE_WAIT: Duration = Duration::from_secs(3);
 /// Every watched file is looked at again this often.
 const FULL_REFRESH: Duration = Duration::from_secs(60);
 /// Longest wait for the server per revision.
@@ -161,6 +164,8 @@ pub enum Incoming {
     },
     /// The answer to an `open`, before the CAD program loads the file.
     OpenAck {
+        /// Refused because an earlier file is still opening.
+        busy: bool,
         id: u64,
         ok: bool,
         text: String,
@@ -349,6 +354,7 @@ pub fn parse(line: &str) -> Result<Incoming, Refused> {
             })
         }
         "open_ack" => Ok(Incoming::OpenAck {
+            busy: v["busy"].as_bool().unwrap_or(false),
             id: v["id"].as_u64().ok_or_else(|| refused("no id"))?,
             ok: v["ok"].as_bool().unwrap_or(false),
             text: short(&v["text"], 400),
@@ -1052,6 +1058,8 @@ struct Client {
     /// When it said so last: the newest assembly takes a `place`.
     assembly_at: u64,
     greeted: bool,
+    /// The add-in's process, as the pipe names it (Windows).
+    process: Option<u32>,
     watched: BTreeSet<String>,
     /// The last `state` line sent per path: only changes are sent again.
     sent: HashMap<String, String>,
@@ -1064,8 +1072,22 @@ struct Opening {
     place: bool,
     /// The file name, for messages.
     file: String,
-    /// Who waits for the answer ([`Hub::open`]), until it came.
+    /// Who waits for the answer ([`Hub::open_to_end`]), until it came.
     answer: Option<oneshot::Sender<OpenAnswer>>,
+    /// Who waits for `open_done`; nobody any more: the user is told then.
+    done: Option<oneshot::Sender<Ended>>,
+    /// The chosen words, when the user picked them, and the add-in's remark:
+    /// what is said once the file is open as asked.
+    words: Option<String>,
+    remark: String,
+}
+
+/// How an `open` ended, with what to tell the user.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ended {
+    /// One of [`OPEN_RESULTS`].
+    pub result: String,
+    pub text: String,
 }
 
 /// The first answer to an `open`.
@@ -1074,6 +1096,7 @@ struct OpenAnswer {
     ok: bool,
     text: String,
     window: Option<i64>,
+    busy: bool,
 }
 
 /// What came of asking an add-in to open a file.
@@ -1092,6 +1115,9 @@ pub enum Asked {
     Busy { version: String },
     /// The add-in does not open it: why.
     Refused(String),
+    /// The CAD program is still opening an earlier file: nothing is to be
+    /// opened now.
+    StillOpening(String),
 }
 
 /// The assembly a *Place in Inventor* goes into.
@@ -1232,6 +1258,7 @@ impl Hub {
                 assembly: None,
                 assembly_at: 0,
                 greeted: false,
+                process: None,
                 watched: BTreeSet::new(),
                 sent: HashMap::new(),
             },
@@ -1246,48 +1273,81 @@ impl Hub {
         inner.openings.retain(|_, o| o.client != id);
     }
 
+    /// The process of the add-in of connection `id`.
+    pub fn set_process(&self, id: u64, process: u32) {
+        if let Some(c) = self.lock().clients.get_mut(&id) {
+            c.process = Some(process);
+        }
+    }
+
+    /// [`Hub::open_to_end`] for who does not wait for the file to load.
+    #[cfg(test)]
+    pub async fn open(&self, want: &OpenWish, wait: Duration) -> Asked {
+        self.open_to_end(want, wait).await.0
+    }
+
     /// Asks an add-in to open an assembly in a model state and a design view
     /// and waits for its answer, at most `wait` – not for the file to load.
-    pub async fn open(&self, want: &OpenWish, wait: Duration) -> Asked {
-        let (version, answer) = {
+    /// For a taken one, the receiver hears how it ended; dropped or closed,
+    /// the user is told instead ([`Step::OpenEnded`]).
+    pub async fn open_to_end(
+        &self,
+        want: &OpenWish,
+        wait: Duration,
+    ) -> (Asked, Option<oneshot::Receiver<Ended>>) {
+        let (version, answer, end) = {
             let mut guard = self.lock();
             let inner = &mut *guard;
             let Some(client) = opener(&inner.clients, want) else {
-                return Asked::NoAddin;
+                return (Asked::NoAddin, None);
             };
             inner.next_open += 1;
             let id = inner.next_open;
             let line = open_message(id, want).to_string();
             if line.len() >= MAX_LINE {
-                return Asked::Refused("the path is too long.".into());
+                return (Asked::Refused("the path is too long.".into()), None);
             }
             let c = &inner.clients[&client];
+            // the user just clicked: the add-in's program may come to the
+            // front, with whatever it asks while it opens the file
+            if let Some(process) = c.process {
+                cadlaunch::allow_foreground(process);
+            }
             if c.tx.try_send(line).is_err() {
                 // not reading any more
-                return Asked::NoAddin;
+                return (Asked::NoAddin, None);
             }
             let (tx, rx) = oneshot::channel();
+            let (done, end) = oneshot::channel();
             let opening = Opening {
                 client,
                 place: false,
                 file: file_name(&want.path).to_string(),
                 answer: Some(tx),
+                done: Some(done),
+                words: want.choice.picked.then(|| want.choice.words()),
+                remark: String::new(),
             };
             let version = c.version.clone();
             inner.openings.insert(id, opening);
-            (version, rx)
+            (version, rx, end)
         };
-        match tokio::time::timeout(wait, answer).await {
-            Ok(Ok(a)) if a.ok => Asked::Taken {
-                version,
-                window: a.window,
-                remark: a.text,
-            },
+        let asked = match tokio::time::timeout(wait, answer).await {
+            Ok(Ok(a)) if a.ok => {
+                let taken = Asked::Taken {
+                    version,
+                    window: a.window,
+                    remark: a.text,
+                };
+                return (taken, Some(end));
+            }
+            Ok(Ok(a)) if a.busy => Asked::StillOpening(a.text),
             Ok(Ok(a)) => Asked::Refused(a.text),
             // the CAD program or its add-in went away
             Ok(Err(_)) => Asked::NoAddin,
             Err(_) => Asked::Busy { version },
-        }
+        };
+        (asked, None)
     }
 
     /// The add-in and the assembly a `place` goes to: of those that can, the
@@ -1495,6 +1555,7 @@ impl Hub {
                 }
             }
             Incoming::OpenAck {
+                busy,
                 id: open,
                 ok,
                 text,
@@ -1512,7 +1573,11 @@ impl Hub {
                     ok,
                     text: text.clone(),
                     window,
+                    busy,
                 };
+                if ok {
+                    opening.remark = text.clone();
+                }
                 let heard = opening
                     .answer
                     .take()
@@ -1543,14 +1608,31 @@ impl Hub {
                 {
                     return Step::Nothing;
                 }
-                inner.openings.remove(&open);
-                if result == "as_asked" {
+                let Some(opening) = inner.openings.remove(&open) else {
+                    return Step::Nothing;
+                };
+                let text = match (result.as_str(), &opening.words) {
+                    ("as_asked", _) if !opening.remark.is_empty() => {
+                        format!("Inventor opened {}. {}", opening.file, opening.remark)
+                    }
+                    ("as_asked", Some(words)) => {
+                        format!("Inventor opened {} as chosen: {words}.", opening.file)
+                    }
+                    ("as_asked", None) => format!("Inventor opened {}.", opening.file),
+                    _ => text,
+                };
+                let failed = result == "failed";
+                let waited = opening.done.is_some_and(|tx| {
+                    tx.send(Ended {
+                        result,
+                        text: text.clone(),
+                    })
+                    .is_ok()
+                });
+                if waited {
                     Step::Nothing
                 } else {
-                    Step::OpenEnded {
-                        text,
-                        failed: result == "failed",
-                    }
+                    Step::OpenEnded { text, failed }
                 }
             }
             Incoming::Active { path } => {
@@ -1729,6 +1811,15 @@ where
     S: AsyncRead + AsyncWrite + Send + 'static,
     D: Desk,
 {
+    connection_of(hub, desk, stream, None).await;
+}
+
+/// [`connection`] of an add-in whose process is known.
+async fn connection_of<S, D>(hub: Arc<Hub>, desk: D, stream: S, process: Option<u32>)
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+    D: Desk,
+{
     let (read, mut write) = tokio::io::split(stream);
     let (tx, mut rx) = mpsc::channel::<String>(QUEUE);
     let Some(id) = hub.connect(tx.clone()) else {
@@ -1736,6 +1827,9 @@ where
         let _ = write.write_all(format!("{line}\n").as_bytes()).await;
         return;
     };
+    if let Some(process) = process {
+        hub.set_process(id, process);
+    }
     let writer = tokio::spawn(async move {
         while let Some(line) = rx.recv().await {
             let mut bytes = line.into_bytes();
@@ -1948,7 +2042,15 @@ pub async fn cad_place(
 pub enum Chosen {
     /// The add-in of a running Inventor opens the file. `other`: the version
     /// that does when it is not the planned one ("Inventor 2025").
-    Taken { other: String, note: String },
+    /// `pending` is empty once the file is open; else it is what to say
+    /// instead of "Opened": the CAD program is still at it.
+    Taken {
+        other: String,
+        note: String,
+        pending: String,
+    },
+    /// Nothing was opened, and nothing else is to be: why.
+    Failed(String),
     /// Open the file as always, and say this (empty = nothing).
     Without(String),
 }
@@ -2021,12 +2123,19 @@ pub async fn open_chosen(
             format!("{} {running}", cadlaunch::short_name(&program.family))
         }
     };
-    match hub.open(&want, OPEN_WAIT).await {
+    let still = format!(
+        "Inventor is opening {}. It may be waiting for an answer – look at Inventor.",
+        file_name(&want.path)
+    );
+    let (asked, end) = hub.open_to_end(&want, OPEN_WAIT).await;
+    match asked {
         Asked::NoAddin => without("that needs the TeamCraft add-in in a running Inventor."),
         Asked::Refused(why) => without(&why),
+        Asked::StillOpening(why) => Chosen::Failed(why),
         Asked::Busy { version } => Chosen::Taken {
             other: other(&version),
-            note: "Inventor is busy – it opens the file as soon as it is free.".into(),
+            note: String::new(),
+            pending: still,
         },
         Asked::Taken {
             version,
@@ -2042,16 +2151,39 @@ pub async fn open_chosen(
             }
             // the add-in's remark: the assembly was open already, so it may
             // show another model state or design view
-            let note = if !choice.picked {
+            let mut note = if !choice.picked {
                 String::new()
             } else if remark.is_empty() {
                 format!("As chosen: {words}.")
             } else {
                 remark
             };
+            let mut pending = String::new();
+            let ended = match end {
+                Some(mut end) => match tokio::time::timeout(DONE_WAIT, &mut end).await {
+                    Ok(ended) => ended.ok(),
+                    Err(_) => {
+                        // from here on a late `open_done` is told by itself;
+                        // one that came just now is still here
+                        end.close();
+                        end.try_recv().ok()
+                    }
+                },
+                None => None,
+            };
+            match ended {
+                Some(e) if e.result == "as_asked" => {}
+                Some(e) if e.result == "failed" => return Chosen::Failed(e.text),
+                Some(e) => note = e.text,
+                None => {
+                    note = String::new();
+                    pending = still;
+                }
+            }
             Chosen::Taken {
                 other: other(&version),
                 note,
+                pending,
             }
         }
     }
@@ -2300,7 +2432,13 @@ async fn serve(app: App, hub: Arc<Hub>) -> std::io::Result<()> {
         let current = std::mem::replace(&mut server, windows::create(&name, &sid, false)?);
         match connected {
             Ok(()) => {
-                tauri::async_runtime::spawn(connection(hub.clone(), app.clone(), current));
+                let process = windows::client_process(&current);
+                tauri::async_runtime::spawn(connection_of(
+                    hub.clone(),
+                    app.clone(),
+                    current,
+                    process,
+                ));
             }
             // a client that went at once does not end the link
             Err(e) => eprintln!("CAD add-in not accepted: {e}"),
@@ -2432,6 +2570,23 @@ pub mod windows {
             LocalFree(text.cast::<c_void>());
             Some(sid)
         }
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetNamedPipeClientProcessId(pipe: *mut c_void, process_id: *mut u32) -> i32;
+    }
+
+    /// The process at the other end of a connected pipe.
+    pub fn client_process(server: &NamedPipeServer) -> Option<u32> {
+        use std::os::windows::io::AsRawHandle;
+        let mut process = 0u32;
+        // SAFETY: the handle is the server's own open pipe; `process` is a
+        // plain value the call writes.
+        let ok = unsafe {
+            GetNamedPipeClientProcessId(server.as_raw_handle().cast::<c_void>(), &mut process)
+        };
+        (ok != 0 && process != 0).then_some(process)
     }
 
     /// One instance of the pipe; `first` fails when the name exists already
@@ -3477,13 +3632,18 @@ mod tests {
             let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
             let ack = json!({"t": "open_ack", "id": line["id"], "ok": true, "text": ""});
             addin.step(id, &ack.to_string());
+            let done =
+                json!({"t": "open_done", "id": line["id"], "result": "as_asked", "text": ""});
+            // the one who asked waits for it: not told a second time
+            assert_eq!(addin.step(id, &done.to_string()), Step::Nothing);
             (line, rx)
         });
         assert_eq!(
             open_chosen(&hub, &inventor, true, &path, root, &choice).await,
             Chosen::Taken {
                 other: "Inventor 2025".into(),
-                note: "As chosen: model state Lightweight and design view Without covers.".into()
+                note: "As chosen: model state Lightweight and design view Without covers.".into(),
+                pending: String::new(),
             }
         );
         let (line, mut rx) = answered.await.unwrap();
@@ -3497,12 +3657,50 @@ mod tests {
             let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
             let ack = json!({"t": "open_ack", "id": line["id"], "ok": true, "text": "Open."});
             addin.step(id, &ack.to_string());
+            let done =
+                json!({"t": "open_done", "id": line["id"], "result": "as_asked", "text": ""});
+            addin.step(id, &done.to_string());
             rx
         });
         assert!(matches!(
             open_chosen(&hub, &inventor, true, &path, root, &choice).await,
             Chosen::Taken { note, .. } if note == "Open."
         ));
+        let mut rx = answered.await.unwrap();
+        // no open_done in time (Inventor asks something): not "opened" yet
+        let addin = hub.clone();
+        let answered = tokio::spawn(async move {
+            let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+            let ack = json!({"t": "open_ack", "id": line["id"], "ok": true, "text": ""});
+            addin.step(id, &ack.to_string());
+            (line["id"].clone(), rx)
+        });
+        assert!(matches!(
+            open_chosen(&hub, &inventor, true, &path, root, &choice).await,
+            Chosen::Taken { pending, .. } if pending.contains("may be waiting for an answer")
+        ));
+        let (open, mut rx) = answered.await.unwrap();
+        // … and the user hears it once it is open
+        let done = json!({"t": "open_done", "id": open, "result": "as_asked", "text": ""});
+        assert_eq!(
+            hub.step(id, &done.to_string()),
+            Step::OpenEnded {
+                text: "Inventor opened chassis.iam as chosen: model state Lightweight and design view Without covers.".into(),
+                failed: false
+            }
+        );
+        // still opening an earlier one: nothing is opened beside it
+        let addin = hub.clone();
+        let answered = tokio::spawn(async move {
+            let line: Value = serde_json::from_str(&rx.recv().await.unwrap()).unwrap();
+            let ack = json!({"t": "open_ack", "id": line["id"], "ok": false, "text": "waiting", "busy": true});
+            addin.step(id, &ack.to_string());
+            rx
+        });
+        assert_eq!(
+            open_chosen(&hub, &inventor, true, &path, root, &choice).await,
+            Chosen::Failed("waiting".into())
+        );
         let _rx = answered.await.unwrap();
         // the group asks for 2026: an Inventor 2025 is not asked
         assert!(matches!(
@@ -3623,10 +3821,14 @@ mod tests {
         let ack = json!({"t": "open_ack", "id": open["id"], "ok": true, "text": ""});
         let done = json!({"t": "open_done", "id": open["id"], "result": "failed", "text": "gone"});
         write
-            .write_all(format!("{ack}\n{done}\n").as_bytes())
+            .write_all(format!("{ack}\n").as_bytes())
             .await
             .unwrap();
         assert!(matches!(asked.await.unwrap(), Asked::Taken { .. }));
+        write
+            .write_all(format!("{done}\n").as_bytes())
+            .await
+            .unwrap();
         // the add-in goes: every line before that was read
         drop((write, lines));
         task.await.unwrap();

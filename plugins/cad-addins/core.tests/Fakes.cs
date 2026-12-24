@@ -116,6 +116,11 @@ namespace TeamCraft.Cad.Tests
 
         public long MainWindow { get; set; }
 
+        /// <summary>How often the program was brought to the front.</summary>
+        public int Fronted { get; private set; }
+
+        public void ToFront() => Fronted++;
+
         /// <summary>What was opened, each as <c>path|model state|design view</c>.</summary>
         public List<string> OpenedDocuments { get; } = new List<string>();
 
