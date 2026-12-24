@@ -411,8 +411,10 @@ pub fn kind_in(path: &Path, view: Option<&str>, state: Option<&str>) -> io::Resu
         return Ok((Kind::Other, true));
     };
     Ok(match components_in(&mut ole, view, state)? {
-        Some((c, exact)) if !c.is_empty() => (Kind::Assembly(c), exact),
-        Some((_, exact)) => (Kind::Other, exact),
+        Some(found) if !found.components.is_empty() || found.all_suppressed => {
+            (Kind::Assembly(found.components), found.exact)
+        }
+        Some(found) => (Kind::Other, found.exact),
         None => (Kind::Other, true),
     })
 }
@@ -426,7 +428,10 @@ pub fn components(data: &[u8]) -> Option<Vec<Component>> {
 /// [`components`] as the design view `view` shows them.
 pub fn components_in_view(data: &[u8], view: Option<&str>) -> Option<Vec<Component>> {
     let mut ole = cfb::CompoundFile::open(io::Cursor::new(data)).ok()?;
-    let (mut components, _) = components_in(&mut ole, view, None).ok().flatten()?;
+    let mut components = components_in(&mut ole, view, None)
+        .ok()
+        .flatten()?
+        .components;
     components.retain(|c| c.occurrence.as_ref().is_some_and(|o| !o.rules.is_hidden()));
     Some(components)
 }
@@ -516,13 +521,22 @@ fn views_of<F: Read + Seek>(
     Some(views)
 }
 
+/// What [`components_in`] reads.
+struct Found {
+    components: Vec<Component>,
+    /// The model state asked for is what is shown.
+    exact: bool,
+    /// The assembly is empty because everything in it is suppressed.
+    all_suppressed: bool,
+}
+
 /// The components of an assembly that are not suppressed, hidden ones marked
 /// by their rules (see [`kind_in_view`]).
 fn components_in<F: Read + Seek>(
     ole: &mut cfb::CompoundFile<F>,
     view: Option<&str>,
     state: Option<&str>,
-) -> io::Result<Option<(Vec<Component>, bool)>> {
+) -> io::Result<Option<Found>> {
     let Some(assembly) = assembly_in(ole)? else {
         return Ok(None);
     };
@@ -553,12 +567,18 @@ fn components_in<F: Read + Seek>(
     };
     let names: HashMap<u32, &str> = files.iter().map(|f| (f.id, file_name(&f.path))).collect();
     let mut out = Vec::new();
+    let (mut suppressed, mut unread) = (false, false);
     for o in occurrences {
+        if state.map_or(o.suppressed, |s| s.suppresses(o.id)) {
+            suppressed = true;
+            continue;
+        }
         let (Some(name), Some(p)) = (names.get(&o.file), placements.get(&o.id)) else {
+            unread = true;
             continue;
         };
-        let suppressed = state.map_or(o.suppressed, |s| s.suppresses(o.id));
-        if suppressed || name.is_empty() {
+        if name.is_empty() {
+            unread = true;
             continue;
         }
         let mut rules = said.remove(&o.id).unwrap_or_default();
@@ -585,7 +605,11 @@ fn components_in<F: Read + Seek>(
         });
         out.push(c);
     }
-    Ok(Some((out, exact)))
+    Ok(Some(Found {
+        all_suppressed: out.is_empty() && suppressed && !unread,
+        components: out,
+        exact,
+    }))
 }
 
 /// The model states of an assembly that the preview can show; `None` for
@@ -608,12 +632,16 @@ pub fn state_counts(path: &Path) -> io::Result<Option<Vec<(String, u32)>>> {
     let Ok(mut ole) = cfb::CompoundFile::open(file) else {
         return Ok(None);
     };
-    let Some(assembly) = assembly_in(&mut ole)? else {
-        return Ok(None);
+    // with member documents, never the old flags instead of the states
+    let several = !invstates::member_keys(&ole).is_empty();
+    let unknown = several.then(Vec::new);
+    let assembly = match assembly_in(&mut ole) {
+        Ok(Some(assembly)) => assembly,
+        Ok(None) => return Ok(unknown),
+        Err(e) => return unknown.map(Some).ok_or(e),
     };
     let Some(state) = assembly.states.as_ref().and_then(|s| s.shown(None)) else {
-        let several = !invstates::member_keys(&ole).is_empty();
-        return Ok(several.then(Vec::new));
+        return Ok(unknown);
     };
     if assembly.occurrences.len() < assembly.placements.len() {
         return Ok(Some(Vec::new()));
@@ -1260,6 +1288,20 @@ mod tests {
     }
 
     #[test]
+    fn an_assembly_with_everything_suppressed_is_empty_not_unreadable() {
+        let bytes = assembly(
+            vec![(0, placement(1, [0.0; 3], true))],
+            doc_with(&[(1, r"C:\ABolt.ipt")], &[(1, 1, "Bolt:1", true)], &[1]),
+        );
+        let path =
+            std::env::temp_dir().join(format!("tc-empty-{}.iam", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&path, bytes).unwrap();
+        let found = kind_in(&path, None, None);
+        std::fs::remove_file(&path).ok();
+        assert!(matches!(found.unwrap(), (Kind::Assembly(c), true) if c.is_empty()));
+    }
+
+    #[test]
     fn suppressed_occurrences_are_left_out_and_overrides_go_down() {
         // sections: 0 placement Sub, 1 placement Bolt, 2 placement Bolt,
         // 3 override (key 777, kind 2), 4 override (kind 1), 5 set [1] -> 3, 4
@@ -1474,7 +1516,10 @@ mod tests {
     /// What the active view of the file says about the occurrence `id`.
     fn rules_of(bytes: &[u8], id: u32) -> ViewRules {
         let mut ole = cfb::CompoundFile::open(io::Cursor::new(bytes)).unwrap();
-        let listed = components_in(&mut ole, None, None).unwrap().unwrap().0;
+        let listed = components_in(&mut ole, None, None)
+            .unwrap()
+            .unwrap()
+            .components;
         let mut found = listed.into_iter().filter_map(|c| c.occurrence);
         found.find(|o| o.id == id).unwrap().rules
     }
