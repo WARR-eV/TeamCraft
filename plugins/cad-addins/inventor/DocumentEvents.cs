@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TeamCraft.Cad;
 using TeamCraft.Cad.Windows;
 using Inv = Inventor;
@@ -39,10 +40,17 @@ namespace TeamCraft.InventorAddIn
         public void SyncAll()
         {
             var open = new List<string>();
+            var now = new HashSet<object>(ReferenceEqualityComparer.Instance);
             foreach (Inv._Document d in app.Documents)
             {
                 known[d] = d.FullFileName;
                 open.Add(d.FullFileName);
+                now.Add(d);
+            }
+            // parts closed with their assembly fire no event: let them go
+            foreach (var gone in known.Keys.Where(k => !now.Contains(k)).ToList())
+            {
+                known.Remove(gone);
             }
             session.Sync(open);
             session.Activated(app.ActiveDocument?.FullFileName);
@@ -118,7 +126,7 @@ namespace TeamCraft.InventorAddIn
                     {
                         target = doc.FullFileName;
                     }
-                    Log.Write($"before save of {doc.FullFileName} to {target}");
+                    Log.Write($"before save of {doc.FullFileName} to {target} (with {Text(context, "TopLevelSaveFileName")})");
                     proceed = session.BeforeSave(target!);
                 });
                 if (!proceed)
