@@ -565,7 +565,9 @@ fn count_key(name: &str) -> String {
 ///   each external file (`stepbom::external_instance_counts`);
 /// * Inventor assemblies: the occurrences of each referenced file from the
 ///   file descriptor table without the suppressed ones
-///   (`invasm::file_occurrence_counts`; only suppressed ones count 0).
+///   (`invasm::file_occurrence_counts`; only suppressed ones count 0); with
+///   several model states without those the state active at the last save
+///   suppresses (`invplace::state_counts`).
 /// * SolidCraft assemblies: the placements of the components linked to each
 ///   design (`scdesign::linked_designs`).
 ///
@@ -614,8 +616,15 @@ pub fn instance_counts(path: &Path, format: &str) -> Option<HashMap<String, u32>
             }
         }
         "inventor-assembly" => {
-            let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
-            let found = crate::invasm::file_occurrence_counts(file, MAX_SCAN).ok()??;
+            // with several model states: what the one active at the last
+            // save suppresses (#650); else the flags of the occurrences
+            let found = match crate::invplace::state_counts(path) {
+                Ok(Some(found)) => found,
+                _ => {
+                    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+                    crate::invasm::file_occurrence_counts(file, MAX_SCAN).ok()??
+                }
+            };
             if found.is_empty() {
                 return None; // no descriptor table: the counts are not known
             }
