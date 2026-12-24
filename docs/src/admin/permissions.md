@@ -366,6 +366,24 @@ A visible item can point to a restricted one, and the other way round:
 | *Save As* out of a restricted group                                      | the copy's history entry ("Saved … as a new item") is redacted for readers who may not see the source; the copied file versions say "Copied from a restricted item"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Vault explorer folder of a restricted group                              | "Folder not found", exactly like an unknown folder id                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
+## People
+
+Everybody signed in can find the active users of the instance by username or
+display name (`GET /users/suggest`, *People* under the search field of the
+desktop app, #608) – names that every history, check-out mark and review shows
+anyway. The answer holds nothing else: no e-mail address, no role and no
+membership, for administrators either.
+
+The page of a person (`GET /users/{id}/overview`) lists the revisions they
+checked files into last and the revisions they hold now – **as far as the
+reader may see them**: what lies in a restricted group the reader is not in is
+left out without a count, also when that leaves the page empty. It is no
+overview for managers: who holds what in a group is in *Check-outs* of the
+group, what a leaver still holds in
+[When someone leaves](users.md#when-someone-leaves).
+
+Whoever may see the 3D preview of a part may export it as STL.
+
 ## Change orders and change requests
 
 They have no group of their own. A **change order** is visible to

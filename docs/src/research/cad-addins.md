@@ -60,6 +60,8 @@ again and A9 in December 2026 for the Inventor add-in.
 | A6 | Autodesk developer blog, *Inventor 2027: improved dependency isolation for .NET add-ins* – <https://blog.autodesk.io/autodesk-inventor-2027-improved-dependency-isolation-for-net-add-ins/> | `UseInventorAssemblyContext`: an add-in can load its own library versions |
 | A7 | Autodesk Inventor API reference (object model: `ApplicationEvents`, `FileUIEvents`, `FileAccessEvents`, `UserInterfaceManager`, `DockableWindows`, `ControlDefinitions`) – <https://help.autodesk.com/view/INVNTOR/2026/ENU/> (*Inventor API Reference Manual*) | events and UI objects |
 | A9 | `Autodesk.Inventor.Interop.xml`, the IntelliSense documentation Autodesk installs next to the API assembly (`C:\Program Files\Autodesk\Inventor 2025\Bin\Public Assemblies\`, the same in 2027) – read as documentation in the editor, never the assembly itself | event signatures and timings, `HandlingCode` and the `Context` keys, `DockableWindow.AddChild`, `Document.Save2`, ribbon and button definitions |
+| A10 | Autodesk Inventor API help, *FileManager.GetFullDocumentName Method* – <https://help.autodesk.com/cloudhelp/2025/ENU/Inventor-API/files/FileManager_GetFullDocumentName.htm> (search excerpts of the 2022, 2023 and 2025 pages, December 2026) | full document name of a model state; the primary one without a name |
+| A11 | Autodesk Inventor API help, *Documents.OpenWithOptions Method* – <https://help.autodesk.com/cloudhelp/2025/ENU/Inventor-API/files/Documents_OpenWithOptions.htm> (search excerpts of the 2024 and 2025 pages, December 2026) | the option `DesignViewRepresentation` |
 | A8 | NuGet package `Autodesk.Inventor.Sdk` – <https://www.nuget.org/packages/Autodesk.Inventor.Sdk/> | a **community** package (owner not Autodesk) that bundles Inventor API assemblies – not used, see *Licences* |
 | N1 | Siemens NX Open .NET / Python / C++ reference, `PartCollection` – <https://docs.plm.automation.siemens.com/data_services/resources/nx/12/nx_api/custom/en_US/nxopen_net/class_n_x_open_1_1_part_collection.html>, <https://docs.plm.automation.siemens.com/data_services/resources/nx/12/nx_api/custom/en_US/nxopen_python_ref/NXOpen.PartCollection.html> | `AddPartOpenedHandler`, `AddPartSavedHandler`, `AddPartSavedAsHandler`, `AddPartRenamedHandler`, `AddPartClosedHandler` |
 | N2 | NX Open Python reference, `SessionLibraryUnloadOption` – <https://docs.plm.automation.siemens.com/data_services/resources/nx/12/nx_api/custom/en_US/nxopen_python_ref/NXOpen.SessionLibraryUnloadOption.html> | `GetUnloadOption`: keep an application loaded until NX ends |
@@ -162,6 +164,9 @@ says where each is used.
 | `UserInterfaceManager.DockableWindows.Add(ClientId, InternalName, Title)` | the window starts invisible and undocked | docked right when the add-in loads for the first time (`firstTime` of `Activate`) |
 | `DockableWindow.AddChild(Identifier)` | a window handle (`HWND`), or the ProgID / GUID of a control; one child only | the WinForms panel by its handle |
 | `ControlDefinitions.AddButtonDefinition`, `RibbonTabs.Add`, `RibbonPanels.Add`, `CommandControls.AddButton` | parameters as in A9 (display and internal name, client id, icons, target before/after) | tab *TeamCraft* on the ZeroDoc, Part, Assembly and Drawing ribbons |
+| `FileManager.GetFullDocumentName(FullFileName, ModelStateName)` | the full document name of a file in a model state: the file name with the model state behind it (`chassis.iam<Name>`); without a name the primary one (A10) | `open`: an assembly in a model state |
+| `Documents.OpenWithOptions(FullDocumentName, Options, OpenVisible)` | `Options` is a `NameValueMap`; `DesignViewRepresentation` (text) names the design view of a part or assembly; empty or missing = Inventor's own file open options (A11) | `open`: an assembly in a design view; without one `Documents.Open` |
+| `DesignProjectManager.ActiveDesignProject`, `DesignProject.FullFileName` | the project file Inventor works with ([Opening a file in the running CAD program](open-in-running-cad.md), A6) | `open` is refused while another project is active |
 | `.addin` manifest | root `<Addin Type="Standard">`; `Assembly` relative to the manifest; `LoadBehavior 1` = load with the first document (A1) | `TeamCraft.Inventor.addin` |
 | API assembly versions | `Autodesk.Inventor.Interop` 29.x ships with Inventor 2025, 31.x with 2027 (the version of the installed file, shown by Windows); `SupportedSoftwareVersionGreaterThan` takes `Major.Minor.SP` (A1) | `SupportedSoftwareVersionGreaterThan 28..` = 2025 and later |
 
@@ -277,6 +282,43 @@ desktop → add-in
 The texts the add-in shows come from the desktop app (already translated,
 `shared/i18n/`), so the add-ins carry no message catalogs of their own.
 
+### Opening in a model state and a design view (#656)
+
+*Open in CAD* handed Inventor a file name, and Inventor opened every assembly
+as *[Primary]* – a locked design view, and often not the model state a team
+works in. A file name on the command line, the shell association and a double
+click cannot name either; the API can (A10, A11). Two ways to call it:
+
+| Way | For | Against |
+|-----|-----|---------|
+| the PowerShell script that opens files in a running Inventor (`cadlaunch.rs`) | no add-in needed | names from a file other people saved would go into a script's arguments; blocked where policies block PowerShell; out-of-process options object |
+| **the add-in**, asked by the desktop app | a typed message, checked by tested code (`OpenRules.cs`); in-process; answers and errors come back over the same channel | needs the add-in |
+
+**Chosen: the add-in.** Without it the file opens as before, with one line
+that says what the choice needs. The message (`open`, `open_ack`,
+`open_done`) is described in `plugins/cad-addins/protocol/README.md`:
+
+- The protocol stays version 1. The add-in announces `open` in the
+  `capabilities` of its `hello`, so an older add-in never gets a message it
+  does not know, and an older desktop app ignores the field.
+- The add-in answers **before** it loads the file: a large assembly blocks
+  Inventor's user interface for minutes, and the desktop app must not start a
+  second Inventor meanwhile. How it ended follows in `open_done`.
+- The add-in checks the request although it comes from the user's own desktop
+  app: a path below the working folder, assemblies only, names that cannot
+  change the full document name.
+- When Inventor refuses the model state or the design view, the add-in opens the
+  file without them: a file in *[Primary]* is better than none.
+- The names come from the server, which reads them from the file
+  (`GET /api/v1/files/{id}/design-views`: the design views; `model_states`
+  stays empty until they are read, see
+  [Model states and design views](inventor-model-states.md)); neither the
+  desktop app nor the add-in reads the file for it.
+
+*(verify)* on a licensed machine, steps 21–30 of the manual test: what
+`OpenWithOptions` does with an assembly that is open already, and whether a
+wrong `DesignViewRepresentation` is an error or ignored.
+
 ## 5. Licences and legal
 
 - **Inventor:** the API and its interop assembly
@@ -377,7 +419,12 @@ The texts the add-in shows come from the desktop app (already translated,
    *Inventor add-in*. Results of the manual test: *Verified on Inventor*
    below.
 2. Issue *NX add-in MVP* (licence check first, then scope and test plan).
-3. Left from the Inventor MVP: *Settings → CAD add-ins* with the add-in in
+3. ~~Open an assembly in a model state and design view~~ (#656) – built
+   (December 2026), see above; the steps 21–30 of the manual test are not run
+   yet. Left from the issue: a hint while the locked design view *[Primary]* is
+   active, a warning at the check-in when a model state is older than its
+   components.
+4. Left from the Inventor MVP: *Settings → CAD add-ins* with the add-in in
    the desktop installer (and `CadAddins` = 2, *required*; 0 and 1 are
    built), the FreeCAD reference add-in in CI.
 

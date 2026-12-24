@@ -136,10 +136,9 @@ and TeamCraft's reader (not tried):
   fills the area between the edges of a face, so these faces are probably
   missing.
 * **Hollows inside a solid** (`BREP_WITH_VOIDS`) are written as an
-  `ORIENTED_CLOSED_SHELL` that turns the inner shell over. TeamCraft reads only
-  the plain shell and not this turn. The picture stays right, but the volume of
-  the hollow would be added instead of taken off. STEP files uploaded today that
-  are written the same way have the same problem.
+  `ORIENTED_CLOSED_SHELL` that turns the inner shell over. TeamCraft reads this
+  turn since #608 (`src/mesh/step.rs`), so the volume of the hollow is taken
+  off.
 
 ### Safety
 
@@ -315,8 +314,6 @@ The trial passes when
 * Everything the trial measures.
 * How many real parts have a torus that crosses its axis or a loop that is a
   single point.
-* A test with a hollow solid for `src/mesh/step.rs`: does the volume come out
-  too large, as the code suggests?
 * Whether the published crate `solidcore` can mesh a solid on its own, and how
   long it takes to build.
 * The meaning of the ids 58 and 60, and of the last byte of `D4DDE1F5`.

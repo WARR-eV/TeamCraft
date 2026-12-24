@@ -528,7 +528,7 @@ and 3D viewer as the web interface; the models are converted by the server,
 and *Loading* or the reason a model cannot be shown appears on the canvas of
 the *3D viewer* tab (see [Files](files.md), also for rotating, panning and
 the mouse setting below the view); point clouds (PTS, XYZ, LAS, E57) and simulation results with a result field have no
-*Export STL*, and a thinned cloud says so below the view. An Inventor 2027 assembly with several design views gets the *Design
+*Export STL*, and a thinned cloud says so below the view. An Inventor assembly with design views gets the *Design
 view* list next to *Reset view* (see [Files](files.md)); with a server older than this version the list is
 not shown. *Settings → Appearance*: *TeamCraft* (the
 default) follows the light or dark
@@ -574,7 +574,9 @@ a list under it from the second character: the matching items with their
 picture, number/revision, state and group – the exact number first, then
 numbers and names that start with the text, then the rest; items with a
 *similar* number or name (a typing error, from 4 characters) follow under
-*Similar numbers or names*. Click a row, or ↑/↓ and Enter, to open the item in
+*Similar numbers or names*. In between, under *People*, are up to five people
+whose username or name matches; a click opens
+[their page](#the-page-of-a-person). Click a row, or ↑/↓ and Enter, to open the item in
 a tab; the last row, *Search everything for …*, or Enter without a chosen row
 shows all results in the Search view (also the text inside files); Esc closes
 the list. When the full search finds nothing, the Search view offers the
@@ -662,7 +664,9 @@ The revision toolbar fits in one row at 1440 px (#513):
   *Check out parts…* (assembly) and the CAD program in its drop-down, or
   *Open in CAD ▾* for your own check-out, whose drop-down names the program
   that will open the file (*Opens with Inventor 2025*) and leads to the
-  group's default CAD program – see [Check out and open](#check-out-and-open)
+  group's default CAD program; an Inventor assembly with several design views
+  has *Open in…* there too – see
+  [Check out and open](#check-out-and-open)
   · **Work** (*Edit attributes*, *Get…*, *Show in folder*) · **Lifecycle**
   (*Release…*, *Revise*, the red trash icon *Send to trash* – see
   [CAD archive](archive.md)) · **More ▾**, starting with *Request change…*,
@@ -1070,6 +1074,31 @@ setting in the web UI.
   the file, an error appears with its load error code (`swFileLoadError_e`,
   for example 2 = file not found). SOLIDWORKS is asked through its API by a
   short Windows PowerShell script, like Inventor.
+* **Design view and model state of an Inventor assembly** (Windows, with the
+  [Inventor add-in](inventor-addin.md)): by itself Inventor opens an
+  assembly in the model state *[Primary]* and in the design view *[Primary]*,
+  which is locked – what you show or hide there is not saved. With the add-in in
+  a running Inventor, TeamCraft opens the assembly **as the file was saved**
+  instead, in the design view that was active then. For another one choose
+  **Open in…** in the drop-down next to *Open in CAD* or *Check out and open*;
+  it is there when TeamCraft can read the file's design views (not in many
+  assemblies of older Inventor releases). The app remembers the choice for the
+  item on this computer, so the next click on the button opens it the same way,
+  and the drop-down shows it: *Open in… (Front)*. *As saved in the file*
+  forgets it, and a name the file no longer has is dropped. Model states are
+  chosen in the same window once the server reads their names from the file;
+  it does not yet, so the model state stays *[Primary]*.
+
+  The message after opening says *As chosen: …*, or in one line why the choice
+  was not used: *that needs the TeamCraft add-in in a running Inventor* (it is
+  not installed, older than this, or Inventor is only starting now), or
+  Inventor works with another project file. The assembly then opens as before.
+  If Inventor cannot open it as chosen, it opens without the choice and a
+  message says so. The list, and the design view the file was saved with, come
+  from the version on the server: what you changed on this computer counts
+  after your check-in. An assembly that is already open in Inventor may only
+  come to the front as it is; the message says so, and you switch the design
+  view there.
 * **Only a complete Get opens:** if you press *Cancel* next to the progress
   bar while the files are copied, or files could not be copied, the file is
   not opened – an assembly would open without the parts that were still to
@@ -1097,14 +1126,61 @@ Autodesk Inventor 2021*) – and offers to make it the group's default
 program (managers of the group and administrators; the import report says
 whether it was set).
 
+## The page of a person
+
+Type a name or a username into the search field of the title bar and choose
+the person under *People* (#608). A tab opens with
+
+* **Checked out now** – the revisions they hold, the longest held first, and
+  since when;
+* **Latest check-ins** – the last 50 revisions they checked files into, the
+  newest first, with the files, their versions and the time.
+
+A click on a number, or a double-click on a row, opens the revision. The page
+loads again whenever its tab comes to the front, and with *Refresh*.
+
+You see what you may see everywhere else: revisions of a restricted project
+group you are not in are left out, and nothing says so. Everybody signed in
+sees the name and the username of a person here, never the e-mail address or
+the role. Deactivated accounts are not found, and items in the CAD archive
+are not listed.
+
+### Export STL files of a person
+
+**Export STL…** on the page writes the parts of these check-ins as STL files
+into a folder, for example to print what a colleague has just finished:
+
+1. **Files.** Every part that can be exported is listed with a tick. Without
+   one are files somebody else has checked in again since – the export always
+   takes the newest version – and CAD files whose STEP export is in the same
+   check-in: the STEP file gives the finer result. *All* and *None* tick or
+   clear the list. Assemblies are not listed; an assembly in a STEP file is,
+   and the export refuses it.
+2. **Deviation** – the largest distance between the triangles and the real
+   surface in millimetres, from 0.001 to 10. 0.01 is a good value for
+   printing; smaller is finer, slower and makes larger files. It applies to
+   **STEP parts** only. All other files say *as stored in the file*: they are
+   exported with the triangles of their 3D preview.
+3. **Folder.** *Choose folder…*; the app offers the last one again until you
+   close it.
+
+Under the list are the number of files, their size and a rough estimate of the
+time. *Export* starts one [task](#tasks): it makes one file after another,
+shows which one and stops with *Stop* – the files written before stay. Each
+part becomes `<file name>.stl`; a name that is taken in the folder gets a
+number (`bracket (2).stl`), nothing is overwritten. A file that cannot be
+exported is named with the reason, and the others go on. What is exported and
+in which unit: [Parts as STL files](files.md#parts-as-stl-files). There is no
+ZIP file of all parts.
+
 ## Tasks
 
 The work on the working folder that takes a while – Get, check-out,
 check-in, park, *Discard changes*, *Cancel check-out*, *Add files…*, *Get
 project groups*, the local copies following *Move to…*, *Delete locally* –
-runs as a **task**. A click answers at once: the rows leave the worklist,
-the dialog closes, the task joins the list. The slow part goes on in the
-background, and you can go on clicking.
+and *Export STL…* on the page of a person run as a **task**. A click answers
+at once: the rows leave the worklist, the dialog closes, the task joins the
+list. The slow part goes on in the background, and you can go on clicking.
 
 **The list.** While a task waits or runs, the status bar shows the running
 one with its progress (and *Stop* when it can stop) and how many wait.
@@ -1145,7 +1221,8 @@ each other's way:
   working-folder layout – waits for the tasks before it, and the tasks after
   it wait for it;
 * everything else runs beside them: *Discard changes* or *Cancel check-out*
-  of one revision does not wait for the Get of another one.
+  of one revision does not wait for the Get of another one, and an STL export
+  waits only for work on the whole working folder.
 * *Import CAD Folder…* holds the upload lane while it imports: a check-in
   asked for meanwhile waits for it (and the other way round), so *Cancel* in
   the check-in dialog always stops its own upload.
