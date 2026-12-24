@@ -177,6 +177,17 @@ namespace TeamCraft.Cad.Windows
             var oldBold = bold;
             normal = new Font(baseFont.FontFamily, points);
             bold = new Font(baseFont.FontFamily, points, FontStyle.Bold);
+            if (normal.Equals(oldNormal))
+            {
+                // Control.Font keeps the font it has when the new one is equal:
+                // the old ones stay in use and must not be disposed
+                normal.Dispose();
+                bold.Dispose();
+                normal = oldNormal;
+                bold = oldBold;
+                oldNormal = null;
+                oldBold = null;
+            }
             Font = normal;
             foreach (var c in new Control[] { link, subtitle, reason, notice, attention, all, list, empty, getOutdated, checkOutMany, checkInAll }.Concat(secondary))
             {
