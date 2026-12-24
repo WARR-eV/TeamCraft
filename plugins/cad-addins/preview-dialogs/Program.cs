@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: MPL-2.0
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using TeamCraft.Cad.Windows;
+
+namespace TeamCraft.Cad.Preview
+{
+    internal static class Program
+    {
+        private const string Root = "C:\\Work\\Demo\\";
+
+        // the working area of a 1366x768 screen with a taskbar
+        private static readonly Size Laptop = new Size(1366, 728);
+
+        [STAThread]
+        private static void Main(string[] args)
+        {
+            var folder = args.Length > 0 ? args[0] : "png";
+            Directory.CreateDirectory(folder);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+
+            var one = Warn(WarningKind.Change, "bracket.ipt is not checked out", "Check it out before you change it, or the changes cannot be checked in.", false,
+                File("bracket.ipt", "Not checked out", true, true));
+            var taken = Warn(WarningKind.Change, "hub.ipt is checked out by someone else", "Do not change it. Ask Sam Example to check it in, or work on a copy.", false,
+                File("hub.ipt", "Checked out by Sam Example since Monday", false, true));
+            var notSaved = Warn(WarningKind.NotSaved, "3 files were not saved", "Check them out to save your changes.", false,
+                File("wheel-carrier.ipt", "Not checked out", true, true),
+                File("axle.ipt", "Not checked out", true, true),
+                File("motor-mount.ipt", "Checked out by Alex Example", false, true),
+                File("chassis.iam", "Not checked out", true, false),
+                File("drivetrain.iam", "Not checked out", true, false));
+            var many = Warn(WarningKind.NotSaved, "50 files were not saved", "Check them out to save your changes.", false,
+                Enumerable.Range(1, 50).Select(i => File($"frame-segment-{i:00}.ipt", i % 7 == 0 ? "A newer version exists on the server - get it first" : "Not checked out", i % 7 != 0, i <= 38)).ToArray());
+            var anyway = Warn(WarningKind.SavedAnyway, "2 files were saved although not checked out", "Check them out now, or these changes cannot be checked in.", false,
+                File("cover-plate.ipt", "Not checked out", true, true),
+                File("housing.iam", "Not checked out", true, true));
+            var unchecked_ = Warn(WarningKind.SavedUnchecked, "2 files were saved unchecked", "TeamCraft is not running. Start it to see whether these files are checked out.", true,
+                File("cover-plate.ipt", "State unknown", false, true),
+                File("housing.iam", "State unknown", false, true));
+            var clean = new[] { new ReloadFile(Root + "bracket.ipt", false), new ReloadFile(Root + "chassis.iam", false) };
+            var dirty = new[] { new ReloadFile(Root + "bracket.ipt", false), new ReloadFile(Root + "chassis.iam", true), new ReloadFile(Root + "axle.ipt", false) };
+            var manyReload = Enumerable.Range(1, 50).Select(i => new ReloadFile(Root + $"frame-segment-{i:00}.ipt", i < 4)).ToArray();
+
+            foreach (var dark in new[] { false, true })
+            {
+                var t = dark ? "dark" : "light";
+                var s = new DialogStyle(dark, 1f, Laptop);
+                Draw(folder, $"warn-change-1-{t}", new WarnDialog(one, s, null));
+                Draw(folder, $"warn-change-locked-{t}", new WarnDialog(taken, s, null));
+                Draw(folder, $"warn-notsaved-{t}", new WarnDialog(notSaved, s, null));
+                Draw(folder, $"warn-notsaved-50-{t}", new WarnDialog(many, s, null));
+                Draw(folder, $"warn-savedanyway-{t}", new WarnDialog(anyway, s, null));
+                Draw(folder, $"warn-savedunchecked-{t}", new WarnDialog(unchecked_, s, null));
+                Draw(folder, $"reload-{t}", new ReloadDialog(clean, s, null));
+                Draw(folder, $"reload-unsaved-{t}", new ReloadDialog(dirty, s, null));
+                Draw(folder, $"options-{t}", new OptionsDialog(new CadSession(), s));
+            }
+            foreach (var zoom in new[] { 1.5f, 2f })
+            {
+                var s = new DialogStyle(false, zoom, Laptop);
+                var z = (int)(zoom * 100);
+                Draw(folder, $"warn-notsaved-50-{z}", new WarnDialog(many, s, null));
+                Draw(folder, $"warn-notsaved-{z}", new WarnDialog(notSaved, s, null));
+                Draw(folder, $"reload-unsaved-50-{z}", new ReloadDialog(manyReload, s, null));
+                Draw(folder, $"options-{z}", new OptionsDialog(new CadSession { SkipUnsafeSaves = false }, s));
+            }
+        }
+
+        private static WarnedFile File(string name, string reason, bool canCheckOut, bool byUser) => new WarnedFile(Root + name, reason, canCheckOut, byUser);
+
+        private static Warning Warn(WarningKind kind, string title, string text, bool offerStart, params WarnedFile[] files) =>
+            new Warning(kind, files, title, text, offerStart);
+
+        private static void Draw(string folder, string name, Form form)
+        {
+            using (form)
+            {
+                form.StartPosition = FormStartPosition.Manual;
+                form.Location = new Point(0, 0);
+                // the session without a screen has a small one: do not clip to it
+                var size = form.Size;
+                form.MaximumSize = new Size(4000, 4000);
+                form.Size = size;
+                form.Show();
+                Application.DoEvents();
+                using var bitmap = new Bitmap(form.Width, form.Height);
+                form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, form.Size));
+                bitmap.Save(Path.Combine(folder, name + ".png"), ImageFormat.Png);
+                Console.WriteLine($"{name}: {form.Width}x{form.Height}");
+                form.Close();
+            }
+        }
+    }
+}
