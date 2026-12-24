@@ -60,6 +60,17 @@ pub struct ErrorInfo {
 const BUSY: &str =
     "The server is busy right now (all database connections are in use). Try again in a moment.";
 
+/// Shown when PostgreSQL refuses a character of the request.
+const UNSTORABLE: &str = "The request contains a character that cannot be stored (NUL).";
+
+/// PostgreSQL refused a text for a character it cannot store: a NUL in a text
+/// or JSON value (`22021`, `22P05`). `domain::limit_text` names the field;
+/// this catches what does not go through it (search texts, paths, filters).
+fn is_unstorable_text(err: &sqlx::Error) -> bool {
+    matches!(err, sqlx::Error::Database(db)
+        if matches!(db.code().as_deref(), Some("22021" | "22P05")))
+}
+
 /// Requests that found no free database connection within the acquire
 /// timeout since the start (`teamcraft_db_pool_timeouts` in `/metrics`, #317).
 pub static POOL_TIMEOUTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -81,6 +92,7 @@ impl AppError {
             AppError::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
             AppError::Database(sqlx::Error::RowNotFound) => StatusCode::NOT_FOUND,
             AppError::Database(sqlx::Error::PoolTimedOut) => StatusCode::SERVICE_UNAVAILABLE,
+            AppError::Database(e) if is_unstorable_text(e) => StatusCode::BAD_REQUEST,
             AppError::Database(_)
             | AppError::Io(_)
             | AppError::Template(_)
@@ -100,6 +112,7 @@ impl AppError {
             AppError::TooManyRequests { .. } => "too_many_requests",
             AppError::Database(sqlx::Error::RowNotFound) => "not_found",
             AppError::Database(sqlx::Error::PoolTimedOut) => "unavailable",
+            AppError::Database(e) if is_unstorable_text(e) => "bad_request",
             AppError::Database(_)
             | AppError::Io(_)
             | AppError::Template(_)
@@ -112,6 +125,7 @@ impl AppError {
         match self {
             AppError::Database(sqlx::Error::RowNotFound) => "Not found.".to_string(),
             AppError::Database(sqlx::Error::PoolTimedOut) => BUSY.to_string(),
+            AppError::Database(e) if is_unstorable_text(e) => UNSTORABLE.to_string(),
             AppError::Database(_)
             | AppError::Io(_)
             | AppError::Template(_)
@@ -146,6 +160,8 @@ impl IntoResponse for AppError {
         } else if status.is_server_error() && !matches!(self, AppError::Unavailable(_)) {
             tracing::error!(error = %self, "request failed");
             crate::notify::report_error(&self.to_string());
+        } else if matches!(&self, AppError::Database(e) if is_unstorable_text(e)) {
+            tracing::warn!(error = %self, "the database refused a text of the request");
         }
         let info = ErrorInfo {
             status,
