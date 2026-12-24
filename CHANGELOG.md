@@ -15,17 +15,73 @@ see the notices in the README.
 
 ### Added
 
-- **Design views of Inventor assemblies in the 3D viewer:** an Inventor 2027
-  assembly with more than one design view (*View representation*) gets a
-  *Design view* list in the toolbar of the 3D viewer – in the browser and in
-  the desktop app. Choosing a view shows the assembly without the components
-  that view hides; the view active at the last save stays the default.
-  Sub-assemblies keep their own active view. New routes
-  `GET /api/v1/files/{id}/design-views` and
+- **Design views of Inventor assemblies in the 3D viewer:** an Inventor
+  assembly with design views (*View representations*) gets a *Design view*
+  list in the toolbar of the 3D viewer – in the browser and in the desktop
+  app. Choosing a view shows the assembly without the components that view
+  hides, also inside sub-assemblies; *[Primary]*, Inventor's own view, hides
+  nothing; the view active at the last save stays the default. A sub-assembly
+  shows the design view the chosen one sets for it, otherwise everything. New
+  routes `GET /api/v1/files/{id}/design-views` and
   `GET /api/v1/file-versions/{id}/design-views`; the mesh routes take
   `?view=<name>`. A name the file does not have is refused (400), so no
-  preview is composed or cached for it. Older Inventor files offer no list yet; a desktop app
+  preview is composed or cached for it. The answer has the fields
+  `model_states` (empty) and `active_model_state` (null) for later: the model
+  states are not read yet (#650). Assemblies of older Inventor releases whose
+  components all have a stored title offer no list yet; a desktop app
   connected to an older server shows none.
+- **Desktop app: the file list follows the server (#603).** The *Files* view –
+  also as *All items* and *Structure* – shows files and items that others add,
+  move, rename, archive or delete, new revisions and new states within about
+  two seconds, without *Refresh*. The open folders, the scroll position and the
+  keyboard focus stay. Search results still load again on *Refresh*.
+- **Show archived items in the file browser (#652):** managers of a project
+  group (in the groups they manage) and administrators can list the archived
+  items in the folders of the vault and in the *Files* view of the desktop
+  app: **Show archived items**. They appear greyed out with the *archived*
+  badge and stay read-only; the numbers of the folders count them too; the
+  detail pane of the vault has *Restore from the archive*. It is off on every
+  new visit and after every start of the app. For everybody else nothing
+  changes: archived items stay out of the file browser. API:
+  `GET /api/v1/projects/{code}/files?archived=include`, with
+  `archived_shown`, `can_show_archived` and, per entry, `archived_at` in the
+  answer.
+- **Desktop app: a question about old copies of archived items (#652).** While
+  files of archived items are still in the working folder, the app asks to
+  delete them – every role, shortly after the start, when another item is
+  archived and every 4 hours: *Delete all*, *Review…* or *Later*. As before,
+  changed files are never deleted, items that a non-archived assembly still
+  uses are left out, and the server is asked again first. The question waits
+  while another dialog is open, a task works on the folder or you are typing.
+- **Desktop app and Inventor add-in: open an assembly in its design view
+  (#656).** *Open in CAD* and *Check out and open* opened every Inventor
+  assembly in the locked design view *[Primary]*, where nothing you show or
+  hide is saved. With the add-in in a running Inventor the assembly now opens
+  in the design view it was saved with, when TeamCraft can read the design
+  views of the file. *Open in…* in the drop-down next to the button chooses
+  another one, and the app remembers the choice for the item on this computer.
+  Model states work the same way in the app and the add-in; the server does
+  not read their names from the file yet. Without the add-in, or with an older
+  one, the file opens as before and the app says in one line what the choice
+  needs. The add-in opens only `.iam` files inside the TeamCraft working
+  folder; new messages `open`, `open_ack` and `open_done` of the local
+  protocol `teamcraft.cad` (still version 1, announced in `capabilities`).
+  Update the add-in (`install.ps1`) to use it. Not tried in Inventor yet:
+  steps 21 to 30 of the manual test in `plugins/cad-addins/README.md`.
+- **Find people in the desktop app's search (#608):** the suggestions under
+  the search field of the title bar also list up to five people whose name or
+  username matches. A click opens the **page of a person** in a tab: the
+  revisions they hold now and since when, and the last 50 revisions they
+  checked files into, with files, versions and times – as far as you may see
+  them. Of a person only the display name and the username are shown. New
+  routes `GET /api/v1/users/suggest?q=` and `GET /api/v1/users/{id}/overview`.
+- **Parts as STL files for printing (#608):** *Export STL…* on the page of a
+  person writes the parts of their latest check-ins into a folder, one STL
+  file per part, as a background task with progress and *Stop*. The deviation
+  (0.001 to 10 mm, 0.01 mm by default) applies to STEP parts, which are
+  tessellated anew; other files are exported with the triangles of their 3D
+  preview. New route `GET /api/v1/files/{id}/stl?deviation=<mm>`: binary STL
+  in millimetres, for single parts – assemblies are refused.
 - **Live demo: today's features and a one-step refresh.** `scripts/seed-demo.sh`
   adds what only the demo shows: a material library and the STEP geometry of
   the bracket and the clamp (the mass properties of the sensor mast come from
@@ -38,6 +94,13 @@ see the notices in the README.
   once. `deploy/demo/demo.sh` has two new commands: `update` pulls the newest
   image and resets (the nightly job now), `reseed <checkout>` empties the
   database, seeds it again and takes a new snapshot.
+
+### Changed
+
+- The *Favorites* folder of the vault leaves archived items out like the other
+  folders; managers and administrators see them with *Show archived items*
+  (#652). `GET /api/v1/favorites` still answers all favorites, now with
+  `archived_at`.
 
 ### Fixed
 
@@ -52,6 +115,17 @@ see the notices in the README.
 - **Desktop app: *Add files… → Check in now* (#612)** opens the check-in
   dialog on the first click. It stopped with "Cannot read properties of null
   (reading 'rev')".
+- **3D preview of Inventor assemblies: the right components are hidden (#649,
+  #651).** A part hidden inside a sub-assembly no longer hides the whole
+  sub-assembly or another component with the same number, and what a design
+  view still says about deleted components is ignored. A sub-assembly shows
+  the design view its assembly sets for it, otherwise everything – no longer
+  the view it was saved in. An assembly in which only some components have a
+  stored title is read like other files of Inventor 2027.
+- **Hollows inside STEP solids** (`BREP_WITH_VOIDS`) count as hollow: their
+  volume was added to the mass properties instead of taken off, and an STL
+  export would have been printed solid. Every 3D preview is converted once
+  more after the update.
 
 ### Security
 
@@ -94,6 +168,26 @@ see the notices in the README.
   unless `--allow-http` is given, then with a warning.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
+
+### Mixed versions
+
+- *Show archived items* in the desktop app needs a server with this version;
+  against an older one the box does not appear. The question about old copies
+  works with every server that has the CAD archive. An older desktop app never
+  lists archived items in *Files*.
+- People in the search of the desktop app and *Export STL…* on their page need
+  a server with this version; against an older one the search lists items
+  only. *Open in…* needs the desktop app and the Inventor add-in of this
+  version; with an older add-in the file opens as before.
+
+### Documentation
+
+- **Research page *Inventor previews from the exact solid* (#655):** the
+  public project `solidcraft-autodesk-import` reads the exact solid of an
+  Inventor part but makes no triangles, so the 3D preview stays with the
+  stored display mesh. The page compares its description of design views with
+  #649 to #651, names what would change the decision and lists the steps of a
+  trial; no trial was run.
 
 ## [0.3.1] - 2026-12-19
 
