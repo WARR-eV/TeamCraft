@@ -10,7 +10,7 @@ import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { t } from "/static/shared/js/i18n.js";
 import { checkServerVersion, showConnect, showServerVersion } from "./connect.js";
 import { failedStart } from "./connect-rules.js";
-import { drawWorklist, homeView, navHead, redrawWorklist, refreshHome, selectView } from "./navigator.js";
+import { drawWorklist, homeView, localGetOutdated, navHead, redrawWorklist, refreshHome, selectView } from "./navigator.js";
 import { activeTab, closeTab, reloadActive, renderActive, renderTabs, tabShortcut } from "./tabs.js";
 import { agent, agentProfiles, applyAiPolicy, localAgentsAllowed, openAgent, schedulePaint, updateAgentControls } from "./agent.js";
 import { openRevision } from "./revision.js";
@@ -25,7 +25,7 @@ import { lockMarks } from "./files-view.js";
 import { acceptSeq, dropPending, droppedAnswer, staleLockTabs, takeSeq } from "./lock-rules.js";
 import { locksChanged } from "./lock-overview.js";
 import { folderGroups, planNewFiles, planNewFolders } from "./new-files.js";
-import { checkedInRows, liveDrops, planLocalChanges, shownLocalPlan } from "./local-changes.js";
+import { checkedInRows, getsAtStart, liveDrops, outdatedGets, planLocalChanges, shownLocalPlan } from "./local-changes.js";
 import { tasksBusy, withScope } from "./tasks.js";
 import { abortError, isAbort, revsScope } from "./task-rules.js";
 import { TICK_MS, initialWatch, looseNoticeText, newlyLoose, scanStateText, watchStep } from "./background-scan.js";
@@ -168,6 +168,7 @@ export function enterShell() {
       checkTokenStorage();
       checkUpdate();
       checkDonateTag();
+      getAtStart();
       // archived items still on this computer (#652)
       startArchivedPrompt();
     });
@@ -175,6 +176,20 @@ export function enterShell() {
     var step = failedStart(err, state.session.signed_in);
     if (step) showConnect(step, errorText(err));
   });
+}
+
+var gotAtStart = false;
+/** Once per start: gets the latest version of every outdated copy in the
+ *  working folder, as *Get all N outdated files* of the worklist does – only
+ *  unchanged copies, one task per revision with *Stop* in the task list.
+ *  After the migration question and the wizard; getsAtStart
+ *  (local-changes.js) says when. */
+function getAtStart() {
+  if (!getsAtStart(state.session, { signedInAtStart: state.signedInAtStart, done: gotAtStart })) return;
+  gotAtStart = true;
+  scanLocalChanges(false).then(function (found) {
+    if (found) localGetOutdated(outdatedGets(found.plan));
+  }).catch(function () { /* not reachable: the worklist offers the button */ });
 }
 
 /** Where the sign-in landed: without an OS keychain the token is in a file

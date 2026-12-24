@@ -1416,6 +1416,10 @@ ul.file-picks li .mono { overflow: hidden; text-overflow: ellipsis; white-space:
 /* whether the working folder is still being checked (#572) */
 .navigator .scan-state { margin: 0 8px 6px; padding: 0; }
 .navigator .scan-state[hidden] { display: none; }
+/* Get all N outdated files: above every section of the worklist */
+.navigator .get-all { margin: 0 8px 10px; padding: 8px; border-left: 3px solid var(--accent); }
+.navigator .get-all p { margin: 0 0 6px; }
+.navigator .get-all button { width: 100%; justify-content: center; }
 /* worklist: Local changes – only the file name is cut with "…"; the state
    (a wrench for Modified, else the badge) and "not checked out" never shrink */
 .local-state { display: inline-flex; align-items: center; gap: 4px; flex: none; }

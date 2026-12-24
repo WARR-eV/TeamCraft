@@ -196,6 +196,10 @@ pub struct Settings {
     /// `None` = on.
     #[serde(default)]
     pub watch_folder: Option<bool>,
+    /// At the start of the app: get the latest version of every outdated,
+    /// unchanged copy in the working folder; `None` = on.
+    #[serde(default)]
+    pub get_at_start: Option<bool>,
     /// When the release check last ran (seconds since the Unix epoch).
     pub update_checked_at: Option<u64>,
     /// The latest release version the last check found (without the `v`).

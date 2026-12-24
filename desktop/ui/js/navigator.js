@@ -676,6 +676,7 @@ export function drawWorklist(w) {
   // is drawn before its scans are done; shell.js paintScanState fills it
   nav.appendChild(h("p.small.dim.scan-state", { id: "worklist-scan", role: "status", "aria-live": "polite" }));
   paintScanState();
+  drawGetAll(nav);
   // why a viewer account has no editing buttons (#423)
   if (!canEdit()) nav.appendChild(h("p.small.dim.viewer-note", { text: t("empty.viewer_note") }));
   // #513 T10: the sections with something in them come first; an empty one
@@ -733,6 +734,22 @@ export function drawWorklist(w) {
     .forEach(function (s) { nav.appendChild(s.el); });
   nav.scrollTop = top;
   restoreNavFocus(nav, focus);
+}
+
+/** *Get all N outdated files* above every section, only while outdated copies
+ *  exist: all of them up to date in one click – no confirmation: only
+ *  unchanged copies are replaced (a file changed meanwhile is kept by
+ *  workspace_download). */
+function drawGetAll(nav) {
+  var gets = outdatedGets(state.localChanges && state.localChanges.plan), n = outdatedCount(gets);
+  if (!n) return;
+  nav.appendChild(h("div.get-all", null, [
+    h("p.small", { text: n === 1 ? "1 file on this computer is not the latest version." : n + " files on this computer are not the latest version." }),
+    h("button.primary", { type: "button", "data-key": "get-all-outdated",
+      title: "Replace every outdated copy in your working folder with the current version from the server – only unchanged copies; " +
+        "modified files, conflicts and files changed without a check-out are never touched",
+      on: { click: function (ev) { ev.currentTarget.disabled = true; localGetOutdated(gets); } } }, outdatedButtonText(n))
+  ]));
 }
 
 /** A worklist section whose scan of the working folder has not answered yet
@@ -821,16 +838,6 @@ function localChangesSection(nav) {
       title: "Tick every file changed without a check-out – Discard changes then puts the server version of all of them back",
       on: { click: function () { pick("loose"); } } }, "Tick all changed without a check-out") : null;
     nav.appendChild(h("p.small.dim", null, [localSummaryText(plan), tickLoose ? " · " : null, tickLoose]));
-    // only while outdated copies exist: all of them up to date in one click –
-    // no confirmation: only unchanged copies are replaced (a file changed
-    // meanwhile is kept by workspace_download), and it is the user's own action
-    var outdated = outdatedGets(plan), outdatedText = outdatedButtonText(outdatedCount(outdated));
-    if (outdatedText) {
-      nav.appendChild(h("div.row", null, [h("button.small.primary", { type: "button",
-        title: "Replace every outdated copy in your working folder with the current version from the server – only unchanged copies; " +
-          "modified files, conflicts and files changed without a check-out are never touched",
-        on: { click: function (ev) { ev.currentTarget.disabled = true; localGetOutdated(outdated); } } }, outdatedText)]));
-    }
     // #578: find by name, path, item or state; tick by kind
     var search = h("input.local-search", { type: "search", placeholder: "Find in local changes…", "aria-label": "Find in local changes",
       value: state.localQuery || "", on: { input: function () { state.localQuery = search.value; drawTree(); } } });
@@ -1056,14 +1063,15 @@ function localGet(refs) {
   });
 }
 
-/** *Get latest for N outdated files*: the *Get latest* of each revision
+/** *Get all N outdated files*, by the button of the worklist or at the start
+ *  of the app (shell.js getAtStart): the *Get latest* of each revision
  *  (`workspace_download`), limited to its outdated files (`only`) – one task
  *  per revision (tasks.js: the Gets run one after the other); a failure is
  *  collected and the rest runs on. The outdated rows leave the list at the
  *  click; once every task ended, the ones not replaced come back (a task
  *  removed from the list before it ran included), one toast sums it up and
  *  the scan after the last task confirms the rest (folderTask). */
-function localGetOutdated(gets) {
+export function localGetOutdated(gets) {
   if (!gets.length) return;
   var hold = holdLocalRows(outdatedRows(gets));
   redrawWorklist(true);
