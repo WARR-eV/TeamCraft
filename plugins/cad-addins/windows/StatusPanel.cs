@@ -85,7 +85,7 @@ namespace TeamCraft.Cad.Windows
                 secondary.Add(b);
             }
             search.TextChanged += (_, _) => Draw();
-            search.KeyDown += (_, e) =>
+            search.KeyDown += (_, e) => Guard("panel search", () =>
             {
                 if (e.KeyCode == Keys.Escape)
                 {
@@ -97,9 +97,9 @@ namespace TeamCraft.Cad.Windows
                     list.Focus();
                     e.Handled = e.SuppressKeyPress = true;
                 }
-            };
+            });
             // a disabled button shows no tooltip of its own: its parent does
-            card.MouseMove += (_, e) =>
+            card.MouseMove += (_, e) => PaintGuard.Run("panel card tooltip", () =>
             {
                 var off = card.GetChildAtPoint(e.Location) is PanelButton { Enabled: false };
                 var text = off ? NeedsServer : "";
@@ -107,16 +107,21 @@ namespace TeamCraft.Cad.Windows
                 {
                     tips.SetToolTip(card, text);
                 }
-            };
+            });
             getOutdated.Click += (_, _) => Send(PanelCommand.GetOutdated);
-            checkOutSelected.Click += (_, _) => Send(PanelCommand.CheckOutMany, Selection());
+            checkOutSelected.Click += (_, _) => Guard("panel button", () => Send(PanelCommand.CheckOutMany, Selection()));
             list.SelectionChanged += () => Draw();
             reloadAll.Click += (_, _) => Send(PanelCommand.Reload);
             checkInAll.Click += (_, _) => Send(PanelCommand.CheckInAll);
             attention.CheckedChanged += (_, _) => Draw();
-            list.Activated += ShowSelected;
+            list.Activated += () => Guard("panel list", ShowSelected);
             var menu = new ContextMenuStrip();
-            menu.Opening += (_, e) => e.Cancel = !FillMenu(menu);
+            menu.Opening += (_, e) =>
+            {
+                // stays closed when filling it fails
+                e.Cancel = true;
+                Guard("panel menu", () => e.Cancel = !FillMenu(menu));
+            };
             list.ContextMenuStrip = menu;
 
             card.Controls.AddRange(new Control[] { icon, file, subtitle, within, headline, reason, primary });
@@ -155,7 +160,7 @@ namespace TeamCraft.Cad.Windows
             set
             {
                 theme = value ? PanelTheme.Dark : PanelTheme.Light;
-                Restyle();
+                Guard("panel theme", Restyle);
             }
         }
 
@@ -271,14 +276,14 @@ namespace TeamCraft.Cad.Windows
             card.Invalidate();
         }
 
-        private void Later()
+        private void Later() => Guard("panel", () =>
         {
             if (!pending && !IsDisposed)
             {
                 pending = true;
                 redraw.Start();
             }
-        }
+        });
 
         private void Send(PanelCommand command, params string[] paths) =>
             Guard("panel button", () => source.Run(command, paths));
@@ -327,7 +332,17 @@ namespace TeamCraft.Cad.Windows
             return actions.OrderBy(a => a.Next ? 0 : 1).ToList();
         }
 
-        private string[] Selection() => list.Chosen.Where(d => d.Buttons.CheckOut).Select(d => d.Path).ToArray();
+        private string[] Checkable() => list.Chosen.Where(d => d.Buttons.CheckOut).Select(d => d.Path).ToArray();
+
+        // TeamCraft asks once per request, and a request takes so many files:
+        // more would stack several questions on top of each other
+        private string[] Selection() => Checkable().Take(Protocol.MaxBatch).ToArray();
+
+        private static string CheckOutText(int picked, int of) =>
+            picked < of ? $"Check out {picked} of {of} selected" : $"Check out {picked} selected";
+
+        private static string CheckOutTip(int picked, int of) =>
+            picked < of ? $"TeamCraft takes at most {Protocol.MaxBatch} files at once: the first {picked} in the list are checked out." : "";
 
         // for the preview: rows as if clicked with Ctrl
         internal void Choose(params int[] rows) => list.Choose(rows);
@@ -345,7 +360,9 @@ namespace TeamCraft.Cad.Windows
                 var picked = Selection();
                 if (picked.Length > 0 && model.CanCheckOutMany && model.Link == PanelLink.Connected)
                 {
-                    menu.Items.Add($"Check out {picked.Length} selected", icons.Get("action-check-out", S(16), false), (_, _) => Send(PanelCommand.CheckOutMany, picked));
+                    var of = Checkable().Length;
+                    var all = menu.Items.Add(CheckOutText(picked.Length, of), icons.Get("action-check-out", S(16), false), (_, _) => Send(PanelCommand.CheckOutMany, picked));
+                    all.ToolTipText = CheckOutTip(picked.Length, of);
                 }
                 return menu.Items.Count > 0;
             }
@@ -372,7 +389,10 @@ namespace TeamCraft.Cad.Windows
             _ => ("state-new", "Waiting for TeamCraft", "The state of this file is not known yet."),
         };
 
-        private void Draw()
+        // guarded here, so that every caller is
+        private void Draw() => Guard("panel", Redraw);
+
+        private void Redraw()
         {
             if (IsDisposed || drawing || normal == null)
             {
@@ -381,109 +401,117 @@ namespace TeamCraft.Cad.Windows
             drawing = true;
             SuspendLayout();
             card.SuspendLayout();
-            model = source.Snapshot();
-            var active = model.Documents.FirstOrDefault(d => string.Equals(d.Path, model.ActivePath, StringComparison.OrdinalIgnoreCase));
+            try
+            {
+                model = source.Snapshot();
+                var active = model.Documents.FirstOrDefault(d => string.Equals(d.Path, model.ActivePath, StringComparison.OrdinalIgnoreCase));
 
-            // one short line; the long text is the tooltip
-            link.Text = model.Link switch
-            {
-                PanelLink.Connected => "● Connected · " + model.User,
-                PanelLink.ServerUnreachable => "▲ Server not reachable. Keep working on your check-outs and check in later.",
-                PanelLink.NotSignedIn => "○ Not signed in",
-                PanelLink.Connecting => "… Connecting",
-                PanelLink.Refused => "✕ Add-in not accepted",
-                _ => "✕ Not connected to TeamCraft",
-            };
-            link.ForeColor = model.Link == PanelLink.Connected ? theme.Dim : theme.Warn;
-            var details = model.LinkText.Length > 0 ? model.LinkText : link.Text;
-            tips.SetToolTip(link, details);
-            link.AccessibleDescription = details;
-
-            // without states a list would be question marks only: say what to do instead
-            showList = model.Link == PanelLink.Connected || model.Link == PanelLink.ServerUnreachable;
-            var known = showList && active != null && active.Known;
-            var hold = false;
-            if (showList && active == null && (shownPath != null || model.Documents.Count > shownCount))
-            {
-                noneSince ??= DateTime.UtcNow;
-                hold = DateTime.UtcNow - noneSince.Value < TimeSpan.FromMilliseconds(950);
-            }
-            if (hold)
-            {
-                settle.Stop();
-                settle.Start();
-            }
-            else
-            {
-                noneSince = null;
-                shownPath = active?.Path;
-                shownCount = model.Documents.Count;
-                DrawCard(active, known);
-            }
-
-            notice.Text = model.Notice ?? "";
-            tips.SetToolTip(notice, notice.Text);
-
-            var rows = model.Documents
-                .OrderByDescending(d => d.Attention)
-                .ThenByDescending(d => d.Mine)
-                .ThenBy(d => d.FileName, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            var needing = rows.Count(d => d.Attention != Attention.None);
-            attention.Text = $"Needs attention ({needing})";
-            all.Text = $"All ({rows.Count})";
-            if (attention.Checked)
-            {
-                rows = rows.Where(d => d.Attention != Attention.None).ToList();
-            }
-            showSearch = showList && model.Documents.Count >= SearchFrom;
-            var find = showSearch ? search.Text.Trim() : "";
-            if (find.Length > 0)
-            {
-                rows = rows.Where(d => d.FileName.Contains(find, StringComparison.OrdinalIgnoreCase)
-                    || d.Subtitle.Contains(find, StringComparison.OrdinalIgnoreCase)).ToList();
-            }
-            list.ActivePath = model.ActivePath;
-            list.Fill(rows);
-            list.Invalidate();
-            empty.Text = rows.Count > 0 ? "" : find.Length > 0 ? "No file found." : attention.Checked ? "✓ Nothing needs attention." : "No open documents.";
-
-            // a button for several files only when the card's button does not cover it
-            bulk = new List<PanelButton>();
-            void Bulk(bool show, PanelButton b, string text, string image)
-            {
-                if (show)
+                // one short line; the long text is the tooltip
+                link.Text = model.Link switch
                 {
-                    b.Text = text;
-                    b.Icon = icons.Get(image, S(16), theme.IsDark);
-                    b.Invalidate();
-                    bulk.Add(b);
+                    PanelLink.Connected => "● Connected · " + model.User,
+                    PanelLink.ServerUnreachable => "▲ Server not reachable. Keep working on your check-outs and check in later.",
+                    PanelLink.NotSignedIn => "○ Not signed in",
+                    PanelLink.Connecting => "… Connecting",
+                    PanelLink.Refused => "✕ Add-in not accepted",
+                    _ => "✕ Not connected to TeamCraft",
+                };
+                link.ForeColor = model.Link == PanelLink.Connected ? theme.Dim : theme.Warn;
+                var details = model.LinkText.Length > 0 ? model.LinkText : link.Text;
+                tips.SetToolTip(link, details);
+                link.AccessibleDescription = details;
+
+                // without states a list would be question marks only: say what to do instead
+                showList = model.Link == PanelLink.Connected || model.Link == PanelLink.ServerUnreachable;
+                var known = showList && active != null && active.Known;
+                var hold = false;
+                if (showList && active == null && (shownPath != null || model.Documents.Count > shownCount))
+                {
+                    noneSince ??= DateTime.UtcNow;
+                    hold = DateTime.UtcNow - noneSince.Value < TimeSpan.FromMilliseconds(950);
+                }
+                if (hold)
+                {
+                    settle.Stop();
+                    settle.Start();
+                }
+                else
+                {
+                    noneSince = null;
+                    shownPath = active?.Path;
+                    shownCount = model.Documents.Count;
+                    DrawCard(active, known);
+                }
+
+                notice.Text = model.Notice ?? "";
+                tips.SetToolTip(notice, notice.Text);
+
+                var rows = model.Documents
+                    .OrderByDescending(d => d.Attention)
+                    .ThenByDescending(d => d.Mine)
+                    .ThenBy(d => d.FileName, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var needing = rows.Count(d => d.Attention != Attention.None);
+                attention.Text = $"Needs attention ({needing})";
+                all.Text = $"All ({rows.Count})";
+                if (attention.Checked)
+                {
+                    rows = rows.Where(d => d.Attention != Attention.None).ToList();
+                }
+                showSearch = showList && model.Documents.Count >= SearchFrom;
+                var find = showSearch ? search.Text.Trim() : "";
+                if (find.Length > 0)
+                {
+                    rows = rows.Where(d => d.FileName.Contains(find, StringComparison.OrdinalIgnoreCase)
+                        || d.Subtitle.Contains(find, StringComparison.OrdinalIgnoreCase)).ToList();
+                }
+                list.ActivePath = model.ActivePath;
+                list.Fill(rows);
+                list.Invalidate();
+                empty.Text = rows.Count > 0 ? "" : find.Length > 0 ? "No file found." : attention.Checked ? "✓ Nothing needs attention." : "No open documents.";
+
+                // a button for several files only when the card's button does not cover it
+                bulk = new List<PanelButton>();
+                void Bulk(bool show, PanelButton b, string text, string image)
+                {
+                    if (show)
+                    {
+                        b.Text = text;
+                        b.Icon = icons.Get(image, S(16), theme.IsDark);
+                        b.Invalidate();
+                        bulk.Add(b);
+                    }
+                }
+                var outdated = model.OutdatedCount;
+                Bulk(outdated > 1 || (outdated == 1 && !(active?.Behind ?? false)), getOutdated, $"Get {outdated} outdated", "action-get-all-outdated");
+                // several files are checked out only when the user selected them: one
+                // click must never lock a whole assembly with its standard parts
+                var picked = Selection().Length;
+                var checkable = Checkable().Length;
+                Bulk(model.CanCheckOutMany && list.Chosen.Count > 1 && picked > 0, checkOutSelected, CheckOutText(picked, checkable), "action-check-out");
+                tips.SetToolTip(checkOutSelected, CheckOutTip(picked, checkable));
+                checkOutSelected.AccessibleDescription = CheckOutTip(picked, checkable);
+                var old = model.ReloadCount;
+                Bulk(old > 1 || (old == 1 && !(active?.OldInCad ?? false)), reloadAll, $"Reload {old}", "action-refresh");
+                var mine = model.Documents.Count(d => d.Mine);
+                Bulk(model.CanCheckInAll && (mine > 1 || (mine == 1 && !(active?.Mine ?? false))), checkInAll, "Check in all", "action-check-in");
+
+                // without the server nothing for several files can be done, only loading again
+                if (model.Link == PanelLink.ServerUnreachable)
+                {
+                    bulk.RemoveAll(b => b != reloadAll);
+                }
+                if (!showList)
+                {
+                    bulk.Clear();
                 }
             }
-            var outdated = model.OutdatedCount;
-            Bulk(outdated > 1 || (outdated == 1 && !(active?.Behind ?? false)), getOutdated, $"Get {outdated} outdated", "action-get-all-outdated");
-            // several files are checked out only when the user selected them: one
-            // click must never lock a whole assembly with its standard parts
-            var picked = Selection().Length;
-            Bulk(model.CanCheckOutMany && list.Chosen.Count > 1 && picked > 0, checkOutSelected, $"Check out {picked} selected", "action-check-out");
-            var old = model.ReloadCount;
-            Bulk(old > 1 || (old == 1 && !(active?.OldInCad ?? false)), reloadAll, $"Reload {old}", "action-refresh");
-            var mine = model.Documents.Count(d => d.Mine);
-            Bulk(model.CanCheckInAll && (mine > 1 || (mine == 1 && !(active?.Mine ?? false))), checkInAll, "Check in all", "action-check-in");
-
-            // without the server nothing for several files can be done, only loading again
-            if (model.Link == PanelLink.ServerUnreachable)
+            finally
             {
-                bulk.RemoveAll(b => b != reloadAll);
+                card.ResumeLayout(false);
+                ResumeLayout(false);
+                drawing = false;
             }
-            if (!showList)
-            {
-                bulk.Clear();
-            }
-
-            card.ResumeLayout(false);
-            ResumeLayout(false);
-            drawing = false;
             PerformLayout();
             card.Invalidate();
         }
@@ -597,6 +625,11 @@ namespace TeamCraft.Cad.Windows
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
+            Guard("panel layout", Arrange);
+        }
+
+        private void Arrange()
+        {
             if (normal == null || drawing)
             {
                 return;
@@ -727,7 +760,7 @@ namespace TeamCraft.Cad.Windows
         protected override void OnDpiChangedAfterParent(EventArgs e)
         {
             base.OnDpiChangedAfterParent(e);
-            Restyle();
+            Guard("panel scaling", Restyle);
         }
 
         /// <inheritdoc/>

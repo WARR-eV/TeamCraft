@@ -221,43 +221,49 @@ namespace TeamCraft.Cad.Windows
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            Focus();
-            if (Bar > 0 && e.X >= Width - Bar)
+            WindowsHost.Guard("panel list click", () =>
             {
-                var thumb = Thumb();
-                if (e.Y >= thumb.Top && e.Y < thumb.Bottom)
+                Focus();
+                if (Bar > 0 && e.X >= Width - Bar)
                 {
-                    grab = e.Y - thumb.Top;
+                    var thumb = Thumb();
+                    if (e.Y >= thumb.Top && e.Y < thumb.Bottom)
+                    {
+                        grab = e.Y - thumb.Top;
+                    }
+                    else
+                    {
+                        Scroll(offset + (e.Y < thumb.Top ? -Height : Height));
+                    }
+                    return;
                 }
-                else
+                var i = RowAt(e.Location);
+                // a right click on a selected row keeps the selection for its menu
+                if (i >= 0 && !(e.Button == MouseButtons.Right && chosen.Contains(docs[i].Path)))
                 {
-                    Scroll(offset + (e.Y < thumb.Top ? -Height : Height));
+                    Select(i, (ModifierKeys & Keys.Shift) != 0, (ModifierKeys & Keys.Control) != 0);
                 }
-                return;
-            }
-            var i = RowAt(e.Location);
-            // a right click on a selected row keeps the selection for its menu
-            if (i >= 0 && !(e.Button == MouseButtons.Right && chosen.Contains(docs[i].Path)))
-            {
-                Select(i, (ModifierKeys & Keys.Shift) != 0, (ModifierKeys & Keys.Control) != 0);
-            }
+            });
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (grab >= 0)
+            PaintGuard.Run("panel list pointer", () =>
             {
-                var room = Math.Max(1, Height - Thumb().Height);
-                Scroll((int)((long)(e.Y - grab) * Longest / room));
-                return;
-            }
-            var i = RowAt(e.Location);
-            if (i != hovered)
-            {
-                hovered = i;
-                tip.SetToolTip(this, i < 0 ? "" : docs[i].FileName + Environment.NewLine + docs[i].Path);
-            }
+                if (grab >= 0)
+                {
+                    var room = Math.Max(1, Height - Thumb().Height);
+                    Scroll((int)((long)(e.Y - grab) * Longest / room));
+                    return;
+                }
+                var i = RowAt(e.Location);
+                if (i != hovered)
+                {
+                    hovered = i;
+                    tip.SetToolTip(this, i < 0 ? "" : docs[i].FileName + Environment.NewLine + docs[i].Path);
+                }
+            });
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -269,16 +275,22 @@ namespace TeamCraft.Cad.Windows
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
             base.OnMouseDoubleClick(e);
-            if (e.Button == MouseButtons.Left && RowAt(e.Location) >= 0)
+            WindowsHost.Guard("panel list double click", () =>
             {
-                Activated?.Invoke();
-            }
+                if (e.Button == MouseButtons.Left && RowAt(e.Location) >= 0)
+                {
+                    Activated?.Invoke();
+                }
+            });
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            Scroll(offset - (e.Delta * Row / 120));
+            PaintGuard.Run("panel list wheel", () =>
+            {
+                Scroll(offset - (e.Delta * Row / 120));
+            });
         }
 
         protected override bool IsInputKey(Keys keyData) => (keyData & Keys.KeyCode) switch
@@ -290,42 +302,48 @@ namespace TeamCraft.Cad.Windows
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            var page = Math.Max(1, (Height / Row) - 1);
-            int? to = e.KeyCode switch
+            WindowsHost.Guard("panel list key", () =>
             {
-                Keys.Up => selected - 1,
-                Keys.Down => selected + 1,
-                Keys.PageUp => selected - page,
-                Keys.PageDown => selected + page,
-                Keys.Home => 0,
-                Keys.End => docs.Count - 1,
-                _ => null,
-            };
-            if (to is int i)
-            {
-                Select(i, e.Shift);
-                e.Handled = true;
-            }
-            else if (e.KeyCode == Keys.Space)
-            {
-                Select(selected, toggle: true);
-                e.Handled = true;
-            }
-            else if (e.KeyCode == Keys.Enter && Selected != null)
-            {
-                Activated?.Invoke();
-                e.Handled = true;
-            }
+                var page = Math.Max(1, (Height / Row) - 1);
+                int? to = e.KeyCode switch
+                {
+                    Keys.Up => selected - 1,
+                    Keys.Down => selected + 1,
+                    Keys.PageUp => selected - page,
+                    Keys.PageDown => selected + page,
+                    Keys.Home => 0,
+                    Keys.End => docs.Count - 1,
+                    _ => null,
+                };
+                if (to is int i)
+                {
+                    Select(i, e.Shift);
+                    e.Handled = true;
+                }
+                else if (e.KeyCode == Keys.Space)
+                {
+                    Select(selected, toggle: true);
+                    e.Handled = true;
+                }
+                else if (e.KeyCode == Keys.Enter && Selected != null)
+                {
+                    Activated?.Invoke();
+                    e.Handled = true;
+                }
+            });
         }
 
         protected override void OnGotFocus(EventArgs e)
         {
             base.OnGotFocus(e);
-            if (selected < 0 && docs.Count > 0)
+            WindowsHost.Guard("panel list focus", () =>
             {
-                Select(offset / Row);
-            }
-            Invalidate();
+                if (selected < 0 && docs.Count > 0)
+                {
+                    Select(offset / Row);
+                }
+                Invalidate();
+            });
         }
 
         protected override void OnLostFocus(EventArgs e)
@@ -395,12 +413,15 @@ namespace TeamCraft.Cad.Windows
                 | (index == list.selected && list.Focused ? AccessibleStates.Focused : 0)
                 | (list.RowBounds(index).IntersectsWith(list.ClientRectangle) ? 0 : AccessibleStates.Offscreen);
 
-            public override void Select(AccessibleSelection flags) => list.Select(index);
+            public override void Select(AccessibleSelection flags) => WindowsHost.Guard("panel list selection", () => list.Select(index));
 
             public override void DoDefaultAction()
             {
-                list.Select(index);
-                list.Activated?.Invoke();
+                WindowsHost.Guard("panel list action", () =>
+                {
+                    list.Select(index);
+                    list.Activated?.Invoke();
+                });
             }
         }
     }
