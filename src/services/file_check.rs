@@ -7,9 +7,11 @@
 //!
 //! Both look at the **current** files of the group only: the files of the
 //! latest revision of every item – what the file browser
-//! (`services::folders`) shows and a new working folder gets. Folders and
-//! file names are compared case-insensitively, names in Unicode NFC and as an
-//! upload would store them (`files::stored_name`).
+//! (`services::folders`) shows and a new working folder gets. Items in the CAD
+//! archive do not count: archiving an item frees the names, places and
+//! contents of its files (#653). Folders and file names are compared
+//! case-insensitively, names in Unicode NFC and as an upload would store them
+//! (`files::stored_name`).
 //!
 //! # Invariants
 //!
@@ -51,15 +53,15 @@ pub const MAX_NAME_CHARS: usize = 200;
 pub const CLASH_LOCK: i32 = 0x7463_3539; // "tc59"
 
 /// The current files of the group bound at `$1` – the files of the latest
-/// revision of each item, as in `services::folders` – as the `FROM … WHERE`
-/// of a query, `f` = the file, `r` = its revision, `i` = its item. `guard`
+/// revision of each item that is not archived, as in `services::folders` – as
+/// the `FROM … WHERE` of a query, `f` = the file, `r` = its revision, `i` = its item. `guard`
 /// is an additional condition (the actor's visibility guard, or `TRUE`).
 fn current_files(guard: &str) -> String {
     format!(
         "files f
          JOIN revisions r ON r.id = f.revision_id
          JOIN items i ON i.id = r.item_id
-         WHERE i.project_id = $1 AND {guard}
+         WHERE i.project_id = $1 AND i.archived_at IS NULL AND {guard}
            AND r.seq = (SELECT max(lr.seq) FROM revisions lr WHERE lr.item_id = i.id)"
     )
 }

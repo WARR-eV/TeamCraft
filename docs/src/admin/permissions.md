@@ -366,6 +366,24 @@ A visible item can point to a restricted one, and the other way round:
 | *Save As* out of a restricted group                                      | the copy's history entry ("Saved … as a new item") is redacted for readers who may not see the source; the copied file versions say "Copied from a restricted item"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Vault explorer folder of a restricted group                              | "Folder not found", exactly like an unknown folder id                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
+## People
+
+Everybody signed in can find the active users of the instance by username or
+display name (`GET /users/suggest`, *People* under the search field of the
+desktop app, #608) – names that every history, check-out mark and review shows
+anyway. The answer holds nothing else: no e-mail address, no role and no
+membership, for administrators either.
+
+The page of a person (`GET /users/{id}/overview`) lists the revisions they
+checked files into last and the revisions they hold now – **as far as the
+reader may see them**: what lies in a restricted group the reader is not in is
+left out without a count, also when that leaves the page empty. It is no
+overview for managers: who holds what in a group is in *Check-outs* of the
+group, what a leaver still holds in
+[When someone leaves](users.md#when-someone-leaves).
+
+Whoever may see the 3D preview of a part may export it as STL.
+
 ## Change orders and change requests
 
 They have no group of their own. A **change order** is visible to
@@ -404,11 +422,18 @@ Who may do what with the [CAD archive](../guide/archive.md):
 | *Archive* / *Keep* a request | managers of the item's group, administrators | 403 |
 | *Withdraw* a request | the requester, while they can read the item | others: 403 |
 | *Restore* | managers of the item's group, administrators | 403 |
-| See the archive state, the history and archived items (`?archived=only`) | everybody who can read the item | – |
+| See the archive state, the history and archived items in the item list (`?archived=only`) | everybody who can read the item | – |
+| *Show archived items* in the file browser (vault folders, *Files* view of the desktop app, `GET /projects/{code}/files?archived=include`) | managers in the groups they manage, administrators (also items without a group) | ignored: archived items stay left out |
+| Delete the local copies of archived items (desktop app, own computer) | everybody who has them | – |
 
 * A hidden item (restricted group, not a member) answers 404 everywhere, also
   for a trash request id; `GET /archive/requests`, the worklist and
   `POST /archive/lookup` list only items the caller can read.
+* The switch of the file browser follows the right to restore, group by group:
+  a filter across groups shows a manager the archived items of their own
+  groups only. The server decides, not the page or the app. It keeps the file
+  browser tidy and is no read permission – the item list finds archived items
+  for everybody who can read them.
 * An archived item is read-only for everybody, administrators included,
   until it is restored: check-out, check-in, new revisions, BOM lines that use
   it, change orders, master data (409).
