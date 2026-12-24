@@ -514,7 +514,8 @@ namespace TeamCraft.Cad.Windows
         {
             menu.Items.Clear();
             // the theme may change while the panel is open; a contrast theme keeps Windows' own
-            if (theme.IsDark && !SystemInformation.HighContrast)
+            var dark = theme.IsDark && !SystemInformation.HighContrast;
+            if (dark)
             {
                 menu.Renderer = darkMenu;
             }
@@ -543,7 +544,7 @@ namespace TeamCraft.Cad.Windows
                 if (picked.Length > 0 && model.CanCheckOutMany && model.Link == PanelLink.Connected)
                 {
                     var of = Checkable().Length;
-                    var all = menu.Items.Add(CheckOutText(picked.Length, of), icons.Get("action-check-out", S(16), false), (_, _) => Send(PanelCommand.CheckOutMany, picked));
+                    var all = menu.Items.Add(CheckOutText(picked.Length, of), icons.Get("action-check-out", S(16), dark), (_, _) => Send(PanelCommand.CheckOutMany, picked));
                     all.ToolTipText = CheckOutTip(picked.Length, of);
                 }
                 Separate();
@@ -553,7 +554,7 @@ namespace TeamCraft.Cad.Windows
             {
                 var command = a.Command;
                 var path = d.Path;
-                var item = menu.Items.Add(a.Text, icons.Get(a.Icon, S(16), false), (_, _) => Send(command, path));
+                var item = menu.Items.Add(a.Text, icons.Get(a.Icon, S(16), dark), (_, _) => Send(command, path));
                 item.Enabled = a.Enabled;
                 item.ToolTipText = a.Enabled ? "" : NeedsServer;
             }
