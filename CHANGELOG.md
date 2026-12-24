@@ -126,12 +126,73 @@ see the notices in the README.
   volume was added to the mass properties instead of taken off, and an STL
   export would have been printed solid. Every 3D preview is converted once
   more after the update.
+- **Desktop app: folders and searches with two dots work.** A folder such as
+  `v1..2` could be created but not opened, and a search for `a..b` or the
+  filter `value=10..20` ended in "Invalid API path". Only a whole `..`
+  segment of the path is refused now, also in its encoded form `%2e%2e`.
+
+<!-- 664 -->
+
+<!-- 668 -->
+
+<!-- 673 -->
+
+<!-- 674 -->
+
+<!-- 675 -->
+
+<!-- 677 -->
+
+<!-- 680 -->
+
+<!-- 682 -->
+
+<!-- 684 -->
+
 - **Desktop app with the keyboard:** `Tab` left an open dialog for the window
   behind it, where `Enter` opened *Settings* over the dialog. It stays in the
   dialog now, and after the dialog it goes on from where one was before.
   The rows of the worklist, *Changes*, *Projects*, the structure, the archive
   and the tables of a tab could only be opened with the mouse; `Tab` reaches
   them, `Enter` or `Space` opens them.
+
+<!-- 688 -->
+
+<!-- 692 -->
+
+<!-- 694 -->
+
+<!-- 696 -->
+
+<!-- 698 -->
+
+<!-- 700 -->
+
+<!-- 702 -->
+
+<!-- 704 -->
+
+<!-- 706 -->
+
+<!-- 708 -->
+
+<!-- 710 -->
+
+<!-- 712 -->
+
+<!-- 715 -->
+
+<!-- 718 -->
+
+<!-- 720 -->
+
+<!-- 722 -->
+
+<!-- 724 -->
+
+<!-- 727 -->
+
+<!-- 729 -->
 
 ### Security
 
