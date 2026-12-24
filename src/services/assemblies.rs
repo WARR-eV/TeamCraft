@@ -431,9 +431,11 @@ async fn checked_state(
     Ok((states.active() != Some(state)).then(|| state.to_string()))
 }
 
-/// [`invstates::saved_like_a_member`] of a stored part, remembered: the
-/// content of a hash never changes, and every request asks.
-async fn saved_like_a_member(st: &AppState, sha256: &str) -> AppResult<bool> {
+/// [`invstates::has_member_documents`] of a stored part, remembered: the
+/// content of a hash never changes, and every request asks. A part that cannot
+/// be read just now counts as having them (the cautious answer) and is asked
+/// again.
+async fn has_member_documents(st: &AppState, sha256: &str) -> AppResult<bool> {
     static KNOWN: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Default::default);
     let known = KNOWN
         .lock()
@@ -444,12 +446,11 @@ async fn saved_like_a_member(st: &AppState, sha256: &str) -> AppResult<bool> {
         return Ok(known);
     }
     let path = st.vault.object_path(sha256)?;
-    let found = tokio::task::spawn_blocking(move || invstates::saved_like_a_member(&path))
+    let found = tokio::task::spawn_blocking(move || invstates::has_member_documents(&path))
         .await
         .map_err(|e| AppError::Other(anyhow::anyhow!("reading the part failed: {e}")))?;
-    // an I/O error is asked again
     let Ok(found) = found else {
-        return Ok(false);
+        return Ok(true);
     };
     let mut memo = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
     memo.insert(sha256.to_string(), found);
@@ -467,7 +468,7 @@ async fn part_key(
     inventor: bool,
 ) -> AppResult<(String, bool)> {
     if invstates::is_primary(state) {
-        let doubtful = inventor && saved_like_a_member(st, sha256).await?;
+        let doubtful = inventor && has_member_documents(st, sha256).await?;
         return Ok((sha256.to_string(), !doubtful));
     }
     let path = st.vault.object_path(sha256)?;
@@ -620,10 +621,12 @@ pub async fn plan(
                         keys_of.insert(wanted.clone(), key);
                     }
                     if let Some((key, readable)) = keys_of.get(&wanted) {
+                        hasher.update(key.as_bytes());
                         if unsure || !readable {
                             plan.other_state += 1;
+                            // the note is part of the mesh: not the one without it
+                            hasher.update(b"\0other-state");
                         }
-                        hasher.update(key.as_bytes());
                         plan.parts.push((key.clone(), placement.clone()));
                     }
                 }

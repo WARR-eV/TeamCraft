@@ -394,33 +394,25 @@ pub fn member_storage(path: &Path, state: &str) -> io::Result<Option<String>> {
     Ok(member_key(&doc, &keys, state).map(|key| format!("{MEMBERS}/{key}")))
 }
 
-/// Whether the display shape of the part at `path` is the one of a member
-/// document. Which state a part was saved in is not stored in it; an assembly
-/// that wants its `[Primary]` then gets the shape of that other state.
-///
-/// Assumption, not seen in real files: saving a part in a state leaves the
-/// same graphics in the main and in the member document. A state shaped like
-/// `[Primary]` also matches, so this is a reason to warn, not to conclude.
-pub fn saved_like_a_member(path: &Path) -> io::Result<bool> {
-    use crate::mesh::inventor::{MAX_SEGMENT, PART_GRAPHICS};
+/// Whether the part at `path` has documents of model states besides the main
+/// one. Which state such a part was saved in is not stored in it, so the main
+/// document need not be its `[Primary]`. Only the directory is read; an error
+/// means the file could not be read, not that it has none.
+pub fn has_member_documents(path: &Path) -> io::Result<bool> {
     let file = io::BufReader::new(std::fs::File::open(path)?);
-    let Ok(mut ole) = cfb::CompoundFile::open(file) else {
-        return Ok(false);
-    };
-    let keys = member_keys(&ole);
-    if keys.is_empty() {
-        return Ok(false);
+    match cfb::CompoundFile::open(file) {
+        Ok(ole) => Ok(!member_keys(&ole).is_empty()),
+        // not a compound file: that does not change
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(e),
     }
-    let Ok(Some(main)) = invpart::segment(&mut ole, PART_GRAPHICS, MAX_SEGMENT) else {
-        return Ok(false);
-    };
-    Ok(keys.iter().any(|key| {
-        let document = format!("{MEMBERS}/{key}");
-        matches!(
-            invpart::segment_in(&mut ole, &document, PART_GRAPHICS, MAX_SEGMENT),
-            Ok(Some(member)) if member.same_data(&main)
-        )
-    }))
 }
 
 #[cfg(test)]

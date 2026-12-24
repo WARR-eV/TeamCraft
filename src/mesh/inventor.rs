@@ -32,7 +32,7 @@ use crate::invpart::{self, Segment, POINT3F, VECTOR3F};
 /// The segment with the display tessellation of a part.
 pub(crate) const PART_GRAPHICS: &str = "PmGraphicsSegment";
 /// Largest graphics segment inflated (the biggest seen: about 8 MiB).
-pub(crate) const MAX_SEGMENT: u64 = 256 * 1024 * 1024;
+const MAX_SEGMENT: u64 = 256 * 1024 * 1024;
 /// Inventor lengths are centimetres.
 const TO_MM: f64 = 10.0;
 /// Face mesh (one per B-rep face).
@@ -403,22 +403,22 @@ mod tests {
     }
 
     #[test]
-    fn a_part_shaped_like_a_member_document_is_doubtful() {
+    fn a_member_document_is_found_and_read() {
         let path =
             std::env::temp_dir().join(format!("tc-member-{}.ipt", uuid::Uuid::new_v4().simple()));
-        let doubtful = |data: Vec<u8>| {
+        let members = |data: &[u8]| {
             std::fs::write(&path, data).unwrap();
-            crate::invstates::saved_like_a_member(&path).unwrap()
+            crate::invstates::has_member_documents(&path).unwrap()
         };
         let solid = part(cube());
-        let surface = part(vec![body(false)]);
-        assert!(!doubtful(solid.clone()), "no member");
-        assert!(doubtful(with_member(solid.clone(), &solid)));
-        assert!(!doubtful(with_member(solid.clone(), &surface)));
-        let member = with_member(surface, &solid);
+        let member = with_member(part(vec![body(false)]), &solid);
+        assert!(!members(&solid), "no member");
+        assert!(members(&member));
+        assert!(!members(b"not a compound file"));
         assert!(read_document(&member, "/MemberDocs/x1").is_ok());
         assert!(read_document(&member, "/MemberDocs/none").is_err());
         std::fs::remove_file(&path).ok();
+        assert!(crate::invstates::has_member_documents(&path).is_err());
     }
 
     fn edges_used_twice(mesh: &Mesh) -> bool {

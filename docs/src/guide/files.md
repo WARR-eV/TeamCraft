@@ -106,9 +106,10 @@ same. A list beside the design views switches to another model state (the chosen
 design view stays); it is there only when the file has more than one. The API
 takes `?model_state=` ([API](../reference/api.md)), and **Open in…** of the
 desktop app offers the states too. A part whose shape in its model state cannot
-be read is drawn as last saved. So is the `[Primary]` shape of a part, which
-does not store which of its states was saved, and a sub-assembly that does not
-offer the state asked of it. Where that may be wrong, the line below the viewer
+be read is drawn as last saved, and so is the `[Primary]` shape of a part: a
+part does not store which of its states was saved, so this is uncertain for
+every part with more than one. A sub-assembly may also not offer the state
+asked of it. Where the shape may be wrong, the line below the viewer
 says **N components may be shown in another model state**. Is the table of
 model states of an assembly not readable, the BOM from the CAD file has no
 quantities for it rather than wrong ones.
