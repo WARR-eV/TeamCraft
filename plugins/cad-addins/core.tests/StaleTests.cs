@@ -71,6 +71,48 @@ namespace TeamCraft.Cad.Tests
             return go;
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Nothing_is_checked_in_when_a_changed_file_is_old(bool all)
+        {
+            Open("chassis.iam", Mine);
+            Open("a.ipt", Mine);
+            host.Uses[P("chassis.iam")] = new[] { P("a.ipt") };
+            host.Dirty.AddRange(new[] { P("chassis.iam"), P("a.ipt") });
+            host.Stamps[P("a.ipt")] = "newer";
+            session.Activated(P("chassis.iam"));
+            desk.Take();
+            Assert.False(all ? session.CheckInAll() : session.CheckIn(P("chassis.iam")));
+            Assert.Empty(desk.Take());
+            Assert.Empty(host.Saved);
+            Assert.Contains("a.ipt", session.Notice!);
+            Assert.Contains("load it again", session.Notice!);
+        }
+
+        [Theory]
+        [InlineData("told")]
+        [InlineData(null)]
+        public void Nothing_is_checked_in_when_a_file_that_may_be_the_users_would_be_left_out(string? vector)
+        {
+            Open("chassis.iam", Mine);
+            session.Opened(P("a.ipt"));
+            if (vector != null)
+            {
+                var state = Messages.State(Mine, P("a.ipt"));
+                state["edit"] = new System.Text.Json.Nodes.JsonObject { ["ok"] = false, ["check_out"] = false, ["why"] = "Behind the server." };
+                desk.Receive(state);
+                host.Pump();
+            }
+            host.Uses[P("chassis.iam")] = new[] { P("a.ipt") };
+            host.Dirty.AddRange(new[] { P("chassis.iam"), P("a.ipt") });
+            desk.Take();
+            Assert.False(session.CheckIn(P("chassis.iam")));
+            Assert.Empty(host.Saved);
+            Assert.DoesNotContain(desk.Take(), l => (string?)l["t"] == "intent");
+            Assert.Contains("a.ipt", session.Notice!);
+        }
+
         private void AssertReloadOffered(string name)
         {
             host.Advance(CadSession.SaveQuiet);
