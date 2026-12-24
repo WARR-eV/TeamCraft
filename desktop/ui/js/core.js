@@ -376,11 +376,15 @@ export function reportLink(action, text, inputs) {
  * *Report…* with what failed and its key inputs. Kept for the report's
  * recent messages like a toast – unless `opts.remember` is false: a notice
  * drawn again on every redraw (the worklist) is remembered where its error
- * comes up instead.
+ * comes up instead. `opts.retry` loads once more what is missing: the notice
+ * then has *Try again*.
  */
 export function errorNotice(spec, text, action, inputs, opts) {
   if (!opts || opts.remember !== false) rememberError((action ? action + ": " : "") + text);
   var el = h(spec, { role: "alert" }, [h("span", { text: text })]);
+  if (opts && opts.retry) {
+    el.append(" ", h("button.small", { type: "button", on: { click: function (ev) { ev.stopPropagation(); opts.retry(); } } }, "Try again"));
+  }
   var link = reportLink(action, text, inputs);
   if (link) el.append(" ", link);
   return el;
