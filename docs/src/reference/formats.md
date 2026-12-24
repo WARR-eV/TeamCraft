@@ -170,7 +170,11 @@ diffuse colour at byte 36). The colour of a body stands in the node (class
 `48EB8608`) directly behind the node that opens the body. It is used for faces
 without a colour of their own, when the body is a solid, an appearance of the
 file has this colour, it is not the colour of the part's appearance and that
-appearance has no image. Not read: face colours that only
+appearance has no image. The colour of one of Inventor's classic metal styles
+(library key `1:Metal-…`) is not used either: materials bring these styles, and
+the node can hold their colour for a body without an appearance of its own, so
+a body that a user gave such a style stays in the part's colour. Not read: face
+colours that only
 an old render style of the file gives, appearances given in an assembly or a
 design view, textures and decals.
 

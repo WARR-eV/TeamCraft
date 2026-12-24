@@ -68,9 +68,20 @@ pub(super) struct Look {
 struct Bodies {
     /// The colour of the part's appearance, as the file has it.
     part: [u8; 3],
-    /// Colour and image (if it has one) of every appearance of the file.
-    styles: Vec<([u8; 3], Option<String>)>,
+    /// Every appearance of the file.
+    styles: Vec<Style>,
 }
+
+struct Style {
+    colour: [u8; 3],
+    image: Option<String>,
+    /// One Inventor gives a material, not one a user picked for a body.
+    of_a_material: bool,
+}
+
+/// How the library key of Inventor's classic metal styles begins, which its
+/// materials bring along (`1:Metal-Steel` of the steels).
+const MATERIAL_KEY: &str = "1:Metal-";
 
 /// Equal but for the rounding of a float to a byte.
 fn near(a: [u8; 3], b: [u8; 3]) -> bool {
@@ -93,13 +104,22 @@ impl Look {
         if opacity != 255 || near(colour, bodies.part) {
             return None;
         }
-        let same: Vec<_> = bodies.styles.iter().filter(|s| near(s.0, colour)).collect();
+        let same: Vec<_> = bodies
+            .styles
+            .iter()
+            .filter(|s| near(s.colour, colour))
+            .collect();
+        // parts were seen whose display mesh gives a body the colour of the
+        // part's material, though the body has no appearance of its own
+        if same.iter().any(|s| s.of_a_material) {
+            return None;
+        }
         // a colour that no appearance of the file has may mean anything
-        if same.iter().any(|s| s.1.is_none()) {
+        if same.iter().any(|s| s.image.is_none()) {
             return Some([r, g, b, opacity]);
         }
         // else only appearances with an image have it, if any at all
-        let mut stand_ins = same.iter().map(|s| texture_colour(s.1.as_deref()?));
+        let mut stand_ins = same.iter().map(|s| texture_colour(s.image.as_deref()?));
         let first = stand_ins.next()??;
         let [r, g, b] = stand_ins.all(|s| s == Some(first)).then_some(first)?;
         Some([r, g, b, opacity])
@@ -162,7 +182,7 @@ fn read(ole: &mut Ole<'_>, document: &str) -> Option<Look> {
 
 /// Colour and image of every appearance among `nodes`: each is read as the
 /// one a segment of its own refers to.
-fn styles(nodes: &[RawNode], year: u32) -> Vec<([u8; 3], Option<String>)> {
+fn styles(nodes: &[RawNode], year: u32) -> Vec<Style> {
     let at = StyleLayout::for_year(year).root_style_at;
     nodes
         .iter()
@@ -183,11 +203,21 @@ fn styles(nodes: &[RawNode], year: u32) -> Vec<([u8; 3], Option<String>)> {
                 },
             ];
             match appearance::read(Ok(Some(&pair)), year, None) {
-                Found::Look(look) => Some((look.color, look.texture)),
+                Found::Look(look) => Some(Style {
+                    colour: look.color,
+                    image: look.texture,
+                    of_a_material: has_text(&n.data, MATERIAL_KEY),
+                }),
                 Found::Unknown { .. } => None,
             }
         })
         .collect()
+}
+
+/// Whether `data` holds `text` as the file writes its texts (UTF-16).
+fn has_text(data: &[u8], text: &str) -> bool {
+    let text: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    data.windows(text.len()).any(|w| w == text)
 }
 
 /// The release that saved the document, from its database header: the
@@ -246,6 +276,10 @@ mod tests {
 
     /// A style node as Inventor 2027 writes it.
     fn style(diffuse: [f32; 4], texture: &str) -> Vec<u8> {
+        keyed_style(diffuse, texture, "key")
+    }
+
+    fn keyed_style(diffuse: [f32; 4], texture: &str, key: &str) -> Vec<u8> {
         fn text(out: &mut Vec<u8>, t: &str) {
             out.extend((t.encode_utf16().count() as u32).to_le_bytes());
             out.extend(t.encode_utf16().flat_map(u16::to_le_bytes));
@@ -254,7 +288,7 @@ mod tests {
         text(&mut out, "Paint");
         text(&mut out, "Plastic");
         out.extend([0; 2]);
-        for t in ["key", "library", "Lib-001", "more"] {
+        for t in [key, "library", "Lib-001", "more"] {
             text(&mut out, t);
         }
         out.extend([0; 20]);
@@ -271,14 +305,14 @@ mod tests {
     }
 
     /// A part with that appearance and `others` besides it.
-    fn part_with(diffuse: [f32; 4], texture: &str, others: &[([f32; 4], &str)]) -> Vec<u8> {
+    fn part_with(diffuse: [f32; 4], texture: &str, others: &[Vec<u8>]) -> Vec<u8> {
         // the first node names node 2 as the part's style
         let mut root = vec![0; 14];
         root[10..14].copy_from_slice(&2u32.to_le_bytes());
         let mut header = vec![0; 23];
         header[22] = 31;
         let mut nodes = vec![(0, root), (1, style(diffuse, texture))];
-        nodes.extend(others.iter().map(|&(d, t)| (1, style(d, t))));
+        nodes.extend(others.iter().map(|s| (1, s.clone())));
         file(
             &[(SEGMENT, &[ROOT, STYLE], nodes)],
             // where Inventor keeps it: in a numbered storage
@@ -311,9 +345,10 @@ mod tests {
         // (parts of one name: the first style is the part's)
         let body = |texture: &str, colour| {
             let others = [
-                ([0.2, 0.2, 0.2, 1.0], ""),
-                ([0.0, 1.0, 0.0, 1.0], "Carbon_03.png"),
-                ([1.0, 0.0, 0.0, 1.0], "weave.png"),
+                style([0.2, 0.2, 0.2, 1.0], ""),
+                style([0.0, 1.0, 0.0, 1.0], "Carbon_03.png"),
+                style([1.0, 0.0, 0.0, 1.0], "weave.png"),
+                keyed_style([0.0, 0.0, 1.0, 1.0], "", "1:Metal-Steel"),
             ];
             let data = part_with([1.0, 1.0, 1.0, 1.0], texture, &others);
             let mut ole = super::super::open(&data).ok()?;
@@ -327,6 +362,8 @@ mod tests {
         // only of an appearance with an image: the colour that stands in
         assert_eq!(body("", [0, 255, 0, 255]), Some([74, 74, 66, 255]));
         assert_eq!(body("", [255, 0, 0, 255]), None);
+        // of a style that a material brings: the body may have none
+        assert_eq!(body("", [0, 0, 255, 255]), None);
         // the display mesh of a part with an image says nothing sure
         assert_eq!(body("Carbon_03.png", [51, 51, 51, 255]), None);
     }
