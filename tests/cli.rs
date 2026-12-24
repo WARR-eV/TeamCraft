@@ -473,6 +473,26 @@ async fn commands_without_a_database() {
     assert_eq!(json["geometry"]["closed"], true, "{json}");
     let _ = std::fs::remove_file(&mass);
     let _ = std::fs::remove_file(&out);
+    // a part as binary STL in millimetres; a deviation only with --stl
+    let stl = out.with_extension("stl");
+    let mut args = vec![
+        "preview-mesh",
+        "--format",
+        "step",
+        "--input",
+        fixture,
+        "--deviation",
+        "0.01",
+    ];
+    let r = run(&none, &args, b"").await;
+    assert_ne!(r.code, 0, "{}", r.stdout);
+    args.extend(["--unit-mm", "25.4", "--stl", stl.to_str().unwrap()]);
+    let r = run(&none, &args, b"").await;
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let mesh = teamcraft::mesh::read("stl", &std::fs::read(&stl).unwrap()).unwrap();
+    assert!(mesh.triangle_count() >= 12);
+    assert!((mesh.bounds()[3] - 254.0).abs() < 1e-2, "10 inches");
+    let _ = std::fs::remove_file(&stl);
 
     // text-extract refuses what is not a PDF
     let r = run(&none, &["text-extract"], b"not a pdf at all").await;

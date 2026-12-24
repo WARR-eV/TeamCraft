@@ -81,13 +81,14 @@ export function settingInputs(name, value) {
 
 /**
  * The key inputs of a tab whose content could not be loaded (#471): a change
- * order or request by its number, the check-outs of a group, otherwise a
- * revision with its sub-tab.
+ * order or request by its number, the check-outs of a group, a person (no
+ * name: it is nobody else's business), otherwise a revision with its sub-tab.
  */
 export function tabInputs(tab) {
   if (tab.kind === "change") return changeInputs({ number: tab.number });
   if (tab.kind === "request") return requestInputs({ number: tab.number });
   if (tab.kind === "locks") return [["group", tab.code], ["view", "check-outs"]];
+  if (tab.kind === "person") return [["view", "person"]];
   return [["item", tab.number], ["revision", tab.code], ["sub-tab", tab.sub]];
 }
 
