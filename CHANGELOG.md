@@ -81,6 +81,18 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **REST API, wrong input gets a proper answer:**
+  - a BOM line without a find number after the line 2147483647 answers 409
+    instead of "Internal server error";
+  - `reopen` takes up *deferred* change requests only, as documented; a new
+    one went into triage without an assignee;
+  - `items/bulk`, 3D notes and `usage` answer a missing field with the
+    documented JSON error (400) instead of plain text (422);
+  - mass and cost of an item are at most 1,000,000,000. A larger sum in a BOM
+    was `null` and still marked complete; it is marked incomplete now.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

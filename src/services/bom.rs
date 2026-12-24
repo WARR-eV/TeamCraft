@@ -181,6 +181,12 @@ pub async fn add(
     line(pool, actor, id).await
 }
 
+/// The next multiple of ten above `max`, the highest find number of a BOM;
+/// `None` when the column (`INTEGER`) has no room for it.
+fn next_find_number(max: i32) -> Option<i32> {
+    (max / 10).checked_add(1)?.checked_mul(10)
+}
+
 /// Adds a BOM line inside the caller's transaction; `parent` must be locked.
 /// Checks the lock, cycles and the find number; returns the line id.
 #[allow(clippy::too_many_arguments)]
@@ -226,7 +232,11 @@ pub(crate) async fn add_tx(
             .bind(parent.id)
             .fetch_one(&mut *tx)
             .await?;
-            (max / 10 + 1) * 10
+            next_find_number(max).ok_or_else(|| {
+                AppError::Conflict(format!(
+                    "No find number is left after {max} in this BOM: enter one yourself."
+                ))
+            })?
         }
     };
     let id = Uuid::new_v4();
@@ -944,7 +954,8 @@ impl Builder<'_> {
 }
 
 /// Mass/cost of one unit: its own value plus the totals of its children.
-/// A leaf without a value, or any incomplete child, marks the result incomplete.
+/// A leaf without a value, any incomplete child or a sum too large for a
+/// number (JSON has no infinity) marks the result incomplete.
 fn rollup(
     own_mass: Option<f64>,
     own_cost: Option<f64>,
@@ -962,11 +973,13 @@ fn rollup(
     } else {
         children.iter().all(|c| c.cost_complete)
     };
+    let mass = own_mass.unwrap_or(0.0) + child_mass;
+    let cost = own_cost.unwrap_or(0.0) + child_cost;
     (
-        own_mass.unwrap_or(0.0) + child_mass,
-        mass_ok,
-        own_cost.unwrap_or(0.0) + child_cost,
-        cost_ok,
+        mass,
+        mass_ok && mass.is_finite(),
+        cost,
+        cost_ok && cost.is_finite(),
     )
 }
 
@@ -1372,6 +1385,23 @@ mod tests {
         assert!(ok);
         assert!((cost - 9.0).abs() < 1e-9);
         assert!(cost_ok);
+    }
+
+    #[test]
+    fn a_sum_beyond_every_number_is_incomplete() {
+        let huge = || node(Some(f64::MAX), 1.0, vec![]);
+        let (mass, ok, _, cost_ok) = rollup(None, None, &[huge(), huge()]);
+        assert!(!mass.is_finite() && !ok);
+        assert!(cost_ok);
+    }
+
+    #[test]
+    fn the_next_find_number_is_a_multiple_of_ten_or_none() {
+        assert_eq!(next_find_number(0), Some(10));
+        assert_eq!(next_find_number(15), Some(20));
+        assert_eq!(next_find_number(2_147_483_630), Some(2_147_483_640));
+        assert_eq!(next_find_number(2_147_483_640), None);
+        assert_eq!(next_find_number(i32::MAX), None);
     }
 
     #[test]

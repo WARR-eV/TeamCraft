@@ -1057,7 +1057,8 @@ mod tests {
         assert!(require_text("Name", "abcd", 3).is_err());
         assert_eq!(validate_non_negative("Mass", Some(0.0)).unwrap(), Some(0.0));
         assert_eq!(validate_non_negative("Mass", None).unwrap(), None);
-        for bad in [-0.001, f64::NAN, f64::INFINITY] {
+        assert!(validate_non_negative("Mass", Some(MAX_ITEM_VALUE)).is_ok());
+        for bad in [-0.001, f64::NAN, f64::INFINITY, 1e10, 1e308] {
             assert!(validate_non_negative("Mass", Some(bad)).is_err(), "{bad}");
         }
         assert_eq!(validate_quantity(0.5).unwrap(), 0.5);
