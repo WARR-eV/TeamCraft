@@ -32,8 +32,11 @@ see the notices in the README.
   only that line (before: one of the lines, chosen by chance). A check-in
   never changes a part with several lines.
 - **Measuring shows in the model**: the face under the pointer lights up, the
-  picked faces stay lit, and the distance of the two points stands on a line in
-  the view. What the CAD file says about one picked face stands at the point.
+  picked faces stay lit, and the distance of the two points (of parallel faces:
+  of the faces) stands on a line in the view. Several measurements stay, each to
+  copy or delete. Without a saved choice *Measure* shows two decimals (it showed
+  none), and values from the CAD file as many as they have, up to three. No value has
+  zeros at the end (15 mm, not 15.0000 mm). What the CAD file says about one picked face stands at the point.
   *Escape* drops the selection.
 - **3D viewer display**: rounded faces are shaded smooth and sharp edges stay
   sharp. A list chooses *Shaded*, *Shaded with edges*, *Wireframe* or
@@ -60,7 +63,10 @@ see the notices in the README.
   diameter and length of a bore, the radius of a fillet, the distance of two
   faces or axes and the angle between them as they stand in the CAD file
   (browser and desktop app; `GET /api/v1/files/{id}/surfaces`). Every value says
-  where it comes from: *from the CAD file* or *measured on the mesh*.
+  where it comes from: *from the CAD file* or *measured on the mesh*. The answer
+  of the server also has the edges of the part with their exact length, radius
+  and centre, and it is given for a single part of an assembly preview as well
+  (`?part=` and `?key=`), only for the parts shown to who asks.
 - Assembly previews: the server can leave out the part meshes a viewer already
   has (`X-Teamcraft-Have` on the mesh routes with `instances=1`), so that
   changing the design view or model state does not send the same parts again.

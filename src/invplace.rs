@@ -911,9 +911,11 @@ fn words(a: invpart::Array) -> Vec<u32> {
 
 /// The design views of `DesignViewSegment`, the primary one first; `None`
 /// when the segment does not have the known shape (no list of views with the
-/// name of the active one) or its views say more than [`MAX_VIEW_DATA`].
+/// name of the active one), cannot be read to its end or its views say more
+/// than [`MAX_VIEW_DATA`].
 fn read_views(segment: &invpart::Segment) -> Option<DesignViews> {
-    let sections: Vec<invpart::Section> = segment.sections().map_while(Result::ok).collect();
+    // half a list could show parts a view hides
+    let sections: Vec<invpart::Section> = segment.sections().collect::<Result<_, _>>().ok()?;
     // the list of views: refs to the views, then the name of the active one
     let active = sections
         .iter()

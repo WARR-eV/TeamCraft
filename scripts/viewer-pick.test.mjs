@@ -12,7 +12,7 @@ const sandbox = {
   ArrayBuffer, DataView, Float32Array, Int16Array, Uint32Array, Uint8Array, Map, Set,
 };
 vm.runInNewContext(readFileSync(new URL("../shared/js/viewer.js", import.meta.url), "utf8"), sandbox);
-const { vertexTriangles, faceRegion, regionOutline, partOf, placedPoint, screenPoint, dimensionOf } = sandbox.window.TeamCraftViewer;
+const { vertexTriangles, faceRegion, regionOutline, partOf, placedPoint, screenPoint, dimensionOf, pickNear, faceGap, faceNormal, isHidden, trimmed, trimmedNonZero, onSameFace } = sandbox.window.TeamCraftViewer;
 
 let n = 0;
 function test(name, run) {
@@ -114,12 +114,82 @@ test("parts, placements and the canvas", () => {
 test("a dimension says where it comes from", () => {
   const a = { point: [0, 0, 0] }, b = { point: [3, 4, 0] };
   const fixed = (v) => v.toFixed(1);
-  const mesh = dimensionOf(a, b, null, fixed);
-  assert.deepEqual([mesh.text, mesh.cad, mesh.to], ["≈ 5.0 (mesh)", false, b.point]);
-  const exact = dimensionOf(a, b, { label: "Between the faces 4 mm", from: [0, 0, 0], to: [0, 4, 0] }, fixed);
+  const mesh = dimensionOf(a, b, null, fixed, "");
+  assert.deepEqual([mesh.text, mesh.value, mesh.cad, mesh.to], ["≈ 5.0 (mesh)", "5.0", false, b.point]);
+  assert.equal(dimensionOf(a, b, null, fixed, "mm").text, "≈ 5.0 mm (mesh)");
+  const exact = dimensionOf(a, b, { label: "Between the faces 4 mm", value: 4, unit: "mm", from: [0, 0, 0], to: [0, 4, 0] }, fixed);
+  assert.equal(exact.value, "4.0 mm");
+  assert.equal(dimensionOf(a, b, { label: "Flat face", value: null, unit: "" }, fixed).value, "Flat face");
   assert.deepEqual([exact.text, exact.cad, exact.to], ["Between the faces 4 mm (CAD)", true, [0, 4, 0]]);
   // an angle has no line of its own: the picked points
-  assert.equal(dimensionOf(a, b, { label: "30°", from: null, to: null }, fixed).from, a.point);
+  assert.equal(dimensionOf(a, b, { label: "30°", value: 30, unit: "°", from: null, to: null }, fixed).from, a.point);
+});
+
+test("parallel faces give their distance, not that of the clicks", () => {
+  const a = { point: [0, 0, 0], normal: [0, 0, 1] }, b = { point: [7, 3, 4], normal: [0, 0, -1] };
+  assert.deepEqual(JSON.parse(JSON.stringify(faceGap(a, b))), { value: 4, from: [0, 0, 0], to: [0, 0, 4] });
+  const shown = dimensionOf(a, b, null, (v) => v.toFixed(2), "mm");
+  assert.deepEqual([shown.text, shown.faces], ["Faces ≈ 4.00 mm (mesh)", true]);
+  assert.equal(faceGap(a, { point: [1, 1, 0], normal: [0, 0, 1] }), null, "in one plane");
+  assert.equal(faceGap(a, { point: [1, 1, 4], normal: [1, 0, 0] }), null, "square to each other");
+  assert.equal(faceGap(a, { point: [1, 1, 4], normal: null }), null, "a rounded face");
+});
+
+test("a snap point wins over an edge, an edge over the face", () => {
+  const corner = { screen: [100, 100] }, hidden = { screen: null };
+  const edge = { screen: [[100, 100], [200, 100], null, [300, 100]] };
+  assert.equal(pickNear([hidden, corner], [edge], 104, 103), corner);
+  assert.equal(pickNear([corner], [edge], 150, 105), edge);
+  assert.equal(pickNear([corner], [edge], 150, 120), null);
+  // a piece behind the camera is left out
+  assert.equal(pickNear([], [edge], 250, 100), null);
+});
+
+test("a face's direction comes from all its triangles; a slope is not parallel", () => {
+  // a sliver first, tilted by its rounding, then two large triangles
+  const flat = [
+    [[0, 0, 0], [20, 0, 0], [10, 0.001, 0.000002]],
+    [[0, 0, 0], [20, 0, 0], [20, 20, 0]],
+    [[0, 0, 0], [20, 20, 0], [0, 20, 0]]
+  ];
+  assert.ok(Math.abs(faceNormal(flat)[2]) > 1 - 1e-12);
+  assert.equal(faceNormal([...flat, [[0, 0, 0], [20, 0, 0], [20, 0, 20]]]), null, "a fold");
+  const slope = 0.2 * Math.PI / 180;
+  assert.equal(faceGap({ point: [0, 0, 0], normal: [0, 0, 1] },
+    { point: [100, 0, 10], normal: [Math.sin(slope), 0, Math.cos(slope)] }), null);
+});
+
+test("a point behind what is seen is hidden", () => {
+  assert.equal(isHidden([0, 0, 10], [0, 0, 0], [0, 0, 5], 0.1), true);
+  assert.equal(isHidden([0, 0, 10], [0, 0, 0], [0, 0, 0.05], 0.1), false);
+  assert.equal(isHidden([0, 0, 10], [0, 0, 0], [0, 0, -5], 0.1), false);
+  assert.equal(isHidden([0, 0, 10], [0, 0, 0], null, 0.1), false);
+});
+
+test("a value has no decimals that say nothing", () => {
+  const cases = [[15, 4, "15"], [41.0000001, 4, "41"], [22.5, 4, "22.5"], [0, 4, "0"], [-0.00001, 4, "0"],
+    [-0, 2, "0"], [100, 0, "100"], [100, 4, "100"], [1200.5, 2, "1200.5"], [-3.10, 3, "-3.1"], [0.0001, 4, "0.0001"]];
+  for (const [value, digits, text] of cases) assert.equal(trimmed(value, digits), text, value + " / " + digits);
+  // a rounded mesh value keeps its sign of approximation
+  const shown = dimensionOf({ point: [0, 0, 0] }, { point: [14.99999, 0, 0] }, null, (v) => trimmed(v, 2).replace(".", ","), "mm");
+  assert.equal(shown.text, "≈ 15 mm (mesh)");
+});
+
+test("a value that is not zero never reads as zero", () => {
+  assert.equal(trimmedNonZero(0.004, 2), "0.004");
+  assert.equal(trimmedNonZero(0.3, 0), "0.3");
+  assert.equal(trimmedNonZero(0.0004, 3), "0.0004");
+  assert.equal(trimmedNonZero(0, 2), "0");
+  assert.equal(trimmedNonZero(15, 2), "15");
+});
+
+test("two clicks on one face are on the same face, on two occurrences not", () => {
+  const places = new Float32Array(24);
+  const a = { triangles: [3, 4, 5], triangle: 3, m: places.subarray(0, 12) };
+  assert.equal(onSameFace(a, { triangles: [5], triangle: 5, m: places.subarray(0, 12) }), true);
+  assert.equal(onSameFace(a, { triangles: [5], triangle: 5, m: places.subarray(12) }), false);
+  assert.equal(onSameFace(a, { triangles: [9], triangle: 9, m: places.subarray(0, 12) }), false);
+  assert.equal(onSameFace(a, { triangle: 4, m: places.subarray(0, 12) }), false, "a corner or an edge");
 });
 
 console.log(n + " tests passed");

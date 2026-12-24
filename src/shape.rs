@@ -702,6 +702,7 @@ mod tests {
             left_out: None,
             look: None,
             paint: Vec::new(),
+            face_sizes: Vec::new(),
         }
     }
 
@@ -730,6 +731,7 @@ mod tests {
             left_out: None,
             look: None,
             paint: Vec::new(),
+            face_sizes: Vec::new(),
         }
     }
 

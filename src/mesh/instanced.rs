@@ -18,7 +18,16 @@ const KEYED: u32 = 64;
 /// ([`Instanced::without_parts`]).
 pub type PartKey = [u8; 8];
 
-fn part_key(part: &Mesh) -> PartKey {
+/// Reads a key as it is written in a request: 16 hex digits.
+pub fn read_part_key(text: &str) -> Option<PartKey> {
+    if text.len() != 16 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u64::from_str_radix(text, 16).ok().map(u64::to_be_bytes)
+}
+
+/// The key of a part's mesh.
+pub fn part_key(part: &Mesh) -> PartKey {
     let mut hasher = Sha256::new();
     for n in [part.vertex_count(), part.indices.len(), part.colors.len()] {
         hasher.update((n as u64).to_le_bytes());
@@ -176,7 +185,8 @@ impl Instanced {
     /// 8   u32 vertices (of the distinct parts)   12  u32 indices (of the distinct parts)
     /// 16  u32 bodies drawn
     /// 20  u32 flags (1 = colours, 16 = parts of the assembly left out,
-    ///                32 = looks of the parts)
+    ///                32 = looks of the parts, 64 = keys of the parts,
+    ///                128 = faces with their own colour, 256 = the faces)
     /// 24  f32 × 6 bounding box of all occurrences
     /// 48  u32 parts P, u32 occurrences N
     /// 56  P × (u32 first vertex, u32 vertices, u32 first index, u32 indices)
@@ -189,6 +199,9 @@ impl Instanced {
     ///                   part has no look of its own
     ///     with flag 128: P × (u32 n, n × (u32 first triangle of the part,
     ///                   u32 triangles, u8 red, green, blue, opacity))
+    ///     with flag 256: P × (u32 n, n × u32 triangles of each face), one after
+    ///                   the other and together all of the part; n = 0: the
+    ///                   faces of this part are not known
     ///     with flag 64, as the last bytes: P × 8 bytes, the key of each part
     /// ```
     ///
@@ -209,6 +222,7 @@ impl Instanced {
             .any(|p| !p.colors.is_empty() && p.look.is_none());
         let looks = self.parts.iter().any(|p| p.look.is_some());
         let painted = self.parts.iter().any(|p| !p.paint.is_empty());
+        let faced = self.parts.iter().any(|p| !p.face_sizes.is_empty());
         let mut out = Vec::with_capacity(
             56 + self.parts.len() * 16
                 + self.instances.len() * 52
@@ -227,6 +241,7 @@ impl Instanced {
             | (u32::from(self.left_out.is_some()) << 4)
             | (u32::from(looks) << 5)
             | (u32::from(painted) << 7)
+            | (u32::from(faced) << 8)
             | KEYED;
         for v in [vertices as u32, indices as u32, bodies.max(1), flags] {
             out.extend_from_slice(&v.to_le_bytes());
@@ -290,6 +305,11 @@ impl Instanced {
         if painted {
             for part in &self.parts {
                 write_paint(&mut out, &part.paint);
+            }
+        }
+        if faced {
+            for part in &self.parts {
+                write_face_sizes(&mut out, &part.face_sizes);
             }
         }
         // last, so that they are found from the end whatever comes before
@@ -473,12 +493,17 @@ impl Instanced {
                 }
             }
         }
+        let mut at = end
+            + if flags & 16 == 16 { 16 } else { 0 }
+            + if flags & 32 == 32 { part_count * 4 } else { 0 };
         if flags & 128 == 128 {
-            let mut at = end
-                + if flags & 16 == 16 { 16 } else { 0 }
-                + if flags & 32 == 32 { part_count * 4 } else { 0 };
             for part in &mut parts {
                 part.paint = read_paint(data, &mut at, part.indices.len() / 3)?;
+            }
+        }
+        if flags & 256 == 256 {
+            for part in &mut parts {
+                part.face_sizes = read_face_sizes(data, &mut at, part.indices.len() / 3)?;
             }
         }
         let mut instances = Vec::with_capacity(instance_count);
@@ -683,6 +708,17 @@ mod tests {
         // the counts left out, the looks, the face colours and the keys
         let tail = bytes.len() - (16 + 2 * 4 + (4 + 4 + 12) + 2 * 8);
         assert!(small.ends_with(&bytes[tail..]));
+        // the faces too, behind the colours; the first part has none noted
+        scene.parts[1].set_face_sizes([1]);
+        let faced = scene.encode();
+        assert_eq!(Instanced::decode(&faced).unwrap().parts, scene.parts);
+        let keys = bytes.len() - 2 * 8;
+        assert_eq!(faced[24..keys], bytes[24..keys]);
+        let sizes = [0u32, 1, 1].map(u32::to_le_bytes).concat();
+        assert_eq!(faced[keys..], [&sizes[..], &bytes[keys..]].concat());
+        assert!(without(&faced, &have).unwrap().ends_with(&faced[keys..]));
+        // written out they are gone
+        assert!(scene.flatten().face_sizes.is_empty());
     }
 
     fn without(bytes: &[u8], have: &HashSet<PartKey>) -> Option<Vec<u8>> {

@@ -8,7 +8,8 @@
 //! things are made of it:
 //!
 //! * [`surfaces`]: which triangles of the preview lie on which exact surface,
-//!   so that the viewer can name a diameter instead of measuring the mesh;
+//!   and the edges between them, so that the viewer can name a diameter or a
+//!   length instead of measuring the mesh;
 //! * [`step`]: a STEP file of the part, without Inventor.
 //!
 //! **The display mesh stays the reference.** Both compare the mesh with the
@@ -32,9 +33,13 @@ use serde::{Deserialize, Serialize};
 use super::{build, open, shown_faces, unit, Face, MAX_SEGMENT, P, TO_MM};
 use crate::invpart::{self, Segment};
 
+mod edges;
+
+pub use edges::{EdgeKind, EdgeLine, Round};
+
 /// Bump when `surfaces` or `step` give something else for the same file
 /// (part of the names in the preview cache).
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 12;
 
 /// Stands behind the name of the part in a STEP file that has the same body
 /// more than once in the same place, as the Inventor file has.
@@ -97,8 +102,8 @@ const UNSURE: &str = "The exact solid stored in this Inventor part cannot be mat
     3D preview without doubt, so nothing is taken from it.";
 const DAMAGED: &str = "The exact solid of this Inventor part cannot be read (damaged data).";
 
-/// The exact surfaces of a part and the triangles of its preview mesh on
-/// them. Lengths are millimetres, as in the preview of an Inventor part.
+/// The exact surfaces and edges of a part and the triangles of its preview
+/// mesh on them. Lengths are millimetres, as in the preview of an Inventor part.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Surfaces {
     pub version: u32,
@@ -109,9 +114,12 @@ pub struct Surfaces {
     pub mesh: u32,
     /// `[first triangle, number of triangles, index into shapes]`, in mesh
     /// order. Faces without a sure measure (spline surfaces, nearly flat
-    /// strips of a cylinder) are missing.
-    pub faces: Vec<[usize; 3]>,
+    /// strips of a cylinder) have no shape.
+    pub faces: Vec<(usize, usize, Option<usize>)>,
     pub shapes: Vec<Shape>,
+    pub edges: Vec<EdgeLine>,
+    /// Edges missing in `edges`, the shortest ones: the part has too many.
+    pub edges_left_out: usize,
     /// Faces of the preview, also those without a surface.
     pub shown: usize,
 }
@@ -173,21 +181,33 @@ pub(crate) fn surfaces(data: &[u8], document: &str) -> Result<Surfaces> {
         mesh: mesh.fingerprint(),
         faces: Vec::new(),
         shapes: Vec::new(),
+        edges: Vec::new(),
+        edges_left_out: 0,
         shown: exact.shown.iter().filter(|f| !f.points.is_empty()).count(),
     };
     let shapes = exact.shapes();
     let mut places: HashMap<usize, usize> = HashMap::new();
+    // where the faces of the solid stand in `faces`
+    let mut shown: Vec<Option<usize>> = vec![None; exact.solid.faces.len()];
     let mut first = 0;
     for (on, count) in exact.on.iter().zip(counts) {
-        if let (Some((group, shape)), true) = (on.and_then(|j| shapes.get(&j)), count > 0) {
-            let at = *places.entry(*group).or_insert_with(|| {
+        let Some(j) = on.filter(|_| count > 0) else {
+            first += count;
+            continue;
+        };
+        let shape = shapes.get(&j).map(|(group, shape)| {
+            *places.entry(*group).or_insert_with(|| {
                 out.shapes.push(shape.clone());
                 out.shapes.len() - 1
-            });
-            out.faces.push([first, count, at]);
+            })
+        });
+        if let Some(shown) = shown.get_mut(j) {
+            *shown = Some(out.faces.len());
         }
+        out.faces.push((first, count, shape));
         first += count;
     }
+    (out.edges, out.edges_left_out) = guarded(|| edges::lines(&exact.solid, &shown))?;
     Ok(out)
 }
 
@@ -1339,7 +1359,7 @@ fn length(a: P) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::PART_GRAPHICS;
+    use super::super::{read_document, tests::with_member, PART_GRAPHICS};
     use super::*;
     use crate::invpart::tests::file;
 
@@ -1404,12 +1424,33 @@ mod tests {
         assert_eq!(found.triangles, mesh.triangle_count());
         assert_eq!(found.mesh, mesh.fingerprint());
         let mut next = 0;
-        for [first, count, shape] in &found.faces {
+        // face by face those the mesh names
+        let sizes: Vec<usize> = found.faces.iter().map(|&(_, count, _)| count).collect();
+        let named: Vec<usize> = mesh.face_sizes.iter().map(|&n| n as usize).collect();
+        assert_eq!(sizes, named);
+        for (first, count, shape) in &found.faces {
             assert_eq!(*first, next);
-            assert!(*shape < found.shapes.len());
+            assert!(shape.is_some_and(|shape| shape < found.shapes.len()));
             next += count;
         }
         assert_eq!(next, found.triangles);
+        // every edge is a circle between two faces
+        assert_eq!((found.edges.len(), found.edges_left_out), (8, 0));
+        let mut circles = Vec::new();
+        for edge in &found.edges {
+            assert_eq!(edge.kind, EdgeKind::Circle);
+            assert_eq!(edge.faces.len(), 2);
+            assert!(edge.faces.iter().all(|&f| f < found.faces.len()));
+            let radius = edge.round.unwrap().radius;
+            let around = std::f64::consts::TAU * radius;
+            assert!((edge.length.unwrap() - around).abs() < 1e-6);
+            circles.push((radius * 100.0).round() / 100.0);
+        }
+        circles.sort_by(f64::total_cmp);
+        assert_eq!(
+            circles,
+            [16.0, 16.0, 18.96, 19.05, 28.49, 28.58, 31.5, 31.5]
+        );
         let mut round = Vec::new();
         for shape in &found.shapes {
             if let Shape::Cylinder {
@@ -1433,13 +1474,13 @@ mod tests {
     fn the_triangles_of_a_face_lie_on_its_surface() {
         let found = surfaces(FTC, "").unwrap();
         let mesh = super::super::read_part(FTC).unwrap();
-        for &[first, count, shape] in &found.faces {
+        for &(first, count, shape) in &found.faces {
             let Shape::Cylinder {
                 origin,
                 axis,
                 radius,
                 ..
-            } = found.shapes[shape]
+            } = found.shapes[shape.unwrap()]
             else {
                 continue;
             };
@@ -2083,6 +2124,17 @@ mod tests {
         }
         assert!(step(b"ISO-10303-21;", "", "a").is_err());
         assert!(step(FTC, "/MemberDocs/none", "a").is_err());
+    }
+
+    #[test]
+    fn a_model_state_is_measured_in_its_own_shape() {
+        // the file itself is another part, of 139 faces
+        let data = with_member(CTC.to_vec(), FTC);
+        let state = "/MemberDocs/x1";
+        let found = surfaces(&data, state).unwrap();
+        assert_eq!((found.shown, found.edges.len()), (8, 8));
+        let shown = read_document(&data, state).unwrap();
+        assert_eq!(found.mesh, shown.fingerprint());
     }
 
     #[test]

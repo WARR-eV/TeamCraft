@@ -1029,6 +1029,11 @@ table.grid td.actions button { height: var(--ctl-h-sm); padding: 0 8px; font-siz
 .viewer-main.is-large > * { flex: none; }
 .viewer-main.is-large > .viewer-stage { flex: 1 0 240px; display: flex; flex-direction: column; }
 .viewer-main.is-large > .viewer-stage > .viewer-canvas { flex: 1 1 0; height: auto; min-height: 0; }
+/* small windows (a 1366 x 768 laptop): the lines under the view, the result of
+   *Measure* among them, stay in sight */
+@media (max-height: 820px) {
+  .viewer-canvas { height: calc(100vh - 340px); min-height: 300px; }
+}
 .viewer-large[aria-pressed="true"] { background: var(--selected); }
 .viewer-canvas {
   display: block; width: 100%; height: calc(100vh - 260px); min-height: 360px;
@@ -1068,6 +1073,9 @@ table.grid td.actions button { height: var(--ctl-h-sm); padding: 0 8px; font-siz
 canvas.viewer-measuring { cursor: crosshair; }
 .viewer-notes { flex-basis: 100%; margin: 0; padding-left: 20px; }
 .viewer-notes li { margin: 2px 0; }
+/* the large view shares its height with the canvas: the list lies over the
+   model instead of making it smaller */
+.viewer-main.is-large .viewer-measures { position: absolute; top: 8px; right: 8px; max-width: 60%; max-height: 40%; padding: 4px 8px 4px 28px; background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: 6px; }
 /* the components shown in another model state (workspace.js) */
 .viewer-other { margin-top: 4px; }
 .viewer-other summary { cursor: pointer; }

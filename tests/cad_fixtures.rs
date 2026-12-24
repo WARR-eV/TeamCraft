@@ -495,6 +495,31 @@ fn inventor_parts_name_their_exact_diameters() {
     let preview = mesh::read("inventor-part", &bytes).unwrap();
     assert_eq!(found.triangles, preview.triangle_count());
     assert_eq!(found.mesh, preview.fingerprint());
+    // the faces the mesh names are those of the answer, in the same order
+    let named = preview.face_sizes.iter().scan(0, |next, &n| {
+        let first = *next;
+        *next += n as usize;
+        Some((first, n as usize))
+    });
+    let measured = found.faces.iter().map(|&(first, count, _)| (first, count));
+    assert!(named.eq(measured));
+    // and every edge has a length and lies between two of them
+    assert_eq!((found.edges.len(), found.edges_left_out), (370, 0));
+    for edge in &found.edges {
+        assert!(edge.length.is_some_and(|l| l > 0.0), "{edge:?}");
+        assert_eq!(edge.faces.len(), 2, "{edge:?}");
+    }
+    let circles = |diameter: f64| {
+        let circles = found
+            .edges
+            .iter()
+            .filter(|edge| edge.kind == mesh::EdgeKind::Circle);
+        circles
+            .filter_map(|edge| edge.round)
+            .filter(|round| (2.0 * round.radius - diameter).abs() < 1e-6)
+            .count()
+    };
+    assert_eq!([20.0, 25.0, 35.0].map(circles), [4, 8, 8]);
     let mut bores = Vec::new();
     for shape in &found.shapes {
         if let Shape::Cylinder {

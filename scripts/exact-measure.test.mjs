@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Unit tests of shared/js/exact-measure.js: what *Measure* says about the
-// exact surfaces of a CAD file under the clicked triangles – and that it says
-// nothing where there is no sure surface or another mesh. Plain Node.js, no
+// exact surfaces and edges of a CAD file under the clicked triangles – and that
+// it says nothing where there is no sure one or another mesh. Plain Node.js, no
 // packages; run by the CI job `ui`:
 //
 //   node scripts/exact-measure.test.mjs
 import assert from "node:assert/strict";
 import "../shared/js/exact-measure.js";
 
-const { between, describe, fingerprint, forMesh, shapeAt, text } = globalThis.TeamCraftExactMeasure;
+const { between, describe, dimension, edgesAt, fingerprint, forMesh, leftOut, shapeAt, snaps, text } = globalThis.TeamCraftExactMeasure;
 const fixed = (v, digits = 2) => v.toFixed(digits);
 let n = 0;
 function test(name, fn) { fn(); n++; console.log("ok - " + name); }
@@ -66,11 +66,18 @@ test("centres of spheres", () => {
   assert.equal(between(sphere([3, 4, 7]), { kind: "helix" }, fixed), "");
 });
 
+const line = (from, to, faces = []) =>
+  ({ kind: "line", points: [...from, ...to], length: Math.hypot(...from.map((v, i) => v - to[i])), faces });
+const circle = (centre, radius, faces = []) =>
+  ({ kind: "circle", points: [centre[0] + radius, centre[1], centre[2], centre[0] + radius, centre[1], centre[2]], length: 2 * Math.PI * radius, centre, axis: Z, radius, faces });
+
 // triangles 0–9 and 25–29 on a bore, 10–19 on a face, 20–24 on nothing sure
+const rim = circle([0, 0, 0], 4, [0, 1]), side = line([0, 0, 0], [0, 0, 5], [1, 2]);
 const answer = {
-  version: 4, triangles: 30, mesh: 0, shown: 4,
-  faces: [[0, 10, 0], [10, 10, 1], [25, 5, 0]],
-  shapes: [cylinder([0, 0, 0], Z), plane([0, 0, 0], X)]
+  version: 11, triangles: 30, mesh: 0, shown: 4,
+  faces: [[0, 10, 0], [10, 10, 1], [20, 5, null], [25, 5, 0]],
+  shapes: [cylinder([0, 0, 0], Z), plane([0, 0, 0], X)],
+  edges: [rim, side], edges_left_out: 0
 };
 
 test("a triangle finds its surface", () => {
@@ -92,6 +99,138 @@ test("no words without a sure surface under every click", () => {
   assert.equal(text(answer, [0], fixed), "Bore Ø 8.00 mm, 45.00 mm long");
   assert.equal(text(answer, [0, 27], fixed), "Bore Ø 8.00 mm, 45.00 mm long", "both halves of one bore");
   assert.equal(text(answer, [0, 12], fixed), "Axis to face 0.00 mm");
+});
+
+test("a triangle finds the edges of its face only", () => {
+  assert.deepEqual(edgesAt(answer, 3), [rim]);
+  assert.deepEqual(edgesAt(answer, 12), [rim, side]);
+  // also of a face without a measure
+  assert.deepEqual(edgesAt(answer, 22), [side]);
+  assert.deepEqual(edgesAt(answer, 27), []);
+  assert.deepEqual(edgesAt(answer, 99), []);
+  assert.deepEqual(edgesAt({ faces: [[0, 1, 0]], shapes: [] }, 0), [], "a server without edges");
+});
+
+test("edges left out are said", () => {
+  assert.equal(leftOut(answer), "");
+  assert.equal(leftOut({}), "", "a server without edges");
+  assert.equal(leftOut({ edges_left_out: 1 }), "This part has too many edges: the shortest one cannot be picked.");
+  assert.equal(leftOut({ edges_left_out: 1200 }), "This part has too many edges: the 1200 shortest cannot be picked.");
+});
+
+test("points to snap to are those of the CAD file", () => {
+  assert.deepEqual(snaps(line([0, 0, 0], [10, 0, 4])), [
+    { type: "vertex", point: [0, 0, 0] }, { type: "vertex", point: [10, 0, 4] }, { type: "midpoint", point: [5, 0, 2] }
+  ]);
+  assert.deepEqual(snaps(circle([1, 2, 3], 4)), [{ type: "centre", point: [1, 2, 3] }], "a full circle has no corner");
+  const arc = { kind: "arc", points: [4, 0, 0, 3, 3, 0, 0, 4, 0], middle: [2.8284271, 2.8284271, 0], centre: [0, 0, 0], axis: Z, radius: 4, length: 2 * Math.PI, faces: [] };
+  assert.deepEqual(snaps(arc), [
+    { type: "vertex", point: [4, 0, 0] }, { type: "vertex", point: [0, 4, 0] },
+    { type: "midpoint", point: arc.middle }, { type: "centre", point: [0, 0, 0] }
+  ]);
+  const open = { kind: "curve", points: [0, 0, 0, 5, 1, 0, 9, 0, 0], faces: [] };
+  assert.deepEqual(snaps(open).map((s) => s.type), ["vertex", "vertex"], "the middle of a curve is not sure");
+  assert.deepEqual(snaps({ kind: "curve", points: [0, 0, 0, 5, 1, 0, 0, 0, 0], faces: [] }), [], "closed: no corner");
+});
+
+const face = (shape, point = [0, 0, 0], placement = null) => ({ type: "face", point, shape, edge: null, placement });
+const edge = (of, point = [0, 0, 0], placement = null) => ({ type: "edge", point, shape: null, edge: of, placement });
+const spot = (type, point, placement = null) => ({ type, point, shape: null, edge: null, placement });
+const said = (a, b = null) => { const d = dimension(a, b, fixed); return d && d.label; };
+const near = (a, b) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 1e-9), a + " is not " + b);
+
+test("the size of one pick", () => {
+  assert.deepEqual(dimension(face(cylinder([0, 0, 0], Z)), null, fixed), { label: "Bore Ø 8.00 mm, 45.00 mm long", value: 8, unit: "mm", from: null, to: null });
+  assert.equal(dimension(face(cylinder([0, 0, 0], Z, { turn: 90 })), null, fixed).value, 4, "a fillet: its radius");
+  assert.deepEqual(dimension(edge(line([0, 0, 0], [0, 0, 5])), null, fixed), { label: "Edge 5.00 mm long", value: 5, unit: "mm", from: [0, 0, 0], to: [0, 0, 5] });
+  assert.equal(said(edge(rim)), "Circle Ø 8.00 mm");
+  assert.equal(said(edge({ kind: "arc", points: [], radius: 4, length: 6.2831, faces: [] })), "Arc radius 4.00 mm, 6.28 mm long");
+  assert.equal(said(edge({ kind: "curve", points: [0, 0, 0, 9, 0, 0], length: 9.5, faces: [] })), "Curved edge 9.50 mm long");
+  assert.equal(said(edge({ kind: "curve", points: [0, 0, 0, 9, 0, 0], faces: [] })), null, "no sure length");
+  assert.equal(said(face(null)), null);
+  for (const type of ["vertex", "midpoint", "centre", "point"]) assert.equal(said(spot(type, [1, 2, 3])), null);
+  // the same one twice is one
+  assert.equal(said(edge(rim), edge(rim)), "Circle Ø 8.00 mm");
+});
+
+test("the dimension line of two picks", () => {
+  const d = dimension(face(plane([0, 0, 0], Z), [3, 4, 0.01]), face(plane([70, 9, 12.5], [0, 0, -1]), [5, 6, 12.5]), fixed);
+  assert.equal(d.label, "Between the faces 12.50 mm");
+  near(d.from, [5, 6, 0]);
+  near(d.to, [5, 6, 12.5]);
+  // `from` belongs to the first pick in any order
+  const bore = face(cylinder([5, 0, 20], X), [9, 0, 16]), floor = face(plane([0, 0, 0], Z), [1, 1, 0]);
+  const down = dimension(bore, floor, fixed), up = dimension(floor, bore, fixed);
+  assert.equal(down.label, "Axis to face 20.00 mm");
+  near(down.from, [9, 0, 20]);
+  near(down.to, [9, 0, 0]);
+  near(up.from, [9, 0, 0]);
+  near(up.to, [9, 0, 20]);
+  // two places on one flat face: how far they are apart is not in the file
+  const shape = plane([0, 0, 0], Z);
+  assert.equal(dimension(face(shape, [1, 1, 0]), face(shape, [4, 5, 0]), fixed), null);
+  assert.deepEqual([said(face(shape)), dimension(face(shape), null, fixed).value], ["Flat face", null]);
+  const pin = cylinder([0, 0, 0], Z);
+  assert.equal(dimension(face(pin, [4, 0, 1]), face(pin, [0, 4, 2]), fixed).value, 8, "two clicks on one bore: its diameter");
+  const angle = dimension(floor, face(plane([0, 0, 0], X)), fixed);
+  assert.deepEqual(angle, { label: "Angle between the faces 90.00°", value: 90, unit: "°", from: null, to: null });
+  const same = dimension(floor, face(plane([5, 5, 0], Z)), fixed);
+  assert.deepEqual([same.label, same.value, same.from], ["In one plane", 0, null]);
+});
+
+test("edges, corners and centres with each other and with surfaces", () => {
+  const post = edge(line([0, 0, 0], [0, 0, 10])), floor = face(plane([0, 0, -2], Z));
+  assert.equal(said(post, edge(line([3, 4, 50], [3, 4, 20]))), "Between the edges 5.00 mm");
+  assert.equal(said(post, edge(line([0, 0, 50], [0, 0, 20]))), "On one line");
+  assert.equal(said(post, edge(line([0, 0, 0], [0, 5, 5]))), "Angle between the edges 45.00°");
+  assert.equal(said(post, floor), "Edge square to the face");
+  assert.equal(said(edge(line([0, 0, 3], [9, 0, 3])), floor), "Edge to face 5.00 mm");
+  assert.equal(said(edge(line([0, 0, 0], [9, 0, 9])), floor), "Angle between edge and face 45.00°");
+  assert.equal(said(post, face(cylinder([3, 4, 0], Z))), "Axis to edge 5.00 mm");
+  // two circles: centre to centre
+  const d = dimension(edge(circle([0, 0, 0], 4)), edge(circle([3, 4, 0], 2)), fixed);
+  assert.deepEqual([d.label, d.from, d.to], ["Between the centres 5.00 mm", [0, 0, 0], [3, 4, 0]]);
+  assert.equal(said(spot("vertex", [0, 0, 0]), spot("midpoint", [3, 4, 0])), "Between the points 5.00 mm");
+  assert.equal(said(spot("vertex", [0, 0, 5]), floor), "Point to face 7.00 mm");
+  assert.equal(said(spot("centre", [3, 4, 7]), face(cylinder([0, 0, 0], Z))), "Centre to axis 5.00 mm");
+  // beside the end of an edge its corner is the closest
+  const past = dimension(spot("vertex", [3, 0, 14]), post, fixed);
+  assert.equal(past.label, "Point to edge 5.00 mm");
+  near(past.to, [0, 0, 10]);
+});
+
+test("no exact dimension with a place on the mesh or without a sure surface", () => {
+  const floor = face(plane([0, 0, 0], Z));
+  assert.equal(said(floor, spot("point", [1, 2, 3])), null);
+  assert.equal(said(spot("point", [1, 2, 3]), spot("vertex", [0, 0, 0])), null);
+  assert.equal(said(floor, face(null)), null);
+  assert.equal(said(floor, edge({ kind: "curve", points: [0, 0, 0, 9, 0, 0], length: 9.5, faces: [] })), null);
+  assert.equal(said(null), null);
+});
+
+test("two parts of an assembly are measured where they are placed", () => {
+  const at = (x, y, z) => new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, z]);
+  const bore = cylinder([1, 1, 0], Z);
+  // the same part twice: one shape, two places
+  assert.equal(said(face(bore, [0, 0, 0], at(0, 0, 0)), face(bore, [0, 0, 0], at(30, 40, 5))), "Between the axes 50.00 mm");
+  assert.equal(said(face(bore, [0, 0, 0], at(0, 0, 0)), face(bore, [0, 0, 0], at(0, 0, 80))), "On one axis");
+  // a quarter of a turn about X: p · R + t
+  const turned = new Float32Array([1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 7]);
+  assert.equal(said(face(bore, [0, 0, 0], at(0, 0, 0)), face(plane([0, 0, 0], Y), [0, 0, 7], turned)), "Axis square to the face");
+  // mirrored in X: the axis at x = 1 lands at x = -1
+  const mirrored = new Float32Array([-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+  const d = dimension(face(bore, [1, 1, 0], at(0, 0, 0)), face(bore, [-1, 1, 0], mirrored), fixed);
+  assert.equal(d.label, "Between the axes 2.00 mm");
+  near(d.to, [-1, 1, 0]);
+  // placements have fewer digits: a tenth of a micron apart is one plane
+  const floor = plane([0, 0, 0], Z);
+  assert.equal(said(face(floor, [0, 0, 0], at(0, 0, 0)), face(floor, [0, 0, 0], at(0, 0, 0.0005))), "In one plane");
+  // enlarged or bent: no exact dimension, also not of one pick
+  const larger = new Float32Array([2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0]), bent = new Float32Array([1, 0, 0, 0.6, 0.8, 0, 0, 0, 1, 0, 0, 0]);
+  for (const m of [larger, bent]) {
+    assert.equal(said(face(bore, [0, 0, 0], m)), null);
+    assert.equal(said(face(bore, [0, 0, 0], m), face(floor, [0, 0, 0], at(0, 0, 0))), null);
+  }
 });
 
 test("the fingerprint of a mesh is the one of the server", () => {

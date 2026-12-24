@@ -266,9 +266,11 @@ What follows from it:
 * What the mesh cannot give is a **size**. A radius measured on triangles is
   close, but it is not the number in the drawing. The solid has that number,
   and the faces can be matched almost completely.
-* The solid can differ from the mesh. One part had 10 faces in the mesh and
-  44 in the solid. Without the comparison its STEP file would have been another
-  part than the one shown.
+* The solid can differ from the mesh. One part has 126 faces in the mesh and
+  128 in the solid. Without the comparison its STEP file would have been another
+  part than the one shown. (The number of faces in a STEP file says less: the
+  writer cuts a winding face into pieces, and so one part with 10 faces on both
+  sides has 44 there.)
 * **The surface alone is not enough.** A bore in the left wall and one in the
   right wall can lie on the same cylinder. So the border counts too: the open
   sides of the triangles of a face have to run along the edges of its partner
@@ -299,6 +301,16 @@ What follows from it:
     stored curve of the edge ends 0.007 mm beside that corner;
   * one part has the same body twice in the same place, so every face has two
     partners that are alike. Its STEP file has the body twice too, and says so.
+* **The count with the program** (2026-12-24, all 360 parts): 344 get a STEP
+  file and exact measures, none only one of the two. In each of them every face
+  shown has its partner. 53,472 of their 56,666 faces have a measure (a
+  diameter, a radius, a plane), in 299 parts all of them; the others are
+  free-form faces for the most part. Of the 16 other parts
+  * seven have no solid where the reader looks for it, and two no body at all;
+  * three have a spline surface the reader does not know or finds damaged;
+  * four differ from the mesh in 1 to 20 faces. One is the part with 126 and
+    128 faces. One fits and is refused all the same: four of its spline
+    surfaces run into a point, where a surface has no sure normal.
 * The numbers Inventor stores for mass and volume (ids 58 and 60) are no
   help: 239 of the 360 parts have none, and in 36 of the other 121 the volume
   is more than 2 % off, so it was not updated at the last save. The density (id

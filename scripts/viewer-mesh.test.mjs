@@ -137,6 +137,20 @@ test("measuring hits the placed occurrence, the nearest one, behind the section 
   assert.equal(down(5, 5, null), null);
 });
 
+test("the faces a mesh brings are read, a table that does not fit is left out", () => {
+  const withFaces = (counts) => {
+    const plain = new Uint8Array(mesh({ flags: 256 })), bytes = new Uint8Array(plain.length + 4 + counts.length * 4);
+    bytes.set(plain);
+    const dv = new DataView(bytes.buffer);
+    dv.setUint32(plain.length, counts.length, true);
+    counts.forEach((c, i) => dv.setUint32(plain.length + 4 + i * 4, c, true));
+    return parseMesh(bytes.buffer).faceRanges;
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(withFaces([0, 1]))), [[[0, 0], [0, 1]]]);
+  assert.deepEqual(Array.from(withFaces([2])), [null], "more triangles than the part has");
+  assert.deepEqual(Array.from(withFaces([])), [null], "no boundaries known");
+});
+
 test("a hit names its triangle and occurrence, a miss nothing", () => {
   const one = parseMesh(mesh());
   one.positions.set([0, 0, 0, 1, 0, 0, 0, 1, 0]);

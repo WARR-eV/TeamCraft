@@ -41,6 +41,9 @@ pub struct Mesh {
     /// Faces with a colour other than `look`, in triangle order and without
     /// overlaps. Vertex colours do not show them.
     pub paint: Vec<Paint>,
+    /// Triangles of every face of the CAD file, in the order of the mesh and
+    /// without gaps ([`Mesh::set_face_sizes`]); empty: not known.
+    pub face_sizes: Vec<u32>,
 }
 
 /// A run of triangles with its own colour (`color`: as [`Mesh::look`]).
@@ -88,6 +91,32 @@ pub(crate) fn read_paint(data: &[u8], at: &mut usize, triangles: usize) -> Resul
         });
     }
     Ok(paint)
+}
+
+/// `u32 n`, then n × u32 triangles.
+pub(crate) fn write_face_sizes(out: &mut Vec<u8>, sizes: &[u32]) {
+    out.extend_from_slice(&(sizes.len() as u32).to_le_bytes());
+    for size in sizes {
+        out.extend_from_slice(&size.to_le_bytes());
+    }
+}
+
+/// Reads [`write_face_sizes`] output at `at`, which is moved behind it: none,
+/// or faces that make up all `triangles` of the part.
+pub(crate) fn read_face_sizes(data: &[u8], at: &mut usize, triangles: usize) -> Result<Vec<u32>> {
+    let count = u32_le(data, *at).context("truncated mesh")? as usize;
+    let end = count
+        .checked_mul(4)
+        .and_then(|n| n.checked_add(at.checked_add(4)?))
+        .context("truncated mesh")?;
+    let entries = data.get(*at + 4..end).context("truncated mesh")?;
+    *at = end;
+    let sizes: Vec<u32> = quads(entries).map(u32::from_le_bytes).collect();
+    let sum: u64 = sizes.iter().map(|&n| u64::from(n)).sum();
+    if !sizes.is_empty() && sum != triangles as u64 {
+        bail!("damaged mesh: the faces are not the triangles of the part");
+    }
+    Ok(sizes)
 }
 
 /// The placed parts of an assembly that its preview does not show.
@@ -222,9 +251,10 @@ impl Mesh {
     /// Appends `other` (indices are shifted; colours are filled in so that
     /// either every vertex or none has a colour).
     pub fn append(&mut self, mut other: Mesh) {
-        // look and paint are those of one part
+        // look, paint and faces are those of one part
         self.look = None;
         self.paint.clear();
+        self.face_sizes.clear();
         let offset = self.vertex_count() as u32;
         // fields: those both meshes have (by name) survive
         if self.positions.is_empty() {
@@ -265,6 +295,7 @@ impl Mesh {
         self.fields.clear();
         self.look = None;
         self.paint.clear();
+        self.face_sizes.clear();
         if self.colors.is_empty() && !other.colors.is_empty() {
             self.colors = NEUTRAL.repeat(self.vertex_count());
         }
@@ -322,6 +353,18 @@ impl Mesh {
                 }
             }
             first += triangles;
+        }
+    }
+
+    /// Notes where the faces of the part begin: `faces` are the triangles of
+    /// every face in mesh order, those without any are left out. Nothing is
+    /// noted when they are not all the triangles of the mesh.
+    pub fn set_face_sizes(&mut self, faces: impl IntoIterator<Item = usize>) {
+        let faces = faces.into_iter().filter(|&n| n > 0);
+        self.face_sizes = faces.map(|n| n as u32).collect();
+        let sum: u64 = self.face_sizes.iter().map(|&n| u64::from(n)).sum();
+        if sum != self.triangle_count() as u64 {
+            self.face_sizes.clear();
         }
     }
 
@@ -385,7 +428,7 @@ impl Mesh {
     /// 8   u32 vertices   12  u32 indices   16  u32 parts
     /// 20  u32 flags (1 = colours, 2 = fields, 4 = partial preview, 8 = thinned point cloud,
     ///                 16 = parts of an assembly left out, 32 = the part's look,
-    ///                 128 = faces with their own colour)
+    ///                 128 = faces with their own colour, 256 = the faces)
     /// 24  f32 × 6 bounding box
     /// 48  f32 × 3·vertices, u32 × indices, u8 × 3·vertices (colours, padded to 4 bytes)
     ///     only with flag 2, after that:
@@ -399,6 +442,8 @@ impl Mesh {
     ///     (the colours of flag 1 repeat red, green, blue)
     /// with flag 128, after that: u32 n, n × (u32 first triangle, u32
     ///     triangles, u8 red, green, blue, opacity)
+    /// with flag 256, after that: u32 n, n × u32 triangles of each face, one
+    ///     after the other and together all of the mesh
     /// with flag 4, the last 8 bytes of the file: u32 faces shown, u32 faces in the file
     /// ```
     ///
@@ -408,7 +453,7 @@ impl Mesh {
     /// the field section in between – are not affected. The point count of
     /// flag 8 sits between the two, so neither older reader sees it. The same
     /// holds for the counts of flag 16, the look of flag 32 and the face colours
-    /// of flag 128.
+    /// of flag 128 and the faces of flag 256.
     pub fn encode(&self) -> Vec<u8> {
         let field_bytes: usize = self
             .fields
@@ -429,7 +474,8 @@ impl Mesh {
             | (u32::from(self.thinned.is_some()) << 3)
             | (u32::from(self.left_out.is_some()) << 4)
             | (u32::from(self.look.is_some()) << 5)
-            | (u32::from(!self.paint.is_empty()) << 7);
+            | (u32::from(!self.paint.is_empty()) << 7)
+            | (u32::from(!self.face_sizes.is_empty()) << 8);
         for v in [
             self.vertex_count() as u32,
             self.indices.len() as u32,
@@ -482,6 +528,9 @@ impl Mesh {
         }
         if !self.paint.is_empty() {
             write_paint(&mut out, &self.paint);
+        }
+        if !self.face_sizes.is_empty() {
+            write_face_sizes(&mut out, &self.face_sizes);
         }
         // last, so that viewers that do not know flag 4 are not affected
         if let Some((shown, total)) = self.faces {
@@ -599,6 +648,11 @@ impl Mesh {
         } else {
             Vec::new()
         };
+        let face_sizes = if flags & 256 == 256 {
+            read_face_sizes(data, &mut end, indices / 3)?
+        } else {
+            Vec::new()
+        };
         // flag 4: the face count in the last 8 bytes, after everything else
         let faces = if flags & 4 == 4 {
             if data.len() < end + 8 {
@@ -620,6 +674,7 @@ impl Mesh {
             left_out,
             look,
             paint,
+            face_sizes,
         })
     }
 }
@@ -940,6 +995,45 @@ mod tests {
         // a run past the last triangle
         mesh.paint[1].triangles = 2;
         assert!(Mesh::decode(&mesh.encode()).is_err());
+    }
+
+    #[test]
+    fn a_mesh_says_where_its_faces_begin() {
+        let mut mesh = Mesh {
+            positions: vec![0., 0., 0., 1., 0., 0., 0., 1., 0.],
+            indices: [0, 1, 2].repeat(6),
+            parts: 1,
+            faces: Some((3, 3)),
+            ..Mesh::default()
+        };
+        let plain = mesh.encode();
+        mesh.set_face_sizes([1, 0, 3, 2]);
+        assert_eq!(mesh.face_sizes, [1, 3, 2]);
+        let bytes = mesh.encode();
+        assert_eq!((flags(&plain), flags(&bytes)), (4, 4 | 256));
+        assert_eq!(Mesh::decode(&bytes).unwrap(), mesh);
+        // for a viewer that does not know them the rest stands where it was
+        assert_eq!(bytes.len(), plain.len() + 4 + 3 * 4);
+        let body = plain.len() - 8;
+        assert_eq!(bytes[24..body], plain[24..body]);
+        assert_eq!(bytes[bytes.len() - 8..], plain[body..]);
+        // behind the colours of the faces
+        mesh.set_look([1, 1, 1, 255]);
+        mesh.set_paint([(1, Some([9, 9, 9, 255])), (5, None)]);
+        assert_eq!(Mesh::decode(&mesh.encode()).unwrap(), mesh);
+        // faces that are not all of the triangles
+        mesh.face_sizes = vec![1, 3, 1];
+        assert!(Mesh::decode(&mesh.encode()).is_err());
+        mesh.set_face_sizes([1, 3, 1]);
+        assert!(mesh.face_sizes.is_empty());
+        // several parts in one have none
+        mesh.set_face_sizes([6]);
+        let mut both = mesh.clone();
+        both.append_placed(&mesh, |p| p);
+        assert!(both.face_sizes.is_empty());
+        let mut both = mesh.clone();
+        both.append(mesh);
+        assert!(both.face_sizes.is_empty());
     }
 
     #[test]

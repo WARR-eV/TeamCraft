@@ -265,11 +265,14 @@
     var partColors = flags & 32 ? partColorTable(buffer, at, 1) : null;
     if (flags & 32) at = Math.ceil(at / 4) * 4 + 4;
     var faceRuns = flags & 128 ? faceRunTables(buffer, at, [indices / 3]) : null;
+    // (behind the colour runs: without them their end is not known)
+    var faceRanges = flags & 256 && (!(flags & 128) || faceRuns) ?
+      faceRangeTables(buffer, faceRuns ? faceRuns.end : at, [indices / 3]) : null;
     // flag 4: partial preview, face counts in the last 8 bytes (after the fields)
     var faces = flags & 4 && buffer.byteLength >= 56
       ? { shown: dv.getUint32(buffer.byteLength - 8, true), total: dv.getUint32(buffer.byteLength - 4, true) }
       : null;
-    return { positions: positions, indices: index, colors: colors, parts: parts, bounds: bounds, fields: fields, faces: faces, thinned: thinned, leftOut: leftOut, partColors: partColors, faceRuns: faceRuns };
+    return { positions: positions, indices: index, colors: colors, parts: parts, bounds: bounds, fields: fields, faces: faces, thinned: thinned, leftOut: leftOut, partColors: partColors, faceRuns: faceRuns, faceRanges: faceRanges };
   }
 
   /**
@@ -293,6 +296,31 @@
         runs.push({ first: first, count: count, color: new Uint8Array(buffer, at + 8, 4) });
       }
       tables.push(runs);
+    }
+    tables.end = at;
+    return tables;
+  }
+
+  /**
+   * The faces of each part as the mesh brings them (flag 256): per part a
+   * number n, then the triangles of each of its n faces, which follow one
+   * another. Returns per part a list of [first, count] (triangles of the
+   * part), or null where there is none or it does not fit the part.
+   */
+  function faceRangeTables(buffer, at, triangles) {
+    at = Math.ceil(at / 4) * 4;
+    var dv = new DataView(buffer), tables = [];
+    for (var p = 0; p < triangles.length; p++) {
+      if (at + 4 > buffer.byteLength) return null;
+      var n = dv.getUint32(at, true), ranges = [], first = 0;
+      at += 4;
+      if (at + n * 4 > buffer.byteLength) return null;
+      for (var i = 0; i < n; i++, at += 4) {
+        var count = dv.getUint32(at, true);
+        ranges.push([first, count]);
+        first += count;
+      }
+      tables.push(n && first === triangles[p] ? ranges : null);
     }
     return tables;
   }
@@ -383,10 +411,14 @@
     }
     var partColors = flags & 32 ? partColorTable(buffer, at, parts) : null;
     if (flags & 32) at = Math.ceil(at / 4) * 4 + parts * 4;
-    var faceRuns = flags & 128 ? faceRunTables(buffer, at, groups.map(function (g) { return g.indexCount / 3; })) : null;
+    var triangles = groups.map(function (g) { return g.indexCount / 3; });
+    var faceRuns = flags & 128 ? faceRunTables(buffer, at, triangles) : null;
+    var faceRanges = flags & 256 && (!(flags & 128) || faceRuns) ?
+      faceRangeTables(buffer, faceRuns ? faceRuns.end : at, triangles) : null;
     return {
       positions: positions, indices: index, colors: colors, parts: bodies, bounds: bounds, fields: [],
-      faces: null, thinned: null, leftOut: leftOut, groups: groups, records: records, partColors: partColors, faceRuns: faceRuns
+      faces: null, thinned: null, leftOut: leftOut, groups: groups, records: records, partColors: partColors, faceRuns: faceRuns,
+      faceRanges: faceRanges
     };
   }
 
@@ -649,9 +681,18 @@
     return found;
   }
 
-  /** The entry [first, count, …] of `ranges` that holds `triangle`. */
+  /**
+   * The entry [first, count, …] of `ranges` (ascending, apart) that holds
+   * `triangle`, or undefined.
+   */
   function findRange(ranges, triangle) {
-    return ranges.find(function (r) { return triangle >= r[0] && triangle < r[0] + r[1]; });
+    var low = 0, high = ranges.length - 1;
+    while (low <= high) {
+      var mid = (low + high) >> 1, r = ranges[mid];
+      if (triangle < r[0]) high = mid - 1;
+      else if (triangle >= r[0] + r[1]) low = mid + 1;
+      else return r;
+    }
   }
 
   /** The border of a set of triangles: the edges only one of them has, as
@@ -680,6 +721,43 @@
       : [x, y, z];
   }
 
+  // how near the pointer (CSS pixels) a snap point or an edge is taken
+  var SNAP_PIXELS = 10, EDGE_PIXELS = 7;
+
+  /** The piece of a drawn line nearest to (x, y): { at, t, distance } or null. */
+  function nearestOnScreen(screen, x, y) {
+    var found = null;
+    for (var i = 1; i < screen.length; i++) {
+      var a = screen[i - 1], b = screen[i];
+      if (!a || !b) continue;
+      var dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+      var t = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)) : 0;
+      var d = Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y);
+      if (!found || d < found.distance) found = { at: i, t: t, distance: d };
+    }
+    return found;
+  }
+
+  /**
+   * What the pointer at (x, y) takes: the nearest of `points` ({ screen:
+   * [x, y] }) within SNAP_PIXELS, else the nearest of `lines` ({ screen: list
+   * of [x, y] or null }) within EDGE_PIXELS, else null.
+   */
+  function pickNear(points, lines, x, y) {
+    var best = null, near = SNAP_PIXELS;
+    points.forEach(function (p) {
+      var d = p.screen ? Math.hypot(p.screen[0] - x, p.screen[1] - y) : Infinity;
+      if (d <= near) { near = d; best = p; }
+    });
+    if (best) return best;
+    near = EDGE_PIXELS;
+    lines.forEach(function (line) {
+      var on = nearestOnScreen(line.screen, x, y);
+      if (on && on.distance <= near) { near = on.distance; best = line; }
+    });
+    return best;
+  }
+
   /** Where a model point shows on a canvas of w × h CSS pixels under the
    *  column-major matrix `mvp`; null behind the camera. */
   function screenPoint(mvp, p, w, h) {
@@ -690,16 +768,113 @@
   }
 
   /**
-   * The dimension drawn in the view for two picks: what the exact data says
-   * (`exact`: TeamCraftExactMeasure.dimension), else the distance of the
-   * clicked points on the mesh. The text says which of the two it is.
+   * `v` with at most `digits` decimals and none that say nothing: 15, not
+   * 15.0000; 22.5; never -0. (With a decimal point.)
    */
-  function dimensionOf(a, b, exact, fixed) {
+  function trimmed(v, digits) {
+    var text = v.toFixed(digits);
+    if (text.indexOf(".") !== -1) text = text.replace(/\.?0+$/, "");
+    return text === "-0" ? "0" : text;
+  }
+
+  /**
+   * `v` as trimmed() writes it, with more decimals (up to six) when a value
+   * that is not zero would read as "0".
+   */
+  function trimmedNonZero(v, digits) {
+    var text = trimmed(v, digits);
+    while (text === "0" && v && digits < 6) text = trimmed(v, ++digits);
+    return text;
+  }
+
+  /** Whether two picks of faces lie on one marked face of one occurrence. */
+  function onSameFace(a, b) {
+    if (!a.triangles || !b.triangles) return false;
+    if ((a.m ? a.m.byteOffset : -1) !== (b.m ? b.m.byteOffset : -1)) return false;
+    return a.triangles.indexOf(b.triangle) !== -1 || b.triangles.indexOf(a.triangle) !== -1;
+  }
+
+  /**
+   * The direction the triangles `corners` ([[p0, p1, p2], …]) of a face look
+   * in, weighted by their areas (a thin triangle alone is too coarse), or null
+   * when they do not lie in one plane.
+   */
+  function faceNormal(corners) {
+    var normals = corners.map(function (c) {
+      var u = [c[1][0] - c[0][0], c[1][1] - c[0][1], c[1][2] - c[0][2]];
+      var w = [c[2][0] - c[0][0], c[2][1] - c[0][1], c[2][2] - c[0][2]];
+      return [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    });
+    var largest = null, most = 0;
+    normals.forEach(function (n) {
+      var l = Math.hypot(n[0], n[1], n[2]);
+      if (l > most) { most = l; largest = n; }
+    });
+    if (!largest) return null;
+    var sum = [0, 0, 0];
+    normals.forEach(function (n) {
+      var sign = n[0] * largest[0] + n[1] * largest[1] + n[2] * largest[2] < 0 ? -1 : 1;
+      for (var k = 0; k < 3; k++) sum[k] += sign * n[k];
+    });
+    var length = Math.hypot(sum[0], sum[1], sum[2]);
+    var unit = [sum[0] / length, sum[1] / length, sum[2] / length];
+    var bent = normals.some(function (n) {
+      var l = Math.hypot(n[0], n[1], n[2]);
+      // (the direction of a sliver says nothing)
+      return l > most * 1e-3 && Math.abs(n[0] * unit[0] + n[1] * unit[1] + n[2] * unit[2]) / l < 0.99985;
+    });
+    return bent ? null : unit;
+  }
+
+  /**
+   * Whether `point`, seen from `eye`, is behind what the ray to it hits at
+   * `hit` (null: nothing), by more than `slack`.
+   */
+  function isHidden(eye, point, hit, slack) {
+    if (!hit) return false;
+    function from(p) { return Math.hypot(p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]); }
+    return from(hit) < from(point) - slack;
+  }
+
+  /**
+   * The distance of two parallel faces, each { point, normal } (null: not a
+   * flat face): { value, from, to } with the line square to them from the
+   * first picked point; null when not parallel or in one plane.
+   */
+  function faceGap(a, b) {
+    if (!a.normal || !b.normal) return null;
+    var n = a.normal, m = b.normal;
+    // parallel to within 0.006°: a slight slope has no one distance
+    if (Math.hypot(n[1] * m[2] - n[2] * m[1], n[2] * m[0] - n[0] * m[2], n[0] * m[1] - n[1] * m[0]) > 1e-4) return null;
+    var d = (b.point[0] - a.point[0]) * n[0] + (b.point[1] - a.point[1]) * n[1] + (b.point[2] - a.point[2]) * n[2];
+    var size = Math.abs(d);
+    if (!(size > 1e-4)) return null;
+    return { value: size, from: a.point, to: [a.point[0] + n[0] * d, a.point[1] + n[1] * d, a.point[2] + n[2] * d] };
+  }
+
+  /**
+   * The dimension of two picks: what the exact data says (`exact`:
+   * TeamCraftExactMeasure.dimension), else on the mesh the distance of two
+   * parallel flat faces, else that of the picked points. The text says which it
+   * is and has the `unit` when it is known; `value` is what *Copy* takes.
+   */
+  function dimensionOf(a, b, exact, fixed, unit) {
     if (exact) {
-      return { text: exact.label + " (CAD)", cad: true, from: exact.from || a.point, to: exact.to || b.point };
+      // (without a number – one flat face – the words are the value)
+      var value = typeof exact.value === "number" ?
+        fixed(exact.value) + (exact.unit === "°" ? "°" : exact.unit ? " " + exact.unit : "") : exact.label;
+      return {
+        text: exact.label + " (CAD)", value: value,
+        cad: true, from: exact.from || a.point, to: exact.to || b.point
+      };
     }
-    var d = Math.hypot(b.point[0] - a.point[0], b.point[1] - a.point[1], b.point[2] - a.point[2]);
-    return { text: "≈ " + fixed(d) + " (mesh)", cad: false, from: a.point, to: b.point };
+    var gap = faceGap(a, b);
+    var d = fixed(gap ? gap.value : Math.hypot(b.point[0] - a.point[0], b.point[1] - a.point[1], b.point[2] - a.point[2]));
+    if (unit) d += " " + unit;
+    return {
+      text: (gap ? "Faces ≈ " : "≈ ") + d + " (mesh)", value: d, cad: false, faces: !!gap,
+      from: a.point, to: gap ? gap.to : b.point
+    };
   }
 
   /**
@@ -756,6 +931,10 @@
    *                   exact-measure.js) or null; asked when *Measure* is
    *                   switched on, so that showing a model waits for nothing.
    *                   An error is shown as the reason why there are none
+   * options.unit      the unit of the model's lengths ("mm"), "" when unknown
+   * options.exactParts  true: options.exact({ index, key }) gives the surfaces
+   *                   of one part of an assembly (its own triangles and
+   *                   coordinates), asked when the part is first picked
    * options.shading   { get(key), set(key, shading) }: keeps the normals
    *                   computed for a part of an assembly, so that the next view
    *                   that places it does not compute them again
@@ -1241,6 +1420,9 @@
     // The GPU process may give up on a model (too large for its memory, a
     // driver reset – seen as a silent black canvas in WebKit): say so.
     canvas.addEventListener("webglcontextlost", function (e) {
+      // dispose() gives the context up itself: that is no failure, and it must
+      // not turn smooth shading off for the models that follow
+      if (disposed) return;
       e.preventDefault();
       drawable = null;
       if (layer) layer.textContent = "";
@@ -1322,58 +1504,81 @@
     var ghost = null;
     // axis: -1 = off, 0/1/2 = X/Y/Z; at: 0..1 of the model's extent on it
     var section = { axis: -1, at: 0.5, flip: false };
-    // Point-to-point measurement: picked model points (0–2), the triangles
-    // they lie on and the decimals shown (remembered per browser).
-    var measure = { on: false, points: [], faces: [], decimals: 2 };
-    // what is highlighted: the picked faces (with `measure.points`) and the one
-    // under the pointer
-    var marks = [], hover = null;
-    // the exact surfaces of the file: not asked for, asked for, the answer
-    // (null: none), or the reason why there are none
-    var exact = { asked: false, surfaces: null, reason: "", mesh: null, fitting: null };
-    function askExact() {
-      if (exact.asked || !options.exact || !window.TeamCraftExactMeasure) return;
-      exact.asked = true;
-      options.exact().then(function (answer) {
-        exact.surfaces = answer || null;
+    // Measuring: on or off and the decimals shown (remembered per browser).
+    var measure = { on: false, decimals: 2 };
+    // the first pick of the running measurement (`marks`), the finished ones
+    // and what lies under the pointer
+    var marks = [], done = [], hover = null;
+    // The exact surfaces of the file, or of the parts of an assembly (by part
+    // number): the answer (null: none) or the reason why there is none.
+    var exact = new Map();
+    function askExact(part) {
+      if (!options.exact || !window.TeamCraftExactMeasure || exact.has(part)) return;
+      var g = loaded && loaded.groups ? loaded.groups[part] : null;
+      // (a part without a key cannot be asked about)
+      if (g && (!options.exactParts || !g.key)) return;
+      var entry = { surfaces: null, reason: "", mesh: null, fitting: null };
+      exact.set(part, entry);
+      options.exact(g ? { index: part, key: g.key || "" } : null).then(function (answer) {
+        entry.surfaces = answer || null;
         if (measureView) measureView.show();
         redraw();
       }, function (err) {
-        exact.reason = (err && err.message) || String(err);
+        entry.reason = (err && err.message) || String(err);
         if (measureView) measureView.show();
       });
     }
-    // the answer if it is about the mesh shown, else null: somebody may have
-    // checked in another version since
-    function fittingSurfaces() {
-      if (!exact.surfaces || !loaded || !loaded.indices) return null;
-      if (exact.mesh !== loaded) {
-        exact.mesh = loaded;
-        exact.fitting = window.TeamCraftExactMeasure.forMesh(exact.surfaces, loaded.positions, loaded.indices);
+    // the answer about a part if it is about the mesh shown, else null:
+    // somebody may have checked in another version since
+    function fittingSurfaces(part) {
+      var entry = exact.get(part);
+      if (!entry || !entry.surfaces || !loaded || !loaded.indices) return null;
+      if (entry.mesh !== loaded) {
+        entry.mesh = loaded;
+        var g = loaded.groups ? loaded.groups[part] : null, positions = loaded.positions, indices = loaded.indices;
+        if (g) {
+          positions = positions.slice(g.firstVertex * 3, (g.firstVertex + g.vertexCount) * 3);
+          indices = new Uint32Array(g.indexCount);
+          for (var i = 0; i < g.indexCount; i++) indices[i] = loaded.indices[g.firstIndex + i] - g.firstVertex;
+        }
+        entry.fitting = window.TeamCraftExactMeasure.forMesh(entry.surfaces, positions, indices);
       }
-      return exact.fitting;
+      return entry.fitting;
     }
-    // why there are no dimensions from the CAD file, or ""
-    function exactReason() {
-      if (exact.reason || !exact.surfaces || !loaded || fittingSurfaces()) return exact.reason;
+    // why there are no dimensions from the CAD file for `part`, or ""
+    function exactReason(part) {
+      var entry = exact.get(part);
+      if (!entry || !loaded) return "";
+      if (entry.reason || !entry.surfaces || fittingSurfaces(part)) return entry.reason;
       return "they are about another version of the file than the one shown.";
     }
-    // what the CAD file says about the picked faces, or ""
-    function exactText() {
-      var surfaces = measure.faces.length ? fittingSurfaces() : null;
-      var tool = window.TeamCraftExactMeasure;
-      // the surfaces are those of one part, not of an occurrence in an assembly
-      if (!surfaces || measure.faces.some(function (f) { return f.m; })) return "";
-      var text = tool.text(surfaces, measure.faces.map(function (f) { return f.triangle; }), fixed);
+    // what the CAD file says about the picks, or "": the faces of a single part
+    // together, one face of an occurrence by itself
+    function exactText(picks) {
+      var tool = window.TeamCraftExactMeasure, text = "";
+      var surfaces = loaded && !loaded.groups ? fittingSurfaces(0) : null;
+      if (surfaces && !picks.some(function (p) { return p.m || p.type !== "face"; })) {
+        text = tool.text(surfaces, picks.map(function (p) { return p.own; }), exactFixed);
+      } else if (picks.length === 1) {
+        var shape = shapeOf(picks[0]);
+        text = shape ? tool.describe(shape, exactFixed) : "";
+      }
       return text && text + " (from the CAD file). ";
+    }
+    // the unit of the lengths shown, "" when nothing says it
+    function unit() {
+      return options.unit || (!(loaded && loaded.groups) && fittingSurfaces(0) ? "mm" : "");
     }
     // 3D notes of the shown version (options.notes: list/add/remove)
     var notes = [];
     var noting = false;
     var notesApi = options.notes || null;
     try {
-      var savedDecimals = Number(window.localStorage.getItem("teamcraft-viewer-decimals"));
-      if (savedDecimals >= 0 && savedDecimals <= 6) measure.decimals = savedDecimals;
+      var saved = window.localStorage.getItem("teamcraft-viewer-decimals");
+      if (saved !== null && saved !== "" && Number(saved) >= 0 && Number(saved) <= 6) {
+        measure.decimals = Number(saved);
+        measure.chosen = true;
+      }
     } catch (e) { /* storage blocked: the default */ }
     // what the last frame used, for picking: rotation, projection scale, aspect
     var lastFrame = null;
@@ -1386,6 +1591,12 @@
     gl.disableVertexAttribArray(loc.col);
     gl.bindVertexArray(null);
     var markVao = gl.createVertexArray();
+
+    // where the camera stands, in model coordinates
+    function eye() {
+      var R = lastFrame.rot;
+      return [0, 1, 2].map(function (i) { return R[i * 4 + 2] * view.dist + view.center[i]; });
+    }
 
     // The model point under canvas pixel (x, y), or null; `at` as in rayHit.
     // Points of a point cloud are not picked.
@@ -1410,13 +1621,16 @@
       var g = loaded.groups ? loaded.groups[part] : null;
       var from = g ? g.firstIndex : 0, to = g ? g.firstIndex + g.indexCount : loaded.indices.length;
       // (`own`: the triangle counted within its part)
-      var mark = { point: hit, triangle: at.triangle, own: at.triangle - from / 3, m: at.m || null, part: part, shape: null, triangles: null };
-      var surfaces = !g && fittingSurfaces();
+      var mark = {
+        type: "face", point: hit, triangle: at.triangle, own: at.triangle - from / 3, m: at.m || null, part: part,
+        edge: null, normal: null, triangles: null
+      };
+      var surfaces = fittingSurfaces(part);
       if (surfaces) {
         var face = findRange(surfaces.faces, mark.own);
         if (face) {
           mark.triangles = [];
-          for (var t = face[0]; t < face[0] + face[1]; t++) mark.triangles.push(t);
+          for (var t = face[0]; t < face[0] + face[1]; t++) mark.triangles.push(from / 3 + t);
         }
       }
       // the face borders a mesh brings itself (per part: [first, count], counted
@@ -1429,15 +1643,16 @@
       }
       // in a very large part, or a very large face, only the point is marked
       var flat = face && (surfaces.shapes[face[2]] || {}).kind === "plane";
-      if (((!face && !range) || flat) && to - from <= 3000000) {
+      if (!range && (!face || flat) && to - from <= 3000000) {
         var owner = g || loaded;
         if (!owner.around) owner.around = vertexTriangles(loaded.indices, from, to);
         var region = faceRegion(loaded.positions, loaded.indices, owner.around, at.triangle);
         // a CAD face that leaves out triangles of its plane which belong to no
         // other face is incomplete: the connected face of the mesh is lit
-        if (!face || (region && region.some(function (r) { return !findRange(surfaces.faces, r); }))) mark.triangles = region;
+        if (!face || (region && region.some(function (r) { return !findRange(surfaces.faces, r - from / 3); }))) mark.triangles = region;
       }
       mark.triangles = mark.triangles || [];
+      mark.normal = flatNormal(mark);
       var list = new Uint32Array(mark.triangles.length * 3);
       mark.triangles.forEach(function (t, n) {
         for (var k = 0; k < 3; k++) list[n * 3 + k] = loaded.indices[t * 3 + k];
@@ -1457,21 +1672,129 @@
       return mark;
     }
 
+    // the direction a face looks in where it is placed, or null when it bends
+    function flatNormal(mark) {
+      var p = loaded.positions, idx = loaded.indices;
+      // a surface the CAD file knows to bend is not flat, however small
+      var shape = shapeOf(mark);
+      if (shape && shape.kind !== "plane") return null;
+      return faceNormal(mark.triangles.map(function (t) {
+        return [0, 1, 2].map(function (k) {
+          var v = idx[t * 3 + k] * 3;
+          return placedPoint(mark.m, p[v], p[v + 1], p[v + 2]);
+        });
+      }));
+    }
+
     // the surface of a pick as the CAD file has it, also when its data arrived
     // after the click; null without
     function shapeOf(mark) {
-      var surfaces = !(loaded && loaded.groups) && fittingSurfaces();
+      var surfaces = mark.type === "face" ? fittingSurfaces(mark.part) : null;
       var face = surfaces ? findRange(surfaces.faces, mark.own) : null;
       return face ? surfaces.shapes[face[2]] || null : null;
     }
 
+    // which occurrence a pick is on
+    function placeOf(mark) { return mark.m ? mark.m.byteOffset : -1; }
+
     // whether a hit lies on the face that is marked already
     function onMark(mark, at) {
-      if (!mark || (mark.m ? mark.m.byteOffset : -1) !== (at.m ? at.m.byteOffset : -1)) return false;
+      if (!mark || !mark.triangles || placeOf(mark) !== (at.m ? at.m.byteOffset : -1)) return false;
       return mark.triangle === at.triangle || mark.triangles.indexOf(at.triangle) !== -1;
     }
 
-    function dropMark(mark) { if (mark) gl.deleteBuffer(mark.buffer); }
+    // Line of points, placed: `points` flat, in part coordinates.
+    function placedLine(m, points) {
+      var line = [];
+      for (var i = 0; i + 2 < points.length; i += 3) line.push(placedPoint(m, points[i], points[i + 1], points[i + 2]));
+      return line;
+    }
+
+    // The corners, edge midpoints and circle centres, and the edges, of the
+    // face under a hit, as selections; nothing without exact data.
+    function edgeChoices(hit, at) {
+      var found = { points: [], lines: [] };
+      var tool = window.TeamCraftExactMeasure, part = partOf(loaded, at.triangle);
+      var surfaces = fittingSurfaces(part);
+      if (!surfaces || !tool.edgesAt) return found;
+      var from = loaded.groups ? loaded.groups[part].firstIndex / 3 : 0, m = at.m || null;
+      tool.edgesAt(surfaces, at.triangle - from).forEach(function (edge) {
+        found.lines.push({ type: "edge", point: hit, m: m, part: part, edge: edge, line: placedLine(m, edge.points) });
+        (tool.snaps ? tool.snaps(edge) : []).forEach(function (s) {
+          found.points.push({ type: s.type, point: placedPoint(m, s.point[0], s.point[1], s.point[2]), m: m, part: part, edge: edge });
+        });
+      });
+      return found;
+    }
+
+    // What the canvas pixel (x, y) selects, or null; `current` itself when it is
+    // the face already under the pointer. A snap point of the face last looked
+    // at also counts beside that face (the centre of a hole lies in the hole).
+    var choices = { points: [], lines: [] };
+    function selectionAt(x, y, current, clicked) {
+      if (!lastFrame) return null;
+      var at = {}, hit = pick(x, y, at);
+      var w = canvas.clientWidth, h = canvas.clientHeight;
+      function screen(p) { return screenPoint(lastFrame.mvp, p, w, h); }
+      var plane = clipPlane();
+      // not cut away, and nothing in front of it (a circle's centre may lie in
+      // its hole, behind the wall of its own part, but not behind another)
+      function seen(c, point) {
+        if (plane && point[0] * plane[0] + point[1] * plane[1] + point[2] * plane[2] > plane[3] + view.radius * 1e-4) return false;
+        var s = screen(point), by = {};
+        if (!s) return false;
+        var front = pick(s[0], s[1], by);
+        if (c.type === "centre" && front && placeOf({ m: by.m }) === placeOf(c)) return true;
+        return !isHidden(eye(), point, front, view.radius * 4e-3);
+      }
+      // the point of a drawn edge under the pointer
+      function onLine(c) {
+        var on = nearestOnScreen(c.screen, x, y), p = c.line[on.at - 1], q = c.line[on.at];
+        return [0, 1, 2].map(function (i) { return p[i] + (q[i] - p[i]) * on.t; });
+      }
+      // (rays spent on seeing whether a point is visible, for both faces)
+      var rays = 0;
+      function near(found) {
+        found.points.forEach(function (c) { c.screen = screen(c.point); });
+        found.lines.forEach(function (c) { c.screen = c.line.map(screen); });
+        var points = found.points.slice(), lines = found.lines.slice(), chosen;
+        // (each test is a ray through the whole model: a few, then give up)
+        while (rays < 4 && (chosen = pickNear(points, lines, x, y))) {
+          rays++;
+          var edge = chosen.type === "edge";
+          if (seen(chosen, edge ? onLine(chosen) : chosen.point)) return chosen;
+          var list = edge ? lines : points;
+          list.splice(list.indexOf(chosen), 1);
+        }
+        return null;
+      }
+      // the file is asked about a part on a click only, never for the pointer
+      // passing by (a single part: when Measure is switched on)
+      if (hit && clicked) askExact(partOf(loaded, at.triangle));
+      var own = hit ? edgeChoices(hit, at) : { points: [], lines: [] };
+      // (the face looked at before is often this one: not twice)
+      var again = own.lines.length && choices.lines.length && own.lines[0].edge === choices.lines[0].edge &&
+        placeOf(own.lines[0]) === placeOf(choices.lines[0]);
+      var chosen = near(own) || (again ? null : near(choices));
+      if (own.lines.length) choices = own;
+      if (chosen) {
+        var copy = Object.assign({}, chosen);
+        // on an edge the picked point is the one under the pointer
+        if (copy.type === "edge") copy.point = onLine(copy);
+        return copy;
+      }
+      if (!hit) return null;
+      return onMark(current, at) ? current : faceMark(hit, at);
+    }
+
+    // the same thing picked: nothing to draw anew
+    function sameChoice(a, b) {
+      if (a === b || !a || !b) return a === b;
+      return !a.triangles && !b.triangles && a.type === b.type && a.edge === b.edge && placeOf(a) === placeOf(b) &&
+        (a.type === "edge" || a.point.join() === b.point.join());
+    }
+
+    function dropMark(mark) { if (mark && mark.buffer) gl.deleteBuffer(mark.buffer); }
 
     function dropHover() {
       var had = !!hover;
@@ -1481,12 +1804,111 @@
       return had;
     }
 
+    // the running measurement only
     function clearPicks() {
       marks.forEach(dropMark);
       dropHover();
       marks = [];
-      measure.points = [];
-      measure.faces = [];
+    }
+
+    function dropMeasure(measurement) {
+      dropMark(measurement.a);
+      dropMark(measurement.b);
+    }
+
+    // what is lit: the running pick, else the two of the last measurement
+    function litMarks() {
+      var last = done[done.length - 1];
+      return marks.length ? marks : last ? [last.a, last.b] : [];
+    }
+
+    // the dimension of two picks; two picks of one surface describe it
+    function dimension(a, b) {
+      var tool = window.TeamCraftExactMeasure;
+      var shape = shapeOf(a);
+      var same = shape && shape === shapeOf(b) && placeOf(a) === placeOf(b);
+      // on one flat face the two points are what is measured
+      if (same && shape.kind === "plane") return dimensionOf({ point: a.point }, { point: b.point }, null, fixed, unit());
+      if (same) {
+        var words = tool.describe(shape, exactFixed);
+        if (words) return { text: words + " (CAD)", value: words, cad: true, from: a.point, to: a.point };
+      }
+      // one face of the mesh twice: it has no distance from itself (a slight
+      // bend or rounding would make one up)
+      if (!shape && onSameFace(a, b)) return dimensionOf({ point: a.point }, { point: b.point }, null, fixed, unit());
+      function selection(m) {
+        // a face without a known surface is a point picked on the mesh
+        var s = shapeOf(m), type = m.type === "face" && !s ? "point" : m.type;
+        return { type: type, point: m.point, shape: s, edge: m.edge, placement: m.m };
+      }
+      var said = tool && tool.dimension ? tool.dimension(selection(a), selection(b), exactFixed) : null;
+      return dimensionOf(a, b, said, said ? exactFixed : fixed, unit());
+    }
+
+    function select(chosen) {
+      dropHover();
+      marks.push(chosen);
+      if (marks.length === 2) {
+        done.push({ a: marks[0], b: marks[1] });
+        marks = [];
+      }
+      if (measureView) measureView.show();
+      redraw();
+    }
+
+    // the finished measurements under the canvas: copy and delete
+    var measureList = null;
+    function showMeasures() {
+      if (!measureList) return;
+      // (rebuilt: stay where the list was, a new one at its end)
+      var top = measureList.scrollTop, more = done.length > measureList.childElementCount - 1;
+      measureList.textContent = "";
+      measureList.hidden = !measure.on || !done.length;
+      if (measureList.hidden) return;
+      function button(parent, text, label, run) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "small";
+        b.textContent = text;
+        if (label) b.setAttribute("aria-label", label);
+        b.addEventListener("click", function () { run(b); });
+        parent.appendChild(document.createTextNode(" "));
+        parent.appendChild(b);
+      }
+      function removed() {
+        measureView.show();
+        canvas.focus();
+        redraw();
+      }
+      done.forEach(function (measurement, i) {
+        var item = document.createElement("li");
+        var shown = dimension(measurement.a, measurement.b);
+        var text = document.createElement("span");
+        text.textContent = shown.text;
+        item.appendChild(text);
+        button(item, "Copy", "Copy the value of measurement " + (i + 1), function (b) {
+          var said = function (word) { b.textContent = word; };
+          if (!window.navigator.clipboard) { said("Not possible"); return; }
+          window.navigator.clipboard.writeText(shown.value).then(function () { said("Copied"); }, function () { said("Not possible"); });
+        });
+        button(item, "Delete", "Delete measurement " + (i + 1), function () {
+          dropMeasure(measurement);
+          done.splice(done.indexOf(measurement), 1);
+          removed();
+        });
+        measureList.appendChild(item);
+      });
+      if (done.length > 1) {
+        var all = document.createElement("li");
+        all.style.listStyle = "none";
+        button(all, "Delete all", "", function () {
+          done.forEach(dropMeasure);
+          done = [];
+          removed();
+        });
+        measureList.appendChild(all);
+      }
+      measureList.scrollTop = more ? measureList.scrollHeight : top;
     }
 
     // the first and the second selection: orange and violet
@@ -1494,8 +1916,10 @@
 
     // the lit faces, over the model
     function drawMarks() {
-      var list = marks.map(function (m, i) { return { mark: m, color: MARK_COLORS[i % 2], alpha: 0.65 }; });
-            if (!list.length) return;
+      if (!measure.on) return;
+      var list = litMarks().map(function (m, i) { return { mark: m, color: MARK_COLORS[i % 2], alpha: 0.65 }; })
+        .filter(function (item) { return item.mark.buffer; });
+      if (!list.length) return;
       gl.bindVertexArray(markVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, drawable.positionBuffer);
       gl.enableVertexAttribArray(loc.pos);
@@ -1537,7 +1961,7 @@
     }
     function css(color) { return "rgb(" + color.map(function (c) { return Math.round(c * 255); }).join(",") + ")"; }
     function drawLayer() {
-      var shown = drawable && measure.on && lastFrame && (marks.length || hover);
+      var shown = drawable && measure.on && lastFrame && (marks.length || done.length || hover);
       if (!layer) {
         if (!shown) return;
         layer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1562,13 +1986,36 @@
         svg("path", { d: d, fill: "none", stroke: "#fff", "stroke-width": width + 2.5, "stroke-linecap": "round" });
         svg("path", { d: d, fill: "none", stroke: color, "stroke-width": width, "stroke-linecap": "round" });
       }
-      function border(mark, color, width) {
+      // `step` 2: pairs of points (a border), 1: a chain (an edge)
+      function path(points, step, color, width) {
         var d = "";
-        for (var i = 0; i + 1 < mark.border.length; i += 2) {
-          var a = at(mark.border[i]), b = at(mark.border[i + 1]);
+        for (var i = 0; i + 1 < points.length; i += step) {
+          var a = at(points[i]), b = at(points[i + 1]);
           if (a && b) d += "M" + a[0].toFixed(1) + " " + a[1].toFixed(1) + "L" + b[0].toFixed(1) + " " + b[1].toFixed(1);
         }
         if (d) line(d, color, width);
+      }
+      function outline(mark, color, width) {
+        if (mark.border) path(mark.border, 2, color, width);
+        else if (mark.type === "edge") path(mark.line, 1, color, width + 1.5);
+      }
+      // a corner is a square, a midpoint a triangle, a centre a circle with a
+      // cross, a picked point a dot
+      function symbol(mark, color) {
+        if (mark.type === "edge") return;
+        var s = at(mark.point);
+        if (!s) return;
+        var x = s[0], y = s[1];
+        var look = { fill: color, stroke: "#fff", "stroke-width": 2 };
+        if (mark.type === "vertex") {
+          svg("rect", Object.assign({ x: x - 5, y: y - 5, width: 10, height: 10 }, look));
+        } else if (mark.type === "midpoint") {
+          svg("path", Object.assign({ d: "M" + x + " " + (y - 6.5) + "L" + (x + 6) + " " + (y + 4.5) + "L" + (x - 6) + " " + (y + 4.5) + "Z" }, look));
+        } else if (mark.type === "centre") {
+          line("M" + (x - 9) + " " + y + "L" + (x + 9) + " " + y + "M" + x + " " + (y - 9) + "L" + x + " " + (y + 9), color, 1);
+          svg("circle", { cx: x, cy: y, r: 7, fill: "none", stroke: "#fff", "stroke-width": 4.5 });
+          svg("circle", { cx: x, cy: y, r: 7, fill: "none", stroke: color, "stroke-width": 2 });
+        } else svg("circle", Object.assign({ cx: x, cy: y, r: 4.5 }, look));
       }
       function fill(mark, color) {
         var d = "", p = loaded.positions;
@@ -1584,10 +2031,6 @@
         });
         if (d) svg("path", { d: d, fill: color, "fill-opacity": 0.35 });
       }
-      function dot(p, color) {
-        var s = at(p);
-        if (s) svg("circle", { cx: s[0], cy: s[1], r: 4.5, fill: color, stroke: "#fff", "stroke-width": 2 });
-      }
       function label(x, y, text, color) {
         var box = svg("rect", { rx: 4, fill: "#fff", stroke: color, "stroke-width": 1.5 });
         var t = svg("text", { fill: "#111", "font-size": 13, "font-weight": 600, "text-anchor": "middle" });
@@ -1602,48 +2045,42 @@
         box.setAttribute("width", width);
         box.setAttribute("height", 22);
       }
-      if (hover && marks.length < 2) {
+      if (hover) {
+        var color = css(MARK_COLORS[marks.length]);
         // a light fill over the face (small ones: every triangle is a path)
-        if (hover.triangles.length <= 2000) fill(hover, css(MARK_COLORS[marks.length]));
-        border(hover, css(MARK_COLORS[marks.length]), 1.5);
-        var here = at(hover.point);
-        if (here && !hover.triangles.length) {
-          svg("circle", { cx: here[0], cy: here[1], r: 4.5, fill: "none", stroke: css(MARK_COLORS[marks.length]), "stroke-width": 2 });
+        if (hover.triangles && hover.triangles.length <= 2000) fill(hover, color);
+        outline(hover, color, 1.5);
+        var here = hover.triangles && !hover.triangles.length ? at(hover.point) : null;
+        if (here) svg("circle", { cx: here[0], cy: here[1], r: 4.5, fill: "none", stroke: color, "stroke-width": 2 });
+      }
+      litMarks().forEach(function (m, i) { outline(m, css(MARK_COLORS[i % 2]), 2); });
+      var labels = [];
+      done.forEach(function (measurement, n) {
+        var shown = dimension(measurement.a, measurement.b);
+        var a = at(shown.from), b = at(shown.to);
+        if (!a || !b) return;
+        var dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+        if (l > 1) {
+          var nx = -dy / l * 6, ny = dx / l * 6;
+          line("M" + a[0] + " " + a[1] + "L" + b[0] + " " + b[1] +
+            "M" + (a[0] + nx) + " " + (a[1] + ny) + "L" + (a[0] - nx) + " " + (a[1] - ny) +
+            "M" + (b[0] + nx) + " " + (b[1] + ny) + "L" + (b[0] - nx) + " " + (b[1] - ny), "#1f2933", 2);
         }
-      }
-      marks.forEach(function (m, i) { border(m, css(MARK_COLORS[i % 2]), 2); });
-      var dimension = null, a = null, b = null;
-      if (marks.length === 2) {
-        dimension = dimensionOf(marks[0], marks[1], exactDimension(), fixed);
-        a = at(dimension.from);
-        b = at(dimension.to);
-      }
-      if (a && b) {
-        var dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
-        var nx = -dy / l * 6, ny = dx / l * 6;
-        line("M" + a[0] + " " + a[1] + "L" + b[0] + " " + b[1] +
-          "M" + (a[0] + nx) + " " + (a[1] + ny) + "L" + (a[0] - nx) + " " + (a[1] - ny) +
-          "M" + (b[0] + nx) + " " + (b[1] + ny) + "L" + (b[0] - nx) + " " + (b[1] - ny), "#1f2933", 2);
-      }
-      marks.forEach(function (m, i) { dot(m.point, css(MARK_COLORS[i % 2])); });
-      if (a && b) label((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 18, dimension.text, "#1f2933");
-      // one face picked: what the CAD file says about it, at the point
+        symbol(measurement.a, css(MARK_COLORS[0]));
+        symbol(measurement.b, css(MARK_COLORS[1]));
+        // numbered as in the list below
+        labels.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 18, (done.length > 1 ? n + 1 + ". " : "") + shown.text]);
+      });
+      // values over all lines and points
+      labels.forEach(function (l) { label(l[0], l[1], l[2], "#1f2933"); });
+      marks.forEach(function (m) { symbol(m, css(MARK_COLORS[0])); });
+      if (hover && hover.type !== "face") symbol(hover, css(MARK_COLORS[marks.length]));
+      // one pick: what the CAD file says about it, at the point
       var shape = marks.length === 1 ? shapeOf(marks[0]) : null;
       if (shape) {
-        var s = at(marks[0].point), words = window.TeamCraftExactMeasure.describe(shape, fixed);
+        var s = at(marks[0].point), words = window.TeamCraftExactMeasure.describe(shape, exactFixed);
         if (s && words) label(s[0], s[1] - 22, words + " (CAD)", css(MARK_COLORS[0]));
       }
-    }
-
-    // the exact data's dimension of the two picks, or null
-    function exactDimension() {
-      var tool = window.TeamCraftExactMeasure;
-      if (!tool || !tool.dimension) return null;
-      function selection(m) {
-        var shape = shapeOf(m);
-        return { type: shape ? "face" : "point", point: m.point, shape: shape, edge: null, placement: m.m };
-      }
-      return tool.dimension(selection(marks[0]), selection(marks[1]), fixed);
     }
 
     // the lines and the hovered face alone, without drawing the model again
@@ -1660,18 +2097,28 @@
     function hoverAt(x, y) {
       window.clearTimeout(hoverTimer);
       hoverTimer = window.setTimeout(function () {
-        if (disposed || !measure.on || marks.length === 2 || Object.keys(pointers).length) return;
-        var started = Date.now(), at = {}, hit = pick(x, y, at);
-        if (!hit || !onMark(hover, at)) {
+        if (disposed || !measure.on || Object.keys(pointers).length) return;
+        var started = Date.now(), chosen = selectionAt(x, y, hover);
+        if (sameChoice(hover, chosen)) {
+          if (chosen !== hover) dropMark(chosen);
+        } else {
           var had = dropHover();
-          hover = hit ? faceMark(hit, at) : null;
+          hover = chosen;
           if (hover || had) refreshLayer();
         }
         pickTime = Date.now() - started;
       }, pickTime > 30 ? 160 : 30);
     }
 
-    function fixed(v, digits) { return locale().decimal(v.toFixed(digits === undefined ? measure.decimals : digits)); }
+    // (the chosen number of decimals is the most there are)
+    function fixed(v, digits) { return locale().decimal(trimmed(v, digits === undefined ? measure.decimals : digits)); }
+    // A value of the CAD file is not rounded behind the user's back: as many
+    // decimals as it has, up to three, unless a number of them was chosen; one
+    // that is not zero never reads as zero.
+    function exactFixed(v, digits) {
+      if (digits !== undefined) return fixed(v, digits);
+      return locale().decimal(trimmedNonZero(v, measure.chosen ? measure.decimals : 3));
+    }
 
     // [nx, ny, nz, d] of the section plane, or null when it is off.
     function clipPlane() {
@@ -2059,26 +2506,41 @@
       var result = document.createElement("span");
       result.className = "viewer-legend-value";
       result.setAttribute("aria-live", "polite");
+      measureList = document.createElement("ol");
+      measureList.className = "viewer-notes viewer-measures small";
+      measureList.setAttribute("aria-label", "Measurements");
+      measureList.hidden = true;
       measureView = {
         show: function () {
-          var q = measure.points;
-          if (!measure.on) result.textContent = "";
-          else if (q.length === 0) {
-            result.textContent = "Click a point on the model." +
-              (exactReason() ? " No dimensions from the CAD file: " + exactReason() : "");
-          } else if (q.length === 1) result.textContent = exactText() + "Click a second point.";
-          else {
-            var dx = q[1][0] - q[0][0], dy = q[1][1] - q[0][1], dz = q[1][2] - q[0][2];
-            result.textContent = exactText() + "Distance of the points " + fixed(Math.hypot(dx, dy, dz)) +
-              " (ΔX " + fixed(Math.abs(dx)) + locale().listSeparator() + "ΔY " + fixed(Math.abs(dy)) +
-              locale().listSeparator() + "ΔZ " + fixed(Math.abs(dz)) + ", model units, measured on the mesh)";
+          showMeasures();
+          var tool = window.TeamCraftExactMeasure;
+          if (!measure.on) { result.textContent = ""; return; }
+          var picked = marks[0] || (done.length ? done[done.length - 1].b : null);
+          var reason = exactReason(picked && loaded && loaded.groups ? picked.part : 0);
+          var surfaces = loaded && !loaded.groups ? fittingSurfaces(0) : null;
+          var left = surfaces && tool.leftOut ? tool.leftOut(surfaces) : "";
+          if (marks.length) {
+            result.textContent = exactText(marks) + "Click a second point.";
+            return;
           }
+          var text = "Click a point on the model.";
+          if (done.length) {
+            var last = done[done.length - 1], p = last.a.point, q = last.b.point;
+            var d = [0, 1, 2].map(function (i) { return Math.abs(q[i] - p[i]); });
+            var shown = dimension(last.a, last.b);
+            var points = "Distance of the points " + fixed(Math.hypot(d[0], d[1], d[2])) +
+              " (ΔX " + fixed(d[0]) + locale().listSeparator() + "ΔY " + fixed(d[1]) +
+              locale().listSeparator() + "ΔZ " + fixed(d[2]) + ", " + (unit() || "model units") + ", measured on the mesh). ";
+            var said = exactText([last.a, last.b]);
+            text = (said || (shown.cad || shown.faces ? shown.text + ". " : "")) + points + text;
+          }
+          result.textContent = text + (reason ? " No dimensions from the CAD file: " + reason : "") + (left ? " " + left : "");
         }
       };
       measureBtn.addEventListener("click", function () {
         measure.on = !measure.on;
         clearPicks();
-        if (measure.on) askExact();
+        if (measure.on && loaded && !loaded.groups) askExact(0);
         measureBtn.setAttribute("aria-pressed", String(measure.on));
         canvas.classList.toggle("viewer-measuring", measure.on);
         measureView.show();
@@ -2086,6 +2548,7 @@
       });
       decimals.addEventListener("change", function () {
         measure.decimals = Number(decimals.value);
+        measure.chosen = true;
         try { window.localStorage.setItem("teamcraft-viewer-decimals", decimals.value); } catch (e) { /* blocked */ }
         measureView.show();
         update();
@@ -2093,6 +2556,7 @@
       el.appendChild(measureBtn);
       el.appendChild(decimals);
       el.appendChild(result);
+      el.appendChild(measureList);
 
       // Mouse: which drag rotates and which pans (#459), kept per browser.
       var mouse = document.createElement("select");
@@ -2436,23 +2900,18 @@
       if (e.button !== 0) return;
       if (!(measure.on || noting) || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4) return;
       var rect = canvas.getBoundingClientRect();
-      var at = {};
-      var hit = pick(e.clientX - rect.left, e.clientY - rect.top, at);
-      if (!hit) return;
+      var x = e.clientX - rect.left, y = e.clientY - rect.top;
       if (noting) {
+        var hit = pick(x, y);
+        if (!hit) return;
         var text = window.prompt("Note at this point:");
         if (text && text.trim()) {
           notesApi.add(hit, text.trim()).then(refreshNotes, noteError);
         }
         return;
       }
-      if (marks.length === 2) clearPicks();
-      dropHover();
-      marks.push(faceMark(hit, at));
-      measure.points.push(hit);
-      measure.faces.push(at);
-      if (measureView) measureView.show();
-      redraw();
+      var chosen = selectionAt(x, y, null, true);
+      if (chosen) select(chosen);
     });
     canvas.addEventListener("pointermove", function (e) {
       var prev = pointers[e.pointerId];
@@ -2633,7 +3092,7 @@
   window.TeamCraftViewer = {
     mount: mount, checkMesh: checkMesh, dragAction: dragAction, MOUSE_SCHEMES: MOUSE_SCHEMES,
     leftOutNote: leftOutNote, fitDistance: fitDistance, parseMesh: parseMesh, colorPieces: colorPieces, drawParts: drawParts, partOf: partOf, vertexTriangles: vertexTriangles,
-    faceRegion: faceRegion, regionOutline: regionOutline, placedPoint: placedPoint, screenPoint: screenPoint, dimensionOf: dimensionOf, shade: shade, smoothingOrder: smoothingOrder, withCopies: withCopies, displayMode: displayMode, rayHit: rayHit, stlBytes: stlBytes, triangleCount: triangleCount, stlExportBlocker: stlExportBlocker, upToggle: upToggle, showStlButton: showStlButton
+    faceRegion: faceRegion, faceNormal: faceNormal, isHidden: isHidden, trimmed: trimmed, trimmedNonZero: trimmedNonZero, onSameFace: onSameFace, faceGap: faceGap, pickNear: pickNear, regionOutline: regionOutline, placedPoint: placedPoint, screenPoint: screenPoint, dimensionOf: dimensionOf, shade: shade, smoothingOrder: smoothingOrder, withCopies: withCopies, displayMode: displayMode, rayHit: rayHit, stlBytes: stlBytes, triangleCount: triangleCount, stlExportBlocker: stlExportBlocker, upToggle: upToggle, showStlButton: showStlButton
   };
 
   // Web pages: <canvas id="viewer-canvas" data-src [data-name]>.
@@ -2659,8 +3118,21 @@
     // exact dimensions: <canvas data-exact="/file-versions/{id}/surfaces">
     var exactUrl = canvas.getAttribute("data-exact");
     var viewer = mount(canvas, {
-      exact: exactUrl ? function () {
-        return fetch(exactUrl, { credentials: "same-origin" }).then(function (r) {
+      unit: /\.(ipt|iam)$/i.test(canvas.getAttribute("data-name") || "") ? "mm" : "",
+      exactParts: true,
+      exact: exactUrl ? function (part) {
+        // (an assembly that came as one mesh has no parts to ask about)
+        if (!part && /\.iam$/i.test(canvas.getAttribute("data-name") || "")) return Promise.resolve(null);
+        var url = exactUrl;
+        if (part) {
+          // of one part of an assembly, with what picked the mesh
+          var query = new URL(src, window.location.href).searchParams;
+          url += "?part=" + part.index + "&key=" + encodeURIComponent(part.key);
+          ["view", "model_state"].forEach(function (name) {
+            if (query.has(name)) url += "&" + name + "=" + encodeURIComponent(query.get(name));
+          });
+        }
+        return fetch(url, { credentials: "same-origin" }).then(function (r) {
           return r.json().then(function (json) {
             if (!r.ok) throw new Error((json && json.error && json.error.message) || "the server answered " + r.status + ".");
             return json;

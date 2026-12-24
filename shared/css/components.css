@@ -116,3 +116,7 @@
    with a dashed outline. Written as .badge-archived.badge so that it wins
    over each app's own .badge rule, whichever stylesheet loads last. */
 .badge-archived.badge { color: var(--text-muted); background: transparent; border: 1px dashed var(--border-strong); }
+
+/* 3D viewer (shared/js/viewer.js): the finished measurements of *Measure*, on
+   a line of their own, scrolling when there are many */
+.viewer-measures { order: 1; max-height: 6.5rem; overflow-y: auto; }

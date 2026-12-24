@@ -26,7 +26,7 @@ use crate::{
     },
     error::{AppError, AppResult},
     httprange,
-    mesh::{Instanced, PartKey},
+    mesh::{read_part_key, Instanced, PartKey},
     models::{AttributeDef, FileRecord, Revision},
     preview::PreviewFormat,
     services::{
@@ -1707,6 +1707,8 @@ async fn preview_page(
             "is_points": format.is_point_cloud(),
             "is_result": format.is_result(),
             "exact_solid": format.has_exact_solid(),
+            // Measure asks for the dimensions of the part that was clicked
+            "exact_parts": format == crate::preview::PreviewFormat::InvAssembly,
             "state_note": state_note,
             "design_views": views.as_ref().map(|v| v.views.iter().map(|d| json!({
                 "name": d.name,
@@ -1849,13 +1851,7 @@ fn parts_the_client_has(headers: &HeaderMap) -> HashSet<PartKey> {
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(','))
         .take(MAX_PARTS_HAD)
-        .filter_map(|key| {
-            let key = key.trim();
-            if key.len() != 16 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return None;
-            }
-            u64::from_str_radix(key, 16).ok().map(u64::to_be_bytes)
-        })
+        .filter_map(|key| read_part_key(key.trim()))
         .collect()
 }
 

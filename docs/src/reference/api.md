@@ -922,7 +922,9 @@ answers `active: null` and an empty `views`.
 preview mesh `TCMESH01`: of an assembly, every occurrence written out. With
 `?instances=1` an assembly comes as `TCMESH02` instead: every part once and a
 placement per occurrence (layout in `src/mesh/instanced.rs`); other files are
-`TCMESH01` either way.
+`TCMESH01` either way. The mesh of an Inventor part says where its faces begin
+(flag 256; layout in `src/mesh/model.rs`): a program can light the face under a
+click without guessing it from the angles between triangles.
 
 `GET /files/{id}/other-state` (and `/file-versions/{id}/other-state`, scope
 `read`, the file's read permission, `?view=` and `?model_state=` as for the
@@ -1001,11 +1003,12 @@ the request is logged like a download of the file.
 
 `GET /files/{id}/surfaces` and `GET /file-versions/{id}/surfaces` (scope `read`,
 the file's read permission) name the exact surfaces under the triangles of the
-preview mesh of an Inventor part (`.ipt`), in millimetres:
+preview mesh of an Inventor part (`.ipt`) and the edges between them, in
+millimetres:
 
 ```json
 {
-  "version": 4,
+  "version": 12,
   "triangles": 1536,
   "mesh": 2750558417,
   "shown": 8,
@@ -1014,13 +1017,20 @@ preview mesh of an Inventor part (`.ipt`), in millimetres:
     { "kind": "cylinder", "origin": [0, 0, 0], "axis": [0, 0, 1], "radius": 16.0,
       "length": 1.5, "turn": 360.0, "hollow": true },
     { "kind": "plane", "origin": [0, 0, 1.5], "normal": [0, 0, 1] }
-  ]
+  ],
+  "edges": [
+    { "kind": "circle", "points": [16, 0, 1.5, 15.9, 1.6, 1.5, …, 16, 0, 1.5],
+      "length": 100.530964915, "centre": [0, 0, 1.5], "axis": [0, 0, 1],
+      "radius": 16.0, "faces": [0, 1] }
+  ],
+  "edges_left_out": 0
 }
 ```
 
 * `faces`: `[first triangle, number of triangles, index into shapes]` in the
-  order of the mesh of the same version (`…/mesh`). Faces without a sure
-  dimension are missing; `shown` counts all.
+  order of the mesh of the same version (`…/mesh`), without gaps. The index is
+  `null` for a face without a sure dimension, as a free-form one. `shown` counts
+  all.
 * `mesh`: a fingerprint of that mesh, MurmurHash3 (32 bit, seed 0) of the bytes
   of its vertices and triangles. Compare it before use: another version of the
   file can have as many `triangles`.
@@ -1028,9 +1038,32 @@ preview mesh of an Inventor part (`.ipt`), in millimetres:
   `null` without two straight ends), `cone` (`half_angle` in degrees, `radius`
   at `origin`), `sphere`, `torus` (`major`, `minor`). `hollow`: the material is
   outside, as around a bore.
+* `edges`: `kind` is `line`, `circle` (all around), `arc` or `curve`; `faces`
+  are the faces it bounds, as places in the list `faces`. `points` are `x, y, z`
+  in turn along the edge, close enough to draw it (0.02 mm, less close on very
+  large ones); only the first and the last are exact, the corners. `length` is
+  missing when it is not sure. Circles and arcs have `centre`, `axis` and
+  `radius`, arcs also `middle`, the exact point halfway.
+* `edges_left_out`: a part gets at most 200,000 points of edges together. With
+  more, the shortest edges are missing, and this is their number.
 
 `400` with the reason: no Inventor part, no solid body, or a solid that is not
 the one of the 3D preview. `404`: no such file, or one the caller may not see.
+
+**A part of an assembly.** With the id of the assembly and
+`?part=<place>&key=<key>` the same routes answer the surfaces of one part of
+its preview with `?instances=1` (`TCMESH02`): its place there, counted from 0,
+and its key as 16 hex digits. Add the `view` and `model_state` the mesh was
+asked with. The answer is in the coordinates of the part; the placement of the
+clicked occurrence turns and moves them.
+
+The server plans the preview anew for this request and its user, in a plan slot
+and within its time limit, so ask only when somebody clicks a part, and keep
+the answer. `409`: this part is not in the preview as it is now. The assembly or
+the part has a new version, or the caller may not see the part (any more); the
+answer does not say which. `x-content-sha256` is the hash of the assembly. A
+part shown as last saved, because the shape of its model state cannot be read,
+is answered as last saved too.
 
 ### People
 

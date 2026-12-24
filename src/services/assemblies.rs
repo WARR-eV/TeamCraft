@@ -75,7 +75,10 @@ use crate::{
     error::{AppError, AppResult},
     invplace::{self, Overrides, ViewRules},
     invstates::{self, ModelStates, PartStates},
-    mesh::{Instance, Instanced, LeftOut, Mesh, MAX_DRAWN_TRIANGLES, MAX_TRIANGLES},
+    mesh::{
+        part_key as mesh_key, Instance, Instanced, LeftOut, Mesh, PartKey, MAX_DRAWN_TRIANGLES,
+        MAX_TRIANGLES,
+    },
     nxasm::{self, Kind},
     preview::{PreviewFormat, MAX_PARALLEL},
     services::{access, references},
@@ -1363,6 +1366,115 @@ fn triangles_of(path: &std::path::Path) -> Option<usize> {
     Mesh::triangles_in_header(&head)
 }
 
+/// The placed parts of a plan with their triangles (`None` without a mesh),
+/// and which of them are shown within `limits` ([`select`]).
+#[allow(clippy::type_complexity)]
+fn weighed<'a>(
+    plan: &'a Plan,
+    meshes: &HashMap<String, PathBuf>,
+    limits: Limits,
+) -> (Vec<(&'a str, Option<usize>)>, Vec<bool>) {
+    let mut sizes: HashMap<&str, Option<usize>> = HashMap::new();
+    let parts: Vec<(&str, Option<usize>)> = plan
+        .parts
+        .iter()
+        .map(|(part, _)| {
+            let size = *sizes
+                .entry(part.as_str())
+                .or_insert_with(|| meshes.get(part).and_then(|p| triangles_of(p)));
+            (part.as_str(), size)
+        })
+        .collect();
+    let chosen = select(&parts, limits);
+    (parts, chosen)
+}
+
+/// A part of an assembly preview as the viewer has it: its place in the
+/// `TCMESH02` ([`mesh`] with `instanced`) and its key there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartOfMesh {
+    pub index: usize,
+    pub key: PartKey,
+}
+
+/// The mesh key ([`Plan::parts`]) of the part that [`compose`] would write at
+/// this place now; `None` when that is not the mesh the viewer has. A damaged
+/// mesh in the cache moves the places behind it: then there is no answer, and
+/// never one about another part.
+fn part_at(plan: &Plan, meshes: &HashMap<String, PathBuf>, wanted: PartOfMesh) -> Option<String> {
+    let (parts, chosen) = weighed(plan, meshes, Limits::INSTANCED);
+    let mut seen = HashSet::new();
+    let shown = parts.iter().zip(&chosen).filter(|(_, chosen)| **chosen);
+    let part = shown
+        .map(|((part, _), _)| *part)
+        .filter(|part| seen.insert(*part))
+        .nth(wanted.index)?;
+    let mesh = Mesh::decode(&std::fs::read(meshes.get(part)?).ok()?).ok()?;
+    (mesh_key(&mesh) == wanted.key).then(|| part.to_string())
+}
+
+/// The file content behind a part of a preview.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PartContent {
+    pub sha256: String,
+    /// The storage of the model state shown, "" for the shape last saved.
+    pub document: String,
+    pub format: PreviewFormat,
+}
+
+/// What a mesh key ([`Plan::parts`]) stands for. A model state whose shape
+/// turned out unreadable (`as_saved`, [`part_meshes`]) is shown as last
+/// saved, so that is what is measured.
+fn content_of(part: &str, as_saved: &HashSet<String>, format: PreviewFormat) -> PartContent {
+    let (sha256, document) = part.split_once('@').unwrap_or((part, ""));
+    let document = if as_saved.contains(part) {
+        ""
+    } else {
+        document
+    };
+    PartContent {
+        sha256: sha256.to_string(),
+        document: document.to_string(),
+        format,
+    }
+}
+
+/// The file content of one part of an assembly preview, for its exact
+/// dimensions. Like the preview itself it is planned anew for this actor, in
+/// a plan slot and within its time limit: a part the actor may not see (any
+/// more) is not in the plan. There, and when the assembly or one of its parts
+/// has changed, the answer is the same 409, which names nothing.
+#[allow(clippy::too_many_arguments)]
+pub async fn part_content(
+    st: &AppState,
+    actor: &Actor,
+    revision_id: Uuid,
+    sha256: &str,
+    format: &str,
+    view: Option<&str>,
+    state: Option<&str>,
+    wanted: PartOfMesh,
+) -> AppResult<PartContent> {
+    let changed = || {
+        AppError::Conflict(
+            "This part is not in the preview as it is now. Load the 3D view again.".into(),
+        )
+    };
+    let planned = plan(st, actor, revision_id, sha256, format, view, state, false);
+    let plan = planned.await?.ok_or_else(changed)?;
+    let (meshes, as_saved) = part_meshes(st, &plan).await?;
+    let format = plan.part_format;
+    // the part is read and its key computed: only so many at once
+    let part = st
+        .previews
+        .render(&format!("part {sha256}"), move || {
+            part_at(&plan, &meshes, wanted)
+        })
+        .await?
+        .ok_or_else(changed)?;
+    Ok(content_of(&part, &as_saved, format))
+}
+
 /// Places the part meshes and writes the assembly mesh, within `limits`, to
 /// `target`, and returns where it is. A preview that lacks a part whose mesh
 /// is there but cannot be read (a passing I/O error, a damaged cache file) is
@@ -1380,18 +1492,7 @@ fn compose(
         return Ok(Some(target.to_path_buf()));
     }
     // weighed before any is loaded
-    let mut sizes: HashMap<&str, Option<usize>> = HashMap::new();
-    let parts: Vec<(&str, Option<usize>)> = plan
-        .parts
-        .iter()
-        .map(|(part, _)| {
-            let size = *sizes
-                .entry(part.as_str())
-                .or_insert_with(|| meshes.get(part).and_then(|p| triangles_of(p)));
-            (part.as_str(), size)
-        })
-        .collect();
-    let chosen = select(&parts, limits);
+    let (parts, chosen) = weighed(plan, meshes, limits);
     let mut failed = parts.iter().filter(|(_, size)| size.is_none()).count();
     let too_large = plan.over_limit
         + parts
@@ -1516,6 +1617,84 @@ mod tests {
         let mesh = built.map(|path| Mesh::decode(&std::fs::read(path).unwrap()).unwrap());
         std::fs::remove_dir_all(&dir).ok();
         mesh
+    }
+
+    #[test]
+    fn a_part_is_found_by_its_place_and_key_in_the_preview() {
+        let dir = std::env::temp_dir().join(format!("tc-part-at-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut meshes = HashMap::new();
+        for (name, triangles) in [("plate", 5), ("screw@/MemberDocs/x", 2), ("nut", 3)] {
+            let path = dir.join(triangles.to_string());
+            std::fs::write(&path, part(triangles).encode()).unwrap();
+            meshes.insert(name.to_string(), path);
+        }
+        let mut mirrored = nxasm::identity();
+        mirrored.rotation[0] = [-1.0, 0.0, 0.0];
+        let placed = |names: &[&str]| Plan {
+            // every second one mirrored: the part is the same
+            parts: names
+                .iter()
+                .enumerate()
+                .map(|(k, name)| match k % 2 {
+                    0 => (name.to_string(), nxasm::identity()),
+                    _ => (name.to_string(), mirrored.clone()),
+                })
+                .collect(),
+            other_state: 0,
+            empty_unsure: 0,
+            listed: Listed::default(),
+            over_limit: 0,
+            key: String::new(),
+            part_format: PreviewFormat::InvPart,
+        };
+        // "gone" has no mesh and so no place
+        let screw = "screw@/MemberDocs/x";
+        let plan = placed(&["gone", screw, screw, "plate", screw, "nut"]);
+        let (target, partial) = (dir.join("a.tcm"), dir.join("b.tcm"));
+        let path = compose(&plan, &meshes, &target, &partial, Limits::INSTANCED);
+        let bytes = std::fs::read(path.unwrap().unwrap()).unwrap();
+        let scene = Instanced::decode(&bytes).unwrap();
+        assert_eq!((scene.parts.len(), scene.instances.len()), (3, 5));
+        let wanted: Vec<PartOfMesh> = bytes[bytes.len() - 3 * 8..]
+            .chunks_exact(8)
+            .enumerate()
+            .map(|(index, key)| PartOfMesh {
+                index,
+                key: key.try_into().unwrap(),
+            })
+            .collect();
+        let found = |plan: &Plan| -> Vec<Option<String>> {
+            wanted.iter().map(|&w| part_at(plan, &meshes, w)).collect()
+        };
+        let named = |names: [&str; 3]| names.map(|n| Some(n.to_string())).to_vec();
+        assert_eq!(found(&plan), named([screw, "plate", "nut"]));
+        // the plan of somebody who may not see the plate, or without it now:
+        // no answer about another part
+        let without = placed(&[screw, "nut"]);
+        assert_eq!(found(&without), [Some(screw.to_string()), None, None]);
+        assert_eq!(found(&placed(&[])), [None, None, None]);
+        // the same place with another shape
+        std::fs::write(&meshes["nut"], part(4).encode()).unwrap();
+        assert_eq!(found(&plan)[2], None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_unreadable_model_state_is_measured_as_last_saved() {
+        let of = |part: &str, as_saved: &[&str]| {
+            let as_saved = as_saved.iter().map(|s| s.to_string()).collect();
+            let found = content_of(part, &as_saved, PreviewFormat::InvPart);
+            (found.sha256, found.document)
+        };
+        let is = |sha: &str, document: &str| (sha.to_string(), document.to_string());
+        assert_eq!(of("ab", &[]), is("ab", ""));
+        assert_eq!(of("ab@/MemberDocs/x", &[]), is("ab", "/MemberDocs/x"));
+        assert_eq!(of("ab@/MemberDocs/x", &["ab@/MemberDocs/x"]), is("ab", ""));
+        assert_eq!(
+            of("ab@/MemberDocs/x", &["ab@/MemberDocs/y"]),
+            is("ab", "/MemberDocs/x")
+        );
     }
 
     #[test]

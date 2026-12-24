@@ -89,6 +89,7 @@ pub(crate) fn read_document(data: &[u8], document: &str) -> Result<Mesh> {
     if let Some(look) = appearance::look(&mut ole, document) {
         mesh.set_look(look);
     }
+    mesh.set_face_sizes(counts.iter().copied());
     mesh.set_paint(counts.into_iter().zip(faces.iter().map(|f| f.colour)));
     Ok(mesh)
 }
@@ -507,12 +508,13 @@ mod tests {
     }
 
     /// `data` with a member document holding the streams of `of`.
-    fn with_member(data: Vec<u8>, of: &[u8]) -> Vec<u8> {
+    pub(super) fn with_member(data: Vec<u8>, of: &[u8]) -> Vec<u8> {
         use std::io::{Read, Write};
         let mut source = cfb::CompoundFile::open(Cursor::new(of.to_vec())).unwrap();
         let streams: Vec<std::path::PathBuf> = source
-            .read_storage("/RSeStorage")
+            .walk_storage("/RSeStorage")
             .unwrap()
+            .filter(|e| e.is_stream())
             .map(|e| e.path().to_path_buf())
             .collect();
         let mut out = cfb::CompoundFile::open(Cursor::new(data)).unwrap();
@@ -524,8 +526,10 @@ mod tests {
                 .unwrap()
                 .read_to_end(&mut bytes)
                 .unwrap();
-            let name = path.file_name().unwrap().to_str().unwrap();
-            out.create_stream(format!("/MemberDocs/x1/RSeStorage/{name}"))
+            let to = format!("/MemberDocs/x1{}", path.to_str().unwrap());
+            out.create_storage_all(std::path::Path::new(&to).parent().unwrap())
+                .unwrap();
+            out.create_stream(to)
                 .unwrap()
                 .write_all(&bytes)
                 .unwrap();

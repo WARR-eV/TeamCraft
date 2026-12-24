@@ -265,9 +265,13 @@ async fn lines_of(
 ) -> AppResult<Vec<LineRow>> {
     Ok(sqlx::query_as::<_, LineRow>(sql!(
         "SELECT bl.id, bl.find_number, i.id AS item_id, i.number AS item_number,
-                i.name AS item_name, bl.quantity, bl.notes
+                COALESCE(latest.name, '') AS item_name, bl.quantity, bl.notes
          FROM bom_lines bl
          JOIN items i ON i.id = bl.child_item_id
+         LEFT JOIN LATERAL (
+             SELECT r.name FROM revisions r
+             WHERE r.item_id = i.id ORDER BY r.seq DESC LIMIT 1
+         ) latest ON true
          WHERE bl.parent_revision_id = $1 AND {}
          ORDER BY i.number, bl.find_number",
         access::item_visible("i", 2)

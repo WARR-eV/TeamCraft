@@ -101,7 +101,12 @@ the browser and apply to the section position too. Measured points are on the
 visible surface, so a section shows inner distances such as wall thickness. The
 face under the pointer lights up, the two picked faces stay lit (orange, then
 violet) and the distance of the two points is written on a line between them in
-the view, marked *(mesh)*; *Escape* drops the selection. A very large face is
+the view, marked *(mesh)*; between two parallel flat faces it is their distance.
+Lengths are in millimetres for Inventor files. Finished measurements stay in the
+view and are listed below it, each with *Copy* and *Delete*; *Delete all*
+removes them. *Escape* drops the running selection. Where the exact data of a
+part has them, its edges, corners, edge midpoints and circle centres can be
+picked too. A very large face is
 not lit, only the point is marked. For one picked face of an Inventor part its
 exact size from the CAD file stands at the point, marked *(CAD)*. In an Inventor part *Measure* also knows the
 [exact dimensions](#exact-dimensions-of-inventor-parts). *Compare with …* (on the preview page, when
@@ -252,6 +257,11 @@ also names what stands in the CAD file, marked *from the CAD file*:
 | on a bore and a face          | the distance of the axis from the face                       |
 | on two that are not parallel  | the angle between them (up to 90°)                           |
 
+Edges, corners, edge midpoints and circle centres of the face under the pointer
+can be clicked as well; a mark shows what a click takes. A value from the CAD
+file has up to three decimals unless you chose a number of them; zeros at the
+end are left out.
+
 The distance of the two points follows as before, marked *measured on the
 mesh*. Where there is no exact dimension you see only that one:
 
@@ -260,10 +270,12 @@ mesh*. Where there is no exact dimension you see only that one:
 * when the exact shape in the file is not the one of the 3D preview. The line
   below the view says why. Saving the part again in Inventor often helps;
 * when the dimensions are about another version of the file than the one shown;
-* in assemblies and in other formats.
+* in other formats than those of Inventor.
 
 The exact dimensions are read when *Measure* is switched on for the first time,
-so showing the part does not wait for them.
+so showing the part does not wait for them. In an assembly they are read when
+you first click a part, which can take a moment; until then the values are
+those of the mesh.
 
 ### Inventor parts as STEP files
 

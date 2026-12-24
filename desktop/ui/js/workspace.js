@@ -270,8 +270,17 @@ export function revViewer(tab, el) {
       resetBtn: resetBtn,
       upBtn: upBtn,
       shading: previewParts.shading,
-      // the exact dimensions of an Inventor part, for *Measure*
-      exact: stepBtn ? function () {
+      // Inventor models are in millimetres; of other formats nothing says it
+      unit: /\.(ipt|iam)$/i.test(current.filename) ? "mm" : "",
+      // the exact dimensions of an Inventor part, for *Measure*; in an
+      // assembly those of the part that was picked
+      exactParts: true,
+      exact: stepBtn || /\.iam$/i.test(current.filename) ? function (part) {
+        if (!part && !stepBtn) return Promise.resolve(null);
+        // of one part of an assembly, with what picked the mesh
+        var query = part ? "?part=" + part.index + "&key=" + enc(part.key) +
+          (tab.viewerView ? "&view=" + enc(tab.viewerView) : "") +
+          (tab.viewerState ? "&model_state=" + enc(tab.viewerState) : "") : "";
         // of the version shown, not of one checked in since; the viewer
         // compares the mesh as well
         var shown = versionId ? Promise.resolve(versionId) : api("GET", "/files/" + enc(current.id) + "/versions").then(function (versions) {
@@ -279,7 +288,7 @@ export function revViewer(tab, el) {
           return found ? found.id : null;
         });
         return shown.then(function (id) {
-          return id ? api("GET", "/file-versions/" + enc(id) + "/surfaces") : null;
+          return id ? api("GET", "/file-versions/" + enc(id) + "/surfaces" + query) : null;
         }).catch(function (e) {
           // an older server does not know them: the mesh is measured as before
           if (e && e.status === 404) return null;

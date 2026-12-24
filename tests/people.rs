@@ -409,6 +409,9 @@ async fn the_exact_surfaces_of_a_part_belong_to_its_mesh() {
     let found = r.json();
     assert_eq!(found["shown"], 8);
     assert_eq!(found["faces"].as_array().unwrap().len(), 8);
+    assert_eq!(found["edges"].as_array().unwrap().len(), 8);
+    assert_eq!(found["edges"][0]["kind"], "circle");
+    assert_eq!(found["edges_left_out"], 0);
     let bore = found["shapes"].as_array().unwrap().iter().find(|s| {
         s["kind"] == "cylinder" && s["hollow"] == true && s["radius"].as_f64() == Some(16.0)
     });

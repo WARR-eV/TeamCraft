@@ -56,10 +56,12 @@ mod three_mf;
 
 pub(crate) use e57::seal_pages as seal_e57_pages;
 pub(crate) use helpers::*;
-pub use instanced::{Instance, Instanced, PartKey, MAX_DRAWN_TRIANGLES};
-pub use inventor::exact::{Shape, Surfaces, TWICE as BODY_TWICE, VERSION as EXACT_VERSION};
+pub use instanced::{part_key, read_part_key, Instance, Instanced, PartKey, MAX_DRAWN_TRIANGLES};
+pub use inventor::exact::{
+    EdgeKind, EdgeLine, Round, Shape, Surfaces, TWICE as BODY_TWICE, VERSION as EXACT_VERSION,
+};
 pub use model::{color_map, Field, LeftOut, Mesh, Paint, MAX_FIELDS, MAX_POINTS, MAX_TRIANGLES};
-pub(crate) use model::{read_paint, write_paint};
+pub(crate) use model::{read_face_sizes, read_paint, write_face_sizes, write_paint};
 pub use step::{read_part as read_step_part, MAX_STEP_BYTES};
 pub use stl::write as write_stl;
 

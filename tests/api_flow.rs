@@ -3838,7 +3838,11 @@ async fn rhino_models_get_a_3d_preview_and_a_rendered_thumbnail() {
         .await;
     assert_eq!(gz.status, StatusCode::OK, "{}", gz.text());
     assert_eq!(gz.header("content-encoding").as_deref(), Some("gzip"));
-    assert_eq!(gz.header("vary").as_deref(), Some("accept-encoding"));
+    // (the part meshes a viewer already has change the answer too)
+    assert_eq!(
+        gz.header("vary").as_deref(),
+        Some("accept-encoding, x-teamcraft-have")
+    );
     let mut unpacked = Vec::new();
     {
         use std::io::Read;
@@ -4809,6 +4813,177 @@ async fn assembly_previews_follow_rights_and_new_versions() {
     let (parts, far) = shown(erika.clone()).await;
     assert_eq!(parts, 2);
     assert!((far - 1800.0).abs() < 0.1, "{far}");
+    app.teardown().await;
+}
+
+/// The parts of a `TCMESH02` with their keys, as the viewer names them.
+fn parts_with_keys(body: &[u8]) -> Vec<(teamcraft::mesh::Mesh, String)> {
+    let parts = teamcraft::mesh::Instanced::decode(body).unwrap().parts;
+    let keys: Vec<String> = body[body.len() - 8 * parts.len()..]
+        .chunks_exact(8)
+        .map(|key| key.iter().map(|b| format!("{b:02x}")).collect())
+        .collect();
+    parts.into_iter().zip(keys).collect()
+}
+
+/// *Measure* asks for the exact surfaces of one part of an assembly preview:
+/// answered for the parts this preview shows to who asks, with the surfaces
+/// of the mesh shown; a part hidden from them answers like one that is not
+/// there (any more).
+#[tokio::test]
+async fn exact_dimensions_in_an_assembly_follow_the_rights_and_the_preview() {
+    let Some(app) = common::setup_with(&[("TEAMCRAFT_MAX_UPLOAD_MB", "8")]).await else {
+        return;
+    };
+    let (_, eng) = app.user_in("eng", Role::Editor, &["GEARBOX"]).await;
+    let (_, erika) = app.user_in("erika", Role::Editor, &["ROCKET"]).await;
+    let group = json!({ "code": "NTK", "name": "Need to know", "visibility": "restricted" });
+    let r = app
+        .api(Method::POST, "/api/v1/projects", &erika, Some(group))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let assembly = app
+        .create_item(
+            &eng,
+            json!({ "item_type": "assembly", "name": "Station", "project": "GEARBOX" }),
+        )
+        .await;
+    let secret = app
+        .create_item(
+            &erika,
+            json!({ "item_type": "part", "name": "Secret part", "project": "NTK" }),
+        )
+        .await;
+    let nist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/nist");
+    let ctc =
+        std::fs::read(nist.join("ctc-01/inventor-2021/INV_nist_ctc_01_asme1_2021.ipt")).unwrap();
+    let ftc =
+        std::fs::read(nist.join("ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt")).unwrap();
+    // ftc without its exact solid (the segment `PmBRepSegment`): shown, but
+    // without exact dimensions
+    let shell = {
+        let mut ole = cfb::CompoundFile::open(std::io::Cursor::new(ftc.clone())).unwrap();
+        for kind in ["M", "B"] {
+            ole.remove_stream(format!("/RSeStorage/{kind}us4jiigr3q4y4jzqeg4dq1pyfc"))
+                .unwrap();
+        }
+        ole.flush().unwrap();
+        ole.into_inner().into_inner()
+    };
+    let station = inventor_assembly(
+        &["ftc.ipt", "secret.ipt"],
+        &[
+            (0, "shown", [0.0; 3]),
+            (0, "shown", [0.0, 50.0, 0.0]),
+            (1, "shown", [100.0, 0.0, 0.0]),
+        ],
+        &[],
+    );
+    let own = format!("/api/v1/items/{assembly}/revisions/A/files");
+    let theirs = format!("/api/v1/items/{secret}/revisions/A/files");
+    let mut ids = Vec::new();
+    for (uri, token, name, data) in [
+        (&own, &eng, "Station.iam", &station),
+        (&own, &eng, "ftc.ipt", &ftc),
+        (&theirs, &erika, "secret.ipt", &ctc),
+    ] {
+        let r = app
+            .api_multipart(uri, token, &[(name, data.as_slice())], &[])
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{name}: {}", r.text());
+        ids.push(r.json()[0]["id"].as_str().unwrap().to_string());
+    }
+    let mesh_uri = format!("/api/v1/files/{}/mesh?instances=1", ids[0]);
+    let surfaces = format!("/api/v1/files/{}/surfaces", ids[0]);
+    let ask = |token: &str, query: &str| {
+        let (app, uri, token) = (&app, format!("{surfaces}?{query}"), token.to_string());
+        async move { app.api(Method::GET, &uri, &token, None).await }
+    };
+
+    // the owner of the secret part sees both, each with its own surfaces
+    let mesh = app.api(Method::GET, &mesh_uri, &erika, None).await;
+    assert_eq!(mesh.status, StatusCode::OK, "{}", mesh.text());
+    let all = parts_with_keys(&mesh.body);
+    assert_eq!(all.len(), 2);
+    for (n, (part, key)) in all.iter().enumerate() {
+        let r = ask(&erika, &format!("part={n}&key={key}")).await;
+        assert_eq!(r.status, StatusCode::OK, "{n}: {}", r.text());
+        let found: teamcraft::mesh::Surfaces = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(found.mesh, part.fingerprint(), "{n}");
+        let faces: Vec<u32> = found.faces.iter().map(|f| f.1 as u32).collect();
+        assert_eq!(faces, part.face_sizes, "{n}");
+        // the hash is that of the assembly, not of the part
+        let hash = "x-content-sha256";
+        assert_eq!(r.header(hash), mesh.header(hash));
+    }
+
+    // eng sees one of them; the other is as unknown as a key made up
+    let mesh = app.api(Method::GET, &mesh_uri, &eng, None).await;
+    let seen = parts_with_keys(&mesh.body);
+    assert_eq!(seen.len(), 1);
+    let hidden = all.iter().position(|(_, key)| *key != seen[0].1).unwrap();
+    let of_hidden = format!("part={hidden}&key={}", all[hidden].1);
+    let of_seen = format!("part=0&key={}", seen[0].1);
+    let r = ask(&eng, &of_seen).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let unknown = ask(&eng, "part=0&key=0123456789abcdef").await;
+    assert_eq!(unknown.status, StatusCode::CONFLICT, "{}", unknown.text());
+    for n in [0, 1, 7] {
+        let r = ask(&eng, &format!("part={n}&key={}", all[hidden].1)).await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{n}: {}", r.text());
+        assert_eq!(r.json()["error"], unknown.json()["error"], "{n}");
+    }
+
+    // the right given and taken away counts with the next click, although the
+    // answer is in the cache
+    let project = app.project_id("NTK").await;
+    let user = app.actor("eng").await.id;
+    sqlx::query("INSERT INTO project_members (project_id, user_id) VALUES ($1, $2)")
+        .bind(project)
+        .bind(user)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    let r = ask(&eng, &of_hidden).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    sqlx::query("DELETE FROM project_members WHERE project_id = $1 AND user_id = $2")
+        .bind(project)
+        .bind(user)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    let r = ask(&eng, &of_hidden).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text());
+
+    // not a question about a part of this preview
+    let of_no_view = format!("{of_seen}&view=Nope");
+    for query in ["part=0", "key=0123456789abcdef", "part=0&key=xyz", ""] {
+        let r = ask(&eng, query).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{query}: {}", r.text());
+    }
+    let r = ask(&eng, &of_no_view).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
+    let single = format!("/api/v1/files/{}/surfaces?{of_seen}", ids[1]);
+    let r = app.api(Method::GET, &single, &eng, None).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
+
+    // a new version of the part: what the viewer still shows has no answer
+    for (data, exact) in [(&ctc, StatusCode::OK), (&shell, StatusCode::BAD_REQUEST)] {
+        let r = app
+            .api_multipart(&own, &eng, &[("ftc.ipt", data.as_slice())], &[])
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+        let mesh = app.api(Method::GET, &mesh_uri, &eng, None).await;
+        assert_eq!(mesh.status, StatusCode::OK, "{}", mesh.text());
+        let now = parts_with_keys(&mesh.body);
+        assert_eq!(now.len(), 1);
+        let r = ask(&eng, &format!("part=0&key={}", now[0].1)).await;
+        assert_eq!(r.status, exact, "{}", r.text());
+        if exact == StatusCode::OK {
+            let r = ask(&eng, &of_seen).await;
+            assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text());
+        }
+    }
     app.teardown().await;
 }
 

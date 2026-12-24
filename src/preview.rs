@@ -43,8 +43,9 @@ use crate::{
 /// edges of Inventor parts in as many pieces as before 7. 10: parts whose
 /// area or volume the lighter mesh would change are refined fully again.
 /// 11: a colour that stands in for known textures of Inventor parts. 12: the
-/// colour of Inventor parts was never found in real files.
-pub const CACHE_VERSION: u32 = 12;
+/// colour of Inventor parts was never found in real files. 13: where the faces
+/// of Inventor parts begin.
+pub const CACHE_VERSION: u32 = 13;
 
 /// The most conversions `TEAMCRAFT_PREVIEW_PARALLEL` may run at the same time.
 pub const MAX_PARALLEL: usize = 64;
@@ -1168,7 +1169,7 @@ impl Previews {
             failure: step_failure,
         };
         let product = product.to_string();
-        self.exact(vault, sha256, format, export, |output| ExactJob::Step {
+        self.exact(vault, sha256, format, "", export, |output| ExactJob::Step {
             output,
             product,
         })
@@ -1177,19 +1178,24 @@ impl Previews {
 
     /// The exact surfaces under the preview mesh of an Inventor part
     /// ([`crate::mesh::Surfaces`] as JSON), made and cached like
-    /// [`Self::step`].
+    /// [`Self::step`]. `document`: "" for the shape last saved, else the
+    /// storage of a model state ([`Self::inventor_state_mesh`]).
     pub async fn surfaces(
         &self,
         vault: &Vault,
         sha256: &str,
         format: PreviewFormat,
+        document: &str,
     ) -> AppResult<PathBuf> {
         if !format.has_exact_solid() {
             return Err(AppError::BadRequest(
                 "Only Inventor parts (.ipt) have exact dimensions.".into(),
             ));
         }
-        let name = "surfaces-all".to_string();
+        let name = match document {
+            "" => "surfaces-all".to_string(),
+            _ => format!("surfaces-{}", state_name(document)),
+        };
         let (path, err_path) = self.exact_paths(sha256, &name, "json")?;
         let export = Export {
             name,
@@ -1198,18 +1204,20 @@ impl Previews {
             what: "surfaces",
             failure: surfaces_failure,
         };
-        self.exact(vault, sha256, format, export, |output| ExactJob::Surfaces {
-            output,
+        self.exact(vault, sha256, format, document, export, |output| {
+            ExactJob::Surfaces { output }
         })
         .await
     }
 
-    /// An export made from the exact solid of a part.
+    /// An export made from the exact solid of a part, in the shape of
+    /// `document` ([`Self::surfaces`]).
     async fn exact(
         &self,
         vault: &Vault,
         sha256: &str,
         format: PreviewFormat,
+        document: &str,
         export: Export,
         job: impl FnOnce(PathBuf) -> ExactJob,
     ) -> AppResult<PathBuf> {
@@ -1217,8 +1225,12 @@ impl Previews {
         self.check_size(vault, sha256, format, &export.err_path)
             .await?;
         let input = vault.object_path(sha256)?;
+        let shape = match document {
+            "" => format.as_str().into(),
+            _ => format!("{INVENTOR_STATE}{document}").into(),
+        };
         self.export(vault, sha256, export, |output| Job {
-            format: format.as_str().into(),
+            format: shape,
             input,
             output: None,
             signature: None,
@@ -1466,11 +1478,7 @@ impl Previews {
         document: &str,
     ) -> AppResult<Option<PathBuf>> {
         let format = PreviewFormat::InvPart;
-        let name: String = <sha2::Sha256 as sha2::Digest>::digest(format!("state\0{document}"))
-            .iter()
-            .take(12)
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let name = state_name(document);
         let path = self.assembly_path(sha256, &name)?;
         let (_, err_path) = self.paths(sha256)?;
         self.check_size(vault, sha256, format, &err_path).await?;
@@ -1672,6 +1680,15 @@ fn step_failure(message: String) -> String {
             .into();
     }
     message
+}
+
+/// The model state with the storage `document` in the names of cached files.
+fn state_name(document: &str) -> String {
+    <sha2::Sha256 as sha2::Digest>::digest(format!("state\0{document}"))
+        .iter()
+        .take(12)
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The same for the exact surfaces.
@@ -1937,7 +1954,8 @@ fn is_version(s: &str) -> bool {
 /// this module (`<sha256>.v<N>.tcm|err`), their shape signatures
 /// (`<sha256>.v<N>.s<M>.json`), the STL and STEP exports
 /// (`<sha256>.stl-<key>.v<N>.stl|err`, `<sha256>.step-<key>.v<N>x<M>.step|err`),
-/// the exact surfaces (`<sha256>.surfaces-all.v<N>x<M>.json|err`)
+/// the exact surfaces (`<sha256>.surfaces-all.v<N>x<M>.json|err`, of a model
+/// state with a hex key instead of `all`)
 /// and the thumbnails of [`crate::thumbnail`]
 /// (`<sha256>.thumb.v<N>.png|bmp|jpg|none`); every temporary name ends in
 /// `.tmp`.
@@ -2422,7 +2440,10 @@ mod tests {
         );
         let part = vault.store_bytes(ring).await.unwrap();
         let ipt = PreviewFormat::InvPart;
-        let path = previews.surfaces(&vault, &part.sha256, ipt).await.unwrap();
+        let path = previews
+            .surfaces(&vault, &part.sha256, ipt, "")
+            .await
+            .unwrap();
         let name = path.file_name().unwrap().to_str().unwrap();
         assert_eq!(cache_entry(name), CacheEntry::Current(&part.sha256));
         let bytes = std::fs::read(&path).unwrap();
@@ -2435,13 +2456,27 @@ mod tests {
         assert_eq!(found.mesh, shown.fingerprint());
         assert_eq!((found.shown, found.faces.len()), (8, 8));
 
+        // a model state has a file of its own, which the cache knows as well;
+        // this part has none, and says so without touching the other file
+        let name = format!("surfaces-{}", state_name("/MemberDocs/x1"));
+        let (of_state, err) = previews.exact_paths(&part.sha256, &name, "json").unwrap();
+        for path in [of_state, err.clone()] {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            assert_eq!(cache_entry(name), CacheEntry::Current(&part.sha256));
+        }
+        let state = previews
+            .surfaces(&vault, &part.sha256, ipt, "/MemberDocs/x1")
+            .await;
+        assert!(matches!(state, Err(AppError::BadRequest(_))), "{state:?}");
+        assert!(path.exists() && err.exists());
+
         // remembered beside the preview, not as its failure
         let bad = vault.store_bytes(b"this is no part").await.unwrap();
-        let refused = previews.surfaces(&vault, &bad.sha256, ipt).await;
+        let refused = previews.surfaces(&vault, &bad.sha256, ipt, "").await;
         assert!(matches!(refused, Err(AppError::BadRequest(_))));
         assert!(!previews.paths(&bad.sha256).unwrap().1.exists());
         for other in [PreviewFormat::Step, PreviewFormat::InvAssembly] {
-            let refused = previews.surfaces(&vault, &part.sha256, other).await;
+            let refused = previews.surfaces(&vault, &part.sha256, other, "").await;
             assert!(matches!(refused, Err(AppError::BadRequest(_))));
         }
         std::fs::remove_dir_all(&root).ok();
