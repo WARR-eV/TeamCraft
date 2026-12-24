@@ -24,6 +24,8 @@ namespace TeamCraft.Cad
 
         private const string OldInCadText = "The file changed on disk after it was opened here (a newer version) – load it again first.";
 
+        private const string BehindText = "A newer version on the server is not here yet – get the latest first.";
+
         private readonly HashSet<string> muted;
         private readonly HashSet<string> toldOnce;
         private readonly HashSet<string> toldOffline;
@@ -128,6 +130,11 @@ namespace TeamCraft.Cad
                 // the loaded document is older than the file: saving it would undo what others checked in
                 return (Verdict.Skip, new WarnedFile(path, OldInCadText, false, byUser));
             }
+            if (s != null && s.LockMe && Advice.Behind(s))
+            {
+                // the download that is due and this save would overwrite each other
+                return (Verdict.Skip, new WarnedFile(path, BehindText, false, byUser));
+            }
             if (s != null)
             {
                 if (!s.WarnOnChange)
@@ -221,10 +228,10 @@ namespace TeamCraft.Cad
             }
             else
             {
-                text = "It cannot be checked out now. Your changes are only in the open window – use Save Copy As to keep them.";
+                text = "It cannot be saved over the file now. Your changes are only in the open window – use Save Copy As to keep them.";
                 if (!one)
                 {
-                    text = "They cannot be checked out now. Your changes are only in the open window – use Save Copy As to keep them.";
+                    text = "They cannot be saved over the files now. Your changes are only in the open window – use Save Copy As to keep them.";
                 }
             }
             Answered(host.Warn(new Warning(WarningKind.NotSaved, files, title, text, false)), files, save: true);

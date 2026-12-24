@@ -150,6 +150,21 @@ namespace TeamCraft.Cad.Tests
             Assert.Contains("Part7", session.Notice!);
         }
 
+        [Theory]
+        [InlineData("outdated")]
+        [InlineData("conflict")]
+        [InlineData("missing")]
+        public void A_checked_out_file_that_is_behind_is_not_saved_over(string file)
+        {
+            Open("a.ipt", Mine);
+            session.SkipUnsafeSaves = false;
+            desk.Receive(Messages.State(Mine, P("a.ipt")).WithFile(file));
+            host.Pump();
+            Assert.False(Save("a.ipt", "mine"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Contains("get the latest", Assert.Single(Assert.Single(host.Warnings).Files).Reason);
+        }
+
         private void AssertReloadOffered(string name)
         {
             host.Advance(CadSession.SaveQuiet);
