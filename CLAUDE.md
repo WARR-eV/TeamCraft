@@ -112,6 +112,7 @@ src/services/      business logic – the only code that writes to the database
                     mass_properties.rs: material library, mass settings of revisions/files, mass/CG/inertia roll-up;
                     usage.rs: usage statistics – desktop reports, admin overview, sharing with the developers (#383);
                     archive.rs: the CAD archive – Send to trash, trash requests (decide, withdraw), restore, the desktop lookup;
+                    browse_rights = who may show archived items in the file browser, per group (#652);
                     archived items are left out of lists by domain::ArchivedFilter and read-only via revisions::ensure_not_archived;
                     offboarding (#173): offboarding.rs = holdings report per user + idle SSO users, checkouts.rs =
                     check in all / release_held, deactivation.rs = *Offboard and deactivate* (hand-over, token
@@ -258,7 +259,8 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    checkin-all.js + checkin-all-rules.js = the one dialog of *Check in all* (a line per check-out: picture, name,
                    *Describe change* with a grey suggestion; the ones without changes below; grows up to 16:9, then wraps);
                    archive.js + archive-rules.js + desktop/src/archived.rs = the CAD archive: trash button, worklist sections
-                   *Trash requests to decide*, *My trash requests*, *Archived, still on this computer* (Delete locally);
+                   *Trash requests to decide*, *My trash requests*, *Archived, still on this computer* (Delete locally),
+                   the question about old local copies (startArchivedPrompt, archivedPromptStep, #652);
                    drop.js + drop-rules.js = files dropped from the file manager → *New* / *Add files…* (#418, dragDropEnabled);
                    desktop/src/localserver.rs = *Try TeamCraft on this computer* (starts the bundled teamcraft-server local);
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);

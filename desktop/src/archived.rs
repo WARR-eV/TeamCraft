@@ -1,8 +1,9 @@
 //! Archived items still on this computer (the CAD archive): a manager of a
 //! project group moved an item to the archive, but its files are still in
-//! the working folder. Get no longer copies archived items, and nothing here
-//! happens by itself – the worklist section *Archived, still on this
-//! computer* lists them and offers *Delete locally*.
+//! the working folder. Get no longer copies archived items, and nothing is
+//! deleted without the user – the worklist section *Archived, still on this
+//! computer* lists them and offers *Delete locally*, and a prompt asks for it
+//! every few hours while some are left (ui/js/archive.js, #652).
 //!
 //! * [`scan`]: the distinct items `.teamcraft/state.json` tracks (at most
 //!   [`MAX_ITEMS`]) are looked up on the server (`POST /archive/lookup`);

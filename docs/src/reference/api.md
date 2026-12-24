@@ -392,7 +392,8 @@ and `GET /live/stream` is the event stream above, with the same limits.
 comma-separated) the list page `page` – `/items?…` or `/vault?…` as the
 browser shows it, nothing else – lists now on that very page, with the
 user's read rights and the page's own query (`items::search` with its filters
-and page number, the vault folder or search with its limit of 500 rows); a filter the page itself would refuse matches nothing, a hidden group
+and page number, the vault folder or search with its limit of 500 rows and
+its archived items where the user may show them); a filter the page itself would refuse matches nothing, a hidden group
 answers `404`. A list bound to no group asks it for the items the feed named
 that it does not show yet. Signed out, all three answer `401` with a JSON
 error instead of the sign-in page. Every signed-in page carries the cursor
@@ -578,7 +579,7 @@ caller cannot read is a placeholder (`restricted: true`, no identity); hidden
 assemblies are not counted in `used_in`.
 
 The desktop file browser (*Home*, *Files*) reads one folder of a group at a
-time: `GET /projects/{code}/files?folder=&limit=&offset=` answers
+time: `GET /projects/{code}/files?folder=&archived=&limit=&offset=` answers
 `{folder, folders, entries, total}` for the folder (`chassis/brackets`; empty
 = the top of the group; normalised like the `folder` of an upload). `folders`
 are the folders directly below it (`name`, `path` to ask for, `files` = files
@@ -596,6 +597,15 @@ folder; `limit` is at most 500. `project_folders` names, at the top of the
 group only (empty below it), the folders that hold an Inventor project file
 (`.ipj`; at most 20, by path, not the top itself) – the desktop suggests them
 as the favourite folder Home starts in.
+
+Archived items are left out of the entries and of every count.
+`archived=include` adds them for the managers of the group and
+administrators; for everybody else it is ignored, not refused, so the answer
+says what it holds: `archived_shown` (archived items are included) and
+`can_show_archived` (the caller may ask for them in this group). Every entry
+has `archived_at` (`null` when the item is not archived); an archived one is
+read-only. `project_folders` never comes from an archived item. An older server
+sends none of these fields and never lists archived items.
 
 Two read-only summaries of a group, also for the desktop (#422; a hidden
 group answers 404, items of hidden groups are never counted):
@@ -763,13 +773,15 @@ the caller cannot read are left out; a successor there is a placeholder with
 ### CAD archive and trash requests
 
 Archived items are left out of `GET /items` (and its search, `similar`,
-`/items/suggest`, the file browser `GET /projects/{code}/files` and
-`GET /projects/{code}/size`) unless `archived=only` or `archived=include` is
-given (`exclude` is the default; unknown values count as `exclude`). An item
-carries `archived_at`, `archived_by_name` and `archive_reason`; a list row
-`archived_at`. An archived item answers `409` to every change (check-out,
-check-in, revise, BOM line that uses it, change order, `PATCH /items/{number}`)
-until it is restored. See [CAD archive](../guide/archive.md) and
+`/items/suggest` and `GET /projects/{code}/size`) unless `archived=only` or
+`archived=include` is given (`exclude` is the default; unknown values count as
+`exclude`). The file browser `GET /projects/{code}/files` leaves them out too
+and knows `archived=include` only, for managers of the group and
+administrators. An item carries `archived_at`, `archived_by_name` and
+`archive_reason`; a list row `archived_at` (also in `GET /favorites`, which
+keeps archived favorites). An archived item answers `409` to every change
+(check-out, check-in, revise, BOM line that uses it, change order,
+`PATCH /items/{number}`) until it is restored. See [CAD archive](../guide/archive.md) and
 [who may do what](../admin/permissions.md#cad-archive).
 
 | Request | Body / answer |

@@ -553,9 +553,11 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   (`desktop/src/live.rs`, fallback: the feed every 10 s) and follows it: lock marks, revision, change order, change
   request and check-out tabs, worklist, bell, own check-outs released elsewhere (read-only again), the Inventor panel
   (`Hub::item_changed`); a checked-out row loses *Move to…*. Tests: `tests/live_updates.rs`, the unit tests of
-  `src/live.rs`, `src/services/feed.rs`, `desktop/src/live.rs`, `scripts/desktop-live-rules.test.mjs`. **Left:** the
-  navigator lists other than lock marks (new items, renamed files, moved files) still load again only on *Refresh*; the
-  latency measured on a real installation behind nginx
+  `src/live.rs`, `src/services/feed.rs`, `desktop/src/live.rs`, `scripts/desktop-live-rules.test.mjs`. The list of the
+  *Files* view follows too (new, moved, renamed, archived files and items, new revisions and states; `followLists` in
+  `shell.js`, `refreshHome` in `navigator.js`). **Left:** search results load again only on *Refresh*; the swap of the
+  list tried in the real app (`scripts/desktop-home-check.mjs` has a step for it); the latency measured on a real
+  installation behind nginx
 - [x] Live pages in the web UI (#603): every signed-in page carries the feed cursor taken before it was read (`WebCtx`,
   `<meta name="tc-live">`); `static/live.js` holds one stream per browser (`GET /live/stream`, Web Locks +
   `BroadcastChannel`; plain HTTP: the feed every 10 s), asks `GET /live/feed` (`src/web/live_updates.rs`, plus the
@@ -573,6 +575,19 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   it. Tests: `archived_items_free_the_names_of_their_files`, `archived_items_hold_no_place`,
   `archived_items_are_no_match_for_a_file_name`. **Left:** the duplicate check does not say that a name exists "only in
   the archive"
+- [x] Archived items in the file browser for managers and administrators, question about local copies (#652): one
+  rule per group (`archive::browse_rights` → `ArchivedBrowse`) for the vault page, its live updates
+  (`explorer::matching`) and `GET /projects/{code}/files?archived=include` (`folders::level`: `archived_shown`,
+  `can_show_archived`); the desktop's box is kept for the session (`archivedSwitch` in `browser.js`). The question
+  comes after the start, for a new archived item and every 4 hours (`archivedPromptStep` in `archive-rules.js`,
+  `startArchivedPrompt` in `archive.js`) and deletes on the way of *Delete locally*. Tests: `tests/archive.rs`
+  (`the_file_browser_lists_archived_items_for_managers_on_request`,
+  `the_vault_page_shows_archived_items_to_managers_on_request`,
+  `an_archived_item_in_the_vault_is_read_only_until_a_manager_restores_it`,
+  `archived_items_of_a_hidden_group_stay_hidden_from_an_administrator`), `scripts/desktop-archive-rules.test.mjs`,
+  `scripts/desktop-files-view.test.mjs`. **Left:** a managed policy for the question (off or another interval, with
+  #378); *All items* and *Structure* of the desktop app have no such box; the box and the question tried in the real
+  app
 - [x] Desktop: *Add files… → Check in now* crashed on the tab it had just reloaded (#612) – `tabRevision` in
   `lock-rules.js` reads the revision when the tab holds none; test in `scripts/desktop-lock-rules.test.mjs`
 - [x] Desktop *Local changes*: *Get latest for N outdated files* – one click replaces every outdated, unchanged copy
@@ -990,7 +1005,19 @@ needs an issue with a reason first (see *Direction*).
   assemblies (`GET /api/v1/files/{id}/design-views`, `?view=` on the mesh routes). Left: design views of older
   files, a view chosen for sub-assemblies (they keep their active view).
   Public prior work (`docs/src/research/inventor-public-readers.md`): design views of releases 2012–2027 are
-  described in public (extend the reader to older files from it); model states are not.
+  described in public (extend the reader to older files from it); model states are not. A comparison of that
+  description with #649 to #651 is on the page *Inventor previews from the exact solid*.
+- [ ] Inventor previews from the exact solid (#655), research page *Inventor previews from the exact solid*
+  (`docs/src/research/inventor-exact-solid.md`): **not now** – the project that reads the solid makes no triangles,
+  `truck` can lose faces of its STEP text, the better mesher (`solidcore-tess`) is not on crates.io. Left: the trial on
+  the NIST parts (steps, measurements and pass criteria on the page); look again when a real file turns up whose
+  display mesh is missing or too coarse, or when `solidcore-tess` and `solidcore-step` are published.
+- [ ] STEP from an Inventor part on the server, without Inventor (candidate from #655, needs an issue first): vendor the
+  reader of the solid and the STEP writer of `solidcraft-autodesk-import` (MIT OR Apache-2.0, about 16,000 lines, no
+  kernel), run them in the preview child with `catch_unwind`, limits and a fuzz target; a part is exact or refused
+  with the reason.
+- [ ] Mass, area and volume that Inventor stores in the file (*Design Tracking Properties*, ids 58 to 61): find out
+  which id is what, the units and whether they are up to date at every save, before using them for the mass properties.
 - [ ] Move files to other folders without a check-out. Done: desktop *Move to…* (file row icon, `Ctrl/Cmd+click` picks
   several, right-click menu) with the preview of exactly the folder typed, all or nothing, *Undo*, the own working
   folder follows (`desktop/src/follow.rs`), the item folder follows its files (`POST /api/v1/files/move`,
@@ -1178,8 +1205,8 @@ needs an issue with a reason first (see *Direction*).
   fresh server check). `services/archive.rs`, migration `0080`, `desktop/src/archived.rs`, `desktop/ui/js/archive.js`;
   tests: `tests/archive.rs`, `scripts/desktop-archive-rules.test.mjs`, the module tests of `archived.rs`. Left:
   webhook events for archive steps, an own notification kind (now `item_update`), MCP tools to read the archive
-  state, an archive view in the desktop app (now the web item list's *Only archived items*), archiving several
-  items at once.
+  state, an own archive view in the desktop app (now *Show archived items* in *Files* and the web item list's *Only
+  archived items*), archiving several items at once.
 - [x] **New items from files on this computer (#359):** *New* takes group and folder from where a file is in the
   working folder (every file keeps its folder, files from elsewhere are copied into the item's folder), refuses
   duplicates before anything is created (tracked or added files, the same place – `POST /projects/{code}/file-check`

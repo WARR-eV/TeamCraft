@@ -430,7 +430,11 @@ check-outs and reviews, and a **local working folder**:
   *Also move my changed files to .teamcraft/recovered* (moved, never
   deleted). The app asks the server again before it deletes anything. Items
   that a non-archived assembly still uses are listed but not suggested; the
-  rail badge counts the requests to decide and the suggested items;
+  rail badge counts the requests to decide and the suggested items. While
+  such files are left, the app **asks** to delete them – shortly after the
+  start, when another item is archived and every 4 hours: *Delete all*,
+  *Review…* (this section) or *Later*; see
+  [Local copies of archived items](archive.md#local-copies-of-archived-items-desktop-app);
 * *Get…* of a whole project group leaves archived items out (the server's
   item list does); a structure *Get* of an assembly still copies archived
   parts it uses, so the assembly opens in CAD;
@@ -595,6 +599,10 @@ without *Refresh*:
   (a file someone checked out loses its *Move to…* button);
 * open revision, change order and change request tabs;
 * *My Worklist* and its count, and the bell;
+* the rows of the *Files* view, also as *All items* and *Structure*: a file or
+  item that is new, moved, renamed, archived or deleted, a new revision,
+  another state. The folders you opened stay open and the list stays where you
+  scrolled it;
 * the Inventor add-in's panel;
 * when your own check-out was cancelled elsewhere (on another computer or by
   an administrator), the files of it in your working folder become read-only
@@ -606,7 +614,8 @@ that is usually your own action in it). If that would disturb
 you – a dialog is open, you are typing in the tab, or the 3D viewer or the
 graph is shown – a line *Changed on the server since this tab was loaded*
 with **Reload** appears at the top of the tab instead. Tabs behind it load
-again when you bring them to the front.
+again when you bring them to the front. Search results, and a folder you
+extended with *show … more*, load again on *Refresh*.
 
 The app learns about changes over one open connection to the server, which
 carries only a wake-up signal: what changed it then asks with your sign-in,
@@ -765,9 +774,8 @@ group is kept on this computer.
   of the row (the same for your check-outs and other people's; also in
   *Structure*). Your own check-out or check-in, and a lock of someone else you
   release (*Force unlock*), show at once, in place, with the row's tooltip; other
-  people's locks show the next time the list is loaded (*Refresh*; an open
-  revision tab of the item shows them by itself, see *Open revision tabs stay
-  current*). Whether a
+  people's locks, new and moved files show within about two seconds
+  (*TeamCraft Desktop is live* above). Whether a
   lock is yours is decided by your account, not your display name, so a
   colleague with the same name is never shown as you. The file
   name comes first and the number and revision after it, so a narrow navigator
@@ -776,7 +784,11 @@ group is kept on this computer.
   latest revision of every item;
   items without files are listed below the files of their own folder (the top
   of the group unless the item was given a folder).
-  The number next to the order is the rows of the whole group. A click on a
+  The number next to the order is the rows of the whole group. Archived items
+  are left out; managers of the group and administrators have the box
+  **Show archived items** next to the order: it lists them greyed out and
+  read-only, with the *archived* badge, and is off again after the next start
+  (see [CAD archive](archive.md#archived-items-in-the-file-browser)). A click on a
   file opens its item. The **+** on a folder row (shown when the pointer is on
   it) is **New item here**: the *New* dialog opens with the group and that
   folder filled in. The folder with an arrow on a file row is

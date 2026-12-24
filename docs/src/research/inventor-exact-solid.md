@@ -1,0 +1,347 @@
+# Inventor previews from the exact solid
+
+*2026-12-24* – issue #655
+
+## Question
+
+The 3D preview of `.ipt` and `.iam` files reads the **display mesh** that
+Inventor stores in every part
+([3D preview of Inventor files](inventor-display-preview.md)). A part also
+stores its **exact solid**. The public project `solidcraft-autodesk-import`
+reads that solid ([Public readers of Inventor files](inventor-public-readers.md)).
+Could TeamCraft use it on the server for better previews, exact volumes, a
+check of the placements in assemblies and a STEP export?
+
+**Short answer:** not now for the preview. Its format description helps with
+design views today, and its STEP writer is worth an issue of its own.
+
+## What was looked at
+
+| What | State | How |
+|---|---|---|
+| [solidcraft-autodesk-import](https://github.com/patrickiel/solidcraft-autodesk-import), called *the project* below | version 0.5.1, commit `023f506` of 2026-12-24 | README, licences, `docs/` and the code of `crates/inventor-core` and `crates/autodesk-core` read; nothing built, run or copied |
+| [SolidCraft](https://github.com/tangency-labs/solidcraft), the program the project is written for | commit `f009b4f`, read on 2026-12-24 | only the manifests, notices and overview pages of its geometry kernel in `solidcore/`, and the kernel's entry on crates.io |
+| TeamCraft | commit `eb4011e` | `src/mesh/inventor.rs`, `src/mesh/step.rs`, `src/preview.rs` |
+
+Two limits of this page:
+
+* **No trial was run.** The issue asks for one with the NIST files. That
+  needs builds, which were not possible when this page was written. The steps
+  are under [Trial to run](#trial-to-run).
+* The numbers from the project's `docs/RESULTS.md` and its other documents are
+  **its own claims**. They were not checked.
+
+File names in brackets are files of the project unless TeamCraft is named.
+
+## Findings
+
+### Licence and provenance
+
+* The code is MIT OR Apache-2.0, the documents are CC-BY-4.0 (`LICENSE-MIT`,
+  `LICENSE-APACHE`, `docs/LICENSE.md`). Both can be used in TeamCraft
+  (MPL-2.0). Text taken from the documents has to name the project and say
+  what was changed.
+* `docs/PROVENANCE.md` says the reader was written from the project's own
+  format notes and from sample files: no Autodesk source code, SDK or header,
+  no disassembled program, no code of other projects. That meets *Your own
+  work only* in CONTRIBUTING.md. It is the project's statement and cannot be
+  proven from outside.
+* The 87 crates it is built with (`THIRD-PARTY-NOTICES.md`) all have licences
+  that TeamCraft's `deny.toml` allows.
+* It is not on crates.io, and `deny.toml` refuses git dependencies. Using it
+  means a copy in `vendor/`, with an entry in `vendor/README.md` and in the
+  licence table of the README, like `openskp`.
+
+### Which part would be used
+
+* `inventor-core` needs more than the issue says. Besides `miniz_oxide`,
+  `ruzstd` and `serde_json` it builds on `autodesk-core` from the same
+  repository, and that is where the reader of the solid and the STEP writer
+  are (`crates/autodesk-core/src/brep.rs`, `step.rs`).
+* Both crates together have about 64,000 lines with their tests. The twelve
+  files that deal with the solid have about 16,000. Whether these build
+  alone was not tried.
+* A trap: taken as a whole, both crates switch on the `preserve_order` feature
+  of `serde_json`. Cargo would then use it for the whole server, and the order
+  of the keys in its JSON would change. They also bring a second version of
+  `ruzstd` (0.8 beside 0.9). The twelve files do not use `serde_json`.
+* Two calls are enough: `inventor_core::stored_solid` returns the solid, or
+  the reasons why it cannot be carried over, and `autodesk_core::step::write`
+  turns it into STEP text (AP214, millimetres). **Neither needs a geometry
+  kernel, and neither makes triangles.**
+* It is all or nothing: one record that cannot be carried over exactly
+  refuses the whole part (`docs/inventor/MAPPING.md`, *The stored solid as
+  STEP*).
+* Claimed reach (`docs/RESULTS.md`, run 77 of 2026-12-23): 17,716 parts, 768
+  of them without a solid. Of the other 16,948, 16,418 (96.9 %, own sum) have
+  a solid that was read and that SolidCraft accepted; 449 have none that could
+  be used as a reference, 81 failed in another way. The 99.5 % named in the
+  issue is not in the project's documents at this commit.
+
+### From the solid to triangles
+
+The project hands the STEP text to SolidCraft, whose kernel reads, draws and
+measures it (`docs/inventor/MAPPING.md`, *Checking a rebuild*). TeamCraft
+would have to do this step itself. There are three ways:
+
+| Way | What it takes | State |
+|---|---|---|
+| `truck`, as for STEP files today | the STEP text goes into TeamCraft's `src/mesh/step.rs` | ready, but some faces would be missing or wrong (table below) |
+| `solidcore`, SolidCraft's kernel | its STEP reader `solidcore-step` and its mesher `solidcore-tess` | the way SolidCraft shows these solids; no normal dependency today |
+| an own mesher like the one for Creo parts (TeamCraft's `src/mesh/creo/`) | the edges of a face in the face's own parameters. Creo stores them; the project does not decode Inventor's `pcurve` records (`docs/inventor/FORMAT.md`, line 2086) | weeks of work |
+
+About `solidcore`:
+
+* It is pure Rust without `unsafe`, under Apache-2.0. It is a port of SMLib
+  from NVIDIA's *USD BRep* 1.0.1, which is Apache-2.0 too
+  (`solidcore/NOTICE`, `solidcore/ATTRIBUTION.md` in the SolidCraft
+  repository).
+* It is available outside SolidCraft only in part. The crate `solidcore`
+  1.0.1 is on crates.io (2026-10-30, about 448,000 lines of Rust). The mesher
+  and the STEP reader are marked `publish = false`. Whether the published
+  crate can make triangles without them was not checked.
+* Its README calls the API experimental and says that deferred paths still
+  limit coverage. `solidcore-tess` needs Rust 1.88, TeamCraft states 1.82.
+* What it promises fits: every edge is sampled once, so neighbouring faces
+  meet exactly, and its lints refuse panics and unchecked indexing.
+
+What `truck` would get. *Read* means that the entity is on the list which
+`src/mesh/step.rs` hands to `truck`; how well the face comes out is a
+question for the trial.
+
+| In the stored solid | How often, by the project's count | STEP entity | Read |
+|---|---|---|---|
+| plane, cylinder, cone, sphere | – | `PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE` | yes |
+| elliptical cylinder or cone | 5 % of the cone records | `SURFACE_OF_LINEAR_EXTRUSION`, rational B-spline | yes |
+| ring torus | 95 % of the torus records | `TOROIDAL_SURFACE` | yes |
+| torus that crosses its own axis | 4.5 % of the torus records | `DEGENERATE_TOROIDAL_SURFACE` | **no** |
+| spline surface (fillets, sweeps, lofts) | 17 % of the parts | `B_SPLINE_SURFACE_WITH_KNOTS` | yes |
+| helix surface (springs, threads) | 37 parts | a spline surface made for it | yes |
+| corner patch between fillets (`VBL_SURF`) | 5 of 4985 parts | none, the part is refused | – |
+| line, circle, ellipse, spline curve | splines in 32 % of the parts | `LINE`, `CIRCLE`, `ELLIPSE`, `B_SPLINE_CURVE_WITH_KNOTS` | yes |
+| a loop that is a single point (tip of a cone, pole of a sphere) | – | `VERTEX_LOOP` | **no**, the loop is ignored |
+
+(`docs/inventor/FORMAT.md` section 6; `docs/inventor/MAPPING.md`, table
+*Stored / STEP* from line 2516.)
+
+What this means, from reading `truck-stepio` 0.3.0, `truck-meshalgo` 0.4.0
+and TeamCraft's reader (not tried):
+
+* **A torus that crosses its axis** is left out, and the viewer says *partial
+  preview: N of M faces*.
+* **A loop that is a single point** is ignored, and the face keeps its other
+  loops. The tip of a cone then probably comes out wrong; the trial has to show
+  it.
+* **Whole balls and rings** are written as a face without any edge. `truck`
+  fills the area between the edges of a face, so these faces are probably
+  missing.
+* **Hollows inside a solid** (`BREP_WITH_VOIDS`) are written as an
+  `ORIENTED_CLOSED_SHELL` that turns the inner shell over. TeamCraft reads only
+  the plain shell and not this turn. The picture stays right, but the volume of
+  the hollow would be added instead of taken off. STEP files uploaded today that
+  are written the same way have the same problem.
+
+### Safety
+
+* Limits that are there: 512 MiB per stream and per unpacked segment
+  (`crates/inventor-core/src/cfb.rs`, `container.rs`), guards against circular
+  chains in the compound file, nested groups counted in a loop instead of by
+  recursion. A search through the calls of the twelve files found no function
+  that can call itself.
+* Limits that are missing: the window of a Zstandard frame (TeamCraft's own
+  reader allows 32 MiB) and the amount of work. The counter in
+  `crates/autodesk-core/src/budget.rs` only counts.
+* Neither crate contains `unsafe`. But about 230 lines of the solid reader and
+  100 of the STEP writer index directly, so a damaged file can make them
+  panic. TeamCraft's own readers refuse such code by lint
+  ([Fuzzing](../dev/fuzzing.md)). The project tests with damaged copies of its
+  own files (`tests/test_damaged.py`) but has no fuzz target.
+* So it could only run in the preview child with its sandbox, time and memory
+  limits, inside `catch_unwind`, and with a fuzz target of its own.
+
+### Speed and memory
+
+Nothing was measured here. From the project's notes:
+
+* The cost follows the spline faces, not the file size. The search grids of
+  one spring, a file of 0.3 to 1.6 MB, took 117 MiB
+  (`docs/inventor/MAPPING.md`, *No limit of the plugin's own*). One part with
+  a solid of 37 MB peaked at 171 MiB (`docs/WORKING-NOTES.md`, line 924).
+* Reading the solid is the small part. SolidCraft's import of the STEP text
+  took 0.2 to 4.6 s for each megabyte of it (`docs/WORKING-NOTES.md`,
+  *Assemblies in the plugin*). Single parts took more than a minute until the
+  STEP writer worked around it.
+
+In TeamCraft:
+
+* An Inventor part has 60 s and 1 GiB for its conversion. STEP files have
+  180 s; `truck` needs several times the file size in memory.
+* Each different part of an assembly is converted once, kept, and then
+  placed. The extra cost would count per different part, not per occurrence.
+  But the first view of a large assembly would wait for all of them.
+
+### Compared with today's preview
+
+| | Display mesh (today) | Exact solid |
+|---|---|---|
+| Parts read | all 873 parts of the Inventor 2022 sample set; 137 of 137 parts with a body saved by Inventor 2027 | 96.9 % of the parts with a solid (claim), less what the kernel cannot turn into triangles |
+| Faces shown | all | with `truck` some can be missing |
+| Fineness | Inventor's display quality with exact normals, refined with PN triangles | free to choose; `truck` runs with 0.2 % of the part's size today |
+| Parts made of surfaces only | shown | no solid, nothing to show |
+| Releases | checked with 2019, 2021, 2022 and 2027 | 2008 and later (claim) |
+| Volume and area | measured on the mesh, close but not exact | exact shape, but a kernel still has to measure it |
+| Cost | small | meshing of the exact faces |
+| Code | 500 own lines | 16,000 to 64,000 lines of a young project (version 0.5.1), plus a kernel |
+
+In these sets no part with a body lacked a readable display mesh. So there is
+no known file for which the exact solid would show something that is missing
+today.
+
+### Volume, STEP export, placements
+
+* **Exact volume:** reading the solid gives no volume; the project lets
+  SolidCraft measure it. There is a cheaper lead: Inventor stores such numbers
+  in the file. In the property set *Design Tracking Properties*, id 61 is the
+  density, and id 59 agreed with the area SolidCraft measured on eight parts to
+  within 6.3e-6 (`docs/inventor/FORMAT.md` section 7;
+  `docs/inventor/MAPPING.md`, *Elliptical cones*). Ids 58 and 60 are numbers of
+  the same kind. The three are filled in 6278 of 10,711 parts. Which of them
+  is the mass and which the volume, in which unit, and whether they are up to
+  date at every save is open.
+* **STEP export on the server** needs no kernel: reader and writer turn an
+  `.ipt` into an exact STEP file, or refuse it with the reason. Today a STEP
+  file from an Inventor part needs the user's own Inventor. This is the
+  cheapest useful piece of the project.
+* **Placements:** the project reads the same section (`232792BC`) and the same
+  matrix as TeamCraft's `src/invplace.rs`. It does not know flexible
+  sub-assemblies or components moved inside a sub-assembly
+  (`docs/inventor/FORMAT.md`, line 2903), which TeamCraft applies. As a
+  cross-check it would add nothing: it would differ exactly there.
+
+### Model states and design views
+
+`docs/inventor/FORMAT.md` (*What a design view hides*, *Which occurrences a
+view hides*) compared with issues #649 to #651 and #654. The project counted
+over 8572 assemblies of the releases 2012 to 2027 but could not ask Inventor.
+The issues looked at few files of Inventor 2027 and compared them with
+Inventor. The two agree on the basics and complete each other:
+
+| Topic | The project's description | The issues | Meaning for TeamCraft |
+|---|---|---|---|
+| `71C22321` | path of **one** occurrence, then a byte: 0 hidden, **1 shown**. Of 16,035 entries up to 2023, 1877 are 1, nearly all in deeper levels | paths of hidden occurrences | the show flag exists. A reader that ignores it hides what the view shows |
+| Where the path is | up to 2023 in a node of its own (`216B3A55`) that the entry refers to; from 2024 inside the entry | inside the entry | needed to read design views of older files |
+| `D4DDE1F5` | path of a sub-assembly and the name of a view of its file; from 2014 also child entries with full paths, and a last byte (1 in 7707, 0 in 157) with an unknown meaning | path and name | hidden and shown entries can also sit below a link |
+| View of a sub-assembly without a link | open, not applied | its primary view, nothing hidden (checked with Inventor) | the issues settle it |
+| Active view that is no view of the file | `Master`, `[Primary]` or empty; with the files that have no view segment 669 of 8572: nothing is hidden | the text is the name of the model state (#649) | show everything instead of guessing |
+| Records without a title | 71 % of the records over all releases | taken as the mark of Inventor 2027 (#649) | the release has to come from the file's version, not from titles |
+| Flag `0x40` of a record | not understood; set in 125 of 49,469 records from 2015 on, while the active views hide 1089 occurrences at the top level alone | *not visible* in older files, something else in 2027 files (`src/invplace.rs`) | where a file has a view segment, the view is the better source, in older files too |
+| Suppressed occurrences | also a flag `0x100` in `AmDcSegment`, node `90874D61` | ids per model state in `UFRxDoc` | a second source for the state that was active at the last save |
+| Model state table, `/MemberDocs/` | not decoded, not mentioned | read | the project cannot help here |
+
+The project reads only the main document of a file. The exact solid of
+another model state would need TeamCraft's own reading of the member
+documents first.
+
+## Decision
+
+1. **Preview: not now.** The project has no part that makes triangles. The
+   route that is ready today (STEP text, then `truck`) can lose faces, where
+   the display mesh shows all of them. The better route needs an unpublished
+   mesher and its large kernel. Both need far more code than the display mesh
+   and, by the project's notes, more time and memory, for a gain nobody has
+   seen on a real file yet.
+2. **Use now: its description of design views** for #649 to #651 and for
+   older releases, with the project named as the source (CC-BY-4.0). Only
+   facts are used, no code.
+3. **Worth an issue of its own: STEP from an Inventor part on the server**,
+   with the twelve files of the reader and the STEP writer as a vendored crate.
+   It needs no kernel.
+
+The decision on the preview changes when the trial below passes **and** one of
+these is true:
+
+* real files turn up whose display mesh is missing, unreadable or visibly too
+  coarse;
+* the mesher and the STEP reader of `solidcore` are published on crates.io
+  and build with TeamCraft's Rust version, so that no kernel has to be
+  vendored.
+
+If it is built, the fallback works like this:
+
+* The display mesh comes first. The exact solid is used only when the display
+  mesh is missing or unreadable.
+* A complete mesh is never replaced by a partial one.
+* When the exact path fails or runs out of time, the preview says what it
+  says today.
+
+## Trial to run
+
+For a maintainer with a build machine. Nothing of it goes into the
+repository.
+
+1. Collect the files:
+    * the two NIST parts in TeamCraft's `tests/fixtures/cad/nist`:
+      `ctc-01/inventor-2021/INV_nist_ctc_01_asme1_2021.ipt` and
+      `ftc-11/inventor-2021/INV_nist_ftc_11_asme1_2021.ipt`;
+    * the other nine NIST parts in the project's `tests/fixtures/nist` (public
+      domain);
+    * a few own parts: a spring or hose, a turned part with a tip or a ball, a
+      hollow part, a large part, and any part whose preview looks coarse
+      today.
+2. Build the project's command line tool `autodesk2sc` at commit `023f506`, in
+   a folder outside TeamCraft. Let it write the stored solid of each part as
+   STEP (`--emit step`). Note time, peak memory and the reason of every
+   refusal.
+3. Convert each STEP file and each `.ipt` with TeamCraft's hidden command
+   `teamcraft preview-mesh`, with the normal limits, and let it write the mass
+   properties too.
+4. Note for both: faces shown of all faces, closed or not, bounding box,
+   volume, number of triangles, time, peak memory. Take box and volume from a
+   CAD program as the reference. Put the pictures side by side.
+5. Repeat steps 2 and 3 with damaged copies: cut off at several lengths, and
+   with single bytes changed.
+
+The trial passes when
+
+* every face of all eleven NIST parts is shown and the meshes are closed;
+* box and volume are at least as close to the reference as those of today's
+  preview;
+* no part needs more than 10 s or 512 MiB;
+* a damaged file ends in an error, never in a crash of the server or a hang;
+* at least one real part looks visibly better than today.
+
+## Open
+
+* Everything the trial measures.
+* How many real parts have a torus that crosses its axis or a loop that is a
+  single point.
+* A test with a hollow solid for `src/mesh/step.rs`: does the volume come out
+  too large, as the code suggests?
+* Whether the published crate `solidcore` can mesh a solid on its own, and how
+  long it takes to build.
+* The meaning of the ids 58 and 60, and of the last byte of `D4DDE1F5`.
+
+## Sources
+
+* [patrickiel/solidcraft-autodesk-import](https://github.com/patrickiel/solidcraft-autodesk-import/tree/023f5061ae2a07cbb3956929248d50dc081cfc27)
+  at commit `023f506`: `README.md`, `LICENSE-MIT`, `LICENSE-APACHE`,
+  `THIRD-PARTY-NOTICES.md`, `docs/LICENSE.md`, `docs/PROVENANCE.md`,
+  `docs/RESULTS.md`, `docs/STATUS.md`, `docs/VERSIONS.md`, `docs/ROADMAP.md`,
+  `docs/WORKING-NOTES.md`, `docs/inventor/FORMAT.md`,
+  `docs/inventor/MAPPING.md` (documents CC-BY-4.0), `crates/inventor-core`,
+  `crates/autodesk-core`. Facts restated in own words.
+* [tangency-labs/solidcraft, `solidcore/`](https://github.com/tangency-labs/solidcraft/tree/f009b4f13e8edd3edf868e122e2a02acb9405598/solidcore)
+  at commit `f009b4f`: `README.md`, `NOTICE`, `ATTRIBUTION.md`, the
+  `Cargo.toml` files; [solidcore on crates.io](https://crates.io/crates/solidcore).
+  It names [NVIDIA-Omniverse/usd-brep](https://github.com/NVIDIA-Omniverse/usd-brep)
+  as its origin; that repository was not looked at.
+* `truck-stepio` 0.3.0 and `truck-meshalgo` 0.4.0 (Apache-2.0, the versions in
+  `Cargo.lock`), read from crates.io: how loops, tori and shells are handled.
+* TeamCraft: [3D preview of Inventor files](inventor-display-preview.md),
+  [Inventor 2026 and later](inventor-zstd-streams.md),
+  [Model states and design views](inventor-model-states.md),
+  [3D preview of Creo parts](creo-brep-preview.md),
+  [Previews of native CAD files](cad-previews.md); issues #649, #650, #651,
+  #654 and #655.
+* "Inventor" is a trademark of Autodesk. It is named only to say which files
+  are read.

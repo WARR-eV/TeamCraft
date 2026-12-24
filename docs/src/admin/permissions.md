@@ -404,7 +404,9 @@ Who may do what with the [CAD archive](../guide/archive.md):
 | *Archive* / *Keep* a request | managers of the item's group, administrators | 403 |
 | *Withdraw* a request | the requester, while they can read the item | others: 403 |
 | *Restore* | managers of the item's group, administrators | 403 |
-| See the archive state, the history and archived items (`?archived=only`) | everybody who can read the item | – |
+| See the archive state, the history and archived items in the item list (`?archived=only`) | everybody who can read the item | – |
+| *Show archived items* in the file browser (vault folders, *Files* view of the desktop app, `GET /projects/{code}/files?archived=include`) | managers in the groups they manage, administrators (also items without a group) | ignored: archived items stay left out |
+| Delete the local copies of archived items (desktop app, own computer) | everybody who has them | – |
 
 * A hidden item (restricted group, not a member) answers 404 everywhere, also
   for a trash request id; `GET /archive/requests`, the worklist and
@@ -427,6 +429,11 @@ Who may do what with the [CAD archive](../guide/archive.md):
 * Notifications are created only for recipients who may read their
   subject, evaluated per recipient. A text that also names other items or
   a change order (the revisions of a change, the change that released an
+* The switch of the file browser follows the right to restore, group by group:
+  a filter across groups shows a manager the archived items of their own
+  groups only. The server decides, not the page or the app. It keeps the file
+  browser tidy and is no read permission – the item list finds archived items
+  for everybody who can read them.
   item or implemented a request) is replaced by a shorter text without
   them for recipients who may not see all of them.
 * Notifications are checked again when they are read: after a group was

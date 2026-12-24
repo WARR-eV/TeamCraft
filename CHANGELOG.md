@@ -26,6 +26,29 @@ see the notices in the README.
   `?view=<name>`. A name the file does not have is refused (400), so no
   preview is composed or cached for it. Older Inventor files offer no list yet; a desktop app
   connected to an older server shows none.
+- **Desktop app: the file list follows the server (#603).** The *Files* view –
+  also as *All items* and *Structure* – shows files and items that others add,
+  move, rename, archive or delete, new revisions and new states within about
+  two seconds, without *Refresh*. The open folders, the scroll position and the
+  keyboard focus stay. Search results still load again on *Refresh*.
+- **Show archived items in the file browser (#652):** managers of a project
+  group (in the groups they manage) and administrators can list the archived
+  items in the folders of the vault and in the *Files* view of the desktop
+  app: **Show archived items**. They appear greyed out with the *archived*
+  badge and stay read-only; the numbers of the folders count them too; the
+  detail pane of the vault has *Restore from the archive*. It is off on every
+  new visit and after every start of the app. For everybody else nothing
+  changes: archived items stay out of the file browser. API:
+  `GET /api/v1/projects/{code}/files?archived=include`, with
+  `archived_shown`, `can_show_archived` and, per entry, `archived_at` in the
+  answer.
+- **Desktop app: a question about old copies of archived items (#652).** While
+  files of archived items are still in the working folder, the app asks to
+  delete them – every role, shortly after the start, when another item is
+  archived and every 4 hours: *Delete all*, *Review…* or *Later*. As before,
+  changed files are never deleted, items that a non-archived assembly still
+  uses are left out, and the server is asked again first. The question waits
+  while another dialog is open, a task works on the folder or you are typing.
 - **Live demo: today's features and a one-step refresh.** `scripts/seed-demo.sh`
   adds what only the demo shows: a material library and the STEP geometry of
   the bracket and the clamp (the mass properties of the sensor mast come from
@@ -38,6 +61,13 @@ see the notices in the README.
   once. `deploy/demo/demo.sh` has two new commands: `update` pulls the newest
   image and resets (the nightly job now), `reseed <checkout>` empties the
   database, seeds it again and takes a new snapshot.
+
+### Changed
+
+- The *Favorites* folder of the vault leaves archived items out like the other
+  folders; managers and administrators see them with *Show archived items*
+  (#652). `GET /api/v1/favorites` still answers all favorites, now with
+  `archived_at`.
 
 ### Fixed
 
@@ -94,6 +124,22 @@ see the notices in the README.
   unless `--allow-http` is given, then with a warning.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
+
+### Mixed versions
+
+- *Show archived items* in the desktop app needs a server with this version;
+  against an older one the box does not appear. The question about old copies
+  works with every server that has the CAD archive. An older desktop app never
+  lists archived items in *Files*.
+
+### Documentation
+
+- **Research page *Inventor previews from the exact solid* (#655):** the
+  public project `solidcraft-autodesk-import` reads the exact solid of an
+  Inventor part but makes no triangles, so the 3D preview stays with the
+  stored display mesh. The page compares its description of design views with
+  #649 to #651, names what would change the decision and lists the steps of a
+  trial; no trial was run.
 
 ## [0.3.1] - 2026-12-19
 

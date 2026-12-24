@@ -127,6 +127,55 @@ test("tab changes of several events are gathered into one round", () => {
   assert.equal(into.reset, true);
 });
 
+test("the list on the left follows what is new, gone, moved or renamed – not check-outs", () => {
+  const listed = (...subjects) => L.planLive({ subjects }, me, worklist).lists;
+  const did = (...actions) => Object.assign(rev("P-2", "A", null, null, actions), { project_code: "ROVER" });
+  assert.deepEqual(listed(did("revision.checkout"), did("file.version", "revision.checkin")), { any: false, rows: [] });
+  assert.deepEqual(listed(did("file.upload", "revision.checkin")).rows, [{ item: "P-2", project: "ROVER", bomOnly: false }]);
+  for (const a of ["item.create", "item.save_as", "item.update", "item.delete", "item.deleted", "item.archive", "item.restore", "item.supersede",
+    "file.folder", "file.delete", "revision.revise", "revision.update", "revision.released", "revision.obsolete", "revision.obsoleted"]) {
+    assert.equal(listed(did(a)).rows.length, 1, a);
+  }
+  assert.equal(listed(did("item.archive_request")).rows.length, 0, "a trash request changes no list");
+  assert.deepEqual(listed(did("bom.add")).rows, [{ item: "P-2", project: "ROVER", bomOnly: true }]);
+  // ten actions are the most the server names: one may be missing
+  assert.equal(listed(did(...Array.from({ length: 10 }, (_, i) => "revision.other" + i))).rows.length, 1);
+  assert.deepEqual(listed({ kind: "revision", id: "r" }, { kind: "project", id: "p", actions: ["project.update"] }).rows, []);
+  // a change order moves its revisions to another state without naming them
+  assert.equal(listed({ kind: "change", id: "c", number: "ECO-7", actions: ["change.submit"] }).any, true);
+  assert.equal(listed({ kind: "change", id: "c", number: "ECO-7", actions: ["change.update"] }).any, false);
+  assert.equal(L.planLive({ reset: true }, me, worklist).lists.any, true);
+});
+
+test("the list loads again only when the change touches what it shows", () => {
+  const view = { project: "ROVER", mode: "files", shows: (item) => item === "P-9" };
+  const row = (project, item, bomOnly) => ({ any: false, rows: [{ item, project, bomOnly: !!bomOnly }] });
+  assert.equal(L.listTouched(row("ROVER", "P-2"), view), true);
+  assert.equal(L.listTouched(row("ROCKET", "P-2"), view), false, "another group");
+  assert.equal(L.listTouched(row("ROCKET", "P-9"), view), true, "moved to another group: still in this list");
+  assert.equal(L.listTouched(row(null, null), view), false);
+  assert.equal(L.listTouched(row("ROVER", "P-2", true), view), false, "BOM lines show in Structure only");
+  assert.equal(L.listTouched(row("ROVER", "P-2", true), Object.assign({}, view, { mode: "structure" })), true);
+  assert.equal(L.listTouched({ any: true, rows: [] }, view), true);
+  assert.equal(L.listTouched({ any: true, rows: [] }, null), false, "no list on the page");
+});
+
+test("loads of the list are gathered and kept apart", () => {
+  const into = { any: false, rows: [] };
+  const did = (item) => Object.assign(rev(item, "A", null, null, ["file.upload"]), { project_code: "ROVER" });
+  L.gatherLists(into, L.planLive({ subjects: [did("P-2")] }, me, worklist));
+  L.gatherLists(into, L.planLive({ subjects: [did("P-3")] }, me, worklist));
+  assert.deepEqual([into.any, into.rows.map((r) => r.item)], [false, ["P-2", "P-3"]]);
+  L.gatherLists(into, L.planLive({ reset: true }, me, worklist));
+  assert.equal(into.any, true);
+  const now = 1_000_000;
+  assert.equal(L.listDelay(0, now), L.GATHER_MS, "the first one");
+  assert.equal(L.listDelay(now - 100, now), L.LISTS_GAP_MS - 100);
+  assert.equal(L.listDelay(now - L.LISTS_GAP_MS + 10, now), L.GATHER_MS);
+  assert.equal(L.listDelay(now - 60_000, now), L.GATHER_MS);
+  assert.equal(L.listDelay(now + 60_000, now), L.GATHER_MS, "a clock set back");
+});
+
 test("a tab loaded moments ago reloads without a toast", () => {
   const now = 1_000_000;
   assert.equal(L.freshlyLoaded({ loadedAt: now - 500 }, now), true);
