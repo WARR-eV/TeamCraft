@@ -22,7 +22,11 @@ revisions, files, BOM, history and audit log, but:
   assembly that is archived itself;
 - nothing of it can be changed: no check-out, no new revision, no new BOM
   line that uses it, no new change order, no move to another group or folder
-  (the server answers 409 and says who can restore it).
+  (the server answers 409 and says who can restore it);
+- nobody is asked to check it: when a part it uses is released or becomes
+  obsolete, the check is not in the worklist and sends no notification. After
+  a *Restore* it is in the worklist. The impact analysis of a change order
+  leaves archived items out.
 
 The item page still opens (from a link, the audit log or an assembly that
 uses it) and shows a grey *archived* notice with who archived it, when and
