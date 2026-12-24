@@ -17,7 +17,7 @@
   }
 
   /** The locale of dates: the browser's own tag of the page's language
-   *  (`de-AT`, `en-GB`), else the language itself. */
+   *  (`de-AT`, `en-US`), else `en-GB` for English, else the language. */
   function locale() {
     var lang = language();
     var nav = typeof navigator !== "undefined" ? navigator : {};
@@ -29,7 +29,8 @@
         if (Intl.DateTimeFormat.supportedLocalesOf([tag]).length) return tag;
       } catch (e) { /* not a language tag: the next one */ }
     }
-    return lang;
+    // a bare `en` would write the month first
+    return lang === "en" ? "en-GB" : lang;
   }
 
   /** A number, or a size with its unit, written with a point → with the

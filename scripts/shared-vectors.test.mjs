@@ -79,7 +79,9 @@ check("list separator de", globalThis.TeamCraftLocale.listSeparator(), "; ");
 globalThis.document.documentElement = { getAttribute: () => "en" };
 check("locale en", globalThis.TeamCraftLocale.locale(), "en-GB");
 globalThis.navigator.languages.length = 0;
-check("locale without a browser tag", globalThis.TeamCraftLocale.locale(), "en");
+check("locale en without a browser tag", globalThis.TeamCraftLocale.locale(), "en-GB");
+globalThis.document.documentElement = { getAttribute: () => "de" };
+check("locale de without a browser tag", globalThis.TeamCraftLocale.locale(), "de");
 
 const states = vectors("states.json");
 for (const [state, g] of Object.entries(states.glyphs)) check(`glyph(${state})`, glyph(state), g);
