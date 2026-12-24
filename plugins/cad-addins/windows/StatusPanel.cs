@@ -54,6 +54,7 @@ namespace TeamCraft.Cad.Windows
         private string? shownPath;
         private int shownCount;
         private PanelTheme theme = PanelTheme.Light;
+        private readonly DarkMenuRenderer darkMenu = new DarkMenuRenderer();
         private IPanelIcons icons = PanelEmbeddedIcons.Instance;
         private float? scaleOverride;
         private Font? normal;
@@ -512,6 +513,15 @@ namespace TeamCraft.Cad.Windows
         private bool FillMenu(ContextMenuStrip menu)
         {
             menu.Items.Clear();
+            // the theme may change while the panel is open; a contrast theme keeps Windows' own
+            if (theme.IsDark && !SystemInformation.HighContrast)
+            {
+                menu.Renderer = darkMenu;
+            }
+            else
+            {
+                menu.RenderMode = ToolStripRenderMode.ManagerRenderMode;
+            }
             var d = list.Selected;
             if (d == null)
             {

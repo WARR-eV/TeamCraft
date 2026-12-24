@@ -11,6 +11,42 @@ using System.Windows.Forms;
 
 namespace TeamCraft.Cad.Windows
 {
+    /// <summary>The panel's menu in the dark theme; Windows would draw it white.</summary>
+    internal sealed class DarkMenuRenderer : ToolStripRenderer
+    {
+        private static readonly PanelTheme Theme = PanelTheme.Dark;
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => Fill(e.Graphics, Theme.Card, e.AffectedBounds);
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) => PaintGuard.Run("menu painting", () =>
+        {
+            using var pen = new Pen(Theme.Line);
+            e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        });
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) =>
+            Fill(e.Graphics, e.Item.Selected && e.Item.Enabled ? Theme.Selected : Theme.Card, new Rectangle(2, 0, e.Item.Width - 3, e.Item.Height));
+
+        // drawn here: the base class paints a disabled item in Windows' grey
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) => PaintGuard.Run("menu painting", () =>
+            TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle, e.Item.Enabled ? Theme.Ink : Theme.Dim, e.TextFormat));
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) =>
+            Fill(e.Graphics, Theme.Line, new Rectangle(4, e.Item.Height / 2, e.Item.Width - 8, 1));
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = Theme.Ink;
+            base.OnRenderArrow(e);
+        }
+
+        private static void Fill(Graphics g, Color color, Rectangle area) => PaintGuard.Run("menu painting", () =>
+        {
+            using var brush = new SolidBrush(color);
+            g.FillRectangle(brush, area);
+        });
+    }
+
     /// <summary>
     /// No error while painting may open a window inside the CAD program: it is
     /// logged once, not at every paint.

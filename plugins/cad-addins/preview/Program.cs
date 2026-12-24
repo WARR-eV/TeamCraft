@@ -199,6 +199,16 @@ namespace TeamCraft.Cad.Preview
             panel.DrawToBitmap(bitmap, new Rectangle(Point.Empty, panel.Size));
             bitmap.Save(Path.Combine(folder, name + ".png"), ImageFormat.Png);
             Console.WriteLine($"{name}.png {panel.Width}x{panel.Height}");
+            // the list's right-click menu, with a disabled item when there is one
+            if (name.StartsWith("selected", StringComparison.Ordinal) && panel.Controls.OfType<PanelList>().First().ContextMenuStrip is ContextMenuStrip menu)
+            {
+                menu.Show(new Point(-3000, -3000));
+                Application.DoEvents();
+                using var shot = new Bitmap(menu.Width, menu.Height);
+                menu.DrawToBitmap(shot, new Rectangle(Point.Empty, menu.Size));
+                shot.Save(Path.Combine(folder, "menu-" + name + ".png"), ImageFormat.Png);
+                menu.Close();
+            }
         }
 
         private sealed class Fixed : IPanelSource
