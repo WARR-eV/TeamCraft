@@ -80,7 +80,9 @@ TeamCraft server – it is a client, not an offline copy.
 | Empty states | An empty list names the next step, by role (#423, `ui/js/empty-rules.js`, tested by `scripts/desktop-empty-rules.test.mjs`): no project group → *Create a project group* (CAD editors) or "ask a manager of a group to add you" (viewers, with the viewer note); an empty group in *Files* (Files, All items, Structure) → *Import CAD folder…* / *New item* for those who may create items in it, "ask a manager to add you" for CAD editors outside the group; *New on this computer* without suggestions → *Get…* (the dialog starts with the active group ticked); empty worklist sections and an empty worklist section opens its explanation on a click; an empty working folder of a revision names the next step by check-out (holder, may check out, neither). Viewers see a note at the top of the worklist and of the *Home* tab: editing needs the CAD editor role – ask an administrator of the server. The texts come from the i18n catalogs (`empty.*`); the catalog is loaded before the first view draws |
 | Appearance | The same skins as the web UI: *TeamCraft* follows the light or dark appearance of the operating system (and switches with it), *TeamCraft Light* and *TeamCraft Dark* stay fixed, the distribution skins are dark. The window chrome (on Linux the GTK menu bar) asks the system for the matching light or dark variant; a GTK theme without a dark variant keeps its light menu bar (the screenshot job sets `GTK_THEME=Adwaita:dark` for its dark run) |
 
-Keyboard: `Ctrl/Cmd+N` new item, `Ctrl/Cmd+F` search, `F5` refresh,
+Keyboard (the menu's accelerators; on Windows the page handles them itself while it has the
+focus, `ui/js/key-rules.js`, tested by `scripts/desktop-key-rules.test.mjs` against the menu in
+`src/main.rs`): `Ctrl/Cmd+N` new item, `Ctrl/Cmd+F` search, `F5` refresh,
 `Ctrl/Cmd+1/2/3/4/5` Files/Worklist/Changes/Agent/Projects, `Ctrl/Cmd+W` close tab,
 `Ctrl+PageUp/PageDown` (or `Ctrl+Tab` / `Ctrl+Shift+Tab`) previous/next tab,
 `Ctrl+Shift+PageUp/PageDown` move the active tab left/right; zoom with
