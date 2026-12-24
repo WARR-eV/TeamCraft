@@ -36,6 +36,14 @@ see the notices in the README.
   *Check in all*, offboarding and season handover) are now English and
   German. Error messages and most pages are still English only. `GET
   /api/v1/me` gains `language`. Migration 0083 adds `users.language`.
+- **Inventor add-in: a new user interface.** The ribbon tab **TeamCraft** has
+  icons, three groups (*This file*, *All open files*, *View*) and tooltips
+  that say why a button is grey, in Inventor's light or dark theme. The panel
+  shows a card for the active document with the next step, and a searchable
+  list of the open documents with what needs attention. *Check out several*
+  lets you pick the files. A save leaves out files that are not checked out
+  and says so in one message (*Options* turns this off), and newer versions
+  fetched by TeamCraft are loaded again after you confirm.
 - **CAD add-ins:** the TeamCraft window can now be asked from Inventor to
   check out several parts at once, to check in all your check-outs, to get the
   outdated files of what is open, and to add a new file to TeamCraft. Each one
