@@ -563,6 +563,9 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
   background: color-mix(in srgb, var(--st-lock-other) 12%, transparent);
 }
 .node.checked-out.selected { background: color-mix(in srgb, var(--st-lock-other) 12%, var(--selected)); }
+/* an archived item in Files (#652): greyed out, read-only */
+.node.archived .label .fname { color: var(--text-muted); }
+.node.archived .ico { opacity: .6; }
 .node.selected .label { color: var(--text-muted); }
 .node .twisty { width: 16px; flex: none; color: var(--text-dim); text-align: center; font-size: 10px; }
 .node .ico { width: 16px; flex: none; color: var(--text-dim); text-align: center; font-size: 11px; }
@@ -570,9 +573,6 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
 .node .ico.dim { color: var(--text-dim); }
 /* the preview image of a row (list-thumbs.js, #420): over the type icon once loaded,
    positioned so the row keeps its height */
-/* an archived item in Files (#652): greyed out, read-only */
-.node.archived .label .fname { color: var(--text-muted); }
-.node.archived .ico { opacity: .6; }
 .node .ico, .onboarding-rows .ico { position: relative; }
 .node .ico.has-thumb, .onboarding-rows .ico.has-thumb { width: 22px; }
 .node .ico.has-thumb .ico-glyph, .onboarding-rows .ico.has-thumb .ico-glyph { visibility: hidden; }

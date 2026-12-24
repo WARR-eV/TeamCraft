@@ -597,12 +597,12 @@ without *Refresh*:
 
 * the lock marks of the files in the *Files* view and the *Check-outs* tabs
   (a file someone checked out loses its *Move to…* button);
-* open revision, change order and change request tabs;
-* *My Worklist* and its count, and the bell;
 * the rows of the *Files* view, also as *All items* and *Structure*: a file or
   item that is new, moved, renamed, archived or deleted, a new revision,
   another state. The folders you opened stay open and the list stays where you
   scrolled it;
+* open revision, change order and change request tabs;
+* *My Worklist* and its count, and the bell;
 * the Inventor add-in's panel;
 * when your own check-out was cancelled elsewhere (on another computer or by
   an administrator), the files of it in your working folder become read-only

@@ -411,6 +411,11 @@ Who may do what with the [CAD archive](../guide/archive.md):
 * A hidden item (restricted group, not a member) answers 404 everywhere, also
   for a trash request id; `GET /archive/requests`, the worklist and
   `POST /archive/lookup` list only items the caller can read.
+* The switch of the file browser follows the right to restore, group by group:
+  a filter across groups shows a manager the archived items of their own
+  groups only. The server decides, not the page or the app. It keeps the file
+  browser tidy and is no read permission – the item list finds archived items
+  for everybody who can read them.
 * An archived item is read-only for everybody, administrators included,
   until it is restored: check-out, check-in, new revisions, BOM lines that use
   it, change orders, master data (409).
@@ -429,11 +434,6 @@ Who may do what with the [CAD archive](../guide/archive.md):
 * Notifications are created only for recipients who may read their
   subject, evaluated per recipient. A text that also names other items or
   a change order (the revisions of a change, the change that released an
-* The switch of the file browser follows the right to restore, group by group:
-  a filter across groups shows a manager the archived items of their own
-  groups only. The server decides, not the page or the app. It keeps the file
-  browser tidy and is no read permission – the item list finds archived items
-  for everybody who can read them.
   item or implemented a request) is replaced by a shorter text without
   them for recipients who may not see all of them.
 * Notifications are checked again when they are read: after a group was
