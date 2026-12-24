@@ -74,6 +74,12 @@ pub(super) struct NewSearch {
     attr: String,
     #[serde(default)]
     value: String,
+    #[serde(default)]
+    result: String,
+    #[serde(default)]
+    result_name: String,
+    #[serde(default)]
+    archived: String,
 }
 
 pub(super) async fn create_search(
@@ -90,6 +96,9 @@ pub(super) async fn create_search(
         ("class", body.class.as_str()),
         ("attr", body.attr.as_str()),
         ("value", body.value.as_str()),
+        ("result", body.result.as_str()),
+        ("result_name", body.result_name.as_str()),
+        ("archived", body.archived.as_str()),
     ];
     let saved = personal::save_search(&st.db, &me, &body.name, &pairs).await?;
     Ok((StatusCode::CREATED, Json(json!(saved))).into_response())
