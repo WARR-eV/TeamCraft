@@ -174,6 +174,38 @@ namespace TeamCraft.Cad.Tests
             session.CommandEnded(command);
         }
 
+        [Fact]
+        public void The_not_saved_yet_line_goes_once_every_named_file_is_saved()
+        {
+            ThreeMineOneFree();
+            SaveCommand(CadSession.SaveAllCommand, null, "a.ipt", "free.ipt");
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Contains("not saved yet", session.Notice);
+            session.Saved(P("b.ipt"));
+            session.Saved(P("chassis.iam"));
+            Assert.Contains("not saved yet", session.Notice);
+            session.Closed(P("free.ipt"));
+            Assert.Null(session.Notice);
+        }
+
+        [Fact]
+        public void One_unsaved_file_is_named_once_and_spoken_of_as_one()
+        {
+            Connect();
+            Open("a.ipt", Mine);
+            Open("free.ipt", Free, changed: false);
+            host.Dirty.AddRange(new[] { P("free.ipt"), P("a.ipt") });
+            SaveCommand(CadSession.SaveAllCommand, null, "free.ipt");
+            host.Advance(CadSession.SaveQuiet);
+            var w = Assert.Single(host.Warnings);
+            Assert.Equal("a.ipt", CadSession.FileName(Assert.Single(w.Unsaved)));
+            Assert.Equal("a.ipt is not saved yet", w.Title);
+            Assert.Contains("Your changes to this file are only open in Inventor until it is saved.", w.Text);
+            Assert.Equal("a.ipt is not saved yet.", session.Notice);
+            session.Saved(P("a.ipt"));
+            Assert.Null(session.Notice);
+        }
+
         private void ThreeMineOneFree()
         {
             Connect();

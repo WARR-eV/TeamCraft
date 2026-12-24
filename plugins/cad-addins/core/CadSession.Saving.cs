@@ -406,7 +406,7 @@ namespace TeamCraft.Cad
                 // the save went through: what was left out of it is the user's choice
                 var open = offered.Concat(files.Select(f => f.Path)).ToList();
                 var line = $"Not saved yet: {Names(open)}.";
-                Tell(line, open[0]);
+                TellUnsaved(line, open[0], open);
                 Raise();
                 TellUnsafe(done, line, open[0]);
                 return;
@@ -419,12 +419,14 @@ namespace TeamCraft.Cad
                 : offered.Count > 0
                 ? count == 1 ? $"{FileName(first)} is not saved yet" : $"{count} of your files are not saved yet"
                 : files.Count == 1 ? $"{files[0].Name} was not saved" : $"{files.Count} files were not saved";
-            var summary = offered.Count > 0 ? $"{title}: {Names(offered.Concat(mine.Select(f => f.Path)))}"
+            // one file: the title has named it
+            var summary = offered.Count > 0 ? count == 1 ? $"{title}." : $"{title}: {Names(offered.Concat(mine.Select(f => f.Path)))}"
                 : notCheckedOut ? $"{title}."
                 : files.Count == 1 ? $"{title}. {files[0].Reason}"
                 : $"{title}: {Names(files.Select(f => f.Path))}";
             var notice = summary + (count == 0 ? " Only updated when opened, not changed by you." : "");
-            Tell(notice, first);
+            var named = offered.Concat((count == 0 ? files : mine).Select(f => f.Path));
+            TellUnsaved(notice, first, named);
             Raise();
             var news = mine.Any(f => !muted.Contains(f.Path));
             var ask = offered.Any(p => declined == null || !declined.Contains(p));
@@ -437,7 +439,9 @@ namespace TeamCraft.Cad
             string text;
             if (offered.Count > 0)
             {
-                text = "The save ended early. Your changes to these files are only open in Inventor until they are saved.";
+                text = count == 1
+                    ? "The save ended early. Your changes to this file are only open in Inventor until it is saved."
+                    : "The save ended early. Your changes to these files are only open in Inventor until they are saved.";
                 if (mine.Any(f => f.CanCheckOut))
                 {
                     text += " Files that are not checked out can be saved after a check-out.";
@@ -511,7 +515,14 @@ namespace TeamCraft.Cad
             var none = new Dictionary<string, WarnedFile>(paths);
             var saved = SaveOurselves(Allowed(wanted, none, none));
             var missed = wanted.Except(saved, paths).ToList();
-            Tell(missed.Count == 0 ? $"Saved: {Names(saved)}." : $"Not saved: {Names(missed)} – save again.", wanted[0]);
+            if (missed.Count == 0)
+            {
+                Tell($"Saved: {Names(saved)}.", wanted[0]);
+            }
+            else
+            {
+                TellUnsaved($"Not saved: {Names(missed)} – save again.", wanted[0], missed);
+            }
             Raise();
         }
 
@@ -589,8 +600,19 @@ namespace TeamCraft.Cad
             {
                 return;
             }
-            var line = string.IsNullOrEmpty(notice) ? SavedAnyway(done) : notice + " " + SavedAnyway(done);
-            Tell(line, about ?? saved[0]);
+            if (string.IsNullOrEmpty(notice))
+            {
+                Tell(SavedAnyway(done), about ?? saved[0]);
+            }
+            else if (unsavedNamed != null)
+            {
+                // once the named files are saved, only the second part holds
+                TellUnsaved(notice + " " + SavedAnyway(done), about ?? saved[0], unsavedNamed, SavedAnyway(done));
+            }
+            else
+            {
+                Tell(notice + " " + SavedAnyway(done), about ?? saved[0]);
+            }
             Raise();
         }
 
@@ -688,7 +710,7 @@ namespace TeamCraft.Cad
         {
             if (doc.State != null && doc.State.LockMe && !doc.State.WarnOnChange && !Downloading(doc.State) && notSavedLate.Remove(doc.Path))
             {
-                Tell($"{FileName(doc.Path)} is checked out now, but not saved – save it to keep your changes.", doc.Path);
+                TellUnsaved($"{FileName(doc.Path)} is checked out now, but not saved – save it to keep your changes.", doc.Path, new[] { doc.Path });
                 return;
             }
             // the lock can come before the download: wait for the next state

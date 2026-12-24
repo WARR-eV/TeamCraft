@@ -202,11 +202,35 @@ namespace TeamCraft.Cad
         private void Tell(string? text, string? path = null)
         {
             waiting = null;
+            unsavedNamed = null;
             hint?.Dispose();
             hint = null;
             notice = text;
             noticePath = string.IsNullOrEmpty(path) ? null : path;
             noticeFrom = active;
+        }
+
+        // the files the notice calls unsaved, and what of it stays true once
+        // they all are saved
+        private HashSet<string>? unsavedNamed;
+        private string? afterSaved;
+
+        private void TellUnsaved(string text, string about, IEnumerable<string> unsaved, string? stays = null)
+        {
+            Tell(text, about);
+            unsavedNamed = new HashSet<string>(unsaved, paths);
+            afterSaved = stays;
+        }
+
+        // one of them was saved, or left the program: true when the notice changed
+        private bool Settled(string path)
+        {
+            if (unsavedNamed == null || !unsavedNamed.Remove(path) || unsavedNamed.Count > 0)
+            {
+                return false;
+            }
+            Tell(afterSaved, noticePath);
+            return true;
         }
 
         private bool Same(string? a, string? b) => a != null && b != null && paths.Equals(a, b);
@@ -962,14 +986,16 @@ namespace TeamCraft.Cad
             resaved?.Add(path);
             SaveEnded(path, true);
             Stamp(path);
+            var told = Settled(path);
             if (docs.TryGetValue(path, out var doc))
             {
                 SendEvent("saved", path);
-                if (doc.NotSaved)
-                {
-                    doc.NotSaved = false;
-                    Raise();
-                }
+                told |= doc.NotSaved;
+                doc.NotSaved = false;
+            }
+            if (told)
+            {
+                Raise();
             }
         }
 
@@ -1036,6 +1062,7 @@ namespace TeamCraft.Cad
             {
                 return false;
             }
+            Settled(path);
             docs.Remove(path);
             order.Remove(d);
             QueueWatch(d.Path, false);

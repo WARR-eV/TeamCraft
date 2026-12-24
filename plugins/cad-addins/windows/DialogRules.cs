@@ -37,6 +37,9 @@ namespace TeamCraft.Cad.Windows
         /// <summary>The check box that mutes a warning.</summary>
         public const string MuteLabel = "Don't show again for these files while Inventor is open";
 
+        /// <summary><see cref="MuteLabel"/> for a warning about one file.</summary>
+        public const string MuteOneLabel = "Don't show again for this file while Inventor is open";
+
         /// <summary>Enter or Space is ignored: too soon, or the key is still held down from before.</summary>
         public static bool KeyIgnored(TimeSpan sinceShown, bool repeated) => repeated || sinceShown < KeyGuard;
 
