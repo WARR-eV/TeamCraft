@@ -222,6 +222,8 @@ jobs:
       # requests of a CAD add-in: what each asks the user about, and for which files
       - name: Test the CAD add-in request rules
         run: node scripts/desktop-cad-addin.test.mjs
+      - name: Test the CAD add-in request queue
+        run: node scripts/desktop-cad-queue.test.mjs
       # files dropped on the window (#418): New, Add files… or a refusal
       - name: Test the drop routing
         run: node scripts/desktop-drop-route.test.mjs

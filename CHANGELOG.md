@@ -48,7 +48,8 @@ see the notices in the README.
   check out several parts at once, to check in all your check-outs, to get the
   outdated files of what is open, and to add a new file to TeamCraft. Each one
   asks or opens its usual dialog first. After a Get or a new item, Inventor
-  shows the new state at once.
+  shows the new state at once. The dialogs never pile up: while one is open, the
+  next request waits its turn, and the same one is shown once.
 - **Desktop app: *Settings → CAD add-ins*** installs, updates and removes the
   TeamCraft add-in for Autodesk Inventor 2025 and later for the Windows user,
   without administrator rights, and shows its state per found Inventor. It
