@@ -72,8 +72,8 @@
       notes.push(count(left.failed) + (left.failed === 1 ? " part" : " parts") + " could not be converted.");
     }
     if (left.otherState) {
-      notes.push(count(left.otherState) + (left.otherState === 1 ? " part" : " parts") +
-        " may be shown in the shape of another model state.");
+      notes.push(count(left.otherState) + (left.otherState === 1 ? " component" : " components") +
+        " may be shown in another model state.");
     }
     return notes.join(" ");
   }

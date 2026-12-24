@@ -108,8 +108,8 @@ takes `?model_state=` ([API](../reference/api.md)), and **Open in…** of the
 desktop app offers the states too. A part whose shape in its model state cannot
 be read is drawn as last saved. So is the `[Primary]` shape of a part, which
 does not store which of its states was saved. Where that may be the wrong shape,
-the line below the viewer says **N parts may be shown in the shape of another
-model state**.
+the line below the viewer says **N components may be shown in another model
+state**.
 
 *Add note* pins a note to a point of the model for a design review: click
 the point, write the note. Notes belong to the shown version of the file,

@@ -77,7 +77,7 @@ test("an assembly preview says which parts it does not show", () => {
   assert.equal(note(3, 2),
     "15 of 20 parts shown – the assembly is too large for the preview. 2 parts could not be converted.");
   assert.equal(leftOutNote({ total: 20, tooLarge: 0, failed: 0, otherState: 1 }, String),
-    "1 part may be shown in the shape of another model state.");
+    "1 component may be shown in another model state.");
 });
 
 // one triangle (0,0,0) (1,0,0) (0,1,0), placed as `records` say
