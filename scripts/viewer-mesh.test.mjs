@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../shared/js/viewer.js");
 const sandbox = { window: {}, document: { getElementById: () => null } };
 vm.runInNewContext(fs.readFileSync(file, "utf8"), sandbox, { filename: file });
-const { checkMesh } = sandbox.window.TeamCraftViewer;
+const { checkMesh, leftOutNote } = sandbox.window.TeamCraftViewer;
 
 /** A TCMESH01 buffer as Mesh::encode writes it (positions, indices, colours). */
 function mesh({ vertices = 3, indices = 3, flags = 0, bounds = [0, 0, 0, 1, 1, 0], magic = "TCMESH01", cut = 0 } = {}) {
@@ -63,6 +63,15 @@ test("a cut-off download and an incomplete triangle are errors", () => {
 test("NaN or infinite bounds (a black canvas otherwise) are errors", () => {
   assert.match(checkMesh(mesh({ bounds: [0, 0, 0, NaN, 1, 1] })), /invalid coordinates/);
   assert.match(checkMesh(mesh({ bounds: [-Infinity, 0, 0, 1, 1, 1] })), /invalid coordinates/);
+});
+
+test("an assembly preview says which parts it does not show", () => {
+  const note = (tooLarge, failed) => leftOutNote({ total: 20, tooLarge, failed }, String);
+  assert.equal(leftOutNote(null, String), "");
+  assert.equal(note(3, 0), "17 of 20 parts shown – the assembly is too large for the preview.");
+  assert.equal(note(0, 1), "1 part could not be converted.");
+  assert.equal(note(3, 2),
+    "15 of 20 parts shown – the assembly is too large for the preview. 2 parts could not be converted.");
 });
 
 console.log(n + " tests passed");

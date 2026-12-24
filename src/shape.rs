@@ -697,6 +697,7 @@ mod tests {
             fields: Vec::new(),
             faces: None,
             thinned: None,
+            left_out: None,
         }
     }
 
@@ -722,6 +723,7 @@ mod tests {
             fields: Vec::new(),
             faces: None,
             thinned: None,
+            left_out: None,
         }
     }
 

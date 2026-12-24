@@ -34,6 +34,10 @@
 //!    The composition runs through `Previews::render`: once, however many
 //!    viewers and thumbnails ask for the assembly at the same time.
 //!
+//! When all parts together have more than `mesh::MAX_TRIANGLES` triangles,
+//! the smallest are placed first, so that one huge scan does not push out many
+//! small parts. The mesh says how many parts are left out ([`LeftOut`]).
+//!
 //! The result depends on which component versions were found, so it is
 //! cached under a key built from the content hashes of everything used
 //! (`Previews::assembly_path`): a new version of a component gives a new
@@ -50,6 +54,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    io::Read,
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -62,7 +67,7 @@ use crate::{
     auth::Actor,
     error::{AppError, AppResult},
     invplace::{Override, ViewRules},
-    mesh::{Mesh, MAX_TRIANGLES},
+    mesh::{LeftOut, Mesh, MAX_TRIANGLES},
     nxasm::{self, Kind},
     preview::{PreviewFormat, MAX_PARALLEL},
     services::{access, references},
@@ -369,6 +374,11 @@ async fn checked_view(
     Ok((view != views.default_view()).then(|| view.to_string()))
 }
 
+/// Part of the key of every composition: how the parts found are put
+/// together. A new number when that changes (the previews of the parts stay).
+/// 2: parts that do not fit are chosen by size and counted in the mesh.
+const COMPOSE_RULES: &[u8] = b"\0compose-rules:2";
+
 /// Part of the key of every Inventor composition: the rules by which files
 /// and design views become a preview. A new number when they change, so that
 /// no preview composed by the old rules is shown (the previews of the parts
@@ -408,6 +418,7 @@ pub async fn plan(
     // from these files and the name of the view chosen
     let mut hasher = Sha256::new();
     hasher.update(sha256.as_bytes());
+    hasher.update(COMPOSE_RULES);
     if family == Family::Inventor {
         hasher.update(INVENTOR_RULES);
     }
@@ -525,7 +536,7 @@ pub async fn mesh(
     let built = st
         .previews
         .render(&path.to_string_lossy(), move || {
-            compose(&plan, &meshes, &target)
+            compose(&plan, &meshes, &target, MAX_TRIANGLES)
         })
         .await?
         .map_err(|e| AppError::Other(anyhow::anyhow!("cannot store the assembly preview: {e}")))?;
@@ -535,7 +546,7 @@ pub async fn mesh(
 /// The preview mesh of every distinct part, through the normal (isolated,
 /// cached) preview: as many conversions at a time as the preview queue runs
 /// ([`MAX_PARALLEL`]) instead of one after the other. A part that has no
-/// preview is left out.
+/// preview is missing in the answer ([`compose`] counts it).
 async fn part_meshes(st: &AppState, plan: &Plan) -> AppResult<HashMap<String, PathBuf>> {
     let mut seen = HashSet::new();
     let distinct: Vec<String> = plan
@@ -574,44 +585,110 @@ async fn part_meshes(st: &AppState, plan: &Plan) -> AppResult<HashMap<String, Pa
     Ok(meshes)
 }
 
-/// Places the part meshes and writes the assembly mesh to `target`;
-/// `false` when no part could be placed. Run through `Previews::render`:
-/// a request that waited for another one's composition finds `target`.
+/// Which placed parts go into a preview of at most `limit` triangles: the
+/// smallest first, so that as many as possible are shown. `parts`: (content
+/// hash, triangles; `None` without a mesh) in the order of the plan. Equal
+/// sizes are taken by content hash, equal parts in the order of the plan.
+fn select(parts: &[(&str, Option<usize>)], limit: usize) -> Vec<bool> {
+    let mut order: Vec<(usize, &str, usize)> = parts
+        .iter()
+        .enumerate()
+        .filter_map(|(at, (part, triangles))| triangles.map(|n| (n, *part, at)))
+        .collect();
+    order.sort_unstable();
+    let mut chosen = vec![false; parts.len()];
+    let mut used = 0usize;
+    for (triangles, _, at) in order {
+        used = used.saturating_add(triangles);
+        if used > limit {
+            break;
+        }
+        if let Some(chosen) = chosen.get_mut(at) {
+            *chosen = true;
+        }
+    }
+    chosen
+}
+
+/// The triangle count of a cached part mesh, read off its header.
+fn triangles_of(path: &std::path::Path) -> Option<usize> {
+    let mut head = [0; 48];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut head))
+        .ok()?;
+    Mesh::triangles_in_header(&head)
+}
+
+/// Places the part meshes and writes the assembly mesh, of at most `limit`
+/// triangles, to `target`; `false` when no part could be placed. Run through
+/// `Previews::render`: a request that waited for another one's composition
+/// finds `target`.
 fn compose(
     plan: &Plan,
     meshes: &HashMap<String, PathBuf>,
     target: &std::path::Path,
+    limit: usize,
 ) -> std::io::Result<bool> {
     if target.exists() {
         return Ok(true);
     }
-    // where every part is placed for the last time: its mesh is given up
-    // there, so only the parts still to be placed are held in memory
-    let last: HashMap<&str, usize> = plan
+    // weighed before any is loaded
+    let mut sizes: HashMap<&str, Option<usize>> = HashMap::new();
+    let parts: Vec<(&str, Option<usize>)> = plan
         .parts
         .iter()
+        .map(|(part, _)| {
+            let size = *sizes
+                .entry(part.as_str())
+                .or_insert_with(|| meshes.get(part).and_then(|p| triangles_of(p)));
+            (part.as_str(), size)
+        })
+        .collect();
+    let chosen = select(&parts, limit);
+    let mut failed = parts.iter().filter(|(_, size)| size.is_none()).count();
+    let too_large = parts
+        .iter()
+        .zip(&chosen)
+        .filter(|((_, size), chosen)| size.is_some() && !**chosen)
+        .count();
+    let placed: Vec<(usize, &(String, nxasm::Component))> = plan
+        .parts
+        .iter()
+        .zip(&chosen)
         .enumerate()
-        .map(|(at, (part, _))| (part.as_str(), at))
+        .filter(|(_, (_, chosen))| **chosen)
+        .map(|(at, (part, _))| (at, part))
+        .collect();
+    // where every part is placed for the last time: its mesh is given up
+    // there, so only the parts still to be placed are held in memory
+    let last: HashMap<&str, usize> = placed
+        .iter()
+        .map(|&(at, (part, _))| (part.as_str(), at))
         .collect();
     let mut decoded: HashMap<&str, Option<Mesh>> = HashMap::new();
     let mut out = Mesh::default();
-    for (at, (part, placement)) in plan.parts.iter().enumerate() {
+    for (at, (part, placement)) in placed {
         let mesh = decoded.entry(part.as_str()).or_insert_with(|| {
             meshes
                 .get(part)
                 .and_then(|p| std::fs::read(p).ok())
                 .and_then(|b| Mesh::decode(&b).ok())
         });
-        if let Some(mesh) = mesh.as_ref() {
-            if out.triangle_count() + mesh.triangle_count() > MAX_TRIANGLES {
-                break;
-            }
+        match mesh.as_ref() {
             // placed straight into the assembly, without a copy of the part
-            out.append_placed(mesh, |p| placement.place(p));
+            Some(mesh) => out.append_placed(mesh, |p| placement.place(p)),
+            None => failed += 1,
         }
         if last.get(part.as_str()) == Some(&at) {
             decoded.remove(part.as_str());
         }
+    }
+    if too_large + failed > 0 {
+        out.left_out = Some(LeftOut {
+            total: plan.parts.len() as u32,
+            too_large: too_large as u32,
+            failed: failed as u32,
+        });
     }
     if out.positions.is_empty() || out.check().is_err() {
         return Ok(false);
@@ -622,4 +699,94 @@ fn compose(
     std::fs::write(&tmp, out.encode())?;
     std::fs::rename(&tmp, target)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A part mesh of `triangles` triangles.
+    fn part(triangles: usize) -> Mesh {
+        Mesh {
+            positions: vec![0., 0., 0., 1., 0., 0., 0., 1., 0.],
+            indices: [0, 1, 2].repeat(triangles),
+            parts: 1,
+            ..Mesh::default()
+        }
+    }
+
+    /// Composes `placed` (names of `meshes`) within `limit`; a name without a
+    /// mesh is a part that could not be converted.
+    fn composed(placed: &[&str], meshes: &[(&str, usize)], limit: usize) -> Option<Mesh> {
+        let dir = std::env::temp_dir().join(format!("tc-compose-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files: HashMap<String, PathBuf> = meshes
+            .iter()
+            .map(|(name, triangles)| {
+                let path = dir.join(name);
+                std::fs::write(&path, part(*triangles).encode()).unwrap();
+                (name.to_string(), path)
+            })
+            .collect();
+        let plan = Plan {
+            parts: placed
+                .iter()
+                .map(|name| (name.to_string(), nxasm::identity()))
+                .collect(),
+            missing: Vec::new(),
+            key: String::new(),
+            part_format: PreviewFormat::InvPart,
+        };
+        let target = dir.join("assembly.tcm");
+        let built = compose(&plan, &files, &target, limit).unwrap();
+        let mesh = built.then(|| Mesh::decode(&std::fs::read(&target).unwrap()).unwrap());
+        std::fs::remove_dir_all(&dir).ok();
+        mesh
+    }
+
+    #[test]
+    fn small_parts_are_not_pushed_out_by_a_huge_one() {
+        let meshes = [("scan", 100), ("screw", 2), ("plate", 5)];
+        let mesh = composed(&["scan", "screw", "plate", "screw"], &meshes, 20).unwrap();
+        assert_eq!(mesh.triangle_count(), 9);
+        assert_eq!(
+            mesh.left_out,
+            Some(LeftOut {
+                total: 4,
+                too_large: 1,
+                failed: 0
+            })
+        );
+        // the same parts in another order: the same choice
+        let other = composed(&["screw", "plate", "screw", "scan"], &meshes, 20).unwrap();
+        assert_eq!(other.triangle_count(), 9);
+        assert_eq!(other.left_out, mesh.left_out);
+    }
+
+    #[test]
+    fn a_complete_preview_says_nothing_and_failed_parts_are_counted() {
+        let meshes = [("screw", 2)];
+        let mesh = composed(&["screw", "screw"], &meshes, 4).unwrap();
+        assert_eq!((mesh.triangle_count(), mesh.left_out), (4, None));
+        let mesh = composed(&["screw", "broken", "screw"], &meshes, 2).unwrap();
+        assert_eq!(
+            mesh.left_out,
+            Some(LeftOut {
+                total: 3,
+                too_large: 1,
+                failed: 1
+            })
+        );
+        // nothing to show: no preview
+        assert_eq!(composed(&["screw"], &meshes, 1), None);
+        assert_eq!(composed(&["broken"], &meshes, 4), None);
+    }
+
+    #[test]
+    fn equal_sizes_are_chosen_by_content() {
+        assert_eq!(
+            select(&[("b", Some(3)), ("a", Some(3)), ("c", None)], 3),
+            [false, true, false]
+        );
+    }
 }

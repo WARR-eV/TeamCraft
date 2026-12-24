@@ -145,6 +145,13 @@ When a STEP preview shows only part of the model, the line below the viewer
 says **partial preview: N of M faces** – the missing faces use geometry the
 kernel cannot tessellate. Details: [STEP in the 3D preview](../reference/formats.md#step-in-the-3d-preview).
 
+The preview of an assembly shows at most 8 million triangles. When all parts
+together have more, the parts with the fewest triangles are shown first, and
+the line below the viewer says **N of M parts shown – the assembly is too large
+for the preview**. Parts whose file could not be converted are counted there
+too (**N parts could not be converted**). *Export STL* then contains only the
+parts shown.
+
 Point clouds with more than 3 million points are thinned out evenly (over all
 scans of an E57 file); the line below the viewer then says **thinned for the
 preview from N points**. An E57 file whose page checksums do not match is

@@ -194,6 +194,14 @@ see the notices in the README.
   hid the buttons of dialogs. At the start, and when a CAD add-in brings it to
   the front, it now fits into the usable part of its screen.
 
+- **Large assemblies lost parts in the 3D preview without a word:** once the
+  next part would have gone over 8 million triangles, it and every part after
+  it were missing – also depending on the design view. Now the parts with the
+  fewest triangles are placed first, and the viewer (browser and desktop app)
+  says *N of M parts shown – the assembly is too large for the preview*, and
+  separately how many parts could not be converted. An *Export STL* of such a
+  preview says that it is incomplete. Assembly previews are composed again on
+  their next view; an older desktop app shows them without the note.
 - **Archived items free their file names (#653):** an item in the CAD archive
   no longer counts where TeamCraft looks for a file by its name. The duplicate
   check of new files, the upload guard and *Move to…* let another item have

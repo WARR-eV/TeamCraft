@@ -55,6 +55,8 @@ export function revViewer(tab, el) {
   var upBtn = h("button.small.viewer-up", { type: "button", title: "Switch between Z-up and Y-up models" }, "Z up");
   // STL export of STEP/3MF/… models (e.g. for 3D printing); saved through a native dialog in Rust.
   var noExport = ["stl", "pts", "xyz", "las", "e57"].indexOf(previewFormat(current)) !== -1;
+  // what an STL of this preview lacks (parts of an assembly left out)
+  var stlNote = "";
   var stlBtn = noExport ? null : h("button.small", {
     type: "button", disabled: true, title: "Save the tessellated model as STL (units as in the file, usually mm)",
     on: {
@@ -63,7 +65,7 @@ export function revViewer(tab, el) {
         var data;
         try { data = new Uint8Array(state.viewer.exportStl()); } catch (e) { toast(errorText(e), "error", "Exporting " + name, previewInputs); return; }
         invoke("save_stl", data, { headers: { "x-file-name": encodeURIComponent(name) } }).then(function (path) {
-          if (path) toast("Saved " + path);
+          if (path) toast("Saved " + path + (stlNote ? " – " + stlNote : ""));
         }, function (e) { toast(errorText(e), "error", "Saving " + name, previewInputs); });
       }
     }
@@ -112,7 +114,10 @@ export function revViewer(tab, el) {
       overlayEl: overlay,
       resetBtn: resetBtn,
       upBtn: upBtn,
-      onReady: function (info) { window.TeamCraftViewer.showStlButton(stlBtn, info); },
+      onReady: function (info) {
+        stlNote = (info && info.stlNote) || "";
+        window.TeamCraftViewer.showStlButton(stlBtn, info);
+      },
       // the error on the canvas (parse, graphics memory, driver) offers
       // *Report…* in place (#471)
       onError: function (text) {

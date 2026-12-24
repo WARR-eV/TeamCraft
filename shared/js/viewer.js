@@ -51,6 +51,23 @@
   }
 
   /**
+   * What an assembly preview does not show (`left`: total, tooLarge, failed
+   * from the mesh), or "" when it is complete. `count` writes a number.
+   */
+  function leftOutNote(left, count) {
+    if (!left) return "";
+    var notes = [];
+    if (left.tooLarge) {
+      notes.push(count(left.total - left.tooLarge - left.failed) + " of " + count(left.total) +
+        " parts shown – the assembly is too large for the preview.");
+    }
+    if (left.failed) {
+      notes.push(count(left.failed) + (left.failed === 1 ? " part" : " parts") + " could not be converted.");
+    }
+    return notes.join(" ");
+  }
+
+  /**
    * The mouse schemes of the viewer (#459): which drag rotates and which pans.
    * In every scheme a plain left drag rotates, and Shift or Ctrl + left drag
    * and a drag with the left and right button held pan – the combinations
@@ -122,12 +139,14 @@
   /**
    * The *Export STL* button once the model is shown (`info` from onReady):
    * enabled, or removed when the model cannot be exported as STL
-   * (stlExportBlocker) – a result mesh would lose its field (#526).
+   * (stlExportBlocker) – a result mesh would lose its field (#526). An STL
+   * of an incomplete assembly preview says so on the button (info.stlNote).
    */
   function showStlButton(btn, info) {
     if (!btn) return;
-    if (info && info.stlBlocker) btn.remove();
-    else btn.disabled = false;
+    if (info && info.stlBlocker) return btn.remove();
+    if (info && info.stlNote) btn.title = info.stlNote;
+    btn.disabled = false;
   }
 
   /** The stored mouse scheme, or the first one. */
@@ -247,12 +266,21 @@
       if (flags & 8) {
         at = Math.ceil(at / 4) * 4;
         if (at + 8 <= buffer.byteLength) thinned = dv.getUint32(at, true) + dv.getUint32(at + 4, true) * 4294967296;
+        at += 8;
+      }
+      // flag 16: parts of an assembly left out, after the point count
+      var leftOut = null;
+      if (flags & 16) {
+        at = Math.ceil(at / 4) * 4;
+        if (at + 12 <= buffer.byteLength) {
+          leftOut = { total: dv.getUint32(at, true), tooLarge: dv.getUint32(at + 4, true), failed: dv.getUint32(at + 8, true) };
+        }
       }
       // flag 4: partial preview, face counts in the last 8 bytes (after the fields)
       var faces = flags & 4 && buffer.byteLength >= 56
         ? { shown: dv.getUint32(buffer.byteLength - 8, true), total: dv.getUint32(buffer.byteLength - 4, true) }
         : null;
-      return { positions: positions, indices: index, colors: colors, parts: parts, bounds: bounds, fields: fields, faces: faces, thinned: thinned };
+      return { positions: positions, indices: index, colors: colors, parts: parts, bounds: bounds, fields: fields, faces: faces, thinned: thinned, leftOut: leftOut };
     }
 
     // ---------------------------------------------------------------- colour map
@@ -802,7 +830,8 @@
       var thin = mesh.thinned
         ? " · thinned for the preview from " + count(mesh.thinned) + " points"
         : "";
-      setStatus(what + " · " + fmt(size[0]) + " × " + fmt(size[1]) + " × " + fmt(size[2]) + " (X × Y × Z, model units)" + partial + thin);
+      var left = leftOutNote(mesh.leftOut, count);
+      setStatus(what + " · " + fmt(size[0]) + " × " + fmt(size[1]) + " × " + fmt(size[2]) + " (X × Y × Z, model units)" + partial + thin + (left ? " · " + left : ""));
     }
 
     function render() {
@@ -1046,7 +1075,10 @@
         overlay(null, null);
         // onReady gets what the page needs to know about the model: whether
         // *Export STL* applies (null) or why not (#526)
-        if (options.onReady) options.onReady({ stlBlocker: stlExportBlocker(mesh) });
+        var left = leftOutNote(mesh.leftOut, function (n) { return n.toLocaleString(locale().language()); });
+        if (options.onReady) {
+          options.onReady({ stlBlocker: stlExportBlocker(mesh), stlNote: left ? "The STL is incomplete: " + left : "" });
+        }
         redraw();
       })
       .catch(function (err) {
@@ -1060,7 +1092,7 @@
       if (blocker) throw new Error(blocker);
       var p = loaded.positions, idx = loaded.indices, count = idx.length / 3;
       var buffer = new ArrayBuffer(84 + count * 50), dv = new DataView(buffer);
-      var header = "TeamCraft STL export";
+      var header = "TeamCraft STL export" + (loaded.leftOut ? " (incomplete assembly)" : "");
       for (var h = 0; h < header.length; h++) dv.setUint8(h, header.charCodeAt(h));
       dv.setUint32(80, count, true);
       var o = 84;
@@ -1111,7 +1143,7 @@
 
   window.TeamCraftViewer = {
     mount: mount, checkMesh: checkMesh, dragAction: dragAction, MOUSE_SCHEMES: MOUSE_SCHEMES,
-    stlExportBlocker: stlExportBlocker, upToggle: upToggle, showStlButton: showStlButton
+    leftOutNote: leftOutNote, stlExportBlocker: stlExportBlocker, upToggle: upToggle, showStlButton: showStlButton
   };
 
   // Web pages: <canvas id="viewer-canvas" data-src [data-name]>.

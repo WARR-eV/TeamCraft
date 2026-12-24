@@ -32,6 +32,20 @@ pub struct Mesh {
     /// A point cloud thinned out for the preview: the number of points in
     /// the file (the preview shows `vertex_count()` of them, evenly spread).
     pub thinned: Option<u64>,
+    /// An assembly preview without all of its parts
+    /// (`services::assemblies`).
+    pub left_out: Option<LeftOut>,
+}
+
+/// The placed parts of an assembly that its preview does not show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeftOut {
+    /// Placed parts of the assembly, shown or not.
+    pub total: u32,
+    /// Left out because all together have more than [`MAX_TRIANGLES`].
+    pub too_large: u32,
+    /// Left out because their file could not be converted.
+    pub failed: u32,
 }
 
 /// Fields a mesh carries at most (the viewer offers them in a selector).
@@ -100,6 +114,16 @@ pub fn color_map(t: f32) -> [u8; 3] {
 }
 
 impl Mesh {
+    /// The triangle count in the first 48 bytes of [`Mesh::encode`] output,
+    /// so that a mesh can be weighed without loading it.
+    pub fn triangles_in_header(head: &[u8]) -> Option<usize> {
+        if head.len() < 48 || head.get(..8) != Some(MAGIC.as_slice()) {
+            return None;
+        }
+        let indices = u32_le(head, 12)? as usize;
+        (indices % 3 == 0).then_some(indices / 3)
+    }
+
     pub fn vertex_count(&self) -> usize {
         self.positions.len() / 3
     }
@@ -247,7 +271,8 @@ impl Mesh {
     /// ```text
     /// 0   "TCMESH01"
     /// 8   u32 vertices   12  u32 indices   16  u32 parts
-    /// 20  u32 flags (1 = colours, 2 = fields, 4 = partial preview, 8 = thinned point cloud)
+    /// 20  u32 flags (1 = colours, 2 = fields, 4 = partial preview, 8 = thinned point cloud,
+    ///                 16 = parts of an assembly left out)
     /// 24  f32 × 6 bounding box
     /// 48  f32 × 3·vertices, u32 × indices, u8 × 3·vertices (colours, padded to 4 bytes)
     ///     only with flag 2, after that:
@@ -255,6 +280,8 @@ impl Mesh {
     ///     u32 n, n bytes name (UTF-8), u32 m, m bytes unit, padding to 4 bytes,
     ///     f32 min, f32 max, f32 × vertices (NaN = no value)
     /// with flag 8, after that: u64 points in the file (the cloud was thinned)
+    /// with flag 16, after that: u32 placed parts, u32 left out as too large,
+    ///     u32 left out as not converted
     /// with flag 4, the last 8 bytes of the file: u32 faces shown, u32 faces in the file
     /// ```
     ///
@@ -262,7 +289,8 @@ impl Mesh {
     /// with fields also carry the first field as colours for them. The face
     /// count sits at the very end, so viewers that do not know flag 4 – and
     /// the field section in between – are not affected. The point count of
-    /// flag 8 sits between the two, so neither older reader sees it.
+    /// flag 8 sits between the two, so neither older reader sees it. The same
+    /// holds for the counts of flag 16.
     pub fn encode(&self) -> Vec<u8> {
         let field_bytes: usize = self
             .fields
@@ -280,7 +308,8 @@ impl Mesh {
         let flags = u32::from(!self.colors.is_empty())
             | (u32::from(!self.fields.is_empty()) << 1)
             | (u32::from(self.faces.is_some()) << 2)
-            | (u32::from(self.thinned.is_some()) << 3);
+            | (u32::from(self.thinned.is_some()) << 3)
+            | (u32::from(self.left_out.is_some()) << 4);
         for v in [
             self.vertex_count() as u32,
             self.indices.len() as u32,
@@ -322,6 +351,11 @@ impl Mesh {
         }
         if let Some(total) = self.thinned {
             out.extend_from_slice(&total.to_le_bytes());
+        }
+        if let Some(left) = self.left_out {
+            for v in [left.total, left.too_large, left.failed] {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
         }
         // last, so that viewers that do not know flag 4 are not affected
         if let Some((shown, total)) = self.faces {
@@ -414,6 +448,18 @@ impl Mesh {
         } else {
             None
         };
+        // flag 16: the parts left out, after the point count
+        let left_out = if flags & 16 == 16 {
+            let left = LeftOut {
+                total: u(end)? as u32,
+                too_large: u(end + 4)? as u32,
+                failed: u(end + 8)? as u32,
+            };
+            end += 12;
+            Some(left)
+        } else {
+            None
+        };
         // flag 4: the face count in the last 8 bytes, after everything else
         let faces = if flags & 4 == 4 {
             if data.len() < end + 8 {
@@ -432,6 +478,7 @@ impl Mesh {
             fields,
             faces,
             thinned,
+            left_out,
         })
     }
 }
@@ -488,6 +535,26 @@ mod tests {
         assert_eq!(Mesh::decode(&complete).unwrap().faces, None);
         // a damaged face count is an error, not a panic
         assert!(Mesh::decode(&bytes[..bytes.len() - 4]).is_err());
+    }
+
+    #[test]
+    fn assembly_previews_carry_the_parts_left_out() {
+        let mut mesh = cube();
+        let complete = mesh.encode();
+        mesh.left_out = Some(LeftOut {
+            total: 9,
+            too_large: 2,
+            failed: 1,
+        });
+        let bytes = mesh.encode();
+        assert_eq!(flags(&bytes), 16);
+        assert_eq!(bytes.len(), complete.len() + 12);
+        // older viewers read the same arrays at the same places
+        assert_eq!(bytes.get(48..complete.len()), complete.get(48..));
+        assert_eq!(Mesh::decode(&bytes).unwrap(), mesh);
+        assert!(Mesh::decode(&bytes[..bytes.len() - 4]).is_err());
+        assert_eq!(Mesh::triangles_in_header(&bytes), Some(12));
+        assert_eq!(Mesh::triangles_in_header(&bytes[..47]), None);
     }
 
     fn flags(bytes: &[u8]) -> u32 {
