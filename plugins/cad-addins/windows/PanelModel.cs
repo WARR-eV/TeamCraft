@@ -158,10 +158,10 @@ namespace TeamCraft.Cad.Windows
                     return "Choose in TeamCraft which version to keep.";
                 case Attention.NotSaved:
                     return "The last save left this file out.";
-                case Attention.ChangedNotMine:
-                    return s.EditWhy ?? "Your changes cannot be checked in without a check-out.";
                 case Attention.OldInCad:
                     return "A newer file is on disk. Reload to see it.";
+                case Attention.ChangedNotMine when s.LockBy == null:
+                    return s.EditCheckOut ? "Your changes cannot be checked in without a check-out." : s.EditWhy ?? "Your changes cannot be checked in.";
             }
             if (s.File == "missing")
             {
@@ -177,7 +177,14 @@ namespace TeamCraft.Cad.Windows
             }
             if (!s.EditOk)
             {
-                return s.EditWhy ?? "";
+                // the heading already says who has it or that nobody does: say what that means
+                if (s.LockBy != null)
+                {
+                    return attention == Attention.ChangedNotMine
+                        ? "Your changes cannot be checked in while they have it."
+                        : "You cannot change it until they check it in.";
+                }
+                return s.EditCheckOut ? "Check it out before you change it." : s.EditWhy ?? "";
             }
             return s.Latest != null ? $"Revision {s.Latest} is the newest." : "";
         }

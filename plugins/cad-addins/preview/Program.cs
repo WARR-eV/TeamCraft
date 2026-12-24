@@ -58,7 +58,7 @@ namespace TeamCraft.Cad.Preview
                 ShowInTaskbar = false,
                 ClientSize = new Size(width, height),
             };
-            var panel = new StatusPanel(new Fixed(model)) { Dock = DockStyle.Fill, Dark = dark };
+            var panel = new StatusPanel(new Fixed(model)) { Dark = dark };
             if (scale != 1)
             {
                 panel.ScaleOverride = scale;
@@ -69,7 +69,7 @@ namespace TeamCraft.Cad.Preview
             }
             form.Controls.Add(panel);
             form.Show();
-            form.ClientSize = new Size(width, height);
+            panel.Size = new Size(width, height);
             panel.RefreshNow();
             Application.DoEvents();
             using var bitmap = new Bitmap(panel.Width, panel.Height);
@@ -167,7 +167,7 @@ namespace TeamCraft.Cad.Preview
                 ["name"] = name,
                 ["lifecycle"] = lifecycle,
                 ["file"] = state,
-                ["lock"] = lockMe ? new { me = true, by = "Alex Example" } : by != null ? new { me = false, by = (string?)by } : null,
+                ["lock"] = lockMe ? new { me = true, by = (string?)"Alex Example" } : by != null ? new { me = false, by = (string?)by } : null,
                 ["edit"] = new { ok = lockMe || (why == null && !checkOut), why, check_out = checkOut },
             });
 

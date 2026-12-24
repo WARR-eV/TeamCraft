@@ -2,137 +2,144 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace TeamCraft.Cad.Windows
 {
-    /// <summary>The virtual list of open documents, two lines per row.</summary>
-    internal sealed class PanelList : ListView
+    /// <summary>
+    /// The list of open documents, two lines per row. It paints itself – only
+    /// the visible rows, with its own scroll bar, the same in light and dark –
+    /// and tells screen readers about its rows.
+    /// </summary>
+    internal sealed class PanelList : Control
     {
+        private readonly ToolTip tip = new ToolTip();
         private IReadOnlyList<PanelDoc> docs = Array.Empty<PanelDoc>();
-        private ImageList? heights;
-        private float factor;
+        private int selected = -1;
+        private int offset;
+        private int hovered = -1;
+        private int grab = -1;
+        private float factor = 1;
 
         public PanelList()
         {
-            View = View.Details;
-            HeaderStyle = ColumnHeaderStyle.None;
-            FullRowSelect = true;
-            MultiSelect = false;
-            HideSelection = false;
-            OwnerDraw = true;
-            VirtualMode = true;
-            DoubleBuffered = true;
-            BorderStyle = BorderStyle.None;
-            ShowItemToolTips = true;
-            Columns.Add("Document", 200);
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.Selectable | ControlStyles.ResizeRedraw | ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, true);
+            TabStop = true;
             AccessibleName = "Open documents";
+            AccessibleRole = AccessibleRole.List;
         }
 
-        public PanelTheme Theme { get; private set; } = PanelTheme.Light;
+        /// <summary>Double click or Enter on a row.</summary>
+        public event Action? Activated;
+
+        public PanelTheme Theme { get; set; } = PanelTheme.Light;
 
         public IPanelIcons Icons { get; set; } = PanelEmbeddedIcons.Instance;
 
         public string? ActivePath { get; set; }
-
-        private int S(int v) => (int)Math.Round(v * factor);
 
         public float Factor
         {
             get => factor;
             set
             {
-                if (factor == value)
-                {
-                    return;
-                }
                 factor = value;
-                var old = heights;
-                // the image list only sets the row height
-                heights = new ImageList { ImageSize = new Size(1, Math.Min(256, S(40))) };
-                SmallImageList = heights;
-                old?.Dispose();
+                Scroll(offset);
             }
         }
 
-        public PanelDoc? Selected =>
-            SelectedIndices.Count > 0 && SelectedIndices[0] < docs.Count ? docs[SelectedIndices[0]] : null;
+        public PanelDoc? Selected => selected >= 0 && selected < docs.Count ? docs[selected] : null;
+
+        private int S(int v) => (int)Math.Round(v * factor);
+
+        private int Row => S(42);
+
+        private int Longest => Math.Max(0, (docs.Count * Row) - Height);
+
+        private int Bar => Longest > 0 ? S(10) : 0;
+
+        public IReadOnlyList<PanelDoc> Rows => docs;
 
         public void Fill(IReadOnlyList<PanelDoc> rows)
         {
             var keep = Selected?.Path;
             docs = rows;
-            if (VirtualListSize != rows.Count)
-            {
-                SelectedIndices.Clear();
-                VirtualListSize = rows.Count;
-            }
+            selected = -1;
             for (var i = 0; keep != null && i < rows.Count; i++)
             {
                 if (string.Equals(rows[i].Path, keep, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (!SelectedIndices.Contains(i))
-                    {
-                        SelectedIndices.Clear();
-                        SelectedIndices.Add(i);
-                    }
+                    selected = i;
                     break;
                 }
             }
-            FitColumn();
+            Scroll(offset);
+        }
+
+        private void Scroll(int to)
+        {
+            offset = Math.Max(0, Math.Min(Longest, to));
             Invalidate();
         }
 
-        public void FitColumn()
+        private void Select(int index)
         {
-            if (ClientSize.Width > 0 && Columns[0].Width != ClientSize.Width)
-            {
-                Columns[0].Width = ClientSize.Width;
-            }
-        }
-
-        protected override void OnResize(EventArgs e)
-        {
-            base.OnResize(e);
-            FitColumn();
-        }
-
-        protected override void OnHandleCreated(EventArgs e)
-        {
-            base.OnHandleCreated(e);
-            _ = SetWindowTheme(Handle, Theme.IsDark ? "DarkMode_Explorer" : "Explorer", null);
-        }
-
-        public void ApplyTheme(PanelTheme theme)
-        {
-            Theme = theme;
-            BackColor = theme.Card;
-            ForeColor = theme.Ink;
-            if (IsHandleCreated)
-            {
-                _ = SetWindowTheme(Handle, theme.IsDark ? "DarkMode_Explorer" : "Explorer", null);
-            }
-            Invalidate();
-        }
-
-        protected override void OnRetrieveVirtualItem(RetrieveVirtualItemEventArgs e)
-        {
-            var d = e.ItemIndex < docs.Count ? docs[e.ItemIndex] : null;
-            // the text is what a screen reader says
-            e.Item = new ListViewItem(d == null ? "" : $"{d.FileName}, {d.Status}") { ToolTipText = d == null ? "" : d.FileName + Environment.NewLine + d.Path };
-        }
-
-        protected override void OnDrawSubItem(DrawListViewSubItemEventArgs e)
-        {
-            if (e.ItemIndex < 0 || e.ItemIndex >= docs.Count || e.Item == null)
+            if (docs.Count == 0)
             {
                 return;
             }
-            var d = docs[e.ItemIndex];
+            selected = Math.Max(0, Math.Min(docs.Count - 1, index));
+            var top = selected * Row;
+            if (top < offset)
+            {
+                Scroll(top);
+            }
+            else if (top + Row > offset + Height)
+            {
+                Scroll(top + Row - Height);
+            }
+            Invalidate();
+            AccessibilityNotifyClients(AccessibleEvents.Selection, selected);
+            if (Focused)
+            {
+                AccessibilityNotifyClients(AccessibleEvents.Focus, selected);
+            }
+        }
+
+        private int RowAt(Point p)
+        {
+            var i = (p.Y + offset) / Row;
+            return p.X >= 0 && p.X < Width - Bar && p.Y >= 0 && i < docs.Count ? i : -1;
+        }
+
+        private Rectangle RowBounds(int i) => new Rectangle(0, (i * Row) - offset, Width - Bar, Row);
+
+        private Rectangle Thumb()
+        {
+            var length = Math.Max(S(24), (int)((long)Height * Height / Math.Max(1, docs.Count * Row)));
+            var y = Longest == 0 ? 0 : (int)((long)offset * (Height - length) / Longest);
+            return new Rectangle(Width - Bar + S(2), y, Bar - S(4), length);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
             var g = e.Graphics;
-            var r = new Rectangle(0, e.Bounds.Y, ClientSize.Width, e.Bounds.Height);
-            var back = e.Item.Selected ? Theme.Selected : Theme.Card;
+            g.Clear(Theme.Card);
+            for (var i = offset / Row; i < docs.Count && (i * Row) - offset < Height; i++)
+            {
+                PaintRow(g, docs[i], RowBounds(i), i == selected);
+            }
+            if (Bar > 0)
+            {
+                using var brush = new SolidBrush(Theme.Line);
+                g.FillRectangle(brush, Thumb());
+            }
+        }
+
+        private void PaintRow(Graphics g, PanelDoc d, Rectangle r, bool chosen)
+        {
+            var back = chosen ? Theme.Selected : Theme.Card;
             using (var brush = new SolidBrush(back))
             {
                 g.FillRectangle(brush, r);
@@ -152,10 +159,10 @@ namespace TeamCraft.Cad.Windows
             var x = r.X + S(8) + size + S(8);
             var w = Math.Max(1, r.Right - x - S(4));
             var half = r.Height / 2;
-            const TextFormatFlags Flags = TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
+            const TextFormatFlags Flags = TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.PreserveGraphicsClipping;
             using (var name = new Font(Font, active ? FontStyle.Bold : FontStyle.Regular))
             {
-                TextRenderer.DrawText(g, PanelPaint.Middle(d.FileName, name, w), name, new Rectangle(x, r.Y + S(2), w, half), Theme.Ink, back, Flags | TextFormatFlags.Bottom);
+                TextRenderer.DrawText(g, PanelPaint.Middle(d.FileName, name, w), name, new Rectangle(x, r.Y + S(1), w, half), Theme.Ink, back, Flags | TextFormatFlags.Bottom);
             }
             var ink = d.Attention > Attention.NotInTeamCraft ? Theme.Warn : Theme.Dim;
             TextRenderer.DrawText(g, d.Status, Font, new Rectangle(x, r.Y + half + S(1), w, half - S(1)), ink, back, Flags | TextFormatFlags.Top);
@@ -163,22 +170,189 @@ namespace TeamCraft.Cad.Windows
             {
                 g.DrawLine(line, x, r.Bottom - 1, r.Right, r.Bottom - 1);
             }
-            if (e.Item.Focused && Focused)
+            if (chosen && Focused)
             {
                 ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(r, -1, -1), Theme.Ink, back);
             }
         }
 
-        protected override void Dispose(bool disposing)
+        protected override void OnMouseDown(MouseEventArgs e)
         {
-            base.Dispose(disposing);
-            if (disposing)
+            base.OnMouseDown(e);
+            Focus();
+            if (Bar > 0 && e.X >= Width - Bar)
             {
-                heights?.Dispose();
+                var thumb = Thumb();
+                if (e.Y >= thumb.Top && e.Y < thumb.Bottom)
+                {
+                    grab = e.Y - thumb.Top;
+                }
+                else
+                {
+                    Scroll(offset + (e.Y < thumb.Top ? -Height : Height));
+                }
+                return;
+            }
+            var i = RowAt(e.Location);
+            if (i >= 0)
+            {
+                Select(i);
             }
         }
 
-        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
-        private static extern int SetWindowTheme(IntPtr window, string? app, string? ids);
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (grab >= 0)
+            {
+                var room = Math.Max(1, Height - Thumb().Height);
+                Scroll((int)((long)(e.Y - grab) * Longest / room));
+                return;
+            }
+            var i = RowAt(e.Location);
+            if (i != hovered)
+            {
+                hovered = i;
+                tip.SetToolTip(this, i < 0 ? "" : docs[i].FileName + Environment.NewLine + docs[i].Path);
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            grab = -1;
+        }
+
+        protected override void OnMouseDoubleClick(MouseEventArgs e)
+        {
+            base.OnMouseDoubleClick(e);
+            if (e.Button == MouseButtons.Left && RowAt(e.Location) >= 0)
+            {
+                Activated?.Invoke();
+            }
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            Scroll(offset - (e.Delta * Row / 120));
+        }
+
+        protected override bool IsInputKey(Keys keyData) => (keyData & Keys.KeyCode) switch
+        {
+            Keys.Up or Keys.Down or Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End or Keys.Enter => true,
+            _ => base.IsInputKey(keyData),
+        };
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            var page = Math.Max(1, (Height / Row) - 1);
+            int? to = e.KeyCode switch
+            {
+                Keys.Up => selected - 1,
+                Keys.Down => selected + 1,
+                Keys.PageUp => selected - page,
+                Keys.PageDown => selected + page,
+                Keys.Home => 0,
+                Keys.End => docs.Count - 1,
+                _ => null,
+            };
+            if (to is int i)
+            {
+                Select(i);
+                e.Handled = true;
+            }
+            else if (e.KeyCode == Keys.Enter && Selected != null)
+            {
+                Activated?.Invoke();
+                e.Handled = true;
+            }
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            if (selected < 0 && docs.Count > 0)
+            {
+                Select(offset / Row);
+            }
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance() => new ListAccessible(this);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                tip.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        private sealed class ListAccessible : ControlAccessibleObject
+        {
+            private readonly PanelList list;
+
+            public ListAccessible(PanelList list)
+                : base(list) => this.list = list;
+
+            public override AccessibleRole Role => AccessibleRole.List;
+
+            public override int GetChildCount() => list.docs.Count;
+
+            public override AccessibleObject? GetChild(int index) =>
+                index >= 0 && index < list.docs.Count ? new RowAccessible(list, this, index) : null;
+
+            public override AccessibleObject? GetFocused() => list.Focused ? GetChild(list.selected) : null;
+
+            public override AccessibleObject? GetSelected() => GetChild(list.selected);
+
+            public override AccessibleObject? HitTest(int x, int y) => GetChild(list.RowAt(list.PointToClient(new Point(x, y)))) ?? this;
+        }
+
+        private sealed class RowAccessible : AccessibleObject
+        {
+            private readonly PanelList list;
+            private readonly AccessibleObject parent;
+            private readonly int index;
+
+            public RowAccessible(PanelList list, AccessibleObject parent, int index)
+            {
+                this.list = list;
+                this.parent = parent;
+                this.index = index;
+            }
+
+            public override string? Name => index < list.docs.Count ? $"{list.docs[index].FileName}, {list.docs[index].Status}" : null;
+
+            public override AccessibleRole Role => AccessibleRole.ListItem;
+
+            public override AccessibleObject Parent => parent;
+
+            public override Rectangle Bounds => list.RectangleToScreen(list.RowBounds(index));
+
+            public override string DefaultAction => "Show in TeamCraft";
+
+            public override AccessibleStates State =>
+                AccessibleStates.Selectable | AccessibleStates.Focusable
+                | (index == list.selected ? AccessibleStates.Selected | (list.Focused ? AccessibleStates.Focused : 0) : 0)
+                | (list.RowBounds(index).IntersectsWith(list.ClientRectangle) ? 0 : AccessibleStates.Offscreen);
+
+            public override void Select(AccessibleSelection flags) => list.Select(index);
+
+            public override void DoDefaultAction()
+            {
+                list.Select(index);
+                list.Activated?.Invoke();
+            }
+        }
     }
 }
