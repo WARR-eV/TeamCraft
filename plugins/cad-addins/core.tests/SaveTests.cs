@@ -140,10 +140,10 @@ namespace TeamCraft.Cad.Tests
             session.DocumentChanged(P("chassis.iam"), byUser: false);
             Assert.False(Save("chassis.iam"));
             host.Advance(CadSession.SaveQuiet);
-            Assert.Contains("nothing to do", Assert.Single(host.Warnings).Text);
-            Assert.False(Save("chassis.iam"));
-            host.Advance(CadSession.SaveQuiet);
-            Assert.Single(host.Warnings);
+            // nothing of the user's is open: a line in the panel is enough
+            Assert.Empty(host.Warnings);
+            session.Activated(P("chassis.iam"));
+            Assert.Contains("not changed by you", session.Notice);
             // once the user changes it, every save says so
             session.DocumentChanged(P("chassis.iam"));
             host.Pump();
@@ -153,6 +153,139 @@ namespace TeamCraft.Cad.Tests
             Assert.False(Save("chassis.iam"));
             host.Advance(CadSession.SaveQuiet);
             Assert.Equal(2, host.Warnings.Count);
+        }
+
+        // Inventor's save as it was seen: the cancelled file ends the command
+        private void SaveCommand(string command, string? top, params string[] offered)
+        {
+            session.CommandStarted(command);
+            foreach (var name in offered)
+            {
+                var go = session.BeforeSave(P(name), top == null ? P(name) : P(top));
+                if (!go)
+                {
+                    session.SaveAborted(P(name));
+                    break;
+                }
+                session.Saved(P(name));
+                host.Dirty.Remove(P(name));
+            }
+            session.CommandEnded(command);
+        }
+
+        private void ThreeMineOneFree()
+        {
+            Connect();
+            Open("chassis.iam", Mine);
+            Open("a.ipt", Mine);
+            Open("b.ipt", Mine);
+            Open("free.ipt", Free);
+            host.Uses[P("chassis.iam")] = new[] { P("a.ipt"), P("free.ipt") };
+            host.Dirty.AddRange(new[] { P("a.ipt"), P("free.ipt"), P("b.ipt"), P("chassis.iam") });
+        }
+
+        [Theory]
+        [InlineData("free.ipt,a.ipt,b.ipt,chassis.iam", "a.ipt,b.ipt,chassis.iam")]
+        [InlineData("a.ipt,free.ipt,b.ipt,chassis.iam", "b.ipt,chassis.iam")]
+        [InlineData("a.ipt,b.ipt,chassis.iam,free.ipt", "")]
+        public void A_cancelled_file_does_not_cost_the_rest_of_save_all(string order, string after)
+        {
+            ThreeMineOneFree();
+            SaveCommand(CadSession.SaveAllCommand, null, order.Split(','));
+            // not inside the event
+            Assert.Empty(host.Saved);
+            host.Advance(CadSession.SaveQuiet);
+            var expected = after.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(expected.OrderBy(n => n), host.Saved.Select(CadSession.FileName).OrderBy(n => n));
+            var w = Assert.Single(host.Warnings);
+            Assert.Equal("free.ipt", Assert.Single(w.Files).Name);
+            Assert.Equal(expected.Length > 0, w.Text.Contains("Saved:"));
+            Assert.Empty(w.Unsaved);
+        }
+
+        // Inventor ends Save All by itself: its own Save Copy As for a read-only file
+        [Fact]
+        public void Save_all_that_ends_early_without_an_event_is_completed()
+        {
+            ThreeMineOneFree();
+            host.ReadOnly.Add(P("free.ipt"));
+            SaveCommand(CadSession.SaveAllCommand, null, "a.ipt");
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Equal(new[] { "b.ipt", "chassis.iam" }, host.Saved.Select(CadSession.FileName).OrderBy(n => n));
+            Assert.Equal("free.ipt", Assert.Single(Assert.Single(host.Warnings).Files).Name);
+        }
+
+        [Fact]
+        public void Save_all_that_left_nothing_says_nothing()
+        {
+            Connect();
+            Open("a.ipt", Mine);
+            host.Dirty.Add(P("a.ipt"));
+            SaveCommand(CadSession.SaveAllCommand, null, "a.ipt");
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(host.Saved);
+            Assert.Empty(host.Warnings);
+        }
+
+        [Fact]
+        public void Save_all_that_reached_no_file_only_offers()
+        {
+            Connect();
+            Open("a.ipt", Mine);
+            host.Dirty.Add(P("a.ipt"));
+            SaveCommand(CadSession.SaveAllCommand, null);
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(host.Saved);
+            Assert.Equal(new[] { P("a.ipt") }, Assert.Single(host.Warnings).Unsaved);
+        }
+
+        [Fact]
+        public void Saving_one_part_takes_nothing_else_along()
+        {
+            ThreeMineOneFree();
+            SaveCommand(CadSession.SaveOneCommand, null, "free.ipt");
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(host.Saved);
+            Assert.Empty(Assert.Single(host.Warnings).Unsaved);
+        }
+
+        [Fact]
+        public void Saving_an_assembly_saves_only_what_it_uses()
+        {
+            ThreeMineOneFree();
+            SaveCommand(CadSession.SaveOneCommand, "chassis.iam", "free.ipt");
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Equal(new[] { P("a.ipt"), P("chassis.iam") }, host.Saved);
+        }
+
+        [Fact]
+        public void An_unknown_command_is_asked_before_anything_else_is_saved()
+        {
+            ThreeMineOneFree();
+            host.Answers.Enqueue(new Answer(Choice.SaveOthers));
+            Assert.False(Save("free.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Equal(3, Assert.Single(host.Warnings).Unsaved.Count);
+            Assert.Equal(3, host.Saved.Count);
+        }
+
+        [Fact]
+        public void The_add_ins_own_saves_start_no_new_round()
+        {
+            ThreeMineOneFree();
+            host.WhileSaving = path =>
+            {
+                Assert.True(session.BeforeSave(path, path));
+                // one of them does not come through
+                if (CadSession.FileName(path) != "b.ipt")
+                {
+                    session.Saved(path);
+                }
+            };
+            SaveCommand(CadSession.SaveAllCommand, null, "free.ipt");
+            host.Advance(TimeSpan.FromMinutes(1));
+            Assert.Equal(3, host.Saved.Count);
+            Assert.Single(host.Warnings);
         }
 
         [Fact]

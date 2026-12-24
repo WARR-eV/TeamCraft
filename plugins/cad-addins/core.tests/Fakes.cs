@@ -72,8 +72,17 @@ namespace TeamCraft.Cad.Tests
 
         public IReadOnlyList<string> NeverSaved(string path) => Unfiled.TryGetValue(path, out var names) ? names : Array.Empty<string>();
 
+        public IReadOnlyList<string> UnsavedAll() => Dirty.OrderBy(d => Uses.ContainsKey(d) ? 1 : 0).ToList();
+
+        /// <summary>What the CAD program does for each document it is told to save: its save events.</summary>
+        public Action<string>? WhileSaving { get; set; }
+
         public bool SaveDocuments(IReadOnlyList<string> documents)
         {
+            foreach (var d in documents)
+            {
+                WhileSaving?.Invoke(d);
+            }
             Saved.AddRange(documents);
             return SaveSucceeds;
         }

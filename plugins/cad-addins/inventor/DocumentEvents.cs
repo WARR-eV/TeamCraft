@@ -19,6 +19,7 @@ namespace TeamCraft.InventorAddIn
         private readonly CadSession session;
         private readonly InventorHost host;
         private readonly Inv.ApplicationEvents events;
+        private readonly Inv.UserInputEvents input;
         // the file each open document had last: a save under another name is a Save As
         private readonly Dictionary<object, string> known = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         private readonly HashSet<string> changeLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -37,7 +38,17 @@ namespace TeamCraft.InventorAddIn
             events.OnNewEditObject += OnEdit;
             events.OnSaveDocument += OnSave;
             events.OnCloseDocument += OnClose;
+            // which save command runs: the save event only names one file
+            input = app.CommandManager.UserInputEvents;
+            input.OnActivateCommand += OnCommand;
+            input.OnTerminateCommand += OnCommandEnd;
         }
+
+        private void OnCommand(string commandName, Inv.NameValueMap context) =>
+            WindowsHost.Guard("command", () => session.CommandStarted(commandName));
+
+        private void OnCommandEnd(string commandName, Inv.NameValueMap context) =>
+            WindowsHost.Guard("command end", () => session.CommandEnded(commandName));
 
         /// <summary>Tracks every document open now and the active one.</summary>
         public void SyncAll()
@@ -185,7 +196,7 @@ namespace TeamCraft.InventorAddIn
                 {
                     var target = SaveTarget(doc, context);
                     Log.Write($"before save of {doc.FullFileName} to {target} (with {Text(context, "TopLevelSaveFileName")})");
-                    proceed = session.BeforeSave(target);
+                    proceed = session.BeforeSave(target, Text(context, "TopLevelSaveFileName"));
                 });
                 if (!proceed)
                 {
@@ -266,6 +277,8 @@ namespace TeamCraft.InventorAddIn
             events.OnNewEditObject -= OnEdit;
             events.OnSaveDocument -= OnSave;
             events.OnCloseDocument -= OnClose;
+            input.OnActivateCommand -= OnCommand;
+            input.OnTerminateCommand -= OnCommandEnd;
             known.Clear();
         }
     }

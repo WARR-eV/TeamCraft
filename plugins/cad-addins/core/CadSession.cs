@@ -854,6 +854,7 @@ namespace TeamCraft.Cad
         /// <summary>A document was saved.</summary>
         public void Saved(string path)
         {
+            resaved?.Add(path);
             SaveEnded(path, true);
             Stamp(path);
             if (docs.TryGetValue(path, out var doc))
