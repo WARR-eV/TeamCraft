@@ -59,6 +59,20 @@ from the message catalogs in `shared/i18n/` (#379; more views follow):
 * User data (item names, comments, file names), audit records, API field
   names and error codes are never translated.
 
+**Numbers and dates** (#477) follow the page's language (`<html lang>`):
+
+* In a template use the filters `num`, `fixed`, `sig`, `filesize`, `dt`,
+  `day`, `dec` (a value that already is a number) and `list_sep()` between
+  numbers in a list. A macro passes `lang` to `dt` and `day`.
+* The value of a form field takes `raw_num` (or the plain value): it is read
+  back with a point. A test fails for a localizing filter in `value="{{ … }}"`.
+* In JavaScript use `shared/js/format.js`; classic scripts use
+  `TeamCraftLocale` of `shared/js/locale.js`. Never for input values or
+  request bodies.
+* The server's rules are in `src/i18n.rs` (`decimal`, `date_format`), pinned
+  with the JavaScript side by the `de` cases of
+  `shared/test-vectors/format.json`. A new language adds its rules to both.
+
 The guard tests `src/i18n.rs` (`catalogs_match_english`,
 `every_id_used_exists_in_english`) and `scripts/shared-i18n.test.mjs` fail
 for an ID that is not in `en.json`, a catalog with an unknown ID or other

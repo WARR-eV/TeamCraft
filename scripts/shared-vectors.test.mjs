@@ -18,8 +18,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const vectors = (name) => JSON.parse(fs.readFileSync(path.join(root, "shared/test-vectors", name), "utf8"));
 
 function dataUrl(file) {
-  const text = fs.readFileSync(file, "utf8").replace(/from "\.\/([\w-]+\.js)";/g, (_, dep) =>
-    `from "${dataUrl(path.join(path.dirname(file), dep))}";`);
+  const text = fs.readFileSync(file, "utf8").replace(/(from|^import) "\.\/([\w-]+\.js)";/gm, (_, word, dep) =>
+    `${word} "${dataUrl(path.join(path.dirname(file), dep))}";`);
   return "data:text/javascript;base64," + Buffer.from(text).toString("base64");
 }
 const load = (name) => import(dataUrl(path.join(root, "shared/js", name)));
@@ -67,6 +67,19 @@ for (const [bytes, text] of format.bytes) check(`fmtSize(${bytes})`, fmtSize(byt
 for (const [seconds, text] of format.age) check(`fmtAge(${seconds})`, fmtAge(seconds), text);
 check("fmtNum(null)", fmtNum(null), "—");
 check("fmtSize(undefined)", fmtSize(undefined), "—");
+
+// the language of the page decides the decimal separator (locale.js, #477)
+globalThis.document.documentElement = { getAttribute: () => "de" };
+for (const [[v, d], text] of format.de.num) check(`de fmtNum(${v}, ${d})`, fmtNum(v, d), text);
+for (const [[v, d], text] of format.de.fixed) check(`de fmtFixed(${v}, ${d})`, fmtFixed(v, d), text);
+for (const [bytes, text] of format.de.bytes) check(`de fmtSize(${bytes})`, fmtSize(bytes), text);
+Object.defineProperty(globalThis, "navigator", { value: { languages: ["fr-FR", "de-AT", "en-GB"] }, configurable: true });
+check("locale de", globalThis.TeamCraftLocale.locale(), "de-AT");
+check("list separator de", globalThis.TeamCraftLocale.listSeparator(), "; ");
+globalThis.document.documentElement = { getAttribute: () => "en" };
+check("locale en", globalThis.TeamCraftLocale.locale(), "en-GB");
+globalThis.navigator.languages.length = 0;
+check("locale without a browser tag", globalThis.TeamCraftLocale.locale(), "en");
 
 const states = vectors("states.json");
 for (const [state, g] of Object.entries(states.glyphs)) check(`glyph(${state})`, glyph(state), g);

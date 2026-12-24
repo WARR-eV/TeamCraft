@@ -552,7 +552,9 @@ appearance of the operating system and switches with it, *TeamCraft Light*
 and *TeamCraft Dark* stay fixed, the distribution skins are dark. *Settings → Language*: *As the system* (the
 default: your operating system's language if TeamCraft has it, else English),
 *English* or *Deutsch* – from the next start; the header of the web UI
-follows your browser's language (#379, more views follow). Your data – item
+follows your browser's language (#379, more views follow). Numbers and dates
+follow the same language in both (German: `1,5 KiB`, `24.12.2026`); units,
+input fields, CSV exports and the API keep their format. Your data – item
 names, comments, file names – is never translated. *Settings → Change password…* changes the password of
 a local account (it
 asks for the current one; wrong ones count like failed sign-ins, and your web

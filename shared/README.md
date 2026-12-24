@@ -15,6 +15,7 @@ fonts/             Montserrat, Oswald (variable WOFF2) and their SIL OFL texts
 js/viewer.js       3D preview (WebGL2, TCMESH01), still a classic script
 js/assistant.js    "Ask TeamCraft" sidebar: ES module, mount(host, {api, getContext, link, …}) – no fetch, no invoke
 js/format.js       label, fmtNum, fmtFixed, fmtSize, fmtAge, fmtDate – the Rust filters' rules
+js/locale.js       decimal separator and date locale of the page's language (classic script and module, #477)
 js/states.js       glyph(state): the state glyph table (domain::state_glyph on the server)
 js/markdown.js     markdown(text, link): the assistant's markdown-lite as DOM nodes
 js/dom.js          el(tag, attrs, children): text-only DOM builder of the shared modules

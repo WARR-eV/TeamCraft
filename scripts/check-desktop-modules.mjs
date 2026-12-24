@@ -77,6 +77,9 @@ function load(key, file, shared) {
   const imports = new Map(); // name → module key
   for (const line of text.split("\n")) {
     if (!/^import\s/.test(line)) continue;
+    // a classic-or-module script that only sets a global (shared/js/locale.js)
+    const bare = /^import "\.\/([\w-]+\.js)";$/.exec(line);
+    if (shared && bare && fs.existsSync(path.join(sharedDir, bare[1]))) continue;
     const m = IMPORT.exec(line);
     if (!m) {
       errors.push(`${key}: unsupported import form (use: import { a, b } from "./x.js"; or "${SHARED_URL}x.js"): ${line}`);

@@ -161,7 +161,7 @@
 {%- endmacro %}
 
 {% macro time(value) -%}
-{% if value %}<time datetime="{{ value }}">{{ value|dt }}</time>{% else %}<span class="muted">—</span>{% endif %}
+{% if value %}<time datetime="{{ value }}">{{ value|dt(lang) }}</time>{% else %}<span class="muted">—</span>{% endif %}
 {%- endmacro %}
 
 {#- What a personal access token may do (`domain::TokenScope`). -#}
@@ -176,14 +176,14 @@
 
 {#- The same, the date alone (narrow columns); the tooltip has the time. -#}
 {% macro date(value) -%}
-{% if value %}<time datetime="{{ value }}" data-date>{{ value|dt }}</time>{% else %}<span class="muted">—</span>{% endif %}
+{% if value %}<time datetime="{{ value }}" data-date>{{ value|dt(lang) }}</time>{% else %}<span class="muted">—</span>{% endif %}
 {%- endmacro %}
 
 {#- A calendar date without a time (`2026-10-28`, e.g. *Built on*): app.js
     shows it in the viewer's date format like the timestamps around it, as the
     same day in every time zone (#527). -#}
 {% macro day(value) -%}
-{% if value %}<time datetime="{{ value }}" data-day>{{ value }}</time>{% else %}<span class="muted">—</span>{% endif %}
+{% if value %}<time datetime="{{ value }}" data-day>{{ value|day(lang) }}</time>{% else %}<span class="muted">—</span>{% endif %}
 {%- endmacro %}
 
 {#- Who holds the lock; `mine`: the signed-in user. -#}

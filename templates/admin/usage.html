@@ -40,7 +40,7 @@
       reports of the last two days summed up.</p>
     <pre class="json">{{ next }}</pre>
     {% if last %}
-    <p class="hint">Sent last {{ last_sent_at }}:</p>
+    <p class="hint">Sent last {{ last_sent_at|dt }}:</p>
     <pre class="json">{{ last }}</pre>
     {% endif %}
   </details>

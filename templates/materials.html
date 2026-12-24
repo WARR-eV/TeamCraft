@@ -24,7 +24,7 @@
         <td colspan="3">
           <form class="inline" method="post" action="/materials/{{ mat.id }}">
             <input type="text" name="name" value="{{ mat.name }}" maxlength="200" required aria-label="Name">
-            <input type="text" inputmode="decimal" name="density" value="{{ mat.density_kg_m3|num(6) }}" required size="10" aria-label="Density in kg/m³">
+            <input type="text" inputmode="decimal" name="density" value="{{ mat.density_kg_m3|raw_num(6) }}" required size="10" aria-label="Density in kg/m³">
             <input type="text" name="notes" value="{{ mat.notes }}" maxlength="2000" aria-label="Notes">
             <button type="submit" class="small">Save</button>
           </form>
