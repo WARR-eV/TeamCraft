@@ -81,6 +81,13 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop, *Import a CAD folder*:** an assembly and a part of the same name
+  (`Motor.iam`, `Motor.ipt`) became one item, so the part was missing in the
+  assembly's BOM. They are two items now. A folder imported before is not
+  imported again.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

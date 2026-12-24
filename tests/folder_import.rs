@@ -1,9 +1,9 @@
 //! The desktop *Import CAD Folder…* against the server, with the openly
 //! licensed NIST CAD fixtures (`tests/fixtures/cad/nist/mtc-assembly/{nx,
 //! solidworks}`): the same grouping and the same requests as
-//! `desktop/ui/js/folder-import.js` (`planImport`, `importNow`, `bomFromReferences`) –
-//! one item per part/assembly file with the files of the same base name,
-//! files uploaded into the folder of the scanned tree, checked in right
+//! `desktop/ui/js/folder-import-rules.js` (`planImport`) and
+//! `folder-import.js` (`importNow`, `bomFromReferences`) – one item per
+//! part/assembly file with the files of the same base name, files uploaded into the folder of the scanned tree, checked in right
 //! away, BOM lines from the CAD references, nothing left checked out.
 //!
 //! An interrupted import continues from its import log: items in the log are

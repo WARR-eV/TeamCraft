@@ -86,7 +86,8 @@ check-outs and reviews, and a **local working folder**:
   the result comes as a message;
 * the folder icon next to it (*Tools → Import CAD Folder…*) brings an existing CAD folder in:
   scan first (nothing is uploaded), then one item per part or assembly with
-  its drawings and exports; every file keeps its folder, so the working
+  its drawings and exports (an assembly and a part of the same name are two
+  items); every file keeps its folder, so the working
   folder later looks like the original tree. An interrupted import continues
   where it stopped – an item whose files did not arrive is completed, none is
   created twice; the app remembers per project group what it imported, so
