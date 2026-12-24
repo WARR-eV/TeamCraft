@@ -14,9 +14,13 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../shared/js/viewer.js");
-const sandbox = { window: {}, document: { getElementById: () => null } };
+// typed arrays of this realm, so that results compare with deepEqual
+const sandbox = {
+  window: {}, document: { getElementById: () => null },
+  ArrayBuffer, DataView, Float32Array, Uint32Array, Uint8Array
+};
 vm.runInNewContext(fs.readFileSync(file, "utf8"), sandbox, { filename: file });
-const { checkMesh, leftOutNote } = sandbox.window.TeamCraftViewer;
+const { checkMesh, leftOutNote, parseMesh, rayHit, stlBytes, stlExportBlocker, triangleCount } = sandbox.window.TeamCraftViewer;
 
 /** A TCMESH01 buffer as Mesh::encode writes it (positions, indices, colours). */
 function mesh({ vertices = 3, indices = 3, flags = 0, bounds = [0, 0, 0, 1, 1, 0], magic = "TCMESH01", cut = 0 } = {}) {
@@ -72,6 +76,69 @@ test("an assembly preview says which parts it does not show", () => {
   assert.equal(note(0, 1), "1 part could not be converted.");
   assert.equal(note(3, 2),
     "15 of 20 parts shown – the assembly is too large for the preview. 2 parts could not be converted.");
+});
+
+// one triangle (0,0,0) (1,0,0) (0,1,0), placed as `records` say
+function assembly(records) {
+  const buffer = new ArrayBuffer(56 + 16 + records.length * 52 + 36 + 12);
+  const bytes = new Uint8Array(buffer), dv = new DataView(buffer);
+  for (let i = 0; i < 8; i++) bytes[i] = "TCMESH02".charCodeAt(i);
+  [3, 3, records.length, 0].forEach((v, i) => dv.setUint32(8 + i * 4, v, true));
+  [1, records.length].forEach((v, i) => dv.setUint32(48 + i * 4, v, true));
+  [0, 3, 0, 3].forEach((v, i) => dv.setUint32(56 + i * 4, v, true));
+  let at = 72;
+  for (const { part = 0, m } of records) {
+    dv.setUint32(at, part, true);
+    m.forEach((v, i) => dv.setFloat32(at + 4 + i * 4, v, true));
+    at += 52;
+  }
+  [0, 0, 0, 1, 0, 0, 0, 1, 0].forEach((v, i) => dv.setFloat32(at + i * 4, v, true));
+  [0, 1, 2].forEach((v, i) => dv.setUint32(at + 36 + i * 4, v, true));
+  return buffer;
+}
+
+const same = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+const turned = [0, 1, 0, -1, 0, 0, 0, 0, 1, 10, 0, 0]; // a quarter turn about z, moved
+const mirrored = [-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 5];
+
+// corners and normal z of every triangle of a binary STL
+function stl(buffer) {
+  const dv = new DataView(buffer);
+  return Array.from({ length: dv.getUint32(80, true) }, (_, t) => {
+    const at = 84 + t * 50;
+    const f = (i) => dv.getFloat32(at + i * 4, true) + 0;
+    return { nz: f(2), corners: [0, 1, 2].map((v) => [f(3 + v * 3), f(4 + v * 3), f(5 + v * 3)]) };
+  });
+}
+
+test("an assembly draws every occurrence of its parts", () => {
+  const model = parseMesh(assembly([{ m: same }, { m: turned }]));
+  assert.equal(triangleCount(model), 2);
+  assert.equal(model.groups[0].count, 2);
+  assert.throws(() => parseMesh(assembly([{ part: 1, m: same }])), /damaged/);
+  assert.match(checkMesh(assembly([{ m: same }]).slice(0, 100)), /cut off/);
+});
+
+test("its STL is written out, mirrored occurrences turned outwards", () => {
+  const triangles = stl(stlBytes(parseMesh(assembly([{ m: same }, { m: turned }, { m: mirrored }]))));
+  assert.deepEqual(triangles[1].corners, [[10, 0, 0], [10, 1, 0], [9, 0, 0]]);
+  assert.deepEqual(triangles[2].corners, [[0, 0, 5], [0, 1, 5], [-1, 0, 5]]);
+  assert.deepEqual(triangles.map((t) => t.nz), [1, 1, 1]);
+});
+
+test("measuring hits the placed occurrence, the nearest one, behind the section not at all", () => {
+  const model = parseMesh(assembly([{ m: same }, { m: turned }, { m: mirrored }]));
+  const down = (x, y, plane) => rayHit(model, [x, y, 20], [0, 0, -1], plane);
+  assert.deepEqual(Array.from(down(9.75, 0.25, null)), [9.75, 0.25, 0]);
+  assert.deepEqual(Array.from(down(-0.25, 0.25, null)), [-0.25, 0.25, 5]);
+  assert.equal(down(-0.25, 0.25, [0, 0, 1, 4]), null);
+  assert.equal(down(5, 5, null), null);
+});
+
+test("too many triangles for one STL file are refused", () => {
+  const model = parseMesh(assembly([{ m: same }]));
+  model.groups[0].count = 15000001;
+  assert.match(stlExportBlocker(model), /too many triangles/);
 });
 
 console.log(n + " tests passed");

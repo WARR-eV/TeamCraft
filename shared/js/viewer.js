@@ -20,6 +20,12 @@
   "use strict";
 
   var MAGIC = "TCMESH01";
+  // an assembly: every part once with its placements (src/mesh/instanced.rs)
+  var INSTANCED = "TCMESH02";
+  // one occurrence: u32 part, 9 rotation and 3 translation values (f32)
+  var RECORD = 13;
+  // the most triangles one STL file is written with (50 bytes each, in memory)
+  var STL_TRIANGLES = 15000000;
 
   /**
    * Why a TCMESH01 buffer (see Mesh::encode: magic, vertex and index counts,
@@ -30,15 +36,16 @@
   function checkMesh(buffer) {
     var none = "The server sent no 3D model.";
     if (!buffer || typeof buffer.byteLength !== "number" || buffer.byteLength < 48) return none;
-    var head = new Uint8Array(buffer, 0, 8);
-    for (var i = 0; i < MAGIC.length; i++) {
-      if (head[i] !== MAGIC.charCodeAt(i)) return none;
-    }
+    var magic = String.fromCharCode.apply(null, new Uint8Array(buffer, 0, 8));
+    if (magic !== MAGIC && magic !== INSTANCED) return none;
+    var instanced = magic === INSTANCED;
+    if (instanced && buffer.byteLength < 56) return none;
     var dv = new DataView(buffer);
     var vertices = dv.getUint32(8, true), indices = dv.getUint32(12, true), flags = dv.getUint32(20, true);
     if (!vertices) return "The model is empty – the file has no geometry the preview can show.";
     if (indices % 3) return "The model is damaged (an incomplete triangle).";
-    var need = 48 + vertices * 12 + indices * 4 + (flags & 1 ? vertices * 3 : 0);
+    var need = (instanced ? 56 + dv.getUint32(48, true) * 16 + dv.getUint32(52, true) * RECORD * 4 : 48) +
+      vertices * 12 + indices * 4 + (flags & 1 ? vertices * 3 : 0);
     if (buffer.byteLength < need) {
       return "The model was cut off while loading (" + buffer.byteLength + " of at least " + need + " bytes) – try again.";
     }
@@ -121,6 +128,9 @@
       return "STL keeps only the shape, not the result field" + (mesh.fields.length > 1 ? "s" : "") +
         " – download the result file instead.";
     }
+    if (mesh.groups && triangleCount(mesh) > STL_TRIANGLES) {
+      return "The assembly has too many triangles for one STL file – export its parts instead.";
+    }
     return null;
   }
 
@@ -168,9 +178,269 @@
   }
 
   /**
+   * A parsed model from a TCMESH01 or TCMESH02 buffer. An assembly of the
+   * second kind also has `groups` (per part: its index range, vertex range,
+   * occurrences and box) and `records` (the placements); its `indices` count
+   * through all parts.
+   */
+  function parseMesh(buffer) {
+    var problem = checkMesh(buffer);
+    if (problem) throw new Error(problem);
+    if (String.fromCharCode.apply(null, new Uint8Array(buffer, 0, 8)) === INSTANCED) return parseInstanced(buffer);
+    var dv = new DataView(buffer);
+    var vertices = dv.getUint32(8, true), indices = dv.getUint32(12, true);
+    var parts = dv.getUint32(16, true), flags = dv.getUint32(20, true);
+    var bounds = [];
+    for (var i = 0; i < 6; i++) bounds.push(dv.getFloat32(24 + i * 4, true));
+    var at = 48;
+    var positions = new Float32Array(buffer, at, vertices * 3);
+    at += vertices * 12;
+    var index = indices ? new Uint32Array(buffer, at, indices) : null;
+    at += indices * 4;
+    var colors = flags & 1 ? new Uint8Array(buffer, at, vertices * 3) : null;
+    if (colors) at += vertices * 3;
+    // flag 2: scalar result fields (simulation results), see Mesh::encode
+    var fields = [];
+    if (flags & 2) {
+      at = Math.ceil(at / 4) * 4;
+      var text = function () {
+        var n = dv.getUint32(at, true);
+        var s = new TextDecoder().decode(new Uint8Array(buffer, at + 4, n));
+        at += 4 + n;
+        return s;
+      };
+      var count = dv.getUint32(at, true);
+      at += 4;
+      for (var f = 0; f < count && f < 8; f++) {
+        var name = text(), unit = text();
+        at = Math.ceil(at / 4) * 4;
+        var min = dv.getFloat32(at, true), max = dv.getFloat32(at + 4, true);
+        at += 8;
+        fields.push({ name: name, unit: unit, min: min, max: max, values: new Float32Array(buffer, at, vertices) });
+        at += vertices * 4;
+      }
+    }
+    // flag 8: a thinned point cloud, the points in the file (u64) after the fields
+    var thinned = null;
+    if (flags & 8) {
+      at = Math.ceil(at / 4) * 4;
+      if (at + 8 <= buffer.byteLength) thinned = dv.getUint32(at, true) + dv.getUint32(at + 4, true) * 4294967296;
+      at += 8;
+    }
+    // flag 16: parts of an assembly left out, after the point count
+    var leftOut = null;
+    if (flags & 16) {
+      at = Math.ceil(at / 4) * 4;
+      if (at + 12 <= buffer.byteLength) {
+        leftOut = { total: dv.getUint32(at, true), tooLarge: dv.getUint32(at + 4, true), failed: dv.getUint32(at + 8, true) };
+      }
+    }
+    // flag 4: partial preview, face counts in the last 8 bytes (after the fields)
+    var faces = flags & 4 && buffer.byteLength >= 56
+      ? { shown: dv.getUint32(buffer.byteLength - 8, true), total: dv.getUint32(buffer.byteLength - 4, true) }
+      : null;
+    return { positions: positions, indices: index, colors: colors, parts: parts, bounds: bounds, fields: fields, faces: faces, thinned: thinned, leftOut: leftOut };
+  }
+
+  function parseInstanced(buffer) {
+    var damaged = "The model is damaged (a part or placement lies outside the data).";
+    var dv = new DataView(buffer);
+    var vertices = dv.getUint32(8, true), indices = dv.getUint32(12, true);
+    var bodies = dv.getUint32(16, true), flags = dv.getUint32(20, true);
+    var bounds = [];
+    for (var i = 0; i < 6; i++) bounds.push(dv.getFloat32(24 + i * 4, true));
+    var parts = dv.getUint32(48, true), instances = dv.getUint32(52, true);
+    var at = 56 + parts * 16;
+    var records = new Float32Array(buffer, at, instances * RECORD);
+    var owner = new Uint32Array(buffer, at, instances * RECORD);
+    at += instances * RECORD * 4;
+    var positions = new Float32Array(buffer, at, vertices * 3);
+    at += vertices * 12;
+    var index = new Uint32Array(new Uint32Array(buffer, at, indices));
+    at += indices * 4;
+    var colors = flags & 1 ? new Uint8Array(buffer, at, vertices * 3) : null;
+    if (colors) at += vertices * 3;
+    var groups = [];
+    for (var p = 0; p < parts; p++) {
+      var head = 56 + p * 16;
+      var g = {
+        firstVertex: dv.getUint32(head, true), vertexCount: dv.getUint32(head + 4, true),
+        firstIndex: dv.getUint32(head + 8, true), indexCount: dv.getUint32(head + 12, true),
+        first: 0, count: 0, box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
+      };
+      if (g.firstVertex + g.vertexCount > vertices || g.firstIndex + g.indexCount > indices) throw new Error(damaged);
+      for (var k = g.firstIndex; k < g.firstIndex + g.indexCount; k++) {
+        if (index[k] >= g.vertexCount) throw new Error(damaged);
+        index[k] += g.firstVertex;
+      }
+      for (var v = g.firstVertex * 3; v < (g.firstVertex + g.vertexCount) * 3; v++) {
+        var axis = v % 3;
+        if (positions[v] < g.box[axis]) g.box[axis] = positions[v];
+        if (positions[v] > g.box[axis + 3]) g.box[axis + 3] = positions[v];
+      }
+      groups.push(g);
+    }
+    // the occurrences come grouped by part
+    var last = 0;
+    for (var n = 0; n < instances; n++) {
+      var part = owner[n * RECORD];
+      if (part >= parts || part < last) throw new Error(damaged);
+      last = part;
+      if (!groups[part].count) groups[part].first = n;
+      groups[part].count++;
+    }
+    var leftOut = null;
+    if (flags & 16) {
+      at = Math.ceil(at / 4) * 4;
+      if (at + 12 <= buffer.byteLength) {
+        leftOut = { total: dv.getUint32(at, true), tooLarge: dv.getUint32(at + 4, true), failed: dv.getUint32(at + 8, true) };
+      }
+    }
+    return {
+      positions: positions, indices: index, colors: colors, parts: bodies, bounds: bounds, fields: [],
+      faces: null, thinned: null, leftOut: leftOut, groups: groups, records: records
+    };
+  }
+
+  /**
+   * What is drawn: one entry per occurrence with its index range and its
+   * placement `m` (rows of the rotation, then the translation; a point p
+   * lands at p·R + t). A model without placements is one entry with m null.
+   */
+  function placements(mesh) {
+    if (!mesh.groups) return [{ from: 0, to: mesh.indices.length, m: null, box: null }];
+    var out = [];
+    mesh.groups.forEach(function (g) {
+      for (var n = g.first; n < g.first + g.count; n++) {
+        out.push({
+          from: g.firstIndex, to: g.firstIndex + g.indexCount,
+          m: mesh.records.subarray(n * RECORD + 1, (n + 1) * RECORD), box: g.box
+        });
+      }
+    });
+    return out;
+  }
+
+  /** Triangles drawn, every occurrence counted. */
+  function triangleCount(mesh) {
+    if (!mesh.groups) return mesh.indices.length / 3;
+    return mesh.groups.reduce(function (sum, g) { return sum + g.indexCount / 3 * g.count; }, 0);
+  }
+
+  function determinant(m) {
+    return m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+  }
+
+  // The ray (o, d) in the coordinates of a placed part; the ray parameter of
+  // a point stays the same. Null for a flattened (not invertible) placement.
+  function intoPart(m, o, d) {
+    var det = determinant(m);
+    if (!det || !isFinite(det)) return null;
+    var inv = [
+      (m[4] * m[8] - m[5] * m[7]) / det, (m[2] * m[7] - m[1] * m[8]) / det, (m[1] * m[5] - m[2] * m[4]) / det,
+      (m[5] * m[6] - m[3] * m[8]) / det, (m[0] * m[8] - m[2] * m[6]) / det, (m[2] * m[3] - m[0] * m[5]) / det,
+      (m[3] * m[7] - m[4] * m[6]) / det, (m[1] * m[6] - m[0] * m[7]) / det, (m[0] * m[4] - m[1] * m[3]) / det
+    ];
+    function turn(v) {
+      return [0, 1, 2].map(function (i) { return v[0] * inv[i] + v[1] * inv[3 + i] + v[2] * inv[6 + i]; });
+    }
+    return { o: turn([o[0] - m[9], o[1] - m[10], o[2] - m[11]]), d: turn(d) };
+  }
+
+  // Whether the ray enters the box before `best`.
+  function reaches(box, o, d, best) {
+    var near = 0, far = best;
+    for (var i = 0; i < 3; i++) {
+      var a = (box[i] - o[i]) / d[i], b = (box[i + 3] - o[i]) / d[i];
+      if (a > b) { var swap = a; a = b; b = swap; }
+      // NaN (a ray in the plane of a side) narrows nothing
+      if (a > near) near = a;
+      if (b < far) far = b;
+    }
+    return near <= far * (1 + 1e-6) + 1e-9;
+  }
+
+  /**
+   * The model point where the ray from `o` along `d` first meets a triangle
+   * that `plane` (the section, or null) does not cut away, or null
+   * (Möller–Trumbore).
+   */
+  function rayHit(mesh, o, d, plane) {
+    var p = mesh.positions, idx = mesh.indices, best = Infinity, found = null;
+    placements(mesh).forEach(function (place) {
+      var ray = place.m ? intoPart(place.m, o, d) : { o: o, d: d };
+      if (!ray || (place.box && !reaches(place.box, ray.o, ray.d, best))) return;
+      var lo = ray.o, ld = ray.d;
+      for (var t = place.from; t < place.to; t += 3) {
+        var a = idx[t] * 3, b = idx[t + 1] * 3, e = idx[t + 2] * 3;
+        var e1x = p[b] - p[a], e1y = p[b + 1] - p[a + 1], e1z = p[b + 2] - p[a + 2];
+        var e2x = p[e] - p[a], e2y = p[e + 1] - p[a + 1], e2z = p[e + 2] - p[a + 2];
+        var px = ld[1] * e2z - ld[2] * e2y, py = ld[2] * e2x - ld[0] * e2z, pz = ld[0] * e2y - ld[1] * e2x;
+        var det = e1x * px + e1y * py + e1z * pz;
+        if (Math.abs(det) < 1e-12) continue;
+        var inv = 1 / det;
+        var sx = lo[0] - p[a], sy = lo[1] - p[a + 1], sz = lo[2] - p[a + 2];
+        var u = (sx * px + sy * py + sz * pz) * inv;
+        if (u < 0 || u > 1) continue;
+        var qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+        var v = (ld[0] * qx + ld[1] * qy + ld[2] * qz) * inv;
+        if (v < 0 || u + v > 1) continue;
+        var dist = (e2x * qx + e2y * qy + e2z * qz) * inv;
+        if (dist <= 0 || dist >= best) continue;
+        var hit = [o[0] + d[0] * dist, o[1] + d[1] * dist, o[2] + d[2] * dist];
+        if (plane && hit[0] * plane[0] + hit[1] * plane[1] + hit[2] * plane[2] > plane[3]) continue;
+        best = dist;
+        found = hit;
+      }
+    });
+    return found;
+  }
+
+  /**
+   * Binary STL of the shown triangles, in model coordinates as in the file
+   * (STL has no units: STEP exports are usually millimetres). Occurrences are
+   * written out; a mirrored one is turned so that its normals point outwards.
+   */
+  function stlBytes(mesh) {
+    var p = mesh.positions, idx = mesh.indices, count = triangleCount(mesh);
+    var buffer = new ArrayBuffer(84 + count * 50), dv = new DataView(buffer);
+    var header = "TeamCraft STL export" + (mesh.leftOut ? " (incomplete assembly)" : "");
+    for (var h = 0; h < header.length; h++) dv.setUint8(h, header.charCodeAt(h));
+    dv.setUint32(80, count, true);
+    var o = 84;
+    var corner = [new Float32Array(3), new Float32Array(3), new Float32Array(3)];
+    placements(mesh).forEach(function (place) {
+      var m = place.m, mirrored = m && determinant(m) < 0;
+      for (var t = place.from; t < place.to; t += 3) {
+        for (var v = 0; v < 3; v++) {
+          var k = idx[t + (mirrored && v ? 3 - v : v)] * 3;
+          var x = p[k], y = p[k + 1], z = p[k + 2], c = corner[v];
+          c[0] = m ? x * m[0] + y * m[3] + z * m[6] + m[9] : x;
+          c[1] = m ? x * m[1] + y * m[4] + z * m[7] + m[10] : y;
+          c[2] = m ? x * m[2] + y * m[5] + z * m[8] + m[11] : z;
+        }
+        var a = corner[0], b = corner[1], e = corner[2];
+        var ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        var vx = e[0] - a[0], vy = e[1] - a[1], vz = e[2] - a[2];
+        var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        var l = Math.hypot(nx, ny, nz) || 1;
+        dv.setFloat32(o, nx / l, true); dv.setFloat32(o + 4, ny / l, true); dv.setFloat32(o + 8, nz / l, true);
+        for (var w = 0; w < 3; w++) {
+          dv.setFloat32(o + 12 + w * 12, corner[w][0], true);
+          dv.setFloat32(o + 16 + w * 12, corner[w][1], true);
+          dv.setFloat32(o + 20 + w * 12, corner[w][2], true);
+        }
+        dv.setUint16(o + 48, 0, true);
+        o += 50;
+      }
+    });
+    return buffer;
+  }
+
+  /**
    * Shows a model on `canvas`.
    *
-   * options.load      () => Promise<ArrayBuffer> – the TCMESH01 mesh
+   * options.load      () => Promise<ArrayBuffer> – the TCMESH01 or TCMESH02 mesh
    * options.statusEl, options.resetBtn, options.upBtn – optional elements
    * options.overlayEl optional element over the canvas: shows "Loading …" and
    *                   every error on the canvas itself, so a failed preview is
@@ -221,66 +491,6 @@
       if (options.onError) {
         try { options.onError(text); } catch (e) { /* the caller's hook never stops the viewer */ }
       }
-    }
-
-    // ---------------------------------------------------------------- mesh
-
-    function parseMesh(buffer) {
-      var problem = checkMesh(buffer);
-      if (problem) throw new Error(problem);
-      var dv = new DataView(buffer);
-      var vertices = dv.getUint32(8, true), indices = dv.getUint32(12, true);
-      var parts = dv.getUint32(16, true), flags = dv.getUint32(20, true);
-      var bounds = [];
-      for (var i = 0; i < 6; i++) bounds.push(dv.getFloat32(24 + i * 4, true));
-      var at = 48;
-      var positions = new Float32Array(buffer, at, vertices * 3);
-      at += vertices * 12;
-      var index = indices ? new Uint32Array(buffer, at, indices) : null;
-      at += indices * 4;
-      var colors = flags & 1 ? new Uint8Array(buffer, at, vertices * 3) : null;
-      if (colors) at += vertices * 3;
-      // flag 2: scalar result fields (simulation results), see Mesh::encode
-      var fields = [];
-      if (flags & 2) {
-        at = Math.ceil(at / 4) * 4;
-        var text = function () {
-          var n = dv.getUint32(at, true);
-          var s = new TextDecoder().decode(new Uint8Array(buffer, at + 4, n));
-          at += 4 + n;
-          return s;
-        };
-        var count = dv.getUint32(at, true);
-        at += 4;
-        for (var f = 0; f < count && f < 8; f++) {
-          var name = text(), unit = text();
-          at = Math.ceil(at / 4) * 4;
-          var min = dv.getFloat32(at, true), max = dv.getFloat32(at + 4, true);
-          at += 8;
-          fields.push({ name: name, unit: unit, min: min, max: max, values: new Float32Array(buffer, at, vertices) });
-          at += vertices * 4;
-        }
-      }
-      // flag 8: a thinned point cloud, the points in the file (u64) after the fields
-      var thinned = null;
-      if (flags & 8) {
-        at = Math.ceil(at / 4) * 4;
-        if (at + 8 <= buffer.byteLength) thinned = dv.getUint32(at, true) + dv.getUint32(at + 4, true) * 4294967296;
-        at += 8;
-      }
-      // flag 16: parts of an assembly left out, after the point count
-      var leftOut = null;
-      if (flags & 16) {
-        at = Math.ceil(at / 4) * 4;
-        if (at + 12 <= buffer.byteLength) {
-          leftOut = { total: dv.getUint32(at, true), tooLarge: dv.getUint32(at + 4, true), failed: dv.getUint32(at + 8, true) };
-        }
-      }
-      // flag 4: partial preview, face counts in the last 8 bytes (after the fields)
-      var faces = flags & 4 && buffer.byteLength >= 56
-        ? { shown: dv.getUint32(buffer.byteLength - 8, true), total: dv.getUint32(buffer.byteLength - 4, true) }
-        : null;
-      return { positions: positions, indices: index, colors: colors, parts: parts, bounds: bounds, fields: fields, faces: faces, thinned: thinned, leftOut: leftOut };
     }
 
     // ---------------------------------------------------------------- colour map
@@ -439,9 +649,11 @@
     // transferred, and every face is lit from the viewer's side.
     // Section plane (model coordinates): fragments on its positive side are
     // cut away, so the inside shows; cut faces seen from behind stay dark.
-    var VERT = "#version 300 es\nin vec3 aPos; in vec3 aCol; uniform mat4 uMvp; uniform mat4 uMv; uniform float uSize;\n" +
-      "out vec3 vView; out vec3 vCol; out vec3 vModel;\n" +
-      "void main() { vCol = aCol; vModel = aPos; vView = (uMv * vec4(aPos, 1.0)).xyz; gl_Position = uMvp * vec4(aPos, 1.0); gl_PointSize = uSize; }";
+    // aX, aY, aZ, aT place an occurrence (p·R + t); identity otherwise
+    var VERT = "#version 300 es\nin vec3 aPos; in vec3 aCol; in vec3 aX; in vec3 aY; in vec3 aZ; in vec3 aT;\n" +
+      "uniform mat4 uMvp; uniform mat4 uMv; uniform float uSize; out vec3 vView; out vec3 vCol; out vec3 vModel;\n" +
+      "void main() { vec3 p = aPos.x * aX + aPos.y * aY + aPos.z * aZ + aT;\n" +
+      "  vCol = aCol; vModel = p; vView = (uMv * vec4(p, 1.0)).xyz; gl_Position = uMvp * vec4(p, 1.0); gl_PointSize = uSize; }";
     var FRAG = "#version 300 es\nprecision highp float; in vec3 vView; in vec3 vCol; in vec3 vModel;\n" +
       "uniform bool uPoints; uniform bool uClipOn; uniform vec4 uClip; uniform float uAlpha; out vec4 frag;\n" +
       "void main() { if (uClipOn && dot(vModel, uClip.xyz) > uClip.w) discard;\n" +
@@ -476,6 +688,7 @@
     var loc = {
       pos: gl.getAttribLocation(program, "aPos"),
       col: gl.getAttribLocation(program, "aCol"),
+      place: ["aX", "aY", "aZ", "aT"].map(function (n) { return gl.getAttribLocation(program, n); }),
       mvp: gl.getUniformLocation(program, "uMvp"),
       mv: gl.getUniformLocation(program, "uMv"),
       size: gl.getUniformLocation(program, "uSize"),
@@ -484,6 +697,13 @@
       clip: gl.getUniformLocation(program, "uClip"),
       alpha: gl.getUniformLocation(program, "uAlpha")
     };
+    function unplaced() {
+      gl.vertexAttrib3f(loc.place[0], 1, 0, 0);
+      gl.vertexAttrib3f(loc.place[1], 0, 1, 0);
+      gl.vertexAttrib3f(loc.place[2], 0, 0, 1);
+      gl.vertexAttrib3f(loc.place[3], 0, 0, 0);
+    }
+    unplaced();
     // Graphical comparison: another version drawn as a translucent red ghost
     // over the model, in the same model coordinates.
     var ghost = null;
@@ -511,9 +731,8 @@
     gl.disableVertexAttribArray(loc.col);
     gl.bindVertexArray(null);
 
-    // The model point under canvas pixel (x, y), or null: the nearest
-    // triangle the view ray hits (Möller–Trumbore), not cut away by the
-    // section plane. Points of a point cloud are not picked.
+    // The model point under canvas pixel (x, y), or null. Points of a point
+    // cloud are not picked.
     function pick(x, y) {
       if (!loaded || !loaded.indices || !lastFrame) return null;
       var ndcX = 2 * x / canvas.clientWidth - 1, ndcY = 1 - 2 * y / canvas.clientHeight;
@@ -525,30 +744,7 @@
       var o = back([0, 0, view.dist]);
       o = [o[0] + c[0], o[1] + c[1], o[2] + c[2]];
       var d = back([ndcX * lastFrame.aspect / lastFrame.f, ndcY / lastFrame.f, -1]);
-      var plane = clipPlane();
-      var p = loaded.positions, idx = loaded.indices, best = Infinity;
-      for (var t = 0; t < idx.length; t += 3) {
-        var a = idx[t] * 3, b = idx[t + 1] * 3, e = idx[t + 2] * 3;
-        var e1x = p[b] - p[a], e1y = p[b + 1] - p[a + 1], e1z = p[b + 2] - p[a + 2];
-        var e2x = p[e] - p[a], e2y = p[e + 1] - p[a + 1], e2z = p[e + 2] - p[a + 2];
-        var px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
-        var det = e1x * px + e1y * py + e1z * pz;
-        if (Math.abs(det) < 1e-12) continue;
-        var inv = 1 / det;
-        var sx = o[0] - p[a], sy = o[1] - p[a + 1], sz = o[2] - p[a + 2];
-        var u = (sx * px + sy * py + sz * pz) * inv;
-        if (u < 0 || u > 1) continue;
-        var qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
-        var v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
-        if (v < 0 || u + v > 1) continue;
-        var dist = (e2x * qx + e2y * qy + e2z * qz) * inv;
-        if (dist <= 0 || dist >= best) continue;
-        var hit = [o[0] + d[0] * dist, o[1] + d[1] * dist, o[2] + d[2] * dist];
-        if (plane && hit[0] * plane[0] + hit[1] * plane[1] + hit[2] * plane[2] > plane[3]) continue;
-        best = dist;
-        var found = hit;
-      }
-      return best < Infinity ? found : null;
+      return rayHit(loaded, o, d, clipPlane());
     }
 
     function fixed(v) { return locale().decimal(v.toFixed(measure.decimals)); }
@@ -581,34 +777,64 @@
     if (scheme && scheme.addEventListener) scheme.addEventListener("change", onScheme);
 
     function upload(mesh) {
-      var vao = gl.createVertexArray();
-      gl.bindVertexArray(vao);
-      var pb = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, pb);
-      gl.bufferData(gl.ARRAY_BUFFER, mesh.positions, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(loc.pos);
-      gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
-      var cb = null;
-      // result fields are coloured here (the baked colours are for old viewers)
-      var colors = mesh.fields.length ? fieldColors(mesh.fields[0], new Uint8Array(mesh.positions.length)) : mesh.colors;
-      if (colors) {
-        cb = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, cb);
-        gl.bufferData(gl.ARRAY_BUFFER, colors, mesh.fields.length ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(loc.col);
-        gl.vertexAttribPointer(loc.col, 3, gl.UNSIGNED_BYTE, true, 0, 0);
-      } else {
-        gl.disableVertexAttribArray(loc.col);
-      }
-      var count = mesh.positions.length / 3;
-      if (mesh.indices) {
-        var ib = gl.createBuffer();
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
-        count = mesh.indices.length;
+      function filled(data, usage) {
+        var b = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, b);
+        gl.bufferData(gl.ARRAY_BUFFER, data, usage || gl.STATIC_DRAW);
+        return b;
       }
       gl.bindVertexArray(null);
-      return { vao: vao, count: count, points: !mesh.indices, colored: !!colors, colorBuffer: cb, colors: colors };
+      // result fields are coloured here (the baked colours are for old viewers)
+      var colors = mesh.fields.length ? fieldColors(mesh.fields[0], new Uint8Array(mesh.positions.length)) : mesh.colors;
+      var pb = filled(mesh.positions);
+      var cb = colors ? filled(colors, mesh.fields.length ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW) : null;
+      var rb = mesh.groups ? filled(mesh.records) : null;
+      var ib = null;
+      function vertexArray() {
+        var vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, pb);
+        gl.enableVertexAttribArray(loc.pos);
+        gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
+        if (cb) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, cb);
+          gl.enableVertexAttribArray(loc.col);
+          gl.vertexAttribPointer(loc.col, 3, gl.UNSIGNED_BYTE, true, 0, 0);
+        }
+        if (mesh.indices) {
+          // the index buffer belongs to the vertex array: filled with the first
+          if (!ib) {
+            ib = gl.createBuffer();
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+          } else gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+        }
+        return vao;
+      }
+      // an assembly: one instanced draw per part, reading its placements
+      var draws = mesh.groups
+        ? mesh.groups.filter(function (g) { return g.count && g.indexCount; }).map(function (g) {
+          var vao = vertexArray();
+          gl.bindBuffer(gl.ARRAY_BUFFER, rb);
+          loc.place.forEach(function (at, row) {
+            gl.enableVertexAttribArray(at);
+            gl.vertexAttribPointer(at, 3, gl.FLOAT, false, RECORD * 4, (g.first * RECORD + 1 + row * 3) * 4);
+            gl.vertexAttribDivisor(at, 1);
+          });
+          return { vao: vao, count: g.indexCount, offset: g.firstIndex * 4, instances: g.count };
+        })
+        : [{ vao: vertexArray(), count: mesh.indices ? mesh.indices.length : mesh.positions.length / 3, offset: 0, instances: 0 }];
+      gl.bindVertexArray(null);
+      return { draws: draws, points: !mesh.indices, colored: !!colors, colorBuffer: cb, colors: colors };
+    }
+
+    function drawModel(model) {
+      model.draws.forEach(function (d) {
+        gl.bindVertexArray(d.vao);
+        if (model.points) gl.drawArrays(gl.POINTS, 0, d.count);
+        else if (d.instances) gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_INT, d.offset, d.instances);
+        else gl.drawElements(gl.TRIANGLES, d.count, gl.UNSIGNED_INT, 0);
+      });
     }
 
     // switches the shown result field (no animation: it is a frequent action)
@@ -822,7 +1048,7 @@
       function fmt(v) { return (Math.round(v * 100) / 100).toLocaleString(locale().language()); }
       function count(n) { return n.toLocaleString(locale().language()); }
       var what = mesh.indices
-        ? count(mesh.indices.length / 3) + " triangles · " + count(mesh.parts) + (mesh.parts === 1 ? " body" : " bodies")
+        ? count(triangleCount(mesh)) + " triangles · " + count(mesh.parts) + (mesh.parts === 1 ? " body" : " bodies")
         : count(mesh.positions.length / 3) + " points";
       var partial = mesh.faces
         ? " · partial preview: " + count(mesh.faces.shown) + " of " + count(mesh.faces.total) + " faces"
@@ -859,11 +1085,10 @@
       var plane = clipPlane();
       gl.uniform1i(loc.clipOn, plane ? 1 : 0);
       if (plane) gl.uniform4f(loc.clip, plane[0], plane[1], plane[2], plane[3]);
-      gl.bindVertexArray(drawable.vao);
+      unplaced();
       gl.uniform1f(loc.alpha, 1);
       if (!drawable.colored) gl.vertexAttrib3f(loc.col, baseColor[0], baseColor[1], baseColor[2]);
-      if (drawable.points) gl.drawArrays(gl.POINTS, 0, drawable.count);
-      else gl.drawElements(gl.TRIANGLES, drawable.count, gl.UNSIGNED_INT, 0);
+      drawModel(drawable);
       // the compared model on top: where it sticks out of the model, it is
       // red; where it lies inside, the model hides it
       if (ghost) {
@@ -871,9 +1096,8 @@
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
         gl.uniform1f(loc.alpha, 0.45);
-        gl.bindVertexArray(ghost.vao);
         gl.vertexAttrib3f(loc.col, 0.9, 0.25, 0.2);
-        gl.drawElements(gl.TRIANGLES, ghost.count, gl.UNSIGNED_INT, 0);
+        drawModel(ghost);
         gl.depthMask(true);
         gl.disable(gl.BLEND);
         gl.uniform1f(loc.alpha, 1);
@@ -1085,43 +1309,23 @@
         fail((err && err.message) || String(err));
       });
 
-    // Binary STL of the shown triangles, in model coordinates as in the file
-    // (STL has no units: STEP exports are usually millimetres).
     function exportStl() {
       var blocker = stlExportBlocker(loaded);
       if (blocker) throw new Error(blocker);
-      var p = loaded.positions, idx = loaded.indices, count = idx.length / 3;
-      var buffer = new ArrayBuffer(84 + count * 50), dv = new DataView(buffer);
-      var header = "TeamCraft STL export" + (loaded.leftOut ? " (incomplete assembly)" : "");
-      for (var h = 0; h < header.length; h++) dv.setUint8(h, header.charCodeAt(h));
-      dv.setUint32(80, count, true);
-      var o = 84;
-      for (var t = 0; t < idx.length; t += 3) {
-        var a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
-        var ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
-        var vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
-        var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        var l = Math.hypot(nx, ny, nz) || 1;
-        dv.setFloat32(o, nx / l, true); dv.setFloat32(o + 4, ny / l, true); dv.setFloat32(o + 8, nz / l, true);
-        [a, b, c].forEach(function (k, v) {
-          dv.setFloat32(o + 12 + v * 12, p[k], true);
-          dv.setFloat32(o + 16 + v * 12, p[k + 1], true);
-          dv.setFloat32(o + 20 + v * 12, p[k + 2], true);
-        });
-        dv.setUint16(o + 48, 0, true);
-        o += 50;
-      }
-      return buffer;
+      return stlBytes(loaded);
     }
 
-    // Shows another model (a TCMESH01 buffer) as a red ghost over this one,
+    // Shows another model (a TCMESH01 or TCMESH02 buffer) as a red ghost over this one,
     // or removes it (null). Point clouds are not compared.
     function compare(buffer) {
       ghost = null;
       if (buffer) {
         var other = parseMesh(buffer);
         if (!other.indices) throw new Error("Only triangle models can be compared.");
-        ghost = upload({ positions: other.positions, indices: other.indices, fields: [], colors: null });
+        ghost = upload({
+          positions: other.positions, indices: other.indices, groups: other.groups, records: other.records,
+          fields: [], colors: null
+        });
       }
       redraw();
     }
@@ -1143,7 +1347,7 @@
 
   window.TeamCraftViewer = {
     mount: mount, checkMesh: checkMesh, dragAction: dragAction, MOUSE_SCHEMES: MOUSE_SCHEMES,
-    leftOutNote: leftOutNote, stlExportBlocker: stlExportBlocker, upToggle: upToggle, showStlButton: showStlButton
+    leftOutNote: leftOutNote, parseMesh: parseMesh, rayHit: rayHit, stlBytes: stlBytes, triangleCount: triangleCount, stlExportBlocker: stlExportBlocker, upToggle: upToggle, showStlButton: showStlButton
   };
 
   // Web pages: <canvas id="viewer-canvas" data-src [data-name]>.

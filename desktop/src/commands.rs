@@ -791,12 +791,17 @@ pub async fn file_bytes(
 /// (meshes only; an empty name is the active view). Dots are encoded too: a
 /// name like `A..B` must not look like `..` to `api::check_path`.
 fn mesh_path_in_view(path: String, kind: &str, view: Option<&str>) -> String {
+    if !matches!(kind, "mesh" | "version-mesh") {
+        return path;
+    }
+    // assemblies with every part once (an older server ignores this and sends
+    // the written-out mesh)
     match view {
-        Some(v) if !v.is_empty() && matches!(kind, "mesh" | "version-mesh") => {
+        Some(v) if !v.is_empty() => {
             let name = crate::workspace::enc(v).replace('.', "%2E");
-            format!("{path}?view={name}")
+            format!("{path}?instances=1&view={name}")
         }
-        _ => path,
+        _ => format!("{path}?instances=1"),
     }
 }
 
@@ -2102,7 +2107,7 @@ mod tests {
     #[test]
     fn a_design_view_goes_into_the_mesh_path_only() {
         let mesh = mesh_path_in_view("/files/1/mesh".into(), "mesh", Some("Front & Top..1"));
-        assert_eq!(mesh, "/files/1/mesh?view=Front+%26+Top%2E%2E1");
+        assert_eq!(mesh, "/files/1/mesh?instances=1&view=Front+%26+Top%2E%2E1");
         assert!(crate::api::check_path(&mesh).is_ok(), "{mesh}");
         assert_eq!(
             mesh_path_in_view(
@@ -2110,11 +2115,11 @@ mod tests {
                 "version-mesh",
                 Some("Ansicht")
             ),
-            "/file-versions/1/mesh?view=Ansicht"
+            "/file-versions/1/mesh?instances=1&view=Ansicht"
         );
         assert_eq!(
             mesh_path_in_view("/files/1/mesh".into(), "mesh", Some("")),
-            "/files/1/mesh",
+            "/files/1/mesh?instances=1",
             "an empty name: the active view"
         );
         assert_eq!(
