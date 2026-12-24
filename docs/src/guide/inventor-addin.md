@@ -170,7 +170,9 @@ and Content Center parts outside TeamCraft. The legend shows how many parts
 each color has; untick an entry to hide that color. Click the button again or
 close the legend to switch the colors off. The colors are display only and are
 not saved with the file. If a color is out of date after replacing components,
-switch the colors off and on again.
+switch the colors off and on again. The legend opens at the top left of the
+drawing area; move it where you like – it opens there again until Inventor is
+closed.
 
 **Update properties** compares Part Number, Revision Number, Description,
 Title and Project of the active document, or all open documents, with

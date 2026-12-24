@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
+using System.Runtime.InteropServices;
 using TeamCraft.Cad;
 using TeamCraft.Cad.Windows;
 using Inv = Inventor;
@@ -34,6 +35,10 @@ namespace TeamCraft.InventorAddIn
         private IModelPainter? painter;
         private Inv.AssemblyDocument? assembly;
         private ColorLegendDialog? legend;
+        // where the user moved the legend, from the drawing area's corner;
+        // kept until Inventor ends
+        private Size? legendOffset;
+        private bool legendInside;
 
         public StateColorsFeature(Inv.Application app, CadSession session, InventorHost host)
         {
@@ -121,9 +126,11 @@ namespace TeamCraft.InventorAddIn
                 .ToList();
             legend = new ColorLegendDialog(rows, DialogStyle.Current) { StartPosition = Forms.FormStartPosition.Manual };
             var owner = new IntPtr(app.MainFrameHWND);
-            // top right of Inventor's screen, below the ribbon
-            var area = Forms.Screen.FromHandle(owner).WorkingArea;
-            legend.Location = new Point(area.Right - legend.Width - (area.Width / 5), area.Top + (area.Height / 5));
+            var view = DrawingArea(owner);
+            var placed = DialogRules.BesideModel(view, legend.Size, legendOffset, legendInside,
+                Forms.Screen.FromPoint(legendOffset is Size chosen ? view.Location + chosen : view.Location).WorkingArea,
+                12 * legend.DeviceDpi / 96);
+            legend.Location = placed;
             legend.Toggled += i => WindowsHost.Guard("legend", () =>
             {
                 coloring?.Toggle(StateColors.Painted[i]);
@@ -131,8 +138,14 @@ namespace TeamCraft.InventorAddIn
                 work.Start();
             });
             // the window closes itself: Stop must not close it again
+            var window = legend;
             legend.FormClosed += (_, _) =>
             {
+                if (window.Location != placed)
+                {
+                    legendOffset = new Size(window.Location.X - view.X, window.Location.Y - view.Y);
+                    legendInside = view.Contains(window.Location);
+                }
                 legend = null;
                 Stop();
             };
@@ -141,6 +154,28 @@ namespace TeamCraft.InventorAddIn
             ShowCounts();
             work.Start();
         }
+
+        // The screen rectangle of the model's window; Inventor's whole window
+        // when that cannot be read.
+        private Rectangle DrawingArea(IntPtr frame)
+        {
+            var handle = IntPtr.Zero;
+            WindowsHost.Guard("legend, drawing area", () => handle = new IntPtr(app.ActiveView.HWND));
+            if ((handle != IntPtr.Zero && GetWindowRect(handle, out var r) && r.Right > r.Left) || GetWindowRect(frame, out r))
+            {
+                return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+            }
+            return Forms.Screen.FromHandle(frame).WorkingArea;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRect
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
 
         private StateColor GroupOf(ModelPart part)
         {
