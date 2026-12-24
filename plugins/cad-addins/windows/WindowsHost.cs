@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
@@ -81,13 +82,60 @@ namespace TeamCraft.Cad.Windows
         }
 
         /// <inheritdoc/>
-        public virtual Choice Warn(Warning warning) => WarnDialog.Ask(Owner, warning);
+        public virtual Answer Warn(Warning warning) => new Answer(WarnDialog.Ask(Owner, warning));
 
         /// <inheritdoc/>
-        public abstract bool SaveDocument(string path);
+        public abstract IReadOnlyList<string> Unsaved(string path);
 
         /// <inheritdoc/>
-        public abstract void OfferReload(string path);
+        public abstract bool SaveDocuments(IReadOnlyList<string> documents);
+
+        /// <inheritdoc/>
+        public abstract bool Reload(IReadOnlyList<string> documents);
+
+        /// <summary>The add-in's options, per Windows user.</summary>
+        public static string OptionsPath =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TeamCraft", "cad-options.json");
+
+        /// <inheritdoc/>
+        public string? ReadOptions()
+        {
+            try
+            {
+                var file = new FileInfo(OptionsPath);
+                return file.Exists && file.Length <= 64 * 1024 ? File.ReadAllText(file.FullName) : null;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Log.Write($"options not read: {e.Message}");
+                return null;
+            }
+        }
+
+        /// <inheritdoc/>
+        public void WriteOptions(string json)
+        {
+            // beside the file, then moved over it: never half a file
+            var temp = OptionsPath + "." + Environment.ProcessId + ".tmp";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(OptionsPath)!);
+                File.WriteAllText(temp, json);
+                File.Move(temp, OptionsPath, true);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Log.Write($"options not kept: {e.Message}");
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch (Exception d) when (d is IOException || d is UnauthorizedAccessException)
+                {
+                    Log.Write($"left over: {temp}: {d.Message}");
+                }
+            }
+        }
 
         /// <inheritdoc/>
         public abstract string? ActiveProject { get; }
@@ -196,6 +244,11 @@ namespace TeamCraft.Cad.Windows
         /// <summary>One line.</summary>
         public static void Write(string text)
         {
+            // one line cannot outgrow the file
+            if (text.Length > 8 * 1024)
+            {
+                text = text.Substring(0, 8 * 1024) + " …";
+            }
             lock (Gate)
             {
                 try
