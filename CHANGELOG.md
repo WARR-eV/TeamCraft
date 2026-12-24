@@ -126,6 +126,10 @@ see the notices in the README.
   volume was added to the mass properties instead of taken off, and an STL
   export would have been printed solid. Every 3D preview is converted once
   more after the update.
+- **Desktop app: folders and searches with two dots work.** A folder such as
+  `v1..2` could be created but not opened, and a search for `a..b` or the
+  filter `value=10..20` ended in "Invalid API path". Only a whole `..`
+  segment of the path is refused now, also in its encoded form `%2e%2e`.
 
 ### Security
 
