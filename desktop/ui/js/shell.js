@@ -9,6 +9,7 @@ import { installText, misfitQuestion, releasePageArgs, releasePageLabel, serverN
 import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { t } from "/static/shared/js/i18n.js";
 import { checkServerVersion, showConnect, showServerVersion } from "./connect.js";
+import { failedStart } from "./connect-rules.js";
 import { drawWorklist, navHead, redrawWorklist, selectView } from "./navigator.js";
 import { activeTab, closeTab, reloadActive, renderActive, renderTabs, tabShortcut } from "./tabs.js";
 import { agent, agentProfiles, applyAiPolicy, localAgentsAllowed, openAgent, schedulePaint, updateAgentControls } from "./agent.js";
@@ -168,7 +169,8 @@ export function enterShell() {
       checkDonateTag();
     });
   }).catch(function (err) {
-    if (!(err && err.status === 401)) showConnect("signin", errorText(err));
+    var step = failedStart(err, state.session.signed_in);
+    if (step) showConnect(step, errorText(err));
   });
 }
 
@@ -469,7 +471,7 @@ export function initShell() {
   // and the server's AI policy, so a changed TEAMCRAFT_LOCAL_AGENTS or
   // company AI reaches the Agent view (and ends a local agent) without a restart.
   setInterval(function () {
-    if (!state.me) return;
+    if (!state.me || !state.session.signed_in) return;
     pollNotifications(false);
     applyAiPolicy().catch(function () {});
   }, 60000);
@@ -483,7 +485,7 @@ export function initShell() {
     checkLiveTabs(true);
     var t = activeTab();
     if (t && t.data && t.recheckLocal) t.recheckLocal();
-    if (state.me) {
+    if (state.me && state.session.signed_in) {
       Promise.all([scanNewFiles(false).catch(function () {}), scanLocalChanges(false).catch(function () {})]).then(function () {
         if (state.view === "worklist" && state.worklist) drawWorklist(state.worklist);
       });
@@ -1039,7 +1041,7 @@ function checkLiveTabs(onFocus, soon) {
   if (liveTabs.unsupported || (onFocus && !focusDue(liveTabs.lastAt, now))) return;
   if (soon && liveTabs.busy) { liveTabs.again = true; return; }
   var ids = stampIds(state.tabs);
-  if (!shouldCheck({ signedIn: !!state.me, visible: document.visibilityState !== "hidden", busy: liveTabs.busy, ids: ids })) return;
+  if (!shouldCheck({ signedIn: !!state.me && state.session.signed_in, visible: document.visibilityState !== "hidden", busy: liveTabs.busy, ids: ids })) return;
   liveTabs.busy = true;
   liveTabs.lastAt = now;
   var session = scanSession;

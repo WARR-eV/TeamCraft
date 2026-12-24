@@ -101,6 +101,9 @@ jobs:
       # page, transfers that block the swap (#466, #468)
       - name: Test the update window rules
         run: node scripts/desktop-update-rules.test.mjs
+      # which screen follows a failed start: try again or sign in
+      - name: Test the connect screen rules
+        run: node scripts/desktop-connect-rules.test.mjs
       # the one highlighted button of the revision toolbar: Open in CAD on a
       # fresh check-out, Release… only once checked in (#536, #513 T2)
       - name: Test the next-step rule of the revision toolbar

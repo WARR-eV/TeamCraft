@@ -244,6 +244,7 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    home-rules.js = the pinned *Home* tab (recently opened, worklist counts; tabs.js renderWelcome, #513),
                    list-thumbs.js = row pictures of the *Files* view and the search (lazy, IntersectionObserver, #420),
                    quick-search.js + quick-search-rules.js = live suggestions under the title bar's search field (#583),
+                   connect.js + connect-rules.js = connect and sign-in screen; signed in but no answer of the server: tries again,
                    live-tabs.js = open revision tabs follow the server (stamps of POST /revisions/stamps, timer in shell.js),
                    live-rules.js + desktop/src/live.rs = live updates (#603): the app holds the server's event stream, asks the
                    feed and sends `live`; lock marks, tabs, worklist, bell and the CAD add-ins follow (fallback: the feed every 10 s),

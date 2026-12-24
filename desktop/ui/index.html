@@ -38,6 +38,13 @@
     </div>
     <p id="local-server-boot" class="hint hidden" role="status">Starting the local TeamCraft server …</p>
 
+    <!-- signed in, but the server does not answer: it tries again by itself (js/connect.js) -->
+    <div id="unreachable-step" class="stack hidden">
+      <p class="small muted">Server: <strong id="unreachable-server"></strong> · <button type="button" class="link" id="unreachable-change">change</button></p>
+      <button id="unreachable-retry" class="primary big" type="button">Try again</button>
+      <p class="hint" role="status">You are still signed in. TeamCraft opens as soon as the server answers.</p>
+    </div>
+
     <div id="signin-step" class="stack hidden">
       <p class="small muted">Server: <strong id="signin-server"></strong> · <button type="button" class="link" id="change-server">change</button></p>
       <p id="signin-http-warning" class="notice warn small hidden" role="status">Unencrypted connection (<code>http://</code>): the token and all data can be read on the network. Ask your administrator for the <code>https://</code> address.</p>

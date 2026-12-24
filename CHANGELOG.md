@@ -81,6 +81,16 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop app, sign-in screen:**
+  - started without a network, or while the server restarted, the app asked to
+    sign in again although the sign-in was still good, and stayed there. It
+    says that the server does not answer now, tries again by itself and opens;
+  - after an expired sign-in, requests in the background reset the screen: an
+    address typed under *change* and the *cancel* of a running browser sign-in
+    disappeared.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its
