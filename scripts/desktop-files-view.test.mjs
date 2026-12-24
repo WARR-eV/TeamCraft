@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/files-view.js");
 const {
-  checkedOutClass, compareNames, countText, entryIconType, entryName, entryRevision, entryTitle, folderKey,
+  archivedClass, checkedOutClass, compareNames, countText, entryIconType, entryName, entryRevision, entryTitle, folderKey,
   favouriteKey, favouritePath, favouriteSuggestions, groupTotal, mergeEntries, newItemFolder, normalizeFavourite,
   isMineLock, lockChanges, lockMarks, parentFolder, relockedEntry, remaining, rowThumb, sortEntries, sortFolders,
   suggestionKey
@@ -244,6 +244,18 @@ test("a lock is mine by the holder's id, not by a display name another user may 
   // an older server sends only the name
   assert.equal(isMineLock({ checked_out_by_name: "Alex Meyer" }, me), true);
   assert.equal(isMineLock({ checked_out_by_name: "Kim" }, me), false);
+});
+
+test("an archived row is marked and says that it is read-only; every other row is not", () => {
+  const old = file("old-bracket.ipt", { state: "released", archived_at: "2026-12-01T10:00:00Z" });
+  assert.equal(archivedClass(old), ".archived");
+  assert.match(entryTitle(old), / · released · archived, read-only$/);
+  // the server's answer for an item that is not archived, and an older server's
+  for (const row of [file("bracket.ipt", { archived_at: null }), file("bracket.ipt")]) {
+    assert.equal(archivedClass(row), "");
+    assert.doesNotMatch(entryTitle(row), /archived/);
+  }
+  assert.equal(archivedClass(null), "");
 });
 
 test("a row's tooltip follows its lock: a check-out adds the holder, a check-in removes it", () => {

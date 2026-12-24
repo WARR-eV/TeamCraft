@@ -2,18 +2,19 @@
 // TeamCraft Desktop – the CAD archive: the red trash button of the revision
 // toolbar (*Send to trash*), the archive notice of a revision (Archive, Keep,
 // Withdraw, Restore), the worklist sections *Trash requests to decide*, *My
-// trash requests* and *Archived, still on this computer*, and *Delete
-// locally* (desktop src/archived.rs). The rules are in archive-rules.js.
+// trash requests* and *Archived, still on this computer*, *Delete locally*
+// (desktop src/archived.rs) and the prompt that asks for it again and again
+// (#652). The rules are in archive-rules.js.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { ICONS, api, call, dialog, enc, errorText, field, h, state, svgIcon, toast } from "./core.js";
+import { $, ICONS, api, call, dialog, enc, errorText, field, h, state, svgIcon, toast } from "./core.js";
 import { fmtDate } from "/static/shared/js/format.js";
 import { refreshWorklistCount, rescanLocalChanges, showWorklistCount } from "./shell.js";
 import { activeTab, renderActive } from "./tabs.js";
 import { openRevision } from "./revision.js";
-import { drawWorklist, rowIcon, sectionTitle } from "./navigator.js";
-import { archiveCounts, decidesRequests, decision, deletePlan, latestCode, localSummary, requesterName, suggestDelete, trashButton, usedText } from "./archive-rules.js";
-import { queueTask, whenTasksIdle } from "./tasks.js";
+import { drawWorklist, rowIcon, sectionTitle, selectView } from "./navigator.js";
+import { archiveCounts, archivedPromptClosed, archivedPromptStep, archivedPromptText, archivedPromptTold, decidesRequests, decision, deletePlan, initialArchivedPrompt, latestCode, localSummary, requesterName, suggestDelete, trashButton, usedText } from "./archive-rules.js";
+import { queueTask, tasksBusy, whenTasksIdle } from "./tasks.js";
 import { ALL_SCOPE, isAbort, taskKey } from "./task-rules.js";
 
 /** The archive state of an item for the signed-in user (`GET
@@ -258,8 +259,32 @@ function offerLocalDelete(numbers) {
     var items = s && s.scan && s.scan.supported ? s.scan.items.filter(function (it) {
       return wanted.indexOf(it.item.toLowerCase()) >= 0 && suggestDelete(it);
     }) : [];
-    if (items.length) deleteLocalDialog(items, items[0].item + " is in the archive, and its files are still on this computer.");
+    // another dialog is open by now: the prompt asks later
+    if (!items.length || localPromptBlocked().dialogOpen) return;
+    localPrompt.memo = archivedPromptTold(localPrompt.memo, items, Date.now());
+    deleteLocalDialog(items, items[0].item + " is in the archive, and its files are still on this computer.");
   }, function () {});
+}
+
+function localDeleteTitle(items) {
+  return items.length === 1 ? "Delete " + items[0].item + " locally" : "Delete " + items.length + " archived items locally";
+}
+
+/** Deletes the local copies of `items` – the one way they go, from *Delete
+ *  locally* and from the prompt: a task of the list, after the Gets before
+ *  it, which may write these files. */
+function queueLocalDelete(items, includeModified) {
+  var numbers = deletePlan(items).items, title = localDeleteTitle(items);
+  queueTask({
+    title: title, key: taskKey.apply(null, ["delete-local"].concat(numbers.slice().sort())),
+    lane: "free", scope: ALL_SCOPE, detail: "Deleting the local copies …",
+    describe: function (res) { return res.summary; },
+    run: function () { return call("archived_local_delete", { items: numbers, includeModified: includeModified }); }
+  }).then(function (res) {
+    if (res.kept.length || res.not_archived.length) toast(res.summary + ".", "info");
+    scanArchivedLocal(true).then(redrawArchiveWorklist, function () {});
+  }, function (err) { if (!isAbort(err)) toast(errorText(err), "error", title); });
+  whenTasksIdle("local-changes", rescanLocalChanges);
 }
 
 /** *Delete locally*: unchanged files go, changed ones are kept – or, when
@@ -274,25 +299,110 @@ export function deleteLocalDialog(items, lead) {
     box ? h("label.check", null, [box, plan.changedText]) : null,
     h("p.small.dim", { text: "Only files TeamCraft copied are touched; other files in these folders stay. Get no longer copies archived items." })
   ]);
-  var dialogTitle = items.length === 1 ? "Delete " + items[0].item + " locally" : "Delete " + items.length + " archived items locally";
-  dialog(dialogTitle, body, [
+  dialog(localDeleteTitle(items), body, [
     { label: "Cancel", onClick: function (dl) { dl.close(); } },
     { label: "Delete locally", danger: true, submit: true, onClick: function (dl) {
-      var includeModified = !!(box && box.checked);
       dl.close();
-      // a task of the list: after the Gets before it, which may write these files
-      queueTask({
-        title: dialogTitle, key: taskKey.apply(null, ["delete-local"].concat(plan.items.slice().sort())),
-        lane: "free", scope: ALL_SCOPE, detail: "Deleting the local copies …",
-        describe: function (res) { return res.summary; },
-        run: function () { return call("archived_local_delete", { items: plan.items, includeModified: includeModified }); }
-      }).then(function (res) {
-        if (res.kept.length || res.not_archived.length) toast(res.summary + ".", "info");
-        scanArchivedLocal(true).then(redrawArchiveWorklist, function () {});
-      }, function (err) { if (!isAbort(err)) toast(errorText(err), "error", dialogTitle); });
-      whenTasksIdle("local-changes", rescanLocalChanges);
+      queueLocalDelete(items, !!(box && box.checked));
     } }
   ], { inputs: [["items", String(plan.items.length)], ["changed", String(plan.changed)]] });
+}
+
+// ---------------------------------------------------------------- the prompt (#652)
+
+/** The prompt about archived items that are still on this computer: what it
+ *  remembers (archive-rules.js archivedPromptStep), its timer, and when a
+ *  key was pressed last. */
+var localPrompt = { memo: initialArchivedPrompt(), timer: 0, keyAt: 0 };
+/** When the app looks first and how often then, how old the scan it goes by
+ *  may get, and how long a key press counts as typing. */
+var PROMPT_START_MS = 10 * 1000, PROMPT_TICK_MS = 60 * 1000, PROMPT_SCAN_MS = 10 * 60 * 1000, PROMPT_TYPING_MS = 5000;
+
+/** Starts the prompt for the user who signed in (shell.js enterShell); the
+ *  other questions of the start come first. It does not depend on *Watch
+ *  the working folder*. */
+export function startArchivedPrompt() {
+  localPrompt.memo = initialArchivedPrompt();
+  if (!localPrompt.timer) {
+    localPrompt.timer = setInterval(localPromptTick, PROMPT_TICK_MS);
+    document.addEventListener("keydown", function () { localPrompt.keyAt = Date.now(); }, true);
+  }
+  setTimeout(localPromptTick, PROMPT_START_MS);
+}
+
+/** What keeps the prompt from opening now: another dialog, a task or a
+ *  transfer that works on the folder, a user who is typing. */
+function localPromptBlocked() {
+  return {
+    dialogOpen: $("dialog-root").children.length > 0,
+    busy: tasksBusy() || (state.transfers || 0) > 0,
+    typing: Date.now() - localPrompt.keyAt < PROMPT_TYPING_MS
+  };
+}
+
+/** Whether somebody is signed in. Not after a sign-in that expired (core.js
+ *  call): the connect screen is up then, and no question belongs on it. */
+function localPromptUser() {
+  return !!(state.me && state.session && state.session.signed_in);
+}
+
+function localPromptTick() {
+  var blocked = localPromptBlocked();
+  if (!localPromptUser() || blocked.dialogOpen || blocked.busy || blocked.typing) return; // the next tick looks again
+  var last = state.archivedLocal, now = Date.now();
+  if (last && now - last.at < PROMPT_SCAN_MS && !archivedPromptStep(localPrompt.memo, last.scan, now, null).ask) return;
+  // time to ask, or time to look again: never by an old scan
+  scanArchivedLocal(false).then(function (found) {
+    if (!found || !localPromptUser()) return;
+    if (found !== last) redrawArchiveWorklist();
+    var step = archivedPromptStep(localPrompt.memo, found.scan, Date.now(), localPromptBlocked());
+    localPrompt.memo = step.memo;
+    if (step.ask) askArchivedLocal(step.items);
+  }).catch(function () { /* the server cannot be asked: the next tick */ });
+}
+
+/** Asks to delete the archived items that are still on this computer.
+ *  *Delete all* is *Delete locally* for all of them, *Review…* shows them in
+ *  the worklist; *Later*, Escape and a click beside the dialog leave them
+ *  until the next occasion. */
+function askArchivedLocal(items) {
+  var user = state.me.id, plan = deletePlan(items), text = archivedPromptText(items);
+  var box = plan.changed ? h("input", { type: "checkbox" }) : null;
+  var body = h("div", null, [
+    h("p", { text: text.lead }),
+    h("ul.small", null, text.rows.map(function (r) {
+      return h("li", null, [h("span.mono", { text: r.item }), h("span.dim", { text: (r.project ? " " + r.project : "") + " – " + r.summary })]);
+    }).concat([text.more ? h("li.dim", { text: text.more }) : null])),
+    h("p", { text: plan.text }),
+    box ? h("label.check", null, [box, plan.changedText]) : null,
+    h("p.small.dim", { text: "Only files TeamCraft copied are touched; other files in these folders stay. “Later” asks again in 4 hours, after the next start and when another item is archived." })
+  ]);
+  var dl = dialog(text.title, body, [
+    { label: "Later", onClick: function (d) { d.close(); } },
+    { label: "Review…", onClick: function (d) { d.close(); reviewArchivedLocal(); } },
+    // no submit button: nothing deletes by default
+    { label: "Delete all", danger: true, onClick: function (d) {
+      d.close();
+      if (state.me && state.me.id === user) queueLocalDelete(items, !!(box && box.checked));
+    } }
+  ], {
+    inputs: [["items", String(plan.items.length)], ["changed", String(plan.changed)]],
+    onClose: function () { localPrompt.memo = archivedPromptClosed(localPrompt.memo, Date.now()); }
+  });
+  dl.form.querySelector(".dialog-actions button").focus(); // *Later*
+}
+
+/** The worklist with the section of the archived items in view, once it is
+ *  drawn. */
+function reviewArchivedLocal() {
+  var tries = 0;
+  selectView("worklist");
+  (function show() {
+    if (state.view !== "worklist") return;
+    var section = document.querySelector("#navigator .archived-section");
+    if (section) section.scrollIntoView({ block: "start" });
+    else if (++tries < 50) setTimeout(show, 100);
+  })();
 }
 
 // ---------------------------------------------------------------- worklist sections
@@ -318,6 +428,7 @@ export function addArchiveSections(w, add) {
   if (c.local) {
     var items = scan.items;
     add("Archived, still on this computer", c.local, function (box) {
+      box.classList.add("archived-section"); // *Review…* of the prompt
       box.appendChild(sectionTitle("Archived, still on this computer", c.local));
       var suggested = items.filter(suggestDelete);
       if (suggested.length > 1) {
