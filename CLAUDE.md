@@ -280,6 +280,7 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    scripts/desktop-key-rules.test.mjs compares them with the accelerators in desktop/src/main.rs),
                    picture-rules.js = preview images kept, a lost one asked for again (scripts/desktop-picture-rules.test.mjs),
                    late-rules.js = answers that arrive late: only the newest load of a view or tab shows (scripts/desktop-late-rules.test.mjs),
+                   submit-rules.js = a dialog's action that returns its promise is sent once (core.js dialog; scripts/desktop-submit-rules.test.mjs),
                    desktop/src/localserver.rs = *Try TeamCraft on this computer* (starts the bundled teamcraft-server local);
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);
                    desktop/src/cadlink.rs + cad-addin.js = the link to the CAD add-ins (per-user named pipe / Unix socket,

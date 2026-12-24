@@ -101,6 +101,9 @@ jobs:
       # a preview image lost to a network error is asked for again
       - name: Test the picture rules
         run: node scripts/desktop-picture-rules.test.mjs
+      # an action is sent once, however often its button is clicked
+      - name: Test the submit rules
+        run: node scripts/desktop-submit-rules.test.mjs
       # the reviewers of the release dialog and when a draft can be submitted
       - name: Test the release rules
         run: node scripts/desktop-release-rules.test.mjs

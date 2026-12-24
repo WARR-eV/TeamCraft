@@ -68,7 +68,7 @@ export function requestChangeDialog(rev, filename) {
       label: "Raise request", primary: true, submit: true, onClick: function (d) {
         var number = null;
         setStatus("Raising the change request …");
-        api("POST", "/change-requests", {
+        return api("POST", "/change-requests", {
           title: title.value, description: desc.value, reason: reason.value, priority: priority.value,
           due_date: due.value || null,
           items: [{ item: rev.item_number, revision: rev.code, note: filename ? "File: " + filename : "" }]
@@ -260,10 +260,16 @@ export function renderRequest(tab, body, toolbar) {
       ]);
     })) : h("p.empty", { text: "No comments yet." }),
     text,
-    h("div.row", null, [h("button", { type: "button", on: { click: function () {
+    h("div.row", null, [h("button", { type: "button", on: { click: function (e) {
       if (!text.value.trim()) { text.focus(); return; }
+      var button = e.currentTarget;
+      button.disabled = true; // a second click would add it twice
       run("Adding the comment", function () { return api("POST", "/change-requests/" + enc(r.number) + "/comments", { body: text.value }); }, requestInputs(r))
-        .then(function () { reloadActive(); }, function () {});
+        .then(function () { reloadActive(); }, function () {
+          button.disabled = false;
+          // a disabled button loses the focus: give it back for the next try
+          if (document.activeElement === document.body) button.focus();
+        });
     } } }, "Add comment")])
   ]));
 

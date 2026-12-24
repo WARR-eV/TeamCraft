@@ -1131,7 +1131,7 @@ export function editDialog(tab) {
         try {
           body = { name: name.value, material: material.value, description: desc.value, mass_kg: num(mass), unit_cost: num(cost) };
         } catch (e) { d.fail(e.message); return; }
-        api("PATCH", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code), body).then(function () {
+        return api("PATCH", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code), body).then(function () {
           d.close(); toast("Saved " + rev.item_number + "/" + rev.code); reloadActive();
         }, function (err) { d.fail(err); });
       }
@@ -1203,7 +1203,7 @@ export function releaseDialog(tab) {
         var reviewers = problem.reviewers;
         var number = null, submitting = false;
         setStatus("Creating the change …");
-        api("POST", "/changes", { title: title.value, description: desc.value, priority: priority.value }).then(function (c) {
+        return api("POST", "/changes", { title: title.value, description: desc.value, priority: priority.value }).then(function (c) {
           number = c.number;
           return api("POST", "/changes/" + enc(number) + "/items", { item: rev.item_number, revision: rev.code });
         }).then(function () {
@@ -1235,7 +1235,7 @@ export function releaseDialog(tab) {
           }
           // a revision, dependency or reviewer was refused: take the half-made
           // draft back, so no orphan blocks the revisions (#291)
-          api("POST", "/changes/" + enc(number) + "/cancel").then(function () {
+          return api("POST", "/changes/" + enc(number) + "/cancel").then(function () {
             setStatus("");
             d.fail(errorText(err) + " – nothing was released; the draft " + number + " was cancelled.");
           }, function () {

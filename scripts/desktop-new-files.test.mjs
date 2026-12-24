@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/new-files.js");
 const {
-  additionPrompt, ageText, batchSummary, companionNote, companionReasonText, folderGroups, folderText, newFolderText, planNewFolders, isNewModelOfItsOwn, kindOf, nameParts, newItemFindings, newItemKeyText,
+  additionPrompt, ageText, batchSummary, companionNote, companionReasonText, folderGroups, folderText, newFolderText, planNewFolders, isNewModelOfItsOwn, kindOf, nameParts, newItemFindings, newItemKeyText, newItemOnceText,
   newItemPlacement, newItemSummary, planNewFiles, workspacePath
 } = await import("data:text/javascript;base64," + fs.readFileSync(source).toString("base64"));
 
@@ -118,6 +118,12 @@ test("the idempotency key text follows group, folder, name (case-blind) and cont
   assert.notEqual(a, newItemKeyText("GRAKSLER", "Design", "Bracket.ipt", "cd"));
   assert.notEqual(a, newItemKeyText("GRAKSLER", "Other", "Bracket.ipt", "ab"));
   assert.notEqual(newItemKeyText("A", "b", "c", "d"), newItemKeyText("A", "", "b\u0000c", "d"));
+  // without files: the same dialog with the same fields is the same item
+  const body = { name: "Bracket", project: "ROVER", folder: "" };
+  const once = newItemOnceText("1-2", body);
+  assert.equal(once, newItemOnceText("1-2", { ...body }));
+  assert.notEqual(once, newItemOnceText("1-2", { ...body, name: "Bracket 2" }));
+  assert.notEqual(once, newItemOnceText("3-4", body));
 });
 
 test("the summary says where, how many files and that it stays checked out", () => {
