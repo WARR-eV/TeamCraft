@@ -42,7 +42,12 @@ namespace TeamCraft.Cad.Windows
         private readonly PanelButton checkOutMany = new PanelButton();
         private readonly PanelButton checkInAll = new PanelButton { Text = "Check in all" };
 
+        // the core briefly reports no active document while an assembly loads
+        private readonly Timer settle = new Timer { Interval = 1000 };
         private PanelModel model = new PanelModel();
+        private DateTime? noneSince;
+        private string? shownPath;
+        private int shownCount;
         private PanelTheme theme = PanelTheme.Light;
         private IPanelIcons icons = PanelEmbeddedIcons.Instance;
         private float? scaleOverride;
@@ -77,15 +82,7 @@ namespace TeamCraft.Cad.Windows
             checkOutMany.Click += (_, _) => Send(PanelCommand.CheckOutMany, model.CheckOutPaths.ToArray());
             checkInAll.Click += (_, _) => Send(PanelCommand.CheckInAll);
             attention.CheckedChanged += (_, _) => Draw();
-            list.MouseDoubleClick += (_, _) => ShowSelected();
-            list.KeyDown += (_, e) =>
-            {
-                if (e.KeyCode == Keys.Enter)
-                {
-                    e.Handled = true;
-                    ShowSelected();
-                }
-            };
+            list.Activated += ShowSelected;
             var menu = new ContextMenuStrip();
             menu.Opening += (_, e) => e.Cancel = !FillMenu(menu);
             list.ContextMenuStrip = menu;
@@ -108,6 +105,11 @@ namespace TeamCraft.Cad.Windows
             {
                 redraw.Stop();
                 pending = false;
+                Guard("panel", Draw);
+            };
+            settle.Tick += (_, _) =>
+            {
+                settle.Stop();
                 Guard("panel", Draw);
             };
             source.Changed += Later;
@@ -215,7 +217,7 @@ namespace TeamCraft.Cad.Windows
             }
             list.Factor = Factor;
             list.Icons = icons;
-            list.ApplyTheme(theme);
+            list.Theme = theme;
             oldNormal?.Dispose();
             oldBold?.Dispose();
             Draw();
@@ -329,6 +331,79 @@ namespace TeamCraft.Cad.Windows
             // without states a list would be question marks only: say what to do instead
             showList = model.Link == PanelLink.Connected || model.Link == PanelLink.ServerUnreachable;
             var known = showList && active != null && active.Known;
+            var hold = false;
+            if (showList && active == null && (shownPath != null || model.Documents.Count > shownCount))
+            {
+                noneSince ??= DateTime.UtcNow;
+                hold = DateTime.UtcNow - noneSince.Value < TimeSpan.FromMilliseconds(950);
+            }
+            if (hold)
+            {
+                settle.Stop();
+                settle.Start();
+            }
+            else
+            {
+                noneSince = null;
+                shownPath = active?.Path;
+                shownCount = model.Documents.Count;
+                DrawCard(active, known);
+            }
+
+            notice.Text = model.Notice ?? "";
+            tips.SetToolTip(notice, notice.Text);
+
+            var rows = model.Documents
+                .OrderByDescending(d => d.Attention)
+                .ThenByDescending(d => d.Mine)
+                .ThenBy(d => d.FileName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var needing = rows.Count(d => d.Attention != Attention.None);
+            attention.Text = $"Needs attention ({needing})";
+            all.Text = $"All ({rows.Count})";
+            if (attention.Checked)
+            {
+                rows = rows.Where(d => d.Attention != Attention.None).ToList();
+            }
+            list.ActivePath = model.ActivePath;
+            list.Fill(rows);
+            list.Invalidate();
+            empty.Text = rows.Count > 0 ? "" : attention.Checked ? "✓ Nothing needs attention." : "No open documents.";
+
+            // a button for several files only when the card's button does not cover it
+            bulk = new List<PanelButton>();
+            void Bulk(bool show, PanelButton b, string text, string image)
+            {
+                if (show)
+                {
+                    b.Text = text;
+                    b.Icon = icons.Get(image, S(16), theme.IsDark);
+                    b.Invalidate();
+                    bulk.Add(b);
+                }
+            }
+            var outdated = model.OutdatedCount;
+            Bulk(outdated > 1 || (outdated == 1 && !(active?.Behind ?? false)), getOutdated, $"Get {outdated} outdated", "action-get-all-outdated");
+            var uncovered = model.CheckOutPaths;
+            Bulk(uncovered.Count > 1 || (uncovered.Count == 1 && !string.Equals(uncovered[0], active?.Path, StringComparison.OrdinalIgnoreCase)),
+                checkOutMany, $"Check out {uncovered.Count}", "action-check-out");
+            var mine = model.Documents.Count(d => d.Mine);
+            Bulk(model.CanCheckInAll && (mine > 1 || (mine == 1 && !(active?.Mine ?? false))), checkInAll, "Check in all", "action-check-in");
+
+            if (!showList)
+            {
+                bulk.Clear();
+            }
+
+            card.ResumeLayout(false);
+            ResumeLayout(false);
+            drawing = false;
+            PerformLayout();
+            card.Invalidate();
+        }
+
+        private void DrawCard(PanelDoc? active, bool known)
+        {
             string image;
             if (known)
             {
@@ -386,56 +461,6 @@ namespace TeamCraft.Cad.Windows
                 secondary[i].Icon = icons.Get(a.Icon, S(16), theme.IsDark);
                 secondary[i].Invalidate();
             }
-
-            notice.Text = model.Notice ?? "";
-            tips.SetToolTip(notice, notice.Text);
-
-            var rows = model.Documents
-                .OrderByDescending(d => d.Attention)
-                .ThenByDescending(d => d.Mine)
-                .ThenBy(d => d.FileName, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            var needing = rows.Count(d => d.Attention != Attention.None);
-            attention.Text = $"Needs attention ({needing})";
-            all.Text = $"All ({rows.Count})";
-            if (attention.Checked)
-            {
-                rows = rows.Where(d => d.Attention != Attention.None).ToList();
-            }
-            list.ActivePath = model.ActivePath;
-            list.Fill(rows);
-            empty.Text = rows.Count > 0 ? "" : attention.Checked ? "✓ Nothing needs attention." : "No open documents.";
-
-            // a button for several files only when the card's button does not cover it
-            bulk = new List<PanelButton>();
-            void Bulk(bool show, PanelButton b, string text, string image)
-            {
-                if (show)
-                {
-                    b.Text = text;
-                    b.Icon = icons.Get(image, S(16), theme.IsDark);
-                    b.Invalidate();
-                    bulk.Add(b);
-                }
-            }
-            var outdated = model.OutdatedCount;
-            Bulk(outdated > 1 || (outdated == 1 && !(active?.Behind ?? false)), getOutdated, $"Get {outdated} outdated", "action-get-all-outdated");
-            var uncovered = model.CheckOutPaths;
-            Bulk(uncovered.Count > 1 || (uncovered.Count == 1 && !string.Equals(uncovered[0], active?.Path, StringComparison.OrdinalIgnoreCase)),
-                checkOutMany, $"Check out {uncovered.Count}", "action-check-out");
-            var mine = model.Documents.Count(d => d.Mine);
-            Bulk(model.CanCheckInAll && (mine > 1 || (mine == 1 && !(active?.Mine ?? false))), checkInAll, "Check in all", "action-check-in");
-
-            if (!showList)
-            {
-                bulk.Clear();
-            }
-
-            card.ResumeLayout(false);
-            ResumeLayout(false);
-            drawing = false;
-            PerformLayout();
-            card.Invalidate();
         }
 
         // the height of a wrapped label, at most `lines` lines (then an ellipsis)
@@ -582,7 +607,7 @@ namespace TeamCraft.Cad.Windows
             list.Visible = showList && !none;
             empty.SetBounds(pad, y, width, Math.Min(listHeight, S(48)));
             list.SetBounds(pad, y, width, listHeight);
-            list.FitColumn();
+            list.Fill(list.Rows);
         }
 
         /// <inheritdoc/>
@@ -599,6 +624,7 @@ namespace TeamCraft.Cad.Windows
             {
                 source.Changed -= Later;
                 redraw.Dispose();
+                settle.Dispose();
                 tips.Dispose();
                 list.ContextMenuStrip?.Dispose();
             }
