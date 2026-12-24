@@ -21,94 +21,108 @@ completed **in the TeamCraft window**.
 ## What you see
 
 - A ribbon tab **TeamCraft** on the part, assembly and drawing ribbons, and
-  when no document is open. It has the buttons *Check out*, *Save and check
-  in*, *Get latest*, *Show in TeamCraft* and *Panel*. A button is greyed out
-  when it does not apply to the active document, for example *Check out*
-  when you already have the file checked out.
+  when no document is open, in three groups:
+  - *This file*: *Check out*, *Save and check in*, *Get latest*, *Show in
+    TeamCraft*, *New item*;
+  - *All open files*: *Check in all*, *Check out several*, *Get outdated*;
+  - *View*: *Panel* and *Options*.
+
+  A button is grey when it does not apply; its tooltip says why. The icons
+  follow Inventor's light or dark theme.
 - A panel **TeamCraft**, docked on the right the first time you start
-  Inventor; *Panel* shows or hides it. It shows:
-  - whether TeamCraft is connected (*TeamCraft: signed in as …*);
-  - for the active document: item and revision with name, one line such as
-    *WIP · Checked out by you* or *Released · Revision B is newer*, and in
-    red why you should not change it;
-  - the same four buttons;
-  - every open document, its referenced parts included, with a sign:
+  Inventor; *Panel* shows or hides it. From top to bottom:
+  - the connection (*Connected* with your name, or what is wrong);
+  - a card for the active document: file name, item and name, its state (for
+    example *Yours*, *Not checked out*, *Locked by …*, *Released*,
+    *Outdated*), why, and the next step as the large button;
+  - every open document, its referenced parts included. *Needs attention*
+    shows only those you have to do something about: changed without a
+    check-out, not saved, outdated, to be loaded again, in conflict or not in
+    TeamCraft yet. A right-click on a document offers its actions;
+  - below, buttons for several files at once (*Get … outdated*, *Check out
+    …*, *Check in all*) when there is something to do for them.
 
-    | Sign | Meaning |
-    |------|---------|
-    | ● green | checked out by you – change it |
-    | ○ yellow | not checked out – check it out before you change it |
-    | ■ red | checked out by someone else |
-    | ◆ grey | released or frozen – make a new revision in TeamCraft to change it |
-    | – | not a TeamCraft file (outside the working folder, or new) |
-    | ? | state not known yet |
+The longer texts about a file come from the desktop app, so they follow its
+language.
 
-The texts come from the desktop app, so they follow its language.
+## Warnings when you change a file
 
-## Warnings before a change or a save
+When you change a file that you cannot check in, a dialog **TeamCraft** says
+so, **once** per file. Files that one action changed come in one dialog, each
+with the reason: not checked out, checked out by someone else, released, or
+your check-out was released meanwhile. Files that only Inventor updated
+while opening them are listed apart.
 
-The first time you change a document that you cannot check in, the add-in
-warns you **once** for that document and says why:
+- *Check out …* asks the TeamCraft window to check out the ticked files.
+  Nothing is checked out without your click there.
+- *Continue* lets you go on.
+- *Don't show again for these files while Inventor is open* mutes it.
 
-- *… is not checked out. Check it out before you change it …* –
-  with **Check out…**, which asks in the TeamCraft window;
-- *… is checked out by Dana …*;
-- *… is Released and cannot be changed …* (or another state than
-  *WIP*);
-- *Dana released your check-out of …* – your changes stay on this
-  computer, check the file out again;
-- *… not checked out by you, as far as this computer knows* – when the
-  desktop app has no connection to the server.
+The dialog ignores *Enter* and *Space* for the first moment, so a key you are
+still typing does not answer it.
 
-*Continue* lets you go on. Files outside your TeamCraft working folder and
-new files that are not in TeamCraft yet get no warning. An edit in place
-(a part changed inside its assembly) names the part. Inventor's own update
-of an assembly when it opens (its parts changed on disk) is not your change
-and does not warn; saving that assembly still asks (below).
-
-When the check-out of an open document ends – you checked it in, discarded
-it, or someone released it – while it stays open in Inventor, the add-in
-warns again at your **next** change and asks again before the next save:
-what you change now cannot be checked in.
+Files outside your TeamCraft working folder and new files that are not in
+TeamCraft yet get no warning.
 
 Files you have not checked out are **read-only** in the working folder, and
-Inventor itself watches that: before the first change it asks *Component …
+Inventor itself watches that: before the first change it may ask *Component …
 is read-only or in use. Continue with edit?* (the TeamCraft warning follows
-on *Yes*), and it does not save over such a file – *Save* opens *Save Copy
-As* instead (seen in Inventor 2027).
+on *Yes*).
 
-**Saving** a file you cannot check in that is *not* read-only – you cleared
-the flag, or someone released your check-out – asks again: *Cancel* (the
-default) cancels the save, *Save anyway* saves, *Check out…* cancels the
-save and asks for the check-out in the TeamCraft window.
+## Saving
+
+*Save* and *Save All* write only the files that are yours to save. The others
+are **left out**: their changes stay in the open window. About half a second
+after the save, **one** message lists the files that were left out. *Check out*
+there asks TeamCraft; once you have confirmed, the files are saved right
+away. A file that cannot be checked out now can be kept with *Save Copy As*.
+
+You can turn this protection off with *Options* → *Leave out files that are
+not checked out when saving*. Then every file is saved, and a message says
+afterwards which ones you cannot check in.
+
+One case is never saved, also with the protection off: TeamCraft fetched a
+**newer version** of a file while Inventor still shows the old one. Saving it
+would undo what others checked in. Load it again first.
+
+When TeamCraft is not running, the add-in cannot know every state; it then
+says after the save which files may not be checked out by you.
 
 ## The buttons
 
 | Button | What happens |
 |--------|--------------|
-| *Check out* | The TeamCraft window comes to the front and asks *Check it out now?* – nothing is checked out without your click there. |
+| *Check out* | The TeamCraft window comes to the front and asks you to confirm. |
 | *Save and check in* | Inventor saves the document and the changed files it uses, then TeamCraft's usual check-in dialog opens for that revision. |
-| *Get latest* | TeamCraft's *Get* dialog of the revision opens. When the file was outdated and is up to date afterwards, Inventor offers to load it again. Your own changes to a checked-out file are kept – Inventor's document stays as it is. |
+| *Get latest* | TeamCraft's *Get* dialog of the revision opens. Afterwards the add-in offers to load the file again. |
 | *Show in TeamCraft* | Opens the revision in the TeamCraft window. |
+| *New item* | For a file in the working folder that is not in TeamCraft yet: saves it and opens *New item* in TeamCraft. |
+| *Check out several* | One question in TeamCraft for all open files that can be checked out. |
+| *Check in all* | Opens *Check in all* in TeamCraft. |
+| *Get outdated* | TeamCraft lists the outdated open files and gets them after you confirm. Files you changed are left alone. |
 
-After each action the panel shows the new state within a few seconds.
-What others do – a check-out, a check-in, a new version of a file you have
-open – shows in the panel within about two seconds too (the desktop app's
-live updates, see *TeamCraft Desktop*); with a server older than the app,
-within a minute.
+The last three and *New item* need a desktop app that offers them; with an
+older one they are grey.
+
+**Loading again.** When TeamCraft got newer versions of open files, a dialog
+lists them. *Reload* loads them from disk. Files with unsaved changes are
+marked, and the button then reads *Discard changes and reload*. *Not now*
+keeps what Inventor shows – such a file cannot be saved until you have loaded
+it again.
+
+After each action the panel shows the new state within a few seconds. What
+others do – a check-out, a check-in, a new version of a file you have open –
+shows within about two seconds too; with a server older than the app, within
+a minute.
 
 When someone moves an open file to another folder in TeamCraft (*Move to…*),
-the panel says *Moved on the server to …* with the new place. Close the
-file in Inventor, then *Get latest* moves your copy there – with any changes
-you made to it. A checked-out file cannot be moved in TeamCraft; move your
-own checked-out files in the working folder instead (see *TeamCraft Desktop*). While Inventor has it open, TeamCraft
-leaves the copy where it is, so Inventor's next save is not lost.
+the panel says so. Close the file in Inventor, then *Get latest* moves your
+copy there, with any changes you made to it. A checked-out file cannot be
+moved in TeamCraft; move your own checked-out files in the working folder
+instead (close them in Inventor first; see *TeamCraft Desktop*). The check-in
+then moves them on the server too. Open the assemblies and drawings that use
+such a file once and save them, so they find it at its new place.
 
-A file of your own check-out cannot be moved with *Move to…* – move it in
-Explorer instead (close it in Inventor first). The panel then says *Moved on
-this computer – the check-in moves it on the server too*; *Save and check
-in* moves it on the server as well. Open the assemblies and drawings that use
-it once and save them, so they find it at its new place.
 Without a sign-in in the desktop app, TeamCraft only says *sign in first,
 then try again*.
 
@@ -131,10 +145,10 @@ say so.
 
 ## When TeamCraft is not running
 
-The panel says *TeamCraft is not running.* and offers **Start TeamCraft**
+The panel says *TeamCraft is not running* and offers **Start TeamCraft**
 (the desktop app that was started last on this computer). Until it runs, the
-states are unknown; a change to a read-only file warns *… is read-only …
-TeamCraft is not running* and also offers *Start TeamCraft*. The add-in
+states are unknown; a change to a read-only file still warns and also offers
+*Start TeamCraft*. The add-in
 retries the connection by itself and never stops Inventor from working.
 
 The same happens with a desktop app that is too old to know the add-in. When
@@ -168,7 +182,7 @@ files*. The official downloads do not carry them yet; then build the add-in
    every Inventor version from 2025, so the buttons of each version act on the
    same folder.
 4. Start Inventor and open any document. For Inventor 2027 see
-   [the blocked add-in](#inventor-2027-blocks-the-add-in) below – TeamCraft
+   [the blocked add-in](#inventor-blocks-the-add-in-the-first-time) below – TeamCraft
    never lifts that block for you.
 
 **Remove** deletes the add-in's own files; other files you put into that folder
@@ -217,16 +231,27 @@ assembly is never shipped with TeamCraft.
    ends with *Installed to …*.
 3. Start TeamCraft and sign in, then start Inventor and open any document.
    The ribbon gets the tab **TeamCraft**, and the panel **TeamCraft** docks
-   on the right with *TeamCraft: signed in as …*.
-4. In Inventor 2027 lift the block as below.
+   on the right. If no tab appears, see the next section.
 
-### Inventor 2027 blocks the add-in
+Start both **normally, not as administrator**. If one of them runs with
+administrator rights and the other does not, they cannot reach each other and
+the panel does not connect.
 
-**Inventor 2027 blocks the add-in at first**, because it is not signed yet: no
-TeamCraft tab appears. Open *Tools → Add-Ins* (the *Add-In Manager*), select
-**TeamCraft** (*Publisher: Unknown*, *No signature was present in the file*),
-untick **Block**, tick **Loaded/Unloaded** and **Load Automatically**, and click
-*OK*. The tab and the panel appear at once, and Inventor remembers the choice.
+### Inventor blocks the add-in the first time
+
+The add-in is not signed yet, so **Inventor 2027 blocks it** after the first
+installation: there is no TeamCraft tab and no panel. Unblock it once:
+
+1. In Inventor, open *Tools* → *Add-Ins* (the *Add-In Manager*).
+2. Select **TeamCraft**. It shows *Publisher: Unknown* and *No signature was
+   present in the file*. Check that its location is
+   `%APPDATA%\Autodesk\ApplicationPlugins\TeamCraft\`.
+3. Untick **Block**, tick **Loaded/Unloaded** and **Load Automatically**.
+4. Click *OK*.
+
+The tab and the panel appear at once, and Inventor remembers the choice. Do
+this only for an add-in you built yourself or got from someone you trust. If
+your computer does not let you untick *Block*, ask your IT.
 
 The *Add-In Manager* lists the add-in as **TeamCraft**; there you can also
 unload it for a session or stop it from loading.
@@ -255,7 +280,8 @@ The installed folder works on any computer with Inventor 2025 or later. Who
 has built it can give the folder
 `%APPDATA%\Autodesk\ApplicationPlugins\TeamCraft\` (all its files) to a
 colleague, who copies it to the same place under their own Windows user,
-with Inventor closed, and unblocks it in Inventor 2027 as above. Take it
+with Inventor closed, and
+[unblocks it](#inventor-blocks-the-add-in-the-first-time) in Inventor 2027. Take it
 only from someone you trust: an add-in runs inside Inventor with your
 rights.
 
@@ -292,7 +318,8 @@ Details for administrators and reviewers:
 - the add-in in the official downloads of the desktop app;
 - an add-in for Siemens NX, SOLIDWORKS or Solid Edge;
 - machine-wide installation for all users of a computer;
-- *Check out* of a whole assembly from Inventor – use the desktop app;
+- *Check out* of parts of an assembly that are not open in Inventor – use the
+  desktop app;
 - another design view in an assembly that is open already – switch it in
   Inventor;
 - a hint while you work in the locked design view *[Primary]*, and a warning
