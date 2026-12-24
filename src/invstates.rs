@@ -255,14 +255,18 @@ pub fn read(d: &[u8]) -> Option<ModelStates> {
     })?;
     let mut active = active_entries(d)?;
     active.sort_unstable();
-    let mut matching = found.iter().enumerate().filter(|(_, (_, list))| {
-        let mut list = list.clone();
-        list.sort_unstable();
-        list == active
-    });
-    let first = matching.next()?.0;
-    let certain = matching.next().is_none();
-    drop(matching);
+    let matching: Vec<usize> = found
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, list))| {
+            let mut list = list.clone();
+            list.sort_unstable();
+            list == active
+        })
+        .map(|(at, _)| at)
+        .collect();
+    let first = *matching.first()?;
+    let certain = matching.len() == 1;
     let states = found
         .into_iter()
         .map(|(name, list)| ModelState {

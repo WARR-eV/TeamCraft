@@ -6111,7 +6111,7 @@ async fn inventor_model_states_choose_what_is_shown() {
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{state}: {}", r.text());
     }
     // the one saved in counts
-    let path = std::env::temp_dir().join(format!("teamcraft-test-{}.iam", Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("teamcraft-test-{}.iam", uuid::Uuid::new_v4()));
     std::fs::write(&path, &station).unwrap();
     let counts = teamcraft::cadrefs::instance_counts(&path, "inventor-assembly");
     std::fs::remove_file(&path).unwrap();
