@@ -149,7 +149,8 @@ The preview of an assembly shows at most 8 million triangles. When all parts
 together have more, the parts with the fewest triangles are shown first, and
 the line below the viewer says **N of M parts shown – the assembly is too large
 for the preview**. Parts whose file could not be converted are counted there
-too (**N parts could not be converted**). *Export STL* then contains only the
+too (**N parts could not be converted**). Both counts cover the components
+found in TeamCraft; components that are not in TeamCraft are not counted. *Export STL* then contains only the
 parts shown.
 
 Point clouds with more than 3 million points are thinned out evenly (over all

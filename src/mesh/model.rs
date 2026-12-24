@@ -120,7 +120,7 @@ impl Mesh {
         if head.len() < 48 || head.get(..8) != Some(MAGIC.as_slice()) {
             return None;
         }
-        let indices = u32_le(head, 12)? as usize;
+        let indices = u32_le(head, 12).ok()? as usize;
         (indices % 3 == 0).then_some(indices / 3)
     }
 

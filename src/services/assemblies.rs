@@ -531,6 +531,13 @@ pub async fn mesh(
         return Ok(Some(path));
     }
     let meshes = part_meshes(st, &plan).await?;
+    // a preview without some parts is kept under its own name: once they can
+    // be converted (a higher size limit, a full disk emptied), the next view
+    // composes the whole one
+    let path = match key_without(&plan, &meshes) {
+        Some(key) => st.previews.assembly_path(sha256, &key)?,
+        None => path,
+    };
     // composed once, however many viewers (and the thumbnail) ask for it
     let target = path.clone();
     let built = st
@@ -541,6 +548,28 @@ pub async fn mesh(
         .await?
         .map_err(|e| AppError::Other(anyhow::anyhow!("cannot store the assembly preview: {e}")))?;
     Ok(built.then_some(path))
+}
+
+/// The cache key of a composition that lacks parts without a mesh; `None`
+/// when every part has one.
+fn key_without(plan: &Plan, meshes: &HashMap<String, PathBuf>) -> Option<String> {
+    let lacking: std::collections::BTreeSet<&str> = plan
+        .parts
+        .iter()
+        .map(|(part, _)| part.as_str())
+        .filter(|part| !meshes.contains_key(*part))
+        .collect();
+    if lacking.is_empty() {
+        return None;
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(plan.key.as_bytes());
+    for part in lacking {
+        hasher.update(b"\0without:");
+        hasher.update(part.as_bytes());
+    }
+    let digest = hasher.finalize();
+    Some(digest.iter().take(12).map(|b| format!("{b:02x}")).collect())
 }
 
 /// The preview mesh of every distinct part, through the normal (isolated,
@@ -780,6 +809,25 @@ mod tests {
         // nothing to show: no preview
         assert_eq!(composed(&["screw"], &meshes, 1), None);
         assert_eq!(composed(&["broken"], &meshes, 4), None);
+    }
+
+    #[test]
+    fn a_preview_without_parts_has_its_own_key() {
+        let plan = Plan {
+            parts: ["a", "b"]
+                .map(|p| (p.to_string(), nxasm::identity()))
+                .to_vec(),
+            missing: Vec::new(),
+            key: "0123abcd".into(),
+            part_format: PreviewFormat::InvPart,
+        };
+        let mesh = |name: &str| (name.to_string(), PathBuf::from(name));
+        let all = HashMap::from([mesh("a"), mesh("b")]);
+        assert_eq!(key_without(&plan, &all), None);
+        let one = key_without(&plan, &HashMap::from([mesh("a")])).unwrap();
+        let other = key_without(&plan, &HashMap::from([mesh("b")])).unwrap();
+        assert_eq!(one.len(), 24);
+        assert_ne!(one, other);
     }
 
     #[test]
