@@ -553,14 +553,15 @@ pub async fn mesh(
     };
     // composed once, however many viewers (and the thumbnail) ask for it
     let target = path.clone();
-    let built = st
+    let partial = st
         .previews
+        .assembly_path(sha256, &derived_key(&base, ["partial"]))?;
+    st.previews
         .render(&path.to_string_lossy(), move || {
-            compose(&plan, &meshes, &target, limits)
+            compose(&plan, &meshes, &target, &partial, limits)
         })
         .await?
-        .map_err(|e| AppError::Other(anyhow::anyhow!("cannot store the assembly preview: {e}")))?;
-    Ok(built.then_some(path))
+        .map_err(|e| AppError::Other(anyhow::anyhow!("cannot store the assembly preview: {e}")))
 }
 
 /// A cache key made from another one and what sets the variant apart.
@@ -697,17 +698,20 @@ fn triangles_of(path: &std::path::Path) -> Option<usize> {
 }
 
 /// Places the part meshes and writes the assembly mesh, within `limits`, to
-/// `target`; `false` when no part could be placed. Run through
+/// `target`, and returns where it is. A preview that lacks a part whose mesh
+/// is there but cannot be read (a passing I/O error, a damaged cache file) is
+/// written to `partial` instead, so that the next view tries again; `false` when no part could be placed. Run through
 /// `Previews::render`: a request that waited for another one's composition
 /// finds `target`.
 fn compose(
     plan: &Plan,
     meshes: &HashMap<String, PathBuf>,
     target: &std::path::Path,
+    partial: &std::path::Path,
     limits: Limits,
-) -> std::io::Result<bool> {
+) -> std::io::Result<Option<PathBuf>> {
     if target.exists() {
-        return Ok(true);
+        return Ok(Some(target.to_path_buf()));
     }
     // weighed before any is loaded
     let mut sizes: HashMap<&str, Option<usize>> = HashMap::new();
@@ -734,6 +738,11 @@ fn compose(
         .zip(&chosen)
         .filter(|(_, chosen)| **chosen)
         .map(|(part, _)| part);
+    let mut unreadable = plan
+        .parts
+        .iter()
+        .zip(&parts)
+        .any(|((part, _), (_, size))| size.is_none() && meshes.contains_key(part));
     // every part is loaded once; `None`: its file is damaged
     let mut slots: HashMap<&str, Option<u32>> = HashMap::new();
     let mut scene = Instanced::default();
@@ -752,7 +761,10 @@ fn compose(
                 rotation: placement.rotation,
                 translation: placement.translation,
             }),
-            None => failed += 1,
+            None => {
+                failed += 1;
+                unreadable = true;
+            }
         }
     }
     if too_large + failed + plan.other_state > 0 {
@@ -764,26 +776,27 @@ fn compose(
         });
     }
     if scene.instances.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     let bytes = if limits.instanced {
         if scene.check().is_err() {
-            return Ok(false);
+            return Ok(None);
         }
         scene.encode()
     } else {
         let mesh = scene.flatten();
         if mesh.positions.is_empty() || mesh.check().is_err() {
-            return Ok(false);
+            return Ok(None);
         }
         mesh.encode()
     };
+    let target = if unreadable { partial } else { target };
     let dir = target.parent().unwrap_or(target);
     std::fs::create_dir_all(dir)?;
     let tmp = target.with_extension(format!("{}.tmp", Uuid::new_v4().simple()));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, target)?;
-    Ok(true)
+    Ok(Some(target.to_path_buf()))
 }
 
 #[cfg(test)]
@@ -829,8 +842,8 @@ mod tests {
             drawn: limit,
             instanced: false,
         };
-        let built = compose(&plan, &files, &target, limits).unwrap();
-        let mesh = built.then(|| Mesh::decode(&std::fs::read(&target).unwrap()).unwrap());
+        let built = compose(&plan, &files, &target, &dir.join("partial.tcm"), limits).unwrap();
+        let mesh = built.map(|path| Mesh::decode(&std::fs::read(path).unwrap()).unwrap());
         std::fs::remove_dir_all(&dir).ok();
         mesh
     }
@@ -913,8 +926,8 @@ mod tests {
         let files = HashMap::from([("screw".to_string(), file)]);
         let build = |limits, name| {
             let target = dir.join(name);
-            assert!(compose(&plan, &files, &target, limits).unwrap());
-            std::fs::read(target).unwrap()
+            let built = compose(&plan, &files, &target, &dir.join("partial.tcm"), limits).unwrap();
+            std::fs::read(built.unwrap()).unwrap()
         };
         let flat = Mesh::decode(&build(Limits::WRITTEN_OUT, "flat.tcm")).unwrap();
         let scene = Instanced::decode(&build(Limits::INSTANCED, "instanced.tcm")).unwrap();
@@ -923,6 +936,38 @@ mod tests {
         let written = scene.flatten();
         assert_eq!(written.positions, flat.positions);
         assert_eq!(written.indices, flat.indices);
+    }
+
+    #[test]
+    fn a_preview_without_an_unreadable_part_is_not_kept_as_the_whole_one() {
+        let dir = std::env::temp_dir().join(format!("tc-damaged-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("screw"), part(2).encode()).unwrap();
+        std::fs::write(dir.join("damaged"), b"TCMESH01").unwrap();
+        let plan = Plan {
+            parts: ["screw", "damaged"]
+                .map(|p| (p.to_string(), nxasm::identity()))
+                .to_vec(),
+            missing: Vec::new(),
+            other_state: 0,
+            key: String::new(),
+            part_format: PreviewFormat::InvPart,
+        };
+        let files = ["screw", "damaged"]
+            .map(|p| (p.to_string(), dir.join(p)))
+            .into();
+        let target = dir.join("assembly.tcm");
+        let built = compose(
+            &plan,
+            &files,
+            &target,
+            &dir.join("partial.tcm"),
+            Limits::WRITTEN_OUT,
+        )
+        .unwrap();
+        assert_ne!(built.as_deref(), Some(target.as_path()));
+        assert!(built.is_some() && !target.exists());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
