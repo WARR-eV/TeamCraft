@@ -98,6 +98,9 @@ jobs:
       # never reloads the page; every accelerator of the menu has its key
       - name: Test the menu shortcut rules
         run: node scripts/desktop-key-rules.test.mjs
+      # a preview image lost to a network error is asked for again
+      - name: Test the picture rules
+        run: node scripts/desktop-picture-rules.test.mjs
       # the reviewers of the release dialog and when a draft can be submitted
       - name: Test the release rules
         run: node scripts/desktop-release-rules.test.mjs

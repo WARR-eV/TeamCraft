@@ -173,7 +173,15 @@ see the notices in the README.
   - mass and cost of an item are at most 1,000,000,000. A larger sum in a BOM
     was `null` and still marked complete; it is marked incomplete now.
 
-<!-- 682 -->
+- **Desktop app on a slow server, feedback:**
+  - a double click on *New* opens one *New item* dialog, and the status bar
+    says what it waits for;
+  - the right-click menu no longer opens late over what one does meanwhile:
+    a click, a key or another window cancels it;
+  - *Where used*, *History*, *Workspace* and the other sub-tabs of a revision
+    show *Loading …* instead of an empty area;
+  - a preview image or attachment that was lost to a network error is asked
+    for again; it stayed away until the app was restarted.
 
 - **Desktop app on Windows: a file another program keeps to itself is named.**
   *Workspace*, *Check in…* and the check-in stopped with "The process cannot
