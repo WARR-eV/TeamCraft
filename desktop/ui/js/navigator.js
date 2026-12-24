@@ -333,7 +333,7 @@ export function newProjectDialog() {
     { label: "Cancel", onClick: function (d) { d.close(); } },
     {
       label: "Create", primary: true, submit: true, onClick: function (d) {
-        api("POST", "/projects", {
+        return api("POST", "/projects", {
           code: code.value.trim(), name: name.value.trim(), description: desc.value,
           visibility: restricted.checked ? "restricted" : "internal"
         }).then(function (p) {

@@ -260,6 +260,7 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    archive.js + archive-rules.js + desktop/src/archived.rs = the CAD archive: trash button, worklist sections
                    *Trash requests to decide*, *My trash requests*, *Archived, still on this computer* (Delete locally);
                    drop.js + drop-rules.js = files dropped from the file manager → *New* / *Add files…* (#418, dragDropEnabled);
+                   submit-rules.js = a dialog's action that returns its promise is sent once (core.js dialog; scripts/desktop-submit-rules.test.mjs),
                    desktop/src/localserver.rs = *Try TeamCraft on this computer* (starts the bundled teamcraft-server local);
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);
                    desktop/src/cadlink.rs + cad-addin.js = the link to the CAD add-ins (per-user named pipe / Unix socket,

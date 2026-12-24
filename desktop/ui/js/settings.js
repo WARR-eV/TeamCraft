@@ -357,7 +357,7 @@ export function passwordDialog() {
     { label: "Cancel", onClick: function (d) { d.close(); } },
     { label: "Change password", primary: true, submit: true, onClick: function (d) {
       if (next.value !== again.value) { d.fail("The new passwords do not match."); return; }
-      api("POST", "/me/password", { current_password: current.value, new_password: next.value }).then(function () {
+      return api("POST", "/me/password", { current_password: current.value, new_password: next.value }).then(function () {
         d.close();
         toast("Password changed");
       }, function (err) { d.fail(err); });

@@ -94,6 +94,9 @@ jobs:
       # the pure rules of the Files view of Home (orders, labels, pages)
       - name: Test the rules of the Files view
         run: node scripts/desktop-files-view.test.mjs
+      # an action is sent once, however often its button is clicked
+      - name: Test the submit rules
+        run: node scripts/desktop-submit-rules.test.mjs
       # the reviewers of the release dialog and when a draft can be submitted
       - name: Test the release rules
         run: node scripts/desktop-release-rules.test.mjs

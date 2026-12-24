@@ -81,6 +81,20 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop app: a second click on a slow server no longer creates things
+  twice.** *Raise request*, *Add comment*, *Create change*, *Add line*,
+  *New project group* and other dialogs sent a request per click until the
+  first answer came: three clicks made three change requests. The button now
+  waits for the answer.
+- **Desktop app, *New item* without files:** when the server created the item
+  but its answer was lost, *Create* once more made a second one. The app
+  sends an idempotency key now, as it already did for items with files.
+- **Desktop app: an error after the dialog was closed is shown.** Closing a
+  dialog with *Escape* while it was saving hid a refusal (409); it appears as
+  a message now.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

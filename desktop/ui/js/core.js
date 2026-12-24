@@ -8,6 +8,7 @@ import { projectItems } from "./group-sync.js";
 import { label } from "/static/shared/js/format.js";
 import { failureOf, recentErrorsAfter } from "./report-inputs.js";
 import { isAbort } from "./task-rules.js";
+import { oneAtATime } from "./submit-rules.js";
 
 export var TAURI = window.__TAURI__;
 export var invoke = TAURI.core.invoke;
@@ -477,6 +478,17 @@ export function dialog(title, body, actions, opts) {
   opts = opts || {};
   var root = $("dialog-root");
   var errorEl = h("p.error-text.hidden", { role: "alert" });
+  // an action may return the promise of its request: until it settles the
+  // submit button waits, so a double click or a second Enter sends one request
+  var submitOnce = oneAtATime(function (busy) {
+    if (closed) return;
+    var b = form.querySelector("button[type=submit]");
+    form.setAttribute("aria-busy", busy ? "true" : "false");
+    if (!b) return;
+    b.disabled = busy;
+    // a disabled button loses the focus: give it back for the next try
+    if (!busy && (document.activeElement === document.body || !document.activeElement)) b.focus();
+  });
   var buttons = (actions || []).map(function (a) {
     return h("button" + (a.primary ? ".primary" : "") + (a.danger ? ".danger" : ""), {
       type: a.submit ? "submit" : "button",
@@ -489,7 +501,7 @@ export function dialog(title, body, actions, opts) {
       submit: function (e) {
         e.preventDefault();
         var submit = (actions || []).filter(function (a) { return a.submit; })[0];
-        if (submit) submit.onClick(handle);
+        if (submit) submitOnce(function () { return submit.onClick(handle); });
       }
     }
   }, [h("h2", { text: title }), body, errorEl, h("div.dialog-actions", null, buttons)]);
@@ -510,6 +522,8 @@ export function dialog(title, body, actions, opts) {
   function clearError() { errorEl.replaceChildren(); errorEl.classList.add("hidden"); }
   function fail(err) {
     var text = errorText(err);
+    // closed while the request ran (Escape): the error still has to be told
+    if (closed) { toast(text, "error", title, opts.inputs); return; }
     errorEl.replaceChildren(h("span", { text: text }));
     rememberError(title + ": " + text);
     // *Report…* (#381): the dialog's title is the action that failed

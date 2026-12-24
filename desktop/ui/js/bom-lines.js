@@ -142,7 +142,7 @@ export function addLineDialog(rev) {
         payload.find_number = parseInt(f, 10);
       }
       if (notes.value.trim()) payload.notes = notes.value.trim();
-      api("POST", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/bom", payload).then(function (line) {
+      return api("POST", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/bom", payload).then(function (line) {
         d.close();
         toast("Added " + child + " × " + fmtNum(quantity, 6) + (line && line.find_number ? " as find no. " + line.find_number : ""));
         reloadActive();

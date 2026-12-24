@@ -130,6 +130,14 @@ export function newItemKeyText(project, folder, name, sha256) {
   return ["new-item", project || "", folder || "", (name || "").toLowerCase(), sha256 || ""].join("\u0000");
 }
 
+/** The text of the idempotency key of a new item without files: `nonce` is
+ *  random per dialog, `body` what is sent. The same dialog sent again with the
+ *  same fields (the answer was lost) finds the item made the first time; a
+ *  changed field, or a new dialog, makes a new one. */
+export function newItemOnceText(nonce, body) {
+  return ["new-item-once", nonce, JSON.stringify(body)].join("\u0000");
+}
+
 /** One line before *Create*: what will happen. */
 export function newItemSummary(project, folder, files, copies) {
   var n = files || 0;

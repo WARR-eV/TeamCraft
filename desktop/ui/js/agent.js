@@ -779,7 +779,7 @@ export function agentSettingsDialog() {
       {
         label: "Save", primary: true, submit: true, onClick: function (d) {
           var entries = Array.prototype.map.call(rows.children, function (r) { return r.agentEntry(); });
-          call("set_agent_profiles", { agents: entries, askReadOnly: askReadOnly.checked }).then(function (saved) {
+          return call("set_agent_profiles", { agents: entries, askReadOnly: askReadOnly.checked }).then(function (saved) {
             agent.profiles = saved;
             d.close();
             toast(saved.agents.length === 1 ? "1 agent saved" : saved.agents.length + " agents saved");
