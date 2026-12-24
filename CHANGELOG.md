@@ -112,10 +112,6 @@ see the notices in the README.
   not archived; without one, the file counts as not in TeamCraft. A part that
   is still in the BOM of an assembly, and the parts of an archived assembly,
   are found as before.
-- **Desktop app: files TeamCraft did not copy here** (copied in by hand, or in
-  the way when a file moved on the server) were offered for the check-in like
-  own changes, without a word that they replace a version nobody compared
-  them with. The check-in dialog now names them.
 - **Desktop app: *Add files… → Check in now* (#612)** opens the check-in
   dialog on the first click. It stopped with "Cannot read properties of null
   (reading 'rev')".
@@ -181,7 +177,10 @@ see the notices in the README.
 
 <!-- 715 -->
 
-<!-- 718 -->
+- **Desktop app: files TeamCraft did not copy here** (copied in by hand, or in
+  the way when a file moved on the server) were offered for the check-in like
+  own changes, without a word that they replace a version nobody compared
+  them with. The check-in dialog now names them.
 
 <!-- 720 -->
 
