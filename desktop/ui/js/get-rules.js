@@ -134,6 +134,21 @@ export function mergeGotGroups(previous, codes) {
 }
 
 /** "1 file", "3 files". */
+/**
+ * Every entry of a list the server gives in pages: `load(offset)` asks for the
+ * page from `offset` on and resolves with `{ items, total }`.
+ */
+export function allPages(load) {
+  var all = [];
+  function next() {
+    return load(all.length).then(function (r) {
+      all = all.concat(r.items);
+      return r.items.length && all.length < r.total ? next() : all;
+    });
+  }
+  return next();
+}
+
 function sizeCount(n, one, many) { return n + " " + (n === 1 ? one : many); }
 
 /**

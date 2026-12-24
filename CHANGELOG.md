@@ -222,7 +222,10 @@ see the notices in the README.
   now stays on this computer as a local change, based on the version that was
   just checked in.
 
-<!-- 704 -->
+- **Desktop, *All items* of a group with more than 500 items:** the list had
+  only the first 500 by number, so the newest parts were missing. It now has
+  every item. A search with more than 200 results says that it shows the first
+  200.
 
 <!-- 706 -->
 

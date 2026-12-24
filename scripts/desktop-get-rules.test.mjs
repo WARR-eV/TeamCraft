@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/get-rules.js");
 const src = fs.readFileSync(file, "utf8");
-const { addDownload, checkoutSummary, downloadParts, downloadSummary, getSizeText, groupsGetResult, incompleteGet, mergeGotGroups, notOpenedText, rememberGroups } = await import(
+const { addDownload, allPages, checkoutSummary, downloadParts, downloadSummary, getSizeText, groupsGetResult, incompleteGet, mergeGotGroups, notOpenedText, rememberGroups } = await import(
   "data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
@@ -196,6 +196,26 @@ test("the result line of a check-out: the backend's sentence, else the counts of
   assert.equal(checkoutSummary({ ...done, summary: "Checked out with 4 parts" }), "Checked out with 4 parts");
   assert.equal(checkoutSummary({ ...done, downloaded: ["a"] }), "1 file(s) copied");
   assert.equal(checkoutSummary(null), "The working folder is up to date");
+});
+
+/** A server list of `total` entries that gives at most `max` at once. */
+const pages = async (total, max) => {
+  const asked = [];
+  const got = await allPages(async (offset) => {
+    asked.push(offset);
+    return { total, items: Array.from({ length: Math.max(0, Math.min(max, total - offset)) }, (_, i) => offset + i) };
+  });
+  return { asked, got };
+};
+const over = await pages(507, 500), exact = await pages(500, 500), none = await pages(0, 500);
+const shrunk = await allPages(async (offset) => ({ total: 600, items: offset ? [] : [1, 2] }));
+test("a list in pages is read to its end", () => {
+  assert.equal(over.got.length, 507);
+  assert.equal(over.got[506], 506, "the newest item is there");
+  assert.deepEqual(over.asked, [0, 500]);
+  assert.deepEqual(exact.asked, [0], "no request for an empty page");
+  assert.deepEqual([none.got, none.asked], [[], [0]]);
+  assert.deepEqual(shrunk, [1, 2], "an empty page ends it: items went away meanwhile");
 });
 
 console.log(`${n} tests passed`);
