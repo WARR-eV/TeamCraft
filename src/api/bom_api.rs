@@ -259,17 +259,11 @@ pub(super) async fn update_bom_line(
     Path(id): Path<Uuid>,
     ApiJson(body): ApiJson<UpdateBomLine>,
 ) -> AppResult<Json<Value>> {
-    let current = bom::line(&st.db, &me, id).await?;
-    let line = bom::update(
-        &st.db,
-        &me,
-        id,
-        bom::BomLineUpdate {
-            quantity: body.quantity.unwrap_or(current.quantity),
-            find_number: body.find_number.unwrap_or(current.find_number),
-            notes: body.notes.unwrap_or(current.notes),
-        },
-    )
+    let line = bom::update_with(&st.db, &me, id, |now| bom::BomLineUpdate {
+        quantity: body.quantity.unwrap_or(now.quantity),
+        find_number: body.find_number.unwrap_or(now.find_number),
+        notes: body.notes.unwrap_or(now.notes),
+    })
     .await?;
     Ok(Json(json!(line)))
 }

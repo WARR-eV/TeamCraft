@@ -1045,9 +1045,33 @@ pub async fn update_result(
     input: ResultInput,
 ) -> AppResult<SimulationResult> {
     let input = input.validated()?;
-    let existing = get_result(pool, actor, id).await?;
+    update_result_with(pool, actor, id, |_| input).await
+}
+
+/// [`update_result`] with the new values made from the stored ones. `change`
+/// sees the value after its revision was locked, so a request that names only
+/// some fields keeps what another one wrote to the others a moment before.
+///
+/// # Invariants
+///
+/// As [`update_result`].
+pub async fn update_result_with(
+    pool: &PgPool,
+    actor: &Actor,
+    id: Uuid,
+    change: impl FnOnce(SimulationResult) -> ResultInput,
+) -> AppResult<SimulationResult> {
+    let revision_id = get_result(pool, actor, id).await?.revision_id;
     let mut tx = pool.begin().await?;
-    let rev = lock_editable(&mut tx, actor, existing.revision_id).await?;
+    let rev = lock_editable(&mut tx, actor, revision_id).await?;
+    // read again below the lock: it may have changed or gone
+    let existing = sqlx::query_as::<_, SimulationResult>(sql!("{RESULT_SELECT} WHERE id = $1"))
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .map(SimulationResult::with_status)
+        .ok_or_else(|| AppError::not_found("Result value not found."))?;
+    let input = change(existing.clone()).validated()?;
     let updated = sqlx::query(
         "UPDATE simulation_results SET name = $2, value = $3, unit = $4, lower_limit = $5,
                 upper_limit = $6, load_case = $7, solver = $8, solver_version = $9, note = $10,

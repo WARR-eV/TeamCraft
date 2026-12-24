@@ -270,6 +270,23 @@ pub struct BomLineUpdate {
     pub notes: String,
 }
 
+impl BomLineUpdate {
+    fn validated(self) -> AppResult<BomLineUpdate> {
+        let quantity = domain::validate_quantity(self.quantity)?;
+        let notes = domain::limit_text("Notes", &self.notes, 500)?;
+        if self.find_number <= 0 {
+            return Err(AppError::BadRequest(
+                "Find numbers must be positive.".into(),
+            ));
+        }
+        Ok(BomLineUpdate {
+            quantity,
+            find_number: self.find_number,
+            notes,
+        })
+    }
+}
+
 /// Changes quantity, find number and notes of a BOM line.
 ///
 /// # Invariants
@@ -287,14 +304,42 @@ pub async fn update(
     line_id: Uuid,
     upd: BomLineUpdate,
 ) -> AppResult<BomLine> {
-    let quantity = domain::validate_quantity(upd.quantity)?;
-    let notes = domain::limit_text("Notes", &upd.notes, 500)?;
-    if upd.find_number <= 0 {
-        return Err(AppError::BadRequest(
-            "Find numbers must be positive.".into(),
-        ));
-    }
-    let existing = line_unmasked(pool, actor, line_id).await?;
+    let upd = upd.validated()?;
+    update_with(pool, actor, line_id, |_| upd).await
+}
+
+/// [`update`] with the new values made from the stored ones. `change` sees the
+/// line (as the actor may see it) after its parent was locked, so a request
+/// that names only some fields keeps what another request wrote to the others
+/// a moment before.
+///
+/// # Invariants
+///
+/// As [`update`].
+pub async fn update_with(
+    pool: &PgPool,
+    actor: &Actor,
+    line_id: Uuid,
+    change: impl FnOnce(BomLine) -> BomLineUpdate,
+) -> AppResult<BomLine> {
+    let parent_id = line_unmasked(pool, actor, line_id)
+        .await?
+        .parent_revision_id;
+    let mut tx = pool.begin().await?;
+    let parent = revisions::lock(&mut tx, parent_id).await?;
+    revisions::ensure_editable(&parent, actor)?;
+    // read again below the lock: a line never moves to another parent, but it
+    // may have changed or gone
+    let existing = sqlx::query_as::<_, BomLine>(sql!("{LINE_SELECT} WHERE bl.id = $1"))
+        .bind(line_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("BOM line not found."))?;
+    let BomLineUpdate {
+        quantity,
+        find_number,
+        notes,
+    } = change(masked_for(actor, existing.clone())).validated()?;
     // The notes of a line to a hidden child are not shown to the actor
     // (placeholder), so a form sends them back empty: they stay as stored.
     let notes = if actor.can_see_project(existing.child_project_id) {
@@ -302,23 +347,17 @@ pub async fn update(
     } else {
         existing.notes.clone()
     };
-    let mut tx = pool.begin().await?;
-    let parent = revisions::lock(&mut tx, existing.parent_revision_id).await?;
-    revisions::ensure_editable(&parent, actor)?;
     sqlx::query("UPDATE bom_lines SET quantity = $2, find_number = $3, notes = $4 WHERE id = $1")
         .bind(line_id)
         .bind(quantity)
-        .bind(upd.find_number)
+        .bind(find_number)
         .bind(&notes)
         .execute(&mut *tx)
         .await
         .map_err(|e| {
             AppError::unique_violation(
                 e,
-                format!(
-                    "Find number {} is already used in this BOM.",
-                    upd.find_number
-                ),
+                format!("Find number {find_number} is already used in this BOM."),
             )
         })?;
     touch(&mut tx, parent.id).await?;
@@ -335,7 +374,7 @@ pub async fn update(
             revisions::label(&parent),
             util::format_number(quantity, 4),
             existing.child_number,
-            upd.find_number
+            find_number
         ),
         json!({ "item_id": parent.item_id, "line_id": line_id }),
     )
