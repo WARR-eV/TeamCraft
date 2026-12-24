@@ -725,10 +725,11 @@ export function revStructure(tab, el) {
       h("button.small", { type: "button", on: { click: function () { setExpandAll(tab, false); renderActive(); } } }, "Collapse all")
     ])
   ]);
-  var panel = h("section.panel", null, [head, h("p.loading", { text: "Loading structure" })]);
+  var loading = h("p.loading", { text: "Loading structure" });
+  var panel = h("section.panel", null, [head, loading]);
   el.appendChild(panel);
   return api("GET", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/bom?expand=true&rule=" + rule).then(function (tree) {
-    panel.removeChild(panel.lastChild);
+    loading.remove();
     tab.bomCollapsed = tab.bomCollapsed || {};
     tab.bomTree = tree;
     var rows = [{
@@ -774,7 +775,7 @@ export function revStructure(tab, el) {
     panel.appendChild(h("p.hint", { text: tree.line_count + " lines" + (tree.unresolved_count ? " · " + tree.unresolved_count + " without a matching revision" : "") +
       (tree.restricted_lines ? " · mass and cost exclude " + tree.restricted_lines + " restricted line" + (tree.restricted_lines === 1 ? "" : "s") : "") +
       " · double-click a line to open it · ⚠ = incomplete mass or cost" }));
-  });
+  }, function (err) { loading.remove(); throw err; });
 }
 
 export function setExpandAll(tab, expand) {
