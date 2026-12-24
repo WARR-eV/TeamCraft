@@ -153,6 +153,7 @@ namespace TeamCraft.Cad
             toldOnce = new HashSet<string>(this.paths);
             toldOffline = new HashSet<string>(this.paths);
             saveWhenMine = new HashSet<string>(this.paths);
+            notSavedLate = new HashSet<string>(this.paths);
             stamps = new Dictionary<string, string>(this.paths);
             oldPaths = new HashSet<string>(this.paths);
             skipUnsafeSaves = Options.SkipUnsafeSaves(host.ReadOptions());
@@ -932,6 +933,7 @@ namespace TeamCraft.Cad
                 active = null;
             }
             saveWhenMine.Remove(path);
+            notSavedLate.Remove(path);
             return true;
         }
 

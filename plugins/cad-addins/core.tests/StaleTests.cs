@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+using System.Linq;
 using Xunit;
 
 namespace TeamCraft.Cad.Tests
@@ -269,6 +270,24 @@ namespace TeamCraft.Cad.Tests
             host.Advance(CadSession.SaveQuiet);
             Assert.True(Save("a.ipt", "next"));
             Assert.False(Save("b.ipt", "old content"));
+        }
+
+        [Fact]
+        public void A_late_check_out_is_told_and_saves_nothing()
+        {
+            Open("a.ipt", Free);
+            host.Choices.Enqueue(Choice.CheckOut);
+            Assert.False(Save("a.ipt", "mine"));
+            host.Advance(CadSession.SaveQuiet);
+            var intent = desk.Take().Single(l => (string?)l["t"] == "intent");
+            desk.Receive(new System.Text.Json.Nodes.JsonObject { ["t"] = "intent_ack", ["id"] = (long)intent["id"]!, ["ok"] = true, ["text"] = "Confirm it." });
+            host.Pump();
+            host.Advance(CadSession.SaveAfterCheckOut);
+            State("a.ipt", Mine);
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(host.Saved);
+            session.Activated(P("a.ipt"));
+            Assert.Contains("not saved", session.Notice!);
         }
 
         private void AssertReloadOffered(string name)
