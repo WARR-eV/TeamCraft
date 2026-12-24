@@ -881,3 +881,342 @@ async fn the_web_ui_sends_to_trash_decides_and_restores() {
     assert!(r.text().contains(&part), "restored");
     app.teardown().await;
 }
+
+// ---------------------------------------------------------------------------
+// Archived items in the file browser (#652)
+// ---------------------------------------------------------------------------
+
+/// Who looks into ROVER: username, role, groups, the group they manage, and
+/// whether the archived items of ROVER are for them.
+type Browser = (
+    &'static str,
+    Role,
+    &'static [&'static str],
+    Option<&'static str>,
+    bool,
+);
+
+const BROWSERS: [Browser; 6] = [
+    ("vera", Role::Viewer, &["ROVER"], None, false),
+    // a viewer marked as manager manages nothing
+    ("victor", Role::Viewer, &["ROVER"], Some("ROVER"), false),
+    ("erika", Role::Editor, &["ROVER", "ROCKET"], None, false),
+    (
+        "rolf",
+        Role::Editor,
+        &["ROVER", "ROCKET"],
+        Some("ROCKET"),
+        false,
+    ),
+    ("mona", Role::Editor, &["ROVER"], Some("ROVER"), true),
+    ("root", Role::Admin, &[], None, true),
+];
+
+/// The users of [`BROWSERS`] and the items they look for, all named *Quokka …*.
+struct BrowserCase {
+    /// Username, token, whether they may see archived items of ROVER.
+    users: Vec<(&'static str, String, bool)>,
+    /// In ROVER, not archived, without a file.
+    kept: String,
+    /// In ROVER, archived; its one file is in the folder `frame`.
+    old: String,
+    /// In ROCKET, archived.
+    other: String,
+    /// Without a project group, archived.
+    loose: String,
+}
+
+impl BrowserCase {
+    fn token(&self, username: &str) -> &str {
+        let user = self.users.iter().find(|u| u.0 == username);
+        &user.expect("a user of BROWSERS").1
+    }
+}
+
+async fn browser_case(app: &common::TestApp) -> BrowserCase {
+    let mut case = BrowserCase {
+        users: Vec::new(),
+        kept: String::new(),
+        old: String::new(),
+        other: String::new(),
+        loose: String::new(),
+    };
+    for (name, role, groups, manages, may) in BROWSERS {
+        let (_, token) = app.user_in(name, role, groups).await;
+        if let Some(code) = manages {
+            make_manager(app, name, code).await;
+        }
+        case.users.push((name, token, may));
+    }
+    let (erika, root) = (
+        case.token("erika").to_string(),
+        case.token("root").to_string(),
+    );
+    case.kept = checked_in_part(app, &erika, "Quokka clamp").await;
+    case.old = app
+        .create_item(
+            &erika,
+            json!({ "item_type": "part", "name": "Quokka bracket", "project": "ROVER" }),
+        )
+        .await;
+    let r = app
+        .api_multipart(
+            &format!("/api/v1/items/{}/revisions/A/files", case.old),
+            &erika,
+            &[("bracket.txt", b"old".as_slice())],
+            &[("folder", "frame")],
+        )
+        .await;
+    assert!(r.status.is_success(), "upload: {}", r.text());
+    check_in(app, &erika, &case.old).await;
+    case.other = app
+        .create_item(
+            &erika,
+            json!({ "item_type": "part", "name": "Quokka nozzle", "project": "ROCKET" }),
+        )
+        .await;
+    check_in(app, &erika, &case.other).await;
+    case.loose = checked_in_part(app, &erika, "Quokka jig").await;
+    for number in [&case.old, &case.other, &case.loose] {
+        let r = trash(app, &root, number, json!({})).await;
+        assert_eq!(r.status, StatusCode::OK, "{number}: {}", r.text());
+        assert_eq!(r.json()["outcome"], "archived", "{}", r.text());
+    }
+    sqlx::query("UPDATE items SET project_id = NULL WHERE number = $1")
+        .bind(&case.loose)
+        .execute(&app.pool)
+        .await
+        .expect("take the item out of its group");
+    case
+}
+
+/// One folder of ROVER in the file browser, as `token` gets it.
+async fn browse(app: &common::TestApp, token: &str, query: &str) -> Value {
+    let path = format!("/api/v1/projects/ROVER/files{query}");
+    let r = app.api(Method::GET, &path, token, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.text());
+    r.json()
+}
+
+/// The item numbers of a file browser answer.
+fn browsed(level: &Value) -> Vec<String> {
+    level["entries"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{level}"))
+        .iter()
+        .map(|e| e["item_number"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+/// A page as the session `cookie` sees it.
+async fn page_text(app: &common::TestApp, uri: &str, cookie: &str) -> String {
+    let r = app.get_page(uri, Some(cookie)).await;
+    assert_eq!(r.status, StatusCode::OK, "{uri}: {}", r.text());
+    r.text()
+}
+
+/// `GET /projects/{code}/files`: archived items are left out for everybody
+/// and come on request to who restores them – managers of the group and
+/// administrators. The answer says whether they are shown and whether the
+/// caller may ask; for the others the parameter does nothing.
+#[tokio::test]
+async fn the_file_browser_lists_archived_items_for_managers_on_request() {
+    let app = app_or_skip!();
+    let case = browser_case(&app).await;
+    let kept = vec![case.kept.clone()];
+    for (who, token, may) in &case.users {
+        let may = *may;
+        let top = browse(&app, token, "").await;
+        assert_eq!(browsed(&top), kept, "{who}: {top}");
+        assert!(top["entries"][0]["archived_at"].is_null(), "{who}: {top}");
+        assert_eq!(top["folders"], json!([]), "{who}: {top}");
+        assert_eq!(top["archived_shown"], json!(false), "{who}: {top}");
+        assert_eq!(top["can_show_archived"], json!(may), "{who}: {top}");
+        // the same people who restore the item
+        let info = archive_info(&app, token, &case.old).await;
+        assert_eq!(
+            info.json()["can_decide"],
+            json!(may),
+            "{who}: {}",
+            info.text()
+        );
+
+        let top = browse(&app, token, "?archived=include").await;
+        let frame = browse(&app, token, "?folder=frame&archived=include").await;
+        assert_eq!(top["archived_shown"], json!(may), "{who}: {top}");
+        assert_eq!(top["can_show_archived"], json!(may), "{who}: {top}");
+        assert_eq!(browsed(&top), kept, "{who}: {top}");
+        if may {
+            // the counts of the folders follow
+            assert_eq!(top["folders"][0]["name"], "frame", "{who}: {top}");
+            assert_eq!(top["folders"][0]["files"], json!(1), "{who}: {top}");
+            assert_eq!(browsed(&frame), vec![case.old.clone()], "{who}: {frame}");
+            assert_eq!(frame["total"], json!(1), "{who}: {frame}");
+            let entry = &frame["entries"][0];
+            assert!(entry["archived_at"].is_string(), "{who}: {frame}");
+        } else {
+            assert_eq!(top["folders"], json!([]), "{who}: {top}");
+            assert!(browsed(&frame).is_empty(), "{who}: {frame}");
+            assert_eq!(frame["total"], json!(0), "{who}: {frame}");
+        }
+        // only `include` switches them on
+        let only = browse(&app, token, "?archived=only").await;
+        assert_eq!(only["archived_shown"], json!(false), "{who}: {only}");
+        assert_eq!(browsed(&only), kept, "{who}: {only}");
+    }
+    app.teardown().await;
+}
+
+/// A restricted group that keeps administrators out (`admin_read` none):
+/// asking for archived items widens what is listed, never what may be read.
+#[tokio::test]
+async fn archived_items_of_a_hidden_group_stay_hidden_from_an_administrator() {
+    let app = app_or_skip!();
+    let case = browser_case(&app).await;
+    let rover = app.project_id("ROVER").await;
+    let old_id = item_id(&app, &case.old).await;
+    for sql in [
+        "UPDATE projects SET visibility = 'restricted' WHERE id = $1",
+        "INSERT INTO project_policies (project_id, admin_read) VALUES ($1, 'none')",
+    ] {
+        sqlx::query(sql)
+            .bind(rover)
+            .execute(&app.pool)
+            .await
+            .expect("restrict the group");
+    }
+    let path = "/api/v1/projects/ROVER/files?folder=frame&archived=include";
+    let r = app.api(Method::GET, path, case.token("root"), None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text());
+    let cookie = app.login("root").await;
+    let search = "/vault?q=Quokka&archived=include";
+    let html = page_text(&app, search, &cookie).await;
+    assert!(html.contains(&case.other), "of a group they can read");
+    assert!(!html.contains(&case.old) && !html.contains(&case.kept));
+    let uri = format!(
+        "/live/matches?page={}&ids={old_id}",
+        teamcraft::util::pct_encode(search)
+    );
+    let r = app.get_page(&uri, Some(&cookie)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["matches"], json!([]), "{}", r.text());
+    // the manager of the group still gets them
+    let frame = browse(&app, case.token("mona"), "?folder=frame&archived=include").await;
+    assert_eq!(browsed(&frame), vec![case.old.clone()], "{frame}");
+    app.teardown().await;
+}
+
+/// The vault page: every visit starts without archived items, the switch is
+/// offered to who may use it and carried by the links of the page, the counts
+/// follow it, a list across groups shows a manager the archived items of their
+/// own groups only, and the live updates of the page follow the same rule.
+#[tokio::test]
+async fn the_vault_page_shows_archived_items_to_managers_on_request() {
+    let app = app_or_skip!();
+    let case = browser_case(&app).await;
+    let rover = app.project_id("ROVER").await;
+    let old_id = item_id(&app, &case.old).await;
+    let folder = format!("/vault?folder={rover}");
+    let with_archived = format!("{folder}&archived=include");
+    let counted =
+        |n: i32| format!("<span class=\"id\">ROVER</span> <span class=\"count\">{n}</span>");
+    for (who, _, may) in &case.users {
+        let (who, may) = (*who, *may);
+        let cookie = app.login(who).await;
+        let html = page_text(&app, &folder, &cookie).await;
+        assert!(html.contains(&case.kept), "{who}");
+        assert!(!html.contains(&case.old), "{who}: left out");
+        assert!(html.contains(&counted(1)), "{who}: not counted");
+        assert_eq!(html.contains(">Show archived items</a>"), may, "{who}");
+
+        let html = page_text(&app, &with_archived, &cookie).await;
+        assert!(html.contains(&case.kept), "{who}");
+        assert_eq!(html.contains(&case.old), may, "{who}");
+        assert_eq!(html.contains("badge-archived"), may, "{who}");
+        assert_eq!(html.contains(">Hide archived items</a>"), may, "{who}");
+        assert!(html.contains(&counted(if may { 2 } else { 1 })), "{who}");
+        // carried on for who manages any group, dropped for everybody else
+        let carried = html.contains("href=\"/vault?folder=mine&amp;archived=include\"");
+        assert_eq!(carried, may || who == "rolf", "{who}");
+
+        // across groups: a manager only the archived items of their own group
+        let html = page_text(&app, "/vault?q=Quokka&archived=include", &cookie).await;
+        assert!(html.contains(&case.kept), "{who}");
+        assert_eq!(html.contains(&case.old), may, "{who}");
+        let of_rocket = who == "rolf" || who == "root";
+        assert_eq!(html.contains(&case.other), of_rocket, "{who}");
+        assert_eq!(html.contains(&case.loose), who == "root", "{who}");
+        let html = page_text(&app, "/vault?q=Quokka", &cookie).await;
+        for number in [&case.old, &case.other, &case.loose] {
+            assert!(!html.contains(number.as_str()), "{who}: {number}");
+        }
+        // without a project group: administrators only
+        let html = page_text(&app, "/vault?folder=none&archived=include", &cookie).await;
+        assert_eq!(html.contains(&case.loose), who == "root", "{who}");
+
+        // the live updates of the page: which changed items it lists
+        for (page, listed) in [(&folder, false), (&with_archived, may)] {
+            let uri = format!(
+                "/live/matches?page={}&ids={old_id}",
+                teamcraft::util::pct_encode(page)
+            );
+            let r = app.get_page(&uri, Some(&cookie)).await;
+            assert_eq!(r.status, StatusCode::OK, "{who} {page}: {}", r.text());
+            let expected = if listed { json!([old_id]) } else { json!([]) };
+            assert_eq!(r.json()["matches"], expected, "{who} {page}");
+        }
+    }
+    app.teardown().await;
+}
+
+/// The archived item in the vault: a favorite folder leaves it out like the
+/// other folders (the user's own list keeps it), its detail pane says why
+/// nothing can be done, and a manager restores it from there.
+#[tokio::test]
+async fn an_archived_item_in_the_vault_is_read_only_until_a_manager_restores_it() {
+    let app = app_or_skip!();
+    let case = browser_case(&app).await;
+    let (erika, mona) = (app.login("erika").await, app.login("mona").await);
+    for user in ["erika", "mona"] {
+        let path = format!("/api/v1/items/{}/favorite", case.old);
+        let r = app.api(Method::POST, &path, case.token(user), None).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+        let r = app
+            .api(Method::GET, "/api/v1/favorites", case.token(user), None)
+            .await;
+        assert_eq!(r.json()[0]["number"], json!(case.old), "{}", r.text());
+        assert!(r.json()[0]["archived_at"].is_string(), "{}", r.text());
+    }
+    for (cookie, may) in [(&erika, false), (&mona, true)] {
+        let html = page_text(&app, "/vault?folder=favorites", cookie).await;
+        assert!(!html.contains(&case.old));
+        let html = page_text(&app, "/vault?folder=favorites&archived=include", cookie).await;
+        assert_eq!(html.contains(&case.old), may);
+    }
+
+    let old_id = item_id(&app, &case.old).await;
+    let revision: Uuid = sqlx::query_scalar("SELECT id FROM revisions WHERE item_id = $1")
+        .bind(old_id)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    let rover = app.project_id("ROVER").await;
+    let folder = format!("/vault?folder={rover}");
+    let selected = format!("{folder}&archived=include&rev={revision}");
+    for (cookie, may) in [(&erika, false), (&mona, true)] {
+        let html = page_text(&app, &selected, cookie).await;
+        assert!(html.contains("is in the archive"), "{html}");
+        assert!(!html.contains("/checkout?back="), "nothing to check out");
+        assert_eq!(html.contains("Restore from the archive"), may);
+    }
+    let restore = format!("/items/{old_id}/restore");
+    let back = [("back", selected.as_str())];
+    let r = app
+        .post_form(&restore, Some(&mona), Some(ORIGIN), &back)
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text());
+    assert_eq!(r.header("location").as_deref(), Some(selected.as_str()));
+    let html = page_text(&app, &folder, &mona).await;
+    assert!(html.contains(&case.old), "restored: listed for everybody");
+    app.teardown().await;
+}

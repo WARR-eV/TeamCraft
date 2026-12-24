@@ -1,7 +1,7 @@
 //! Project groups: list, create, members, visibility and numbering.
 
 use super::*;
-use crate::domain::Role;
+use crate::domain::{ArchivedFilter, Role};
 
 // ---------------------------------------------------------------------------
 // Projects
@@ -433,12 +433,17 @@ pub(super) async fn project_access_review_snapshot(
 pub(super) struct FolderQuery {
     /// Folder inside the group (`chassis/brackets`); empty = the top.
     folder: Option<String>,
+    /// `include`: also the archived items, for the managers of the group and
+    /// administrators; ignored for everybody else (#652).
+    archived: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
 }
 
 /// `GET /api/v1/projects/{code}/files?folder=` – one folder of a project
-/// group: its sub-folders and its files (see `services::folders`).
+/// group: its sub-folders and its files (see `services::folders`). The answer
+/// says whether archived items are listed (`archived_shown`) and whether the
+/// caller may have them listed (`can_show_archived`).
 pub(super) async fn project_files(
     State(st): State<AppState>,
     ApiUser(me): ApiUser,
@@ -448,8 +453,9 @@ pub(super) async fn project_files(
     let project = projects::get_by_code(&st.db, &me, &code).await?;
     let folder = domain::normalize_folder(q.folder.as_deref().unwrap_or(""))?;
     let page = Page::new(q.limit, q.offset);
+    let archived = ArchivedFilter::parse_opt(q.archived.as_deref()) == ArchivedFilter::Include;
     Ok(Json(json!(
-        folders::level(&st.db, &me, project.id, &folder, page).await?
+        folders::level(&st.db, &me, project.id, &folder, page, archived).await?
     )))
 }
 

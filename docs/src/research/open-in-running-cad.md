@@ -256,7 +256,9 @@ real Windows machine with Inventor.
 * **Opening:** `Documents.Open(FullDocumentName, OpenVisible)` opens the
   master document; `Documents.OpenWithOptions(name, options, visible)` takes a
   `NameValueMap` (`DesignViewRepresentation`, `SkipAllUnresolvedFiles`,
-  `DeferFlatPatternUpdate`, …) [A5] – not needed for a plain open.
+  `DeferFlatPatternUpdate`, …) [A5] – not needed for a plain open; the
+  Inventor add-in uses it to open an assembly in a chosen model state and
+  design view (#656, [CAD add-ins](cad-addins.md)).
   `Documents.VisibleDocuments` are the documents with a window,
   `Documents.Count` all documents in memory [A5].
 * **Projects:** `DesignProjectManager.ActiveDesignProject` [A6].
@@ -377,7 +379,8 @@ its protocol (`teamcraft.cad` v1 in [CAD add-ins](cad-addins.md)) needs an
    `GetActiveObject`, `IDispatch`, the same retries – no PowerShell start, no
    execution policy, no language mode, and `CoAllowSetForegroundWindow`
    becomes possible; shared with `cadexport.rs`. Where the Inventor add-in is
-   installed, it opens the file instead.
+   installed, it opens the file instead (built for an assembly with a model
+   state or design view, #656).
 
 ## 8. SOLIDWORKS (#557)
 
@@ -606,7 +609,10 @@ the mechanisms the sources above document.
   Inventor – a product decision), R5 (switching the project of an Inventor
   without open documents – to be decided after the manual test), R6 (naming
   the instance among several), R7 (the shell fallback) and R8 (direct COM
-  from Rust, the add-in's `open` message).
+  from Rust). The add-in's `open` message of R8 exists for an assembly that
+  opens in a model state or design view (#656, `cadlink::open_chosen`): it
+  goes first, and the ROT route opens the file when there is no add-in; other
+  files always take the ROT route.
 * **Verified:** the answer parsing, notes, process ids, the window line and
   the script structure by unit tests, the Windows-only code by `cargo clippy
   --target x86_64-pc-windows-gnu` (type check, not run). **Nothing has been run on a Windows machine with Inventor**; the

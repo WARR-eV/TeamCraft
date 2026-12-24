@@ -354,6 +354,13 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
 .quick-heading { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; }
 .quick-all { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 6px; color: var(--text-dim); }
 .quick-all-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* people in the suggestions (issue 608): initials instead of a picture */
+.quick-avatar { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--surface-2); color: var(--text-dim); font-weight: 600; }
+/* Export STL… of the page of a person (issue 608, js/stl-export.js) */
+.stl-files { max-height: 40vh; overflow: auto; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.stl-target { display: flex; align-items: center; gap: 8px; }
+.stl-target button { flex: none; }
+.stl-folder { overflow-wrap: anywhere; }
 .userbox { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 .user-name { font-weight: 500; color: var(--text); padding: 0 4px 0 8px; }
 .userbox .badge { margin-right: 4px; }
@@ -563,6 +570,9 @@ tr.row-conflict td:first-child, tr.row-clash td:first-child { box-shadow: inset 
   background: color-mix(in srgb, var(--st-lock-other) 12%, transparent);
 }
 .node.checked-out.selected { background: color-mix(in srgb, var(--st-lock-other) 12%, var(--selected)); }
+/* an archived item in Files (#652): greyed out, read-only */
+.node.archived .label .fname { color: var(--text-muted); }
+.node.archived .ico { opacity: .6; }
 .node.selected .label { color: var(--text-muted); }
 .node .twisty { width: 16px; flex: none; color: var(--text-dim); text-align: center; font-size: 10px; }
 .node .ico { width: 16px; flex: none; color: var(--text-dim); text-align: center; font-size: 11px; }
