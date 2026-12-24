@@ -136,7 +136,7 @@ namespace TeamCraft.Cad
                 // the loaded document is older than the file: saving it would undo what others checked in
                 return (Verdict.Skip, new WarnedFile(path, OldInCadText, false, byUser));
             }
-            if (s != null && s.LockMe && Advice.Behind(s))
+            if (s != null && Downloading(s))
             {
                 // the download that is due and this save would overwrite each other
                 return (Verdict.Skip, new WarnedFile(path, BehindText, false, byUser));
@@ -169,6 +169,11 @@ namespace TeamCraft.Cad
                 ? (Verdict.Tell, new WarnedFile(path, readOnly ? "Read-only: not checked out by you." : "Not checked out by you when TeamCraft was last connected.", false, byUser))
                 : (Verdict.Save, null);
         }
+
+        // the user's file while TeamCraft still fetches it: the download and a
+        // save would overwrite each other. A conflict is not fetched over
+        // (TeamCraft keeps files changed here), so it is saved
+        private static bool Downloading(DocState s) => s.LockMe && (s.File == "outdated" || s.File == "missing");
 
         private void WaitForSaveEnd()
         {
@@ -331,7 +336,8 @@ namespace TeamCraft.Cad
 
         private void MaybeSaveNow(Doc doc)
         {
-            if (doc.State == null || !doc.State.LockMe || doc.State.WarnOnChange || !saveWhenMine.Remove(doc.Path))
+            // the lock can come before the download: wait for the next state
+            if (doc.State == null || !doc.State.LockMe || doc.State.WarnOnChange || Downloading(doc.State) || !saveWhenMine.Remove(doc.Path))
             {
                 return;
             }
@@ -368,7 +374,7 @@ namespace TeamCraft.Cad
         // the lock can arrive before the file is writable: a few more looks
         private void SaveWhenWritable(List<string> files, int tries)
         {
-            var open = files.Where(p => docs.ContainsKey(p) && !Stale(p)).ToList();
+            var open = files.Where(p => docs.TryGetValue(p, out var d) && !Stale(p) && !(d.State != null && Downloading(d.State))).ToList();
             if (disposed || open.Count == 0)
             {
                 return;

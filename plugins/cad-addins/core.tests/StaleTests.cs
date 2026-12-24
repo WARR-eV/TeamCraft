@@ -152,9 +152,8 @@ namespace TeamCraft.Cad.Tests
 
         [Theory]
         [InlineData("outdated")]
-        [InlineData("conflict")]
         [InlineData("missing")]
-        public void A_checked_out_file_that_is_behind_is_not_saved_over(string file)
+        public void A_checked_out_file_still_being_fetched_is_not_saved_over(string file)
         {
             Open("a.ipt", Mine);
             session.SkipUnsafeSaves = false;
@@ -203,6 +202,39 @@ namespace TeamCraft.Cad.Tests
             host.Stamps[P("a.ipt")] = onDisk;
             State("a.ipt", Mine);
             Assert.Equal(old ? 1 : 0, session.OldInCad.Count);
+        }
+
+        [Fact]
+        public void A_checked_out_file_in_conflict_can_be_saved()
+        {
+            Open("a.ipt", Mine);
+            host.Dirty.Add(P("a.ipt"));
+            desk.Receive(Messages.State(Mine, P("a.ipt")).WithFile("conflict"));
+            host.Pump();
+            Assert.True(Save("a.ipt", "mine"));
+            desk.Take();
+            Assert.True(session.CheckIn(P("a.ipt")));
+            Assert.Equal(new[] { P("a.ipt") }, host.Saved);
+        }
+
+        [Fact]
+        public void The_save_after_a_check_out_waits_for_the_download()
+        {
+            Open("a.ipt", Free);
+            host.Choices.Enqueue(Choice.CheckOut);
+            Assert.False(Save("a.ipt", "old content"));
+            host.Advance(CadSession.SaveQuiet);
+            host.Warnings.Clear();
+            desk.Receive(Messages.State(Mine, P("a.ipt")).WithFile("outdated"));
+            host.Pump();
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(host.Saved);
+            Assert.Empty(host.Warnings);
+            host.Stamps[P("a.ipt")] = "downloaded";
+            State("a.ipt", Mine);
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(host.Saved);
+            Assert.Contains("load it again", session.Notice!);
         }
 
         private void AssertReloadOffered(string name)
