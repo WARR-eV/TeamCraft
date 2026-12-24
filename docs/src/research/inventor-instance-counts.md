@@ -63,7 +63,8 @@ occurrence suppressed, and the two `UFRxDoc` streams were compared.
   extension. Identifiers of the referenced file (property `12`) are not in
   the assembly's descriptor, so the name is the link.
 * The model state also lists the suppressed occurrences (after `[Primary]`:
-  count and the occurrence ids as text) – not needed for the counts.
+  count and the occurrence ids as text) – not needed for the counts of a file
+  with one model state.
 * Checked: every suppressed record taken off the one file whose name it
   carries gives Inventor's active count for **all 190 files** of the 32
   assemblies (Inventor 2027 API, `Suppressed`); the two assemblies where an
@@ -92,6 +93,22 @@ suppressed record whose name fits no file
 or several, more suppressed than placed) the descriptor counts stay as they
 are, suppressed ones included – never guessed.
 
-Later, if needed: other model states than the one saved last, Inventor *Reference* and *Phantom* BOM structures, and
+**Several model states (2026-12-24, #650).** The counts of an assembly with
+several model states can fit none of them: in a real file with four states no
+record had the flag `07`, although 4 to 14 of 72 occurrences are suppressed,
+and parts placed only in a member document have no descriptor. The model state
+table of `UFRxDoc` holds the right lists, but its bytes are not known yet
+([Model states and design views](inventor-model-states.md), *What is
+missing*). Until then the counts stay as they are.
+
+**Entries that start with 0.** By a public description of the format (source on
+the same page) the first byte of a property is 1 on 87 % of the entries of the
+first section of a record and 0 on all entries of its second section.
+The 3D preview (`src/invplace.rs`) accepts both. `src/invasm.rs` still takes
+only 1: a second name of an occurrence would shift the counts, and no file
+with such an entry was seen. This is a conclusion from the description, not a
+finding in a file.
+
+Later, if needed: the counts of every model state, Inventor *Reference* and *Phantom* BOM structures, and
 Solid Edge assemblies (no test
 files yet).

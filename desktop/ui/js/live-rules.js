@@ -21,6 +21,33 @@ function addOnce(list, value) {
   if (list.indexOf(value) < 0) list.push(value);
 }
 
+/** What changes the rows of the list on the left (*Files*, *All items*): a
+ *  file or item that is new, gone, moved or renamed, a new revision, another
+ *  state. Not check-outs and check-ins – the lock marks follow in place – and
+ *  not a new version of a file. */
+var LISTING = /^(item\.(create|save_as|update|deleted?|archive|restore|supersede)|file\.(upload|folder|delete)|revision\.(revise|update|released|obsoleted?))$/;
+/** *Structure* shows the BOM lines as well. */
+var BOM = /^bom\./;
+/** Steps of a change order that give its revisions another state: the feed
+ *  names the change order, not the revisions. */
+var STATE_STEPS = /^change\.(submit|withdraw|rejected|reopen|cancel|released)$/;
+/** The server names at most this many actions of a subject (feed.rs). */
+var MAX_ACTIONS = 10;
+
+/** Adds what the subject `s` changes in the lists to `lists`. */
+function addListed(lists, s) {
+  var actions = Array.isArray(s.actions) ? s.actions : [];
+  if (s.kind === "change") {
+    if (actions.some(function (a) { return STATE_STEPS.test(a); })) lists.any = true;
+    return;
+  }
+  if (s.kind !== "item" && s.kind !== "revision") return;
+  // with that many actions one may be missing
+  var rows = actions.length >= MAX_ACTIONS || actions.some(function (a) { return LISTING.test(a); });
+  if (!rows && !actions.some(function (a) { return BOM.test(a); })) return;
+  lists.rows.push({ item: s.item_number || null, project: s.project_code || null, bomOnly: !rows });
+}
+
 /**
  * What one `live` event asks for. `me` = the signed-in user ({id}) or null,
  * `worklist` = the last worklist (its `checkouts`: the user's own
@@ -35,13 +62,15 @@ function addOnce(list, value) {
  *   files of them become read-only again;
  * * `changes`, `requests`: numbers of change orders and requests whose tabs
  *   load again;
+ * * `lists`: {any, rows: [{item, project, bomOnly}]} – what changed in the
+ *   list on the left (listTouched);
  * * `reset`: the feed could not catch up – every tab loads again.
  */
 export function planLive(event, me, worklist) {
-  var plan = { stamps: false, worklist: false, bell: false, locks: [], lost: [], changes: [], requests: [], reset: false };
+  var plan = { stamps: false, worklist: false, bell: false, locks: [], lost: [], changes: [], requests: [], lists: { any: false, rows: [] }, reset: false };
   if (!me || !event) return plan;
   if (event.reset) {
-    plan.reset = plan.stamps = plan.worklist = plan.bell = true;
+    plan.reset = plan.stamps = plan.worklist = plan.bell = plan.lists.any = true;
     return plan;
   }
   var mine = (worklist && worklist.checkouts) || [];
@@ -49,6 +78,7 @@ export function planLive(event, me, worklist) {
   (event.subjects || []).forEach(function (s) {
     if (!s || typeof s.kind !== "string") return;
     plan.bell = true;
+    addListed(plan.lists, s);
     if (s.kind === "revision" || s.kind === "item") plan.stamps = true;
     if (s.kind === "revision" && s.item_number && s.revision_code) {
       var key = s.item_number + "\u0000" + s.revision_code;
@@ -98,6 +128,38 @@ export function gatherTabs(into, plan) {
   plan.requests.forEach(function (n) { addOnce(into.requests, n); });
   if (plan.reset) into.reset = true;
   return into;
+}
+
+/** Loads of the list on the left are at least this far apart: somebody
+ *  else's import of a hundred files is a few loads, not a hundred. */
+export var LISTS_GAP_MS = 1500;
+
+/** Adds one plan's list changes to those waiting for the next load. */
+export function gatherLists(into, plan) {
+  if (plan.lists.any) into.any = true;
+  plan.lists.rows.forEach(function (r) { into.rows.push(r); });
+  return into;
+}
+
+/**
+ * Whether the changes gathered (`due` = {any, rows}) touch the list that is
+ * shown: `view` = {project, mode, shows} – the code of its group, `files`,
+ * `all` or `structure`, and whether it has a row of an item (an item moved to
+ * another group is still in the list it left).
+ */
+export function listTouched(due, view) {
+  if (!view) return false;
+  return due.any || due.rows.some(function (r) {
+    if (r.bomOnly && view.mode !== "structure") return false;
+    return r.project === view.project || (!!r.item && view.shows(r.item));
+  });
+}
+
+/** How long the next load of the list waits, the last one having started at
+ *  `lastAt` (0: none yet). */
+export function listDelay(lastAt, now) {
+  var since = now - lastAt;
+  return lastAt && since >= 0 && since < LISTS_GAP_MS ? Math.max(GATHER_MS, LISTS_GAP_MS - since) : GATHER_MS;
 }
 
 /** A tab loaded this short a time ago reloads without a toast: the change
