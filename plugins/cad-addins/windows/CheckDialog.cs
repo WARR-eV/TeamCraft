@@ -48,10 +48,12 @@ namespace TeamCraft.Cad.Windows
             problemsTab.Checked = true;
             partsTab.Margin = new Padding(Px(4), 0, 0, 0);
             problemsTab.Enabled = partsTab.Enabled = false;
-            var tabs = new FlowLayoutPanel { Font = Font, AutoSize = true, WrapContents = false, Margin = Padding.Empty, Location = new Point(pad, status.Bottom + Px(8)), TabIndex = 0 };
+            // a fixed size: AutoSize left the panel at its default 200 x 100, and that covered the start of the list
+            var tabs = new FlowLayoutPanel { Font = Font, WrapContents = false, Margin = Padding.Empty, TabIndex = 0 };
             tabs.Controls.AddRange(new Control[] { problemsTab, partsTab });
+            tabs.SetBounds(pad, status.Bottom + Px(8), width, Math.Max(tabs.GetPreferredSize(Size.Empty).Height, Px(32)));
             Controls.Add(tabs);
-            var top = tabs.Top + Math.Max(tabs.GetPreferredSize(Size.Empty).Height, Px(32)) + Px(8);
+            var top = tabs.Bottom + Px(8);
 
             copy = Push("&Copy parts list");
             open = Push("&Open file");
