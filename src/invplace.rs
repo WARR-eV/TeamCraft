@@ -479,7 +479,7 @@ fn assembly_in<F: Read + Seek>(ole: &mut cfb::CompoundFile<F>) -> io::Result<Opt
     let Some((files, end)) = file_table(&doc) else {
         return Ok(None);
     };
-    let states = invstates::read(&doc);
+    let states = invstates::read(&doc).and_then(|s| s.complete(|id| placements.contains_key(&id)));
     let known: HashSet<u32> = placements.keys().copied().collect();
     let occurrences = occurrences(&doc, end, &files, &known);
     Ok(Some(Assembly {
@@ -574,6 +574,16 @@ fn components_in<F: Read + Seek>(
         out.push(c);
     }
     Ok(Some(out))
+}
+
+/// The model states of an assembly that the preview can show; `None` for
+/// other files and files with one state.
+pub fn model_states(path: &Path) -> io::Result<Option<ModelStates>> {
+    let file = io::BufReader::new(std::fs::File::open(path)?);
+    let Ok(mut ole) = cfb::CompoundFile::open(file) else {
+        return Ok(None);
+    };
+    Ok(assembly_in(&mut ole)?.and_then(|a| a.states))
 }
 
 /// How often an assembly with several model states places each file of its

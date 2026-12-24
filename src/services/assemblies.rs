@@ -394,7 +394,7 @@ pub async fn model_states(
         return Ok(None);
     }
     let path = st.vault.object_path(sha256)?;
-    tokio::task::spawn_blocking(move || invstates::read_file(&path).ok().flatten())
+    tokio::task::spawn_blocking(move || crate::invplace::model_states(&path).ok().flatten())
         .await
         .map_err(|e| AppError::Other(anyhow::anyhow!("reading the model states failed: {e}")))
 }

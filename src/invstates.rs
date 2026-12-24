@@ -34,7 +34,7 @@
 )]
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{self, Read, Seek},
     path::Path,
 };
@@ -115,16 +115,35 @@ impl ModelStates {
     }
 
     /// The state to show: without a name the active one, with the empty name
-    /// or one the file does not have the first (`[Primary]`).
+    /// `[Primary]` (the first of the table), with a name the file does not
+    /// have the active one.
     pub fn shown(&self, name: Option<&str>) -> Option<&ModelState> {
-        match name {
-            None => self.states.get(self.active),
-            Some(name) => self
-                .states
-                .iter()
-                .find(|s| s.name == name)
-                .or_else(|| self.states.first()),
-        }
+        let name = name.map(|n| if n.is_empty() { PRIMARY_STATE } else { n });
+        name.and_then(|name| self.states.iter().find(|s| s.name == name))
+            .or_else(|| self.states.get(self.active))
+    }
+
+    /// Only the states that can be shown completely from the main document:
+    /// an occurrence some state suppresses and the document does not place
+    /// (`placed`) is missing from every state that has it. `None` when the
+    /// active state is one of those.
+    pub(crate) fn complete(self, placed: impl Fn(u32) -> bool) -> Option<Self> {
+        let unplaced: HashSet<u32> = self
+            .states
+            .iter()
+            .flat_map(|s| s.entries.keys().copied())
+            .filter(|&id| !placed(id))
+            .collect();
+        let whole = |s: &ModelState| unplaced.iter().all(|&id| s.suppresses(id));
+        let active = self.states.get(self.active).filter(|s| whole(s))?;
+        let name = active.name.clone();
+        let states: Vec<ModelState> = self.states.into_iter().filter(|s| whole(s)).collect();
+        let active = states.iter().position(|s| s.name == name)?;
+        Some(ModelStates {
+            states,
+            active,
+            certain: self.certain,
+        })
     }
 }
 
@@ -258,18 +277,6 @@ pub fn read(d: &[u8]) -> Option<ModelStates> {
     })
 }
 
-/// The model states of the file at `path`.
-pub fn read_file(path: &Path) -> io::Result<Option<ModelStates>> {
-    let file = io::BufReader::new(std::fs::File::open(path)?);
-    let Ok(mut ole) = cfb::CompoundFile::open(file) else {
-        return Ok(None);
-    };
-    let Ok(doc) = invpart::read_stream(&mut ole, Path::new("/UFRxDoc"), MAX_DOC) else {
-        return Ok(None);
-    };
-    Ok(read(&doc))
-}
-
 /// The keys of the member documents of the file.
 pub(crate) fn member_keys<F: Read + Seek>(ole: &cfb::CompoundFile<F>) -> Vec<String> {
     match ole.read_storage(MEMBERS) {
@@ -380,10 +387,9 @@ pub(crate) mod tests {
         assert!(shown.suppresses(5) && !shown.suppresses(3) && !shown.suppresses(4));
         assert_eq!(shown.component_state(4), "Short");
         assert_eq!(shown.component_state(5), "");
-        // the empty and an unknown name: [Primary]
-        for name in ["", "nope"] {
-            assert!(read.shown(Some(name)).unwrap().suppresses(3));
-        }
+        // the empty name is [Primary], an unknown one the active state
+        assert!(read.shown(Some("")).unwrap().suppresses(3));
+        assert!(read.shown(Some("nope")).unwrap().suppresses(5));
     }
 
     #[test]
@@ -392,6 +398,23 @@ pub(crate) mod tests {
         let read = read(&states_doc(&[("A", none), ("B", none)], 1)).unwrap();
         assert_eq!(read.active(), None);
         assert!(read.shown(None).is_some());
+    }
+
+    #[test]
+    fn states_that_miss_an_occurrence_are_not_offered() {
+        let a: &[Said] = &[(3, true, "")];
+        let b: &[Said] = &[];
+        let doc = states_doc(&[("A", a), ("B", b)], 0);
+        // 3 is not placed: only the state without it can be shown
+        let kept = read(&doc).unwrap().complete(|id| id != 3).unwrap();
+        assert_eq!(kept.states.len(), 1);
+        assert_eq!(kept.active(), Some("A"));
+        let doc = states_doc(&[("A", a), ("B", b)], 1);
+        assert!(read(&doc).unwrap().complete(|id| id != 3).is_none());
+        assert_eq!(
+            read(&doc).unwrap().complete(|_| true).unwrap().states.len(),
+            2
+        );
     }
 
     #[test]
