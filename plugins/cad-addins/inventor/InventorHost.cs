@@ -171,6 +171,7 @@ namespace TeamCraft.InventorAddIn
                     }
                     close.Clear();
                     stale.Clear();
+                    open.Clear();
                     app.Documents.CloseAll(true);
                     var still = OpenFiles().Keys.Where(targets.Contains).ToList();
                     if (still.Count > 0)
