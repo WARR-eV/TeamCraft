@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace TeamCraft.Cad.Tests
@@ -227,7 +228,7 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
-        public void ARunAsksForStatesOneFilePerStepAndJudgesAfterwards()
+        public async Task ARunAsksForStatesOneFilePerStepAndJudgesAfterwards()
         {
             var r = new Reader();
             r.Put(r.Top, Part("a.ipt"), 2);
@@ -252,7 +253,7 @@ namespace TeamCraft.Cad.Tests
             }
             Assert.Equal(1, most);
             Assert.Equal(new[] { thread, thread }, asked);
-            var result = run.Judge().GetAwaiter().GetResult();
+            var result = await run.Judge();
             Assert.Equal(2, asked.Count);
             Assert.Equal(2, result.Problems.Count);
             Assert.True(steps > 2);
