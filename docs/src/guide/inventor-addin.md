@@ -169,7 +169,8 @@ yellow – not in TeamCraft. Free, current parts keep their look, as do library
 and Content Center parts outside TeamCraft. The legend shows how many parts
 each color has; untick an entry to hide that color. Click the button again or
 close the legend to switch the colors off. The colors are display only and are
-not saved with the file.
+not saved with the file. If a color is out of date after replacing components,
+switch the colors off and on again.
 
 **Update properties** compares Part Number, Revision Number, Description,
 Title and Project of the active document, or all open documents, with
