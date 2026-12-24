@@ -75,12 +75,24 @@ on *Yes*).
 ## Saving
 
 *Save* and *Save All* write only the files that are yours to save. The others
-are **left out**: their changes stay in the open window. About half a second
-after the save, **one** message lists the files that were left out. *Check out*
-there asks TeamCraft; once you have confirmed, the files are saved right
-away. A file that cannot be checked out now can be kept with *Save Copy As*.
-Parts from the project's libraries and the Content Center are not saved along:
-they are not yours to save.
+are **left out**: their changes stay in the open window. When the save is over,
+**one** message names them. *Check out and save* there asks TeamCraft; once you
+have confirmed, they are saved right away. A file that cannot be checked out
+now can be kept with *Save Copy As*. Parts from the project's libraries and the
+Content Center are not saved along: they are not yours to save.
+
+Leaving a file out can end Inventor's whole save, so some of your own files may
+still be unsaved. After *Save All*, or *Save* of an assembly, the message then
+offers them with *Save N files* and *Not now*. The add-in saves nothing by
+itself: you may have left files out on purpose. A file whose save was stopped
+is not ticked, nor is one you have not checked out. *Save As* and closing a
+file offer nothing.
+
+Files you did not change do not stop a *Save All*. One exception: Inventor
+rewrites a file from an older major release when it saves it, even a read-only
+one. With the protection below on, the add-in prevents that for files that are
+not yours, also while TeamCraft is not running, and says that the older files
+were left as they are.
 
 You can turn this protection off with *Options* → *Leave out files that are
 not checked out when saving*. Then every file is saved, and a message says

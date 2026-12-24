@@ -40,12 +40,15 @@ see the notices in the README.
   area of its screen, so buttons at the bottom no longer end up under the
   taskbar.
 - **Inventor add-in: a new user interface.** The ribbon tab **TeamCraft** has
-  icons, three groups (*This file*, *All open files*, *View*) and tooltips
+  icons, three groups (*This file*, *Several files*, *View*) and tooltips
   that say why a button is grey, in Inventor's light or dark theme. The panel
   shows a card for the active document with the next step, and a searchable
   list of the open documents with what needs attention. *Check out several*
-  lets you pick the files. A save leaves out files that are not checked out
-  and says so in one message (*Options* turns this off), and newer versions
+  lets you pick the files; *Check in all my files* takes all your check-outs,
+  also files that are not open. A save leaves out files that are not checked out
+  and says so in one message (*Options* turns this off). If that ends
+  *Save All* early, the message offers to save the rest of your files. Files of
+  an older Inventor release that are not yours are not rewritten. Newer versions
   fetched by TeamCraft are loaded again after you confirm.
 - **CAD add-ins:** the TeamCraft window can now be asked from Inventor to
   check out several parts at once, to check in all your check-outs, to get the
