@@ -389,6 +389,42 @@ namespace TeamCraft.Cad.Tests
         }
 
         [Fact]
+        public void Without_a_dialog_the_panel_names_what_was_saved_without_a_check_out()
+        {
+            ThreeMineOneFree();
+            session.SkipUnsafeSaves = false;
+            host.Stamps[P("old.ipt")] = "loaded";
+            Open("old.ipt", Mine);
+            host.Stamps[P("old.ipt")] = "newer";
+            host.Answers.Enqueue(new Answer(Choice.Continue, mute: true));
+            Assert.False(Save("old.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            host.Warnings.Clear();
+            Assert.True(Save("free.ipt"));
+            Assert.False(Save("old.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Empty(host.Warnings);
+            session.Activated(P("old.ipt"));
+            Assert.EndsWith("Saved, but not checked out by you: free.ipt.", session.Notice);
+        }
+
+        [Fact]
+        public void A_muted_saved_anyway_message_leaves_a_line()
+        {
+            Connect();
+            session.SkipUnsafeSaves = false;
+            Open("free.ipt", Free);
+            host.Answers.Enqueue(new Answer(Choice.Continue, mute: true));
+            Assert.True(Save("free.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.True(Save("free.ipt"));
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Single(host.Warnings);
+            session.Activated(P("free.ipt"));
+            Assert.Equal("Saved, but not checked out by you: free.ipt.", session.Notice);
+        }
+
+        [Fact]
         public void A_save_right_after_save_all_does_not_drop_its_end()
         {
             ThreeMineOneFree();

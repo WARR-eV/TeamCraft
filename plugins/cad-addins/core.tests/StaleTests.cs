@@ -321,13 +321,43 @@ namespace TeamCraft.Cad.Tests
             Assert.Contains("are reloaded too", DialogRules.ReloadText(1, 2));
         }
 
-        [Fact]
-        public void A_replaced_read_only_file_is_not_let_through()
+        // after "Get latest": nothing is written, and the document stays the old one
+        [Theory]
+        [InlineData("kAfter")]
+        [InlineData("kAbort")]
+        public void A_replaced_unchanged_read_only_part_passes_and_stays_to_be_loaded_again(string end)
         {
             Open("a.ipt", Mine);
             host.ReadOnly.Add(P("a.ipt"));
             host.Stamps[P("a.ipt")] = "newer";
-            Assert.False(session.BeforeSave(P("a.ipt"), P("a.ipt"), changed: false));
+            Assert.True(session.BeforeSave(P("a.ipt"), P("a.ipt"), changed: false));
+            if (end == "kAfter")
+            {
+                session.Saved(P("a.ipt"));
+            }
+            else
+            {
+                session.SaveAborted(P("a.ipt"));
+            }
+            host.Advance(CadSession.SaveQuiet);
+            Assert.Equal(new[] { P("a.ipt") }, session.OldInCad);
+            host.ReadOnly.Remove(P("a.ipt"));
+            Assert.False(Save("a.ipt", "mine"));
+        }
+
+        [Theory]
+        [InlineData(true, false, true)]
+        [InlineData(false, true, true)]
+        [InlineData(false, false, false)]
+        public void A_replaced_part_that_is_changed_old_or_writable_is_refused(bool changed, bool older, bool readOnly)
+        {
+            Open("a.ipt", Mine);
+            if (readOnly)
+            {
+                host.ReadOnly.Add(P("a.ipt"));
+            }
+            host.Stamps[P("a.ipt")] = "newer";
+            Assert.False(session.BeforeSave(P("a.ipt"), P("a.ipt"), changed, older));
         }
 
         [Fact]

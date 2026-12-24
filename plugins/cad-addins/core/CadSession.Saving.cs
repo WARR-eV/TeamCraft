@@ -139,7 +139,8 @@ namespace TeamCraft.Cad
         /// off) is not refused: there is nothing to write, and a refusal would
         /// end Inventor's whole save. Unless an older Inventor version wrote it
         /// (<paramref name="older"/>): that one Inventor writes all the same and
-        /// takes the protection off.
+        /// takes the protection off. A part replaced on disk since it was loaded
+        /// passes too (Inventor does not write it), and stays to be loaded again.
         /// </summary>
         public bool BeforeSave(string path, string? top = null, bool changed = true, bool older = false)
         {
@@ -155,7 +156,13 @@ namespace TeamCraft.Cad
                 // before Stale: it must not ask to reload in the middle of a save
                 batch ??= new SaveBatch(paths) { Command = saveCommand };
             }
-            var nothingToWrite = !changed && !older && host.IsReadOnly(path) && !Stale(path);
+            var nothingToWrite = !changed && !older && host.IsReadOnly(path);
+            if (nothingToWrite)
+            {
+                // a replaced file is noted as such here; SavedUnread keeps its old stamp
+                Stale(path);
+                (passed ??= new HashSet<string>(paths)).Add(path);
+            }
             if (resaved != null)
             {
                 // the add-in's own save, judged before: never a new round
@@ -164,7 +171,6 @@ namespace TeamCraft.Cad
             batch ??= new SaveBatch(paths) { Command = saveCommand };
             if (nothingToWrite)
             {
-                (passed ??= new HashSet<string>(paths)).Add(path);
                 batch.Top = string.IsNullOrEmpty(top) ? batch.Top : top;
                 batch.Rounds = 0;
                 WaitForSaveEnd();
@@ -392,16 +398,17 @@ namespace TeamCraft.Cad
                     Tell(older, done.Older.First());
                     Raise();
                 }
-                TellUnsafe(done);
+                TellUnsafe(done, older, done.Older.FirstOrDefault());
                 return;
             }
             if (!early)
             {
                 // the save went through: what was left out of it is the user's choice
                 var open = offered.Concat(files.Select(f => f.Path)).ToList();
-                Tell($"Not saved yet: {Names(open)}.", open[0]);
+                var line = $"Not saved yet: {Names(open)}.";
+                Tell(line, open[0]);
                 Raise();
-                TellUnsafe(done);
+                TellUnsafe(done, line, open[0]);
                 return;
             }
             var mine = files.Where(f => f.ByUser).ToList();
@@ -416,12 +423,14 @@ namespace TeamCraft.Cad
                 : notCheckedOut ? $"{title}."
                 : files.Count == 1 ? $"{title}. {files[0].Reason}"
                 : $"{title}: {Names(files.Select(f => f.Path))}";
-            Tell(summary + (count == 0 ? " Only updated when opened, not changed by you." : ""), first);
+            var notice = summary + (count == 0 ? " Only updated when opened, not changed by you." : "");
+            Tell(notice, first);
             Raise();
             var news = mine.Any(f => !muted.Contains(f.Path));
             var ask = offered.Any(p => declined == null || !declined.Contains(p));
             if (done.Running.Count > 0 || (!news && !ask))
             {
+                TellSavedAnyway(done, notice, first);
                 return;
             }
             var one = files.Count == 1;
@@ -460,10 +469,7 @@ namespace TeamCraft.Cad
             }
             if (done.Unsafe.Count > 0)
             {
-                var saved = Names(done.Unsafe.Keys);
-                text += Link == LinkState.Connected
-                    ? $"\n\nSaved, but not checked out by you: {saved}."
-                    : $"\n\nSaved without a check, TeamCraft is not running: {saved}.";
+                text += "\n\n" + SavedAnyway(done);
             }
             // this message says it: no "is not checked out" for the same file after it
             foreach (var f in files)
@@ -568,12 +574,30 @@ namespace TeamCraft.Cad
             return string.Join(", ", names.Take(3)) + (names.Count > 3 ? $" and {names.Count - 3} more" : "");
         }
 
-        private void TellUnsafe(SaveBatch done)
+        private string SavedAnyway(SaveBatch done) => Link == LinkState.Connected
+            ? $"Saved, but not checked out by you: {Names(done.Unsafe.Keys)}."
+            : $"Saved without a check, TeamCraft is not running: {Names(done.Unsafe.Keys)}.";
+
+        // where no dialog carries it: a line in the panel, after what is there
+        private void TellSavedAnyway(SaveBatch done, string? notice, string? about)
+        {
+            if (done.Unsafe.Count == 0)
+            {
+                return;
+            }
+            var line = string.IsNullOrEmpty(notice) ? SavedAnyway(done) : notice + " " + SavedAnyway(done);
+            Tell(line, about ?? done.Unsafe.Keys.First());
+            Raise();
+        }
+
+        private void TellUnsafe(SaveBatch done, string? notice = null, string? about = null)
         {
             var connected = Link == LinkState.Connected;
             var files = Sorted(done.Unsafe.Values.Where(f => !muted.Contains(f.Path) && (connected || !toldOffline.Contains(f.Path))));
             if (files.Count == 0 || done.Running.Count > 0)
             {
+                // muted, told once already, or a save that never ended
+                TellSavedAnyway(done, notice, about);
                 return;
             }
             var what = files.Count == 1 ? files[0].Name : $"{files.Count} files";
