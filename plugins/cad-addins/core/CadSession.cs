@@ -86,6 +86,7 @@ namespace TeamCraft.Cad
         private IDisposable? flush;
         private bool refused;
         private bool disposed;
+        private bool opening;
         private long lastIntent;
         private string? reloadOwner;
         private string? active;
@@ -275,6 +276,9 @@ namespace TeamCraft.Cad
                     Tell(ack.Text, about);
                     Raise();
                     break;
+                case OpenRequest o:
+                    OnOpen(o);
+                    break;
                 case ErrorMessage e:
                     Tell(e.Text);
                     if (e.Fatal)
@@ -409,6 +413,70 @@ namespace TeamCraft.Cad
                 });
             }
             Raise();
+        }
+
+        // The desktop app asks to open an assembly in a model state and a
+        // design view: the answer goes out before the CAD program loads it –
+        // a large assembly takes minutes and blocks this thread.
+        private void OnOpen(OpenRequest o)
+        {
+            var refusal = opening
+                ? $"{FileName(o.Path)} has to wait: another assembly is still opening."
+                : OpenRules.Refusal(o, host.ActiveProject);
+            if (refusal != null)
+            {
+                transport.Send(Protocol.OpenAck(o.Id, false, refusal, 0));
+                return;
+            }
+            opening = true;
+            // open already: Inventor may only bring it to the front as it is
+            var remark = docs.ContainsKey(o.Path)
+                ? $"{FileName(o.Path)} was open in Inventor already – it may still show another model state or design view."
+                : "";
+            transport.Send(Protocol.OpenAck(o.Id, true, remark, host.MainWindow));
+            host.Post(() =>
+            {
+                try
+                {
+                    if (!disposed)
+                    {
+                        Open(o);
+                    }
+                }
+                finally
+                {
+                    opening = false;
+                }
+            });
+        }
+
+        // Opens a request the add-in took; when the CAD program does not open
+        // it as chosen, plainly – as it does by itself – and says so.
+        private void Open(OpenRequest o)
+        {
+            var name = FileName(o.Path);
+            var state = OpenRules.StateToName(o.ModelState);
+            var result = "as_asked";
+            var text = "";
+            if (!host.OpenDocument(o.Path, state, o.DesignView))
+            {
+                if ((state != null || o.DesignView != null) && host.OpenDocument(o.Path, null, null))
+                {
+                    result = "plain";
+                    text = $"{name} could not be opened in {OpenRules.Describe(o.ModelState, o.DesignView)} – it was opened without the choice.";
+                }
+                else
+                {
+                    result = "failed";
+                    text = $"{name} could not be opened – finish the running command and try again.";
+                }
+            }
+            transport.Send(Protocol.OpenDone(o.Id, result, text));
+            if (text.Length > 0)
+            {
+                Tell(text, o.Path);
+                Raise();
+            }
         }
 
         private static bool IsStale(string? file) => file == "outdated" || file == "conflict" || file == "missing";

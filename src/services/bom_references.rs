@@ -369,7 +369,7 @@ async fn hidden_names(
         return Ok(Vec::new());
     }
     let keys: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
-    Ok(sqlx::query_as::<_, (String, Uuid)>(
+    Ok(sqlx::query_as::<_, (String, Uuid)>(sql!(
         "SELECT DISTINCT lower(f.filename), i.id
          FROM files f
          JOIN revisions r ON r.id = f.revision_id
@@ -377,8 +377,9 @@ async fn hidden_names(
          WHERE lower(f.filename) = ANY($1)
            AND r.item_id <> (SELECT item_id FROM revisions WHERE id = $2)
            AND r.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = r.item_id)
-           AND i.project_id = ANY($3)",
-    )
+           AND {} AND i.project_id = ANY($3)",
+        references::stands_for_name("i", "$2")
+    ))
     .bind(&keys)
     .bind(revision_id)
     .bind(&actor.hidden_projects)

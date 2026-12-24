@@ -7,7 +7,9 @@
 //! (`swpart::placements`, sub-assemblies already resolved there), Inventor
 //! in `UFRxDoc` and `AmRxSegment` (`invplace`, sub-assemblies are files of
 //! their own; a parent may re-pose children of a flexible
-//! sub-assembly, `invplace::Override`), CATIA in the object stream of the
+//! sub-assembly, `invplace::Override`, and its design view says what is
+//! hidden in it and which of its design views it shows,
+//! `invplace::ViewRules`), CATIA in the object stream of the
 //! product (`catprod`, sub-products are files of their own), Creo in the
 //! assembly's `NeuAsmSld` section (`mesh::creo::asm`, sub-assemblies are
 //! files of their own).
@@ -18,7 +20,8 @@
 //!    iteration suffix), the way file
 //!    references are matched (`references::files_of_revision`): a file of
 //!    the assembly's own revision first, otherwise the latest revision of
-//!    another item the viewer may see. A CATIA product names no files: a
+//!    another item the viewer may see (one in the CAD archive only where
+//!    `references::stands_for_name` says so). A CATIA product names no files: a
 //!    component is the document whose `CATProdCont` UUID it refers to
 //!    (among the CATIA files of the product's revision and those found by
 //!    name), otherwise `<part number>.CATPart` or `.CATProduct` by name.
@@ -58,11 +61,11 @@ use uuid::Uuid;
 use crate::{
     auth::Actor,
     error::{AppError, AppResult},
-    invplace::Override,
+    invplace::{Override, ViewRules},
     mesh::{Mesh, MAX_TRIANGLES},
     nxasm::{self, Kind},
     preview::{PreviewFormat, MAX_PARALLEL},
-    services::access,
+    services::{access, references},
     AppState,
 };
 
@@ -173,9 +176,11 @@ async fn resolve(
          JOIN items i ON i.id = r.item_id
          WHERE lower(f.filename) = ANY($1)
            AND (r.id = $2 OR (r.item_id <> (SELECT item_id FROM revisions WHERE id = $2)
-                AND r.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = r.item_id)))
+                AND r.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = r.item_id)
+                AND {}))
            AND {}
-         ORDER BY (r.id = $2) DESC, i.number, f.filename",
+         ORDER BY (r.id = $2) DESC, i.archived_at IS NOT NULL, i.number, f.filename",
+        references::stands_for_name("i", "$2"),
         access::item_visible("i", 3)
     ))
     .bind(&keys)
@@ -264,13 +269,8 @@ const MAX_TREE: u64 = 64 * 1024 * 1024;
 /// What the file of a blob is (read with seeks, off the async runtime). A
 /// SOLIDWORKS or Inventor part has no components; a SOLIDWORKS assembly
 /// lists its parts, sub-assemblies resolved; an Inventor assembly lists its
-/// visible parts and sub-assemblies.
-async fn kind(st: &AppState, sha256: &str, format: &str) -> AppResult<Kind> {
-    kind_in_view(st, sha256, format, None).await
-}
-
-/// [`kind`], with the components the Inventor design view `view` shows
-/// (`None`: the active one).
+/// parts and sub-assemblies with what its design view `view` (`None`: the
+/// active one) says about them, the hidden ones too.
 async fn kind_in_view(
     st: &AppState,
     sha256: &str,
@@ -316,9 +316,9 @@ fn solidworks_assembly(path: &std::path::Path) -> std::io::Result<Kind> {
 /// Longest design view name accepted from a request (UTF-8 bytes).
 pub const MAX_VIEW_NAME: usize = 512;
 
-/// The design views of the Inventor assembly `sha256` (Inventor 2027 form,
-/// see `invplace::design_views`); `None` for other files and assemblies
-/// whose views are not read.
+/// The design views of the Inventor assembly `sha256` (see
+/// `invplace::design_views`); `None` for other files and assemblies whose
+/// views are not read.
 pub async fn design_views(
     st: &AppState,
     sha256: &str,
@@ -334,7 +334,8 @@ pub async fn design_views(
 }
 
 /// The design view `view` asked for, checked against the file: `None` for
-/// no view and for the active one (the default preview), the name for
+/// no view and for the one shown without a choice
+/// (`DesignViews::default_view`, the default preview), the name for
 /// another view the file has. Any other name is refused, so a request
 /// cannot make the server compose (and cache) previews of views that do
 /// not exist.
@@ -357,8 +358,7 @@ async fn checked_view(
     }
     let Some(views) = design_views(st, sha256, format).await? else {
         return Err(AppError::BadRequest(
-            "This assembly stores no design views TeamCraft can read (Inventor 2027 files only)."
-                .into(),
+            "This assembly stores no design views TeamCraft can read.".into(),
         ));
     };
     if views.get(view).is_none() {
@@ -366,14 +366,22 @@ async fn checked_view(
             "The assembly has no design view named \u{201c}{view}\u{201d}."
         )));
     }
-    Ok((view != views.active).then(|| view.to_string()))
+    Ok((view != views.default_view()).then(|| view.to_string()))
 }
+
+/// Part of the key of every Inventor composition: the rules by which files
+/// and design views become a preview. A new number when they change, so that
+/// no preview composed by the old rules is shown (the previews of the parts
+/// stay). 2: the design views apply to the components inside sub-assemblies
+/// (#649, #651).
+const INVENTOR_RULES: &[u8] = b"\0inventor-rules:2";
 
 /// The parts of the assembly `sha256` (a file of `revision_id` in the
 /// format `format`), or `None` when it is no assembly. `view`: the design
 /// view of an Inventor assembly to show instead of the active one (checked
-/// by `checked_view`: one of the file's own views, else 400); sub-assemblies
-/// keep their active view.
+/// by `checked_view`: one of the file's own views, else 400). A
+/// sub-assembly shows the design view the one above links it to, without a
+/// link its primary view (everything).
 pub async fn plan(
     st: &AppState,
     actor: &Actor,
@@ -396,32 +404,45 @@ pub async fn plan(
         key: String::new(),
         part_format: family.part_format(),
     };
+    // the key: the files used, in this order; what the design views say comes
+    // from these files and the name of the view chosen
     let mut hasher = Sha256::new();
     hasher.update(sha256.as_bytes());
+    if family == Family::Inventor {
+        hasher.update(INVENTOR_RULES);
+    }
     if let Some(view) = &view {
-        // another design view: another composition (the active one keeps
-        // the key it always had)
+        // another design view: another composition
         hasher.update(b"\0view:");
         hasher.update(view.as_bytes());
     }
-    // (components, placement of the assembly, its revision, path of hashes,
-    // poses the levels above give components further down – Inventor)
+    // (components, placement of the assembly, its revision, path of hashes;
+    // for Inventor the poses and the design view rules the levels above
+    // give components further down)
     let mut stack = vec![(
         top,
         identity,
         revision_id,
         vec![sha256.to_string()],
         Vec::new(),
+        ViewRules::default(),
     )];
-    while let Some((components, parent, revision, path, overrides)) = stack.pop() {
+    while let Some((components, parent, revision, path, overrides, rules)) = stack.pop() {
+        let above = rules.by_component();
         let found = if family == Family::Catia {
             resolve_catia(st, actor, revision, &components).await?
         } else {
             let keys: Vec<String> = components.iter().map(|c| family.key(c)).collect();
             resolve(&st.db, actor, revision, &keys).await?
         };
-        let mut kinds: HashMap<String, Kind> = HashMap::new();
+        // by content and design view
+        let mut kinds: HashMap<(String, String), Kind> = HashMap::new();
         for c in components.iter().rev() {
+            // hidden by the design view of a level above or of this assembly
+            let rules = ViewRules::passed_down(&above, c);
+            if rules.is_hidden() {
+                continue;
+            }
             let placement = Override::pose(&overrides, c).within(&parent);
             let Some(file) = found.get(&family.key(c)) else {
                 plan.missing.push(c.name.clone());
@@ -435,12 +456,13 @@ pub async fn plan(
                 plan.missing.push(c.name.clone());
                 continue;
             }
-            if !kinds.contains_key(&file.sha256) {
-                let k = kind(st, &file.sha256, &file.format).await?;
-                kinds.insert(file.sha256.clone(), k);
+            let shown = (file.sha256.clone(), rules.view().to_string());
+            if !kinds.contains_key(&shown) {
+                let k = kind_in_view(st, &shown.0, &file.format, Some(&shown.1)).await?;
+                kinds.insert(shown.clone(), k);
             }
             // a part may hold components besides its own bodies
-            let (own, children) = match kinds.get(&file.sha256) {
+            let (own, children) = match kinds.get(&shown) {
                 Some(Kind::Part(children)) => (true, children),
                 Some(Kind::Assembly(children)) => (false, children),
                 _ => {
@@ -460,7 +482,14 @@ pub async fn plan(
                     let mut deeper = path.clone();
                     deeper.push(file.sha256.clone());
                     let below = Override::passed_down(&overrides, c);
-                    stack.push((children.clone(), placement, file.revision_id, deeper, below));
+                    stack.push((
+                        children.clone(),
+                        placement,
+                        file.revision_id,
+                        deeper,
+                        below,
+                        rules,
+                    ));
                 } else {
                     plan.missing.push(c.name.clone());
                 }

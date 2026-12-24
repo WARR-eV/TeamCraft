@@ -360,7 +360,8 @@ pub async fn check(conn: &mut PgConnection, change_id: Uuid) -> AppResult<Readin
              JOIN file_references fr ON fr.file_version_id = fv.id
              JOIN files f2 ON lower(f2.filename) = lower(fr.name)
              JOIN revisions r2 ON r2.id = f2.revision_id
-             WHERE r2.item_id <> cr.item_id
+             JOIN items i2 ON i2.id = r2.item_id
+             WHERE r2.item_id <> cr.item_id AND i2.archived_at IS NULL
                AND r2.seq = (SELECT MAX(x.seq) FROM revisions x WHERE x.item_id = r2.item_id)
          ),
          -- An item found both in the BOM and by the file scan counts once,

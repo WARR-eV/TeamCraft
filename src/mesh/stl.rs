@@ -1,4 +1,4 @@
-//! STL, ASCII and binary.
+//! STL, ASCII and binary, and the binary STL files the server exports.
 
 use std::collections::HashMap;
 
@@ -47,6 +47,65 @@ pub(super) fn read(data: &[u8]) -> Result<Mesh> {
         bail!("The STL file contains no triangles.");
     }
     Ok(w.mesh)
+}
+
+/// The first bytes of the 80-byte header of an exported file; never "solid",
+/// which some programs take for an ASCII file.
+const HEADER: &[u8] = b"TeamCraft STL export, millimetres";
+
+/// Writes the triangles of `mesh` as binary STL, every coordinate times
+/// `scale` (millimetres per unit of the mesh): the header, the number of
+/// triangles, then the normal and the three corners of each as `f32` and two
+/// zero bytes, all little endian. A triangle without an area keeps its place
+/// with the normal 0 0 0.
+pub fn write(mesh: &Mesh, scale: f64, out: &mut impl std::io::Write) -> Result<()> {
+    let count = u32::try_from(mesh.triangle_count()).context("too many triangles for STL")?;
+    let mut header = [b' '; 80];
+    for (to, from) in header.iter_mut().zip(HEADER) {
+        *to = *from;
+    }
+    out.write_all(&header)?;
+    out.write_all(&count.to_le_bytes())?;
+    let corner = |index: u32| -> Result<[f64; 3]> {
+        let at = index as usize * 3;
+        let Some(&[x, y, z]) = mesh.positions.get(at..at + 3) else {
+            bail!("Internal error: triangle index out of range.");
+        };
+        Ok([x, y, z].map(|c| f64::from(c) * scale))
+    };
+    let mut record = Vec::with_capacity(50);
+    for triangle in mesh.indices.chunks_exact(3) {
+        let &[a, b, c] = triangle else {
+            continue;
+        };
+        let (a, b, c) = (corner(a)?, corner(b)?, corner(c)?);
+        record.clear();
+        for v in [normal(a, b, c), a, b, c] {
+            for x in v {
+                record.extend_from_slice(&(x as f32).to_le_bytes());
+            }
+        }
+        record.extend_from_slice(&[0, 0]);
+        out.write_all(&record)?;
+    }
+    Ok(())
+}
+
+/// The unit normal of a counter-clockwise triangle, zero without an area.
+fn normal(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> [f64; 3] {
+    let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if length.is_finite() && length > 0.0 {
+        n.map(|x| x / length)
+    } else {
+        [0.0; 3]
+    }
 }
 
 /// Welds identical vertices of a triangle soup (STL, SketchUp).
@@ -109,6 +168,38 @@ mod tests {
         let mut empty = vec![0u8; 80];
         empty.extend_from_slice(&0u32.to_le_bytes());
         assert!(crate::mesh::read("stl", &empty).is_err());
+    }
+
+    #[test]
+    fn written_stl_files_are_read_back_in_millimetres() {
+        // one triangle in inches and one without an area
+        let mesh = Mesh {
+            positions: vec![0., 0., 0., 1., 0., 0., 0., 2., 0.],
+            indices: vec![0, 1, 2, 0, 1, 1],
+            parts: 1,
+            ..Mesh::default()
+        };
+        let mut out = Vec::new();
+        write(&mesh, 25.4, &mut out).unwrap();
+        assert_eq!(out.len(), 84 + 2 * 50);
+        assert!(out.starts_with(b"TeamCraft"), "never taken for ASCII");
+        let number = |at: usize| f32_le(&out, at).unwrap();
+        // the normal of the first triangle: +z; none for the second one
+        assert_eq!([number(84), number(88), number(92)], [0.0, 0.0, 1.0]);
+        assert_eq!([number(134), number(138), number(142)], [0.0, 0.0, 0.0]);
+        let back = read(&out).unwrap();
+        assert_eq!((back.triangle_count(), back.vertex_count()), (2, 3));
+        let b = back.bounds();
+        assert!(
+            (b[3] - 25.4).abs() < 1e-4 && (b[4] - 50.8).abs() < 1e-4,
+            "{b:?}"
+        );
+        // an index outside the vertices is an error
+        let bad = Mesh {
+            indices: vec![0, 1, 3],
+            ..mesh
+        };
+        assert!(write(&bad, 1.0, &mut Vec::new()).is_err());
     }
 
     #[test]
