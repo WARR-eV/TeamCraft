@@ -440,6 +440,23 @@ pub struct Entry {
 /// ([`State::store`], [`State::update`], [`State::forget`]).
 static STATE_LOCK: Mutex<()> = Mutex::new(());
 
+/// Repeats a file operation that another program blocks for a moment: a virus
+/// scanner or a sync client opens a file right after it was written, and on
+/// Windows nobody else can read or replace it then. Gives up after 0.15 s.
+/// "Not found" is an answer, not a block.
+fn unblocked<T>(mut op: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut wait = 5;
+    loop {
+        match op() {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound && wait <= 80 => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                wait *= 2;
+            }
+            done => return done,
+        }
+    }
+}
+
 /// `<workspace>/.teamcraft/state.json`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
@@ -457,15 +474,24 @@ impl State {
 
     /// Reads the state (empty if there is none; a damaged file is kept as
     /// `state.json.damaged` and the workspace starts over – the files on
-    /// disk are never touched because of it).
+    /// disk are never touched because of it). Also empty when it cannot be
+    /// read: whoever writes the state uses `State::read`.
     pub fn load(root: &Path) -> State {
+        State::read(root).unwrap_or_default()
+    }
+
+    /// [`State::load`], but a file that is there and cannot be read is an
+    /// error: writing an "empty" state back would lose the entries of the
+    /// whole workspace.
+    fn read(root: &Path) -> std::io::Result<State> {
         let path = State::path(root);
-        let mut state: State = match std::fs::read(&path) {
+        let mut state: State = match unblocked(|| std::fs::read(&path)) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
                 let _ = std::fs::rename(&path, path.with_extension("json.damaged"));
                 State::default()
             }),
-            Err(_) => State::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => State::default(),
+            Err(e) => return Err(e),
         };
         // keys written by older versions were not composed (NFC); of two
         // entries for one file, the one with the composed path is kept
@@ -482,7 +508,7 @@ impl State {
             }
             state.files = files;
         }
-        state
+        Ok(state)
     }
 
     /// Writes the state atomically (temporary file, then rename).
@@ -498,7 +524,7 @@ impl State {
         })
         .map_err(std::io::Error::other)?;
         std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, &path)
+        unblocked(|| std::fs::rename(&tmp, &path))
     }
 
     /// Writes `entries` into the state on disk. The state is read again
@@ -521,7 +547,7 @@ impl State {
         let _guard = STATE_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut state = State::load(root);
+        let mut state = State::read(root)?;
         change(&mut state);
         state.save(root)
     }
@@ -537,7 +563,7 @@ impl State {
         let _guard = STATE_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut state = State::load(root);
+        let mut state = State::read(root)?;
         let before = state.files.len();
         for rel in rels {
             state.files.remove(&key_of(rel));
@@ -1305,6 +1331,64 @@ mod tests {
         std::fs::write(State::path(dir.path()), b"{ damaged").unwrap();
         assert_eq!(State::load(dir.path()), State::default());
         assert!(dir.path().join(".teamcraft/state.json.damaged").is_file());
+    }
+
+    /// Another program holds `state.json` open: on Windows nobody else can
+    /// read it then, elsewhere the file mode does the same.
+    #[test]
+    fn a_blocked_state_is_not_taken_for_an_empty_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let entry = |name: &str| server("PRT-000001", "A", name, "chassis", "s1").entry("s1", 1, 1);
+        State::store(root, [entry("a.prt"), entry("b.prt")]).unwrap();
+        #[cfg(windows)]
+        let block = || {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut open = std::fs::OpenOptions::new();
+            open.read(true).share_mode(0).open(State::path(root))
+        };
+        #[cfg(windows)]
+        let release = drop::<std::io::Result<std::fs::File>>;
+        #[cfg(unix)]
+        let mode = |mode: u32| {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(State::path(root), std::fs::Permissions::from_mode(mode))
+        };
+        #[cfg(unix)]
+        let (block, release) = (|| mode(0), |_| mode(0o600).unwrap());
+
+        let held = block();
+        assert!(held.is_ok());
+        if std::fs::read(State::path(root)).is_ok() {
+            return; // root reads everything
+        }
+        assert!(State::store(root, [entry("c.prt")]).is_err());
+        assert!(State::forget(root, &[entry("a.prt").path]).is_err());
+        release(held);
+        assert_eq!(State::load(root).files.len(), 2, "nothing is lost");
+        State::store(root, [entry("c.prt")]).unwrap();
+        assert_eq!(State::load(root).files.len(), 3);
+    }
+
+    #[test]
+    fn a_short_block_is_waited_for() {
+        use std::io::{Error, ErrorKind};
+        let mut tries = 0;
+        let done = unblocked(|| {
+            tries += 1;
+            match tries {
+                1 | 2 => Err(Error::from(ErrorKind::PermissionDenied)),
+                _ => Ok(tries),
+            }
+        });
+        assert_eq!(done.unwrap(), 3);
+        let mut tries = 0;
+        let missing = unblocked(|| -> std::io::Result<()> {
+            tries += 1;
+            Err(Error::from(ErrorKind::NotFound))
+        });
+        assert_eq!(missing.unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(tries, 1, "a missing file is not waited for");
     }
 
     #[test]

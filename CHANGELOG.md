@@ -49,6 +49,11 @@ see the notices in the README.
   not archived; without one, the file counts as not in TeamCraft. A part that
   is still in the BOM of an assembly, and the parts of an archived assembly,
   are found as before.
+- **Desktop app: the state of the working folder survives a blocked file.** When
+  another program (a virus scanner, a sync client) held `.teamcraft/state.json`
+  open for a moment, the app took it for empty and wrote it back that way: the
+  base versions of all files were lost. It now waits a moment, and otherwise
+  reports an error instead of writing.
 - **Desktop app: *Add files… → Check in now* (#612)** opens the check-in
   dialog on the first click. It stopped with "Cannot read properties of null
   (reading 'rev')".
