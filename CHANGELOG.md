@@ -81,6 +81,14 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **BOM import from CSV:** a semicolon file with commas in a name could be
+  taken for a comma file (*No header row found*). TeamCraft's own CSV export
+  lost the part numbers when it was imported again, so new items were planned
+  instead of the existing ones. Masses such as `5,2E-05`, as Excel writes them,
+  were left empty.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

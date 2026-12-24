@@ -173,6 +173,29 @@ fn sniff_delimiter(text: &str) -> u8 {
         .unwrap_or(b',')
 }
 
+/// The delimiter that splits one of the first 30 lines into the most known
+/// column headers – commas in a description do not count, however many there
+/// are. Without two known headers, the most frequent one ([`sniff_delimiter`]).
+fn csv_delimiter(text: &str) -> u8 {
+    let known = |d: u8| {
+        text.lines()
+            .take(30)
+            .map(|l| {
+                l.split(char::from(d))
+                    .filter(|c| field_of(c).is_some())
+                    .count()
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    b";\t,"
+        .iter()
+        .copied()
+        .max_by_key(|d| known(*d))
+        .filter(|d| known(*d) >= 2)
+        .unwrap_or_else(|| sniff_delimiter(text))
+}
+
 fn is_spreadsheet(filename: &str) -> bool {
     let lower = filename.to_ascii_lowercase();
     [".xlsx", ".xlsm", ".xlsb", ".xls", ".ods"]
@@ -367,7 +390,7 @@ pub(crate) fn read_grid(filename: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>
     }
     let text = decode_text(bytes);
     let mut reader = csv::ReaderBuilder::new()
-        .delimiter(sniff_delimiter(&text))
+        .delimiter(csv_delimiter(&text))
         .has_headers(false)
         .flexible(true)
         .from_reader(text.as_bytes());
@@ -380,14 +403,30 @@ pub(crate) fn read_grid(filename: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>
         .collect()
 }
 
-/// `4`, `4,5`, `1.234,5`, `2.5 m`, `4 Stk` → (number, unit text after it).
+/// Length of the exponent `s` starts with (`E-05`, `e3`), 0 without one.
+fn exponent_len(s: &str) -> usize {
+    let Some(rest) = s.strip_prefix(['e', 'E']) else {
+        return 0;
+    };
+    let digits = rest.strip_prefix(['+', '-']).unwrap_or(rest);
+    match digits.bytes().take_while(u8::is_ascii_digit).count() {
+        0 => 0,
+        n => s.len() - digits.len() + n,
+    }
+}
+
+/// `4`, `4,5`, `1.234,5`, `5,2E-05`, `2.5 m`, `4 Stk` → (number, unit text
+/// after it).
 fn split_number(raw: &str) -> Option<(f64, &str)> {
     let s = raw.trim();
     let end = s
         .char_indices()
         .find(|(_, c)| !(c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+')))
         .map_or(s.len(), |(i, _)| i);
-    let (num, unit) = (s.get(..end)?, s.get(end..)?);
+    let (num, rest) = (s.get(..end)?, s.get(end..)?);
+    // Excel writes small numbers into a CSV file as `5,2E-05`
+    let exponent = exponent_len(rest);
+    let (exponent, unit) = (rest.get(..exponent)?, rest.get(exponent..)?);
     if !num.bytes().any(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -399,7 +438,10 @@ fn split_number(raw: &str) -> Option<(f64, &str)> {
         (Some(_), None) => num.replace(',', ""),
         _ => num.to_string(),
     };
-    let value = normalized.parse::<f64>().ok().filter(|v| v.is_finite())?;
+    let value = format!("{normalized}{exponent}")
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())?;
     Some((value, unit.trim()))
 }
 
@@ -553,6 +595,18 @@ fn parse(grid: Vec<Vec<String>>) -> Result<BomTable, String> {
         .get(header_index)
         .map(Vec::as_slice)
         .unwrap_or_default();
+    // Next to a find number, "item number" is the number of the part and no
+    // position – TeamCraft's own CSV export has `find_number,item_number`.
+    if !mapping.contains(&Some("number"))
+        && header
+            .iter()
+            .any(|h| matches!(squash(h).as_str(), "findnumber" | "findno"))
+    {
+        let item_number = header.iter().position(|h| squash(h) == "itemnumber");
+        if let Some(f) = item_number.and_then(|c| mapping.get_mut(c)) {
+            *f = Some("number");
+        }
+    }
     // SolidCraft's `assembly.bom` CSV: `definition` names the component,
     // `count` is the quantity (in all), `quantity` an amount (a length) kept
     // as an extra column; counts become per-parent quantities below.
@@ -1246,6 +1300,48 @@ mod tests {
     }
 
     #[test]
+    fn commas_in_a_name_do_not_make_a_comma_file() {
+        let csv = "Pos;Teilenummer;Benennung;Menge\n1;A-1;Blech, 2 mm, verzinkt, gebogen;4\n";
+        let t = read("bom.csv", csv.as_bytes()).unwrap();
+        assert_eq!(t.rows[0].name, "Blech, 2 mm, verzinkt, gebogen");
+        assert_eq!(
+            (t.rows[0].number.as_str(), t.rows[0].quantity),
+            ("A-1", 4.0)
+        );
+        // ... and semicolons no semicolon file
+        let csv = "Part Number,Name,QTY\nA-1,\"Plate; 2 mm; zinc; bent\",4\n";
+        let t = read("bom.csv", csv.as_bytes()).unwrap();
+        assert_eq!(t.rows[0].name, "Plate; 2 mm; zinc; bent");
+        // no known headers: the most frequent one
+        assert_eq!(csv_delimiter("a;b;c\n1;2;3"), b';');
+    }
+
+    #[test]
+    fn the_own_csv_export_is_read_back() {
+        let csv = "level,find_number,item_number,revision,state,name,quantity,unit,unit_mass_kg,\
+                   total_mass_kg,unit_cost,total_cost,notes\n\
+                   1,10,ASM-000002,A,in_work,Frame,2,each,1.5,3,0,0,\n\
+                   2,20,PRT-000007,B,released,Bolt,8,each,0.1,1.6,0,0,\n";
+        let t = read("bom.csv", csv.as_bytes()).unwrap();
+        let rows: Vec<_> = t
+            .rows
+            .iter()
+            .map(|r| (r.level, r.find_number, r.number.as_str(), r.quantity))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                (1, Some(10), "ASM-000002", 2.0),
+                (2, Some(20), "PRT-000007", 8.0)
+            ]
+        );
+        assert!(t.warnings.is_empty(), "{:?}", t.warnings);
+        // on its own, "Item Number" stays the position
+        let t = read("bom.csv", b"Item Number,Name\n3,Bolt\n").unwrap();
+        assert_eq!(t.rows[0].find_number, Some(3));
+    }
+
+    #[test]
     fn header_row_needs_an_identifying_column() {
         // Level and quantity alone do not make a header.
         assert!(read("x.csv", b"Level,QTY\n1,2\n").is_err());
@@ -1355,6 +1451,11 @@ mod tests {
         assert_eq!(parse_number("1,234,567"), Some(1_234_567.0), "thousands");
         assert_eq!(parse_number(" 7 "), Some(7.0));
         assert_eq!(parse_number("-3"), Some(-3.0));
+        assert_eq!(parse_number("5,2E-05"), Some(5.2e-5), "Excel, small");
+        assert_eq!(parse_number("1.5e+3 kg"), Some(1500.0));
+        assert_eq!(parse_number("2 EA"), Some(2.0), "no exponent");
+        assert_eq!(parse_number("2EA"), Some(2.0), "no exponent");
+        assert_eq!(parse_number("1e999"), None, "too large");
         assert_eq!(parse_number("."), None);
         assert_eq!(parse_number(""), None);
     }
