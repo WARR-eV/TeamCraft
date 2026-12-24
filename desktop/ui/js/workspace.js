@@ -71,7 +71,7 @@ export function revViewer(tab, el) {
   // the server names them; an older server or a file without views: none)
   var viewSel = previewFormat(current) === "inventor-assembly" ? h("select.small", {
     hidden: true, "aria-label": "Design view of the assembly",
-    title: "Design view (Inventor): which components are shown. Sub-assemblies show their own active view.",
+    title: "Design view (Inventor): which components are shown. Sub-assemblies show the view the chosen one sets for them.",
     on: { change: function () { tab.viewerView = viewSel.value || null; renderActive(); } }
   }) : null;
   if (tab.viewerViewOf !== current.id + "/" + (tab.viewerVersion || "")) tab.viewerView = null;
