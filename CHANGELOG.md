@@ -81,6 +81,16 @@ see the notices in the README.
 - **Fuzzing (F14):** new `cargo fuzz` targets `simmesh` and `pdftext` with
   seeds; `pdftext` is under the no-panic lints.
 
+### Fixed
+
+- **Desktop app on Windows: the menu's keyboard shortcuts work, and `F5` no
+  longer throws the open work away.** With the focus in the page, `Ctrl+N`,
+  `Ctrl+F`, `Ctrl+,` and `Ctrl+1` to `Ctrl+5` did nothing, and `F5` or
+  `Ctrl+R` reloaded the whole user interface: every open tab was gone, and a
+  half-filled dialog without a question. The page now handles these keys
+  itself; `F5` and `Ctrl+R` refresh the view and the open tab. While a dialog
+  is open they do nothing.
+
 ## [0.3.1] - 2026-12-19
 
 0.3.1 is the fix release of 0.3.0: the release workflow of 0.3.0 pushed its

@@ -887,9 +887,11 @@ Folder…*) load the groups and your
 memberships from the server again, so a group created or joined in the web UI
 shows without restarting the app.
 
-Keyboard: `Ctrl/Cmd+N` new item, `Ctrl/Cmd+F` search, `F5` refresh,
+Keyboard: `Ctrl/Cmd+N` new item, `Ctrl/Cmd+F` search, `F5` refresh (on
+Windows and Linux also `Ctrl+R`), `Ctrl/Cmd+,` settings,
 `Ctrl/Cmd+1/2/3/4/5` Files, Worklist, Changes, Agent, Projects, `Ctrl/Cmd+W` close the tab,
-`Ctrl/Cmd` + `+` / `-` / `0` (or `Ctrl` + mouse wheel) zoom.
+`Ctrl/Cmd` + `+` / `-` / `0` (or `Ctrl` + mouse wheel) zoom. While a dialog is
+open, the shortcuts of the menu do nothing on Windows, so nothing you typed is lost.
 
 ## New parts in a checked-out assembly
 
