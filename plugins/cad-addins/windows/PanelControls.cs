@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using System.Collections.Generic;
 using System.Drawing;
@@ -33,6 +35,50 @@ namespace TeamCraft.Cad.Windows
             }
 #pragma warning restore CA1031
         }
+    }
+
+    /// <summary>
+    /// A tooltip inside the CAD program's dockable window can stay when its
+    /// time is over, also above another program. This hides it after its
+    /// <see cref="ToolTip.AutoPopDelay"/> and as soon as another program is in
+    /// front.
+    /// </summary>
+    internal static class TipGuard
+    {
+        public static void Watch(ToolTip tip)
+        {
+            var timer = new System.Windows.Forms.Timer { Interval = 250 };
+            var shown = new Stopwatch();
+            tip.Popup += (_, _) =>
+            {
+                shown.Restart();
+                timer.Start();
+            };
+            timer.Tick += (_, _) => WindowsHost.Guard("panel tooltip", () =>
+            {
+                if (shown.ElapsedMilliseconds < tip.AutoPopDelay && InFront())
+                {
+                    return;
+                }
+                timer.Stop();
+                // off and on again: hides it, the next pointer move shows anew
+                tip.Active = false;
+                tip.Active = true;
+            });
+            tip.Disposed += (_, _) => timer.Dispose();
+        }
+
+        private static bool InFront()
+        {
+            _ = GetWindowThreadProcessId(GetForegroundWindow(), out var process);
+            return process == Environment.ProcessId;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
     }
 
     /// <summary>A flat button painted in the panel's theme.</summary>

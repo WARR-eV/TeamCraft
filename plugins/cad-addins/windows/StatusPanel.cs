@@ -78,6 +78,7 @@ namespace TeamCraft.Cad.Windows
         /// <summary>A panel showing <paramref name="source"/>; create it on the user-interface thread.</summary>
         public StatusPanel(IPanelSource source)
         {
+            TipGuard.Watch(tips);
             this.source = source;
             AutoScaleMode = AutoScaleMode.None;
             MinimumSize = new Size(180, 200);

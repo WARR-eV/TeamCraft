@@ -15,7 +15,7 @@ namespace TeamCraft.Cad.Windows
     /// </summary>
     internal sealed class PanelList : Control
     {
-        private readonly ToolTip tip = new ToolTip();
+        private readonly ToolTip tip = new ToolTip { AutoPopDelay = 8000 };
         private IReadOnlyList<PanelDoc> docs = Array.Empty<PanelDoc>();
         // the row with the keyboard, the start of a Shift range, and what is selected
         private readonly HashSet<string> chosen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -28,6 +28,7 @@ namespace TeamCraft.Cad.Windows
 
         public PanelList()
         {
+            TipGuard.Watch(tip);
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
                 | ControlStyles.Selectable | ControlStyles.ResizeRedraw | ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, true);
             TabStop = true;
