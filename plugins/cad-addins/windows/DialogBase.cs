@@ -139,7 +139,7 @@ namespace TeamCraft.Cad.Windows
             b.FlatStyle = FlatStyle.Flat;
             b.BackColor = primary ? Accent : Dark ? Color.FromArgb(55, 55, 55) : Color.FromArgb(246, 246, 246);
             b.ForeColor = primary ? (Dark ? Color.Black : Color.White) : ForeColor;
-            void Border() => b.FlatAppearance.BorderColor = b.Focused ? (primary ? ForeColor : Accent) : primary ? Accent : Edge;
+            void Border() => b.FlatAppearance.BorderColor = !b.Enabled ? Edge : b.Focused ? (primary ? ForeColor : Accent) : primary ? Accent : Edge;
             b.FlatAppearance.BorderSize = Math.Max(1, Px(1));
             Border();
             b.GotFocus += (_, _) => { b.FlatAppearance.BorderSize = Math.Max(2, Px(2)); Border(); };

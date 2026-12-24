@@ -61,6 +61,7 @@ namespace TeamCraft.Cad.Preview
                 Draw(folder, $"warn-savedunchecked-{t}", new WarnDialog(unchecked_, s, null));
                 Draw(folder, $"reload-{t}", new ReloadDialog(clean, s, null));
                 Draw(folder, $"reload-unsaved-{t}", new ReloadDialog(dirty, s, null));
+                Draw(folder, $"pick-153-{t}", new PickFilesDialog(Enumerable.Range(1, 153).Select(i => Root + $"frame-segment-{i:000}.ipt").ToArray(), s, null));
                 Draw(folder, $"options-{t}", new OptionsDialog(new CadSession(), s));
             }
             foreach (var zoom in new[] { 1.5f, 2f })
