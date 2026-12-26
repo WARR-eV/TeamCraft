@@ -57,7 +57,7 @@ autodesk-brep = { path = "vendor/autodesk-brep", version = "0.5.1" }
 autodesk-appearance = { path = "vendor/autodesk-appearance", version = "0.5.1" }
 # SMTP for e-mail notifications (MIT); rustls/ring/webpki-roots as reqwest already uses
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "hostname"] }
-minijinja = "2"
+minijinja = "3"
 # 3D preview, all pure Rust: glTF (MIT/Apache-2.0), 3MF/AMF XML (MIT),
 # STEP B-rep reading and tessellation with the truck kernel (Apache-2.0)
 gltf = { version = "1.4", default-features = false, features = ["utils"] }
