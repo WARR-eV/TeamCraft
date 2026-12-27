@@ -103,8 +103,11 @@ does not open and confirm the dialog again.
 `static/`, `shared/` or `media/`: `cargo fmt`, `clippy` and the tests, a build, and a
 **start-up smoke test** (the app is started with a fresh profile – on Linux
 under a virtual display – and must still be running after 20 seconds) on
-Linux x86_64 (Ubuntu 24.04 and 26.04) and ARM64, macOS ARM64 and Windows
-x86_64; Windows ARM64 runs as a preview that never blocks. A separate job
+Linux x86_64 (Ubuntu 24.04 and 26.04) and ARM64 and Windows x86_64; Windows
+ARM64 runs as a preview that never blocks. macOS ARM64 runs only in the weekly
+run and on *Run workflow*: GitHub's macOS runners are scarce, and a job that
+gets none is cancelled after about 15 minutes (`docs/src/dev/ci.md`,
+*Merging*). A separate job
 parses every script of `ui/`, the web UI and `shared/` (`node --check`; Node.js is only
 used by CI, the app has no build step), checks the module imports and runs the shared
 rules against `shared/test-vectors/`. Nothing is packaged or published.

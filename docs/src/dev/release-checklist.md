@@ -22,7 +22,7 @@ reasons are in the research page
 ## 1. Before the release
 
 - [ ] `main` is green: the CI workflow (`ci.yml`, fmt, clippy, tests on
-  PostgreSQL 16 and 18, macOS and Windows builds), `docs.yml` and
+  PostgreSQL 16 and 18, Windows build; macOS only weekly), `docs.yml` and
   `release.yml` (build only; it runs nightly, so start it with *Run workflow*
   on `main` when the commit is newer than the last nightly build) all pass on
   the commit to release.
@@ -556,6 +556,9 @@ release does not wait for a macOS runner; Macs get no `.dmg`, and the app's
 update window offers only the release page (no *Update now*, `pick_asset`
 finds no `_aarch64.dmg`). To bring it back: uncomment the row (the top of
 `release.yml` says the same) and check the `.dmg` under *Verify the assets*.
+Run the Desktop app workflow by hand on `main` first (*Run workflow*): pull
+requests and pushes no longer build the app on macOS, only the weekly run and
+manual runs do (`docs/src/dev/ci.md`, *Merging*).
 
 **Build artifacts.** `.github/workflows/release.yml` builds the server
 binaries (Linux x86_64/ARM64, Windows x64) and the desktop installers

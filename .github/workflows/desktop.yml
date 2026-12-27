@@ -1,6 +1,7 @@
 # TeamCraft Desktop: formatting, lints, tests and a start-up smoke test on
-# Linux (x86_64, ARM64), macOS (ARM64) and Windows (x86_64, ARM64 preview),
-# plus a syntax check of the user interfaces (desktop/ui, static, shared).
+# Linux (x86_64, ARM64) and Windows (x86_64, ARM64 preview) – macOS (ARM64)
+# only in the weekly run and by hand, see the `test` matrix –, plus a syntax
+# check of the user interfaces (desktop/ui, static, shared).
 # Installers are not built or published.
 #
 # Each job runs only when a file it checks changed (scripts/ci-changes.sh,
@@ -322,11 +323,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests: one leg per release architecture (the cfgs in
-        # desktop/src; Windows ARM64 still reports only, see above). Main,
-        # the weekly run and manual runs add the newer Ubuntu (WebKitGTK
-        # drift).
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || '["ubuntu-26.04", "ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]') }}
+        # Pull requests: Linux and Windows, x86_64 and ARM64 (the cfgs in
+        # desktop/src; Windows ARM64 still reports only, see above). Main adds
+        # the newer Ubuntu (WebKitGTK drift).
+        #
+        # macOS only in the weekly run and by hand ("Run workflow"), like the
+        # macOS server build in ci.yml (#358): GitHub's hosted macOS arm64
+        # runners are scarce, and a job that gets none within about 15 minutes
+        # is cancelled ("The job was not acquired by Runner of type hosted even
+        # after multiple attempts"). Every red run of this workflow from
+        # 2026-12-24 to 2026-12-27, four commits on main among them, was that
+        # cancellation and nothing else; it also held up the Dependabot merge,
+        # which waits for every check. No macOS desktop installer is shipped
+        # since 0.2.17 (release.yml), so a macOS-only build failure shows in
+        # the weekly run.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "windows-11-arm"]' || github.event_name == 'push' && '["ubuntu-26.04", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "windows-11-arm"]' || '["ubuntu-26.04", "ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]') }}
     steps:
       - uses: actions/checkout@v7
       - name: Linux build dependencies
