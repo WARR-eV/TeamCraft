@@ -19,6 +19,10 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant is merged into zbus 6; pulled in by zbus 4/5 through keyring (Secret Service) and Tauri, which have no zbus-6 release yet. Not a vulnerability." },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names is merged into zbus 6; same path as zvariant (keyring, Tauri). Not a vulnerability." },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is merged into zbus 6; same path as zvariant (keyring, Tauri). Not a vulnerability." },
+    # A vulnerability without a fix we can take: accepted in the threat model
+    # (docs/src/dev/threat-model.md, "Desktop app ↔ server"); drop it with the
+    # three above when keyring and Tauri move to zbus 6.
+    { id = "RUSTSEC-2026-0724", reason = "zbus 4/5 stop reading a D-Bus connection at a header with an unknown field or flag (denial of service). Desktop app on Linux only, a session-bus client through keyring (Secret Service, zbus 4) and tauri-plugin-opener (Show in folder, zbus 5); no fixed zbus 4/5 release, keyring and Tauri have no zbus-6 release yet. Only the user's own processes reach the session bus." },
 ]
 
 [licenses]

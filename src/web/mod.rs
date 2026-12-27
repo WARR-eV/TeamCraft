@@ -798,7 +798,10 @@ pub(crate) fn render_public(
             json!(domain::skin_scheme(skin).as_str()),
         );
     }
-    let html = st.templates.get_template(template)?.render(&data)?;
+    let html = st
+        .templates
+        .get_template(template)?
+        .render(minijinja::value::Serde(&data))?;
     let mut response = Html(html).into_response();
     response
         .headers_mut()

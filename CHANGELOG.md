@@ -13,6 +13,26 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Fixed
+
+- `main` builds again after the dependency updates to zip 9.10 and MiniJinja 3
+  (#738, #740). zip 9.10 deprecated `by_name_raw`; Fusion archives
+  (`src/fusion.rs`) now use `get_raw_by_raw_name`, which reads the same
+  still-compressed entry. MiniJinja 3 no longer takes any serde value as a
+  page context: serde became the optional feature `serde`, which TeamCraft
+  now turns on, and the pages pass their context as
+  `minijinja::value::Serde` – the same conversion as before.
+
+### Security
+
+- Desktop app on Linux: RUSTSEC-2026-0724 (zbus 4 and 5 stop reading a D-Bus
+  connection at a message header with an unknown field or flag) failed the
+  `cargo deny` check of `desktop/Cargo.lock`. The app reaches D-Bus through
+  keyring (Secret Service) and Tauri's opener (*Show in folder*), which have
+  no release with a fixed zbus yet. The advisory is ignored with its reason in
+  `deny.toml` and accepted in the threat model: only the user's own programs
+  can reach the session bus, and the app then behaves as without a keychain.
+
 ## [0.3.2] - 2026-12-24
 
 0.3.2 is mostly about Autodesk Inventor: model states and design views in the
