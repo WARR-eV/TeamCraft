@@ -100,7 +100,7 @@ jobs that need it.
 | the desktop files server tests compare with: `desktop/ui/app.css`, `desktop/ui/index.html`, `desktop/ui/js/{core,settings,shell}.js`, `desktop/src/compat.rs`                                               | the server jobs as well                                                                        |
 | `docs/src/`, `deploy/teamcraft.env.example`, `deploy/docker-compose.yml`, `deploy/desktop-policies/`, `packaging/linux/teamcraft.env`, `desktop/src/policy.rs`, `desktop/src/update.rs`                     | CI: *docs and config guards* – `config::tests` and `tests/architecture_guards.rs`, no database |
 | `Cargo.toml`/`Cargo.lock`, `desktop/Cargo.*`, `deny.toml`, `vendor/`                                                                                                                                        | CI: `cargo deny` for the lock file concerned                                                   |
-| the desktop app's Rust code and configuration, `shared/`, `media/logos/`, `media/icons/`, `tests/fixtures/cad/nist/`, `plugins/cad-addins/protocol/`                                                         | Desktop app: fmt, clippy, tests, build and start-up test on every platform                    |
+| the desktop app's Rust code and configuration, `shared/`, `media/logos/`, `media/icons/`, `tests/fixtures/cad/nist/`, `plugins/cad-addins/protocol/`                                                         | Desktop app: fmt, clippy, tests, build and start-up test on Linux and Windows (weekly: also macOS) |
 | `desktop/ui/`, `static/`, `shared/`, `scripts/*.mjs`                                                                                                                                                        | Desktop app: *desktop UI* (syntax, imports, the Node tests)                                    |
 | `*.rs` and Cargo files / `*.js`, `*.mjs`, `*.html` / workflows                                                                                                                                              | CodeQL: the Rust / JavaScript / Actions analysis                                               |
 | `docs/`, `src/`, the Cargo files                                                                                                                                                                            | Docs: build of the book and the API reference (on `main`: deploy); the links check runs always |
@@ -276,7 +276,15 @@ workflow by hand (`gh workflow run scale.yml --ref <branch>`) and download the
   was cancelled. The macOS server build runs only weekly and on *Run
   workflow* and is advisory: GitHub's macOS runners are often unavailable,
   and a job that never got a runner is cancelled – no fault of the code
-  (#358); the nightly Release run builds the server for macOS anyway. CI
+  (#358); the nightly Release run builds the server for macOS anyway. The
+  macOS leg of the Desktop app workflow runs the same way, weekly and on *Run
+  workflow* only (since 2026-12-27): it was cancelled after about 15 minutes
+  in the queue ("The job was not acquired by Runner of type hosted even after
+  multiple attempts") and turned pull requests, commits on `main` and the
+  Dependabot merge red. A change to macOS-only code of the app (the
+  `target_os = "macos"` parts of `desktop/src`) is therefore checked by the
+  next weekly run, or by starting the workflow by hand on its branch
+  (`gh workflow run desktop.yml --ref <branch>`). CI
   also runs on `merge_group`, so a merge queue (*Settings → Rules*) tests
   each pull request against the `main` it lands on.
 * Security review is strict for contributions from outside the maintainers;

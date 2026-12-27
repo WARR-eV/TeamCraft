@@ -402,6 +402,14 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 - [ ] Flaky desktop test on macOS: `resume::tests::a_wrong_part_is_started_over_and_a_complete_one_only_renamed`
   (`desktop/src/resume.rs`, the assertion on the recorded `Range` headers) fails in about 2 of 15 runs – record the
   header before the test server answers, or compare the set of ranges instead of their order
+- [x] Desktop app workflow: the macOS leg runs only weekly and on *Run workflow* (2026-12-27), like the macOS server
+  build (#358). Every red run from 2026-12-24 to 2026-12-27 – pull requests, four commits on `main`, the Dependabot
+  pull requests #738 and #742 – was `desktop (macos-latest)` cancelled after about 15 minutes in the queue ("The job
+  was not acquired by Runner of type hosted even after multiple attempts"); none of its steps had run
+- [ ] Desktop: check the macOS code on pull requests again without a macOS runner – e.g. `cargo clippy --target
+  aarch64-apple-darwin` on Linux (not tried: build scripts that compile C may need the Apple SDK) – or bring the
+  macOS leg back to pull requests when GitHub's macOS arm64 runners are reliable again; until then a macOS-only
+  break of `desktop/src` shows in the weekly run
 - [x] Release builds on `main` (#275): every push to `main` built all 14 release jobs (~110–170 runner-min) and
   a newer push cancelled the running build, so about half of the commits on `main` showed a red ✗ without a real
   failure. Now nightly (skipped when only documentation changed since the last good build), on `v*` tags and by

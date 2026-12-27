@@ -30,6 +30,14 @@ on a computer with Inventor, unchanged since 0.3.2.
   templates of the web pages), quick-xml 0.43, rust_xlsxwriter 0.106, zip
   9.10, tokio 1.55, rand 0.10.5, sha2 0.11.3 and libc 0.2.192; in the desktop
   app gethostname 1.1, tokio 1.55, rand 0.10.5 and libc 0.2.192.
+- **CI: the desktop app is built on macOS only weekly and on *Run
+  workflow*,** no longer for every pull request and push to `main`, like the
+  macOS server build (#358). GitHub's hosted macOS arm64 runners were often
+  not available: the job was cancelled after about 15 minutes in the queue
+  ("The job was not acquired by Runner of type hosted even after multiple
+  attempts") and turned the Desktop app check red without a fault in the code,
+  which also held up the Dependabot merge. No macOS desktop installer is
+  shipped since 0.2.17.
 
 ### Fixed
 
