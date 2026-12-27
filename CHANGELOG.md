@@ -23,6 +23,16 @@ see the notices in the README.
   now turns on, and the pages pass their context as
   `minijinja::value::Serde` – the same conversion as before.
 
+### Security
+
+- Desktop app on Linux: RUSTSEC-2026-0724 (zbus 4 and 5 stop reading a D-Bus
+  connection at a message header with an unknown field or flag) failed the
+  `cargo deny` check of `desktop/Cargo.lock`. The app reaches D-Bus through
+  keyring (Secret Service) and Tauri's opener (*Show in folder*), which have
+  no release with a fixed zbus yet. The advisory is ignored with its reason in
+  `deny.toml` and accepted in the threat model: only the user's own programs
+  can reach the session bus, and the app then behaves as without a keychain.
+
 ## [0.3.2] - 2026-12-24
 
 0.3.2 is mostly about Autodesk Inventor: model states and design views in the
