@@ -113,7 +113,9 @@ impl<R: Read + Seek> Archive<R> {
     /// The content of the entry `name`; `None` when there is no such entry.
     /// Entries larger than `limit` bytes are an error, not read.
     pub fn read(&mut self, name: &str, limit: u64) -> io::Result<Option<Vec<u8>>> {
-        let (method, size, crc) = match self.zip.by_name_raw(name.as_bytes()) {
+        // the entry as stored: its header only, no decompressor for an
+        // unsupported method
+        let (method, size, crc) = match self.zip.get_raw_by_raw_name(name.as_bytes()) {
             Ok(file) => (file.compression(), file.size(), file.crc32()),
             Err(zip::result::ZipError::FileNotFound) => return Ok(None),
             Err(e) => return Err(invalid(format!("damaged archive entry {name}: {e}"))),
@@ -128,7 +130,7 @@ impl<R: Read + Seek> Archive<R> {
         if method == CompressionMethod::ZSTD {
             let raw = self
                 .zip
-                .by_name_raw(name.as_bytes())
+                .get_raw_by_raw_name(name.as_bytes())
                 .map_err(|e| invalid(format!("damaged archive entry {name}: {e}")))?;
             let decoder = ruzstd::decoding::StreamingDecoder::new(raw)
                 .map_err(|e| invalid(format!("damaged Zstandard data in {name}: {e}")))?;

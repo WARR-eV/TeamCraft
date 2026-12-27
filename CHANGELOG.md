@@ -13,6 +13,16 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Fixed
+
+- `main` builds again after the dependency updates to zip 9.10 and MiniJinja 3
+  (#738, #740). zip 9.10 deprecated `by_name_raw`; Fusion archives
+  (`src/fusion.rs`) now use `get_raw_by_raw_name`, which reads the same
+  still-compressed entry. MiniJinja 3 no longer takes any serde value as a
+  page context: serde became the optional feature `serde`, which TeamCraft
+  now turns on, and the pages pass their context as
+  `minijinja::value::Serde` – the same conversion as before.
+
 ## [0.3.2] - 2026-12-24
 
 0.3.2 is mostly about Autodesk Inventor: model states and design views in the

@@ -489,7 +489,7 @@ mod tests {
         let html = env
             .get_template(name)
             .unwrap_or_else(|e| panic!("{name}: {e:#}"))
-            .render(&data)
+            .render(minijinja::value::Serde(&data))
             .unwrap_or_else(|e| panic!("{name}: {e:#}"));
         RENDERED.with(|r| r.borrow_mut().push((name.to_string(), html.clone())));
         html
