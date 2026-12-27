@@ -13,6 +13,24 @@ see the notices in the README.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
+0.4.0 is 0.3.2 with updated dependencies, among them MiniJinja 3 for the web
+pages and zip 9.10. It has no new feature, no database migration and no new
+setting, and the REST API is the same as in 0.3.2. As a new middle number it
+starts the 0.4 series: a 0.3 desktop app and a 0.4 server show each other the
+version notice (see *Mixed versions*), so upgrade the server first.
+
+The installers do not contain the Inventor add-in; it is built from the source
+on a computer with Inventor, unchanged since 0.3.2.
+
+### Changed
+
+- **Dependency updates** (#738 – #742): in the server MiniJinja 3.1 (the
+  templates of the web pages), quick-xml 0.43, rust_xlsxwriter 0.106, zip
+  9.10, tokio 1.55, rand 0.10.5, sha2 0.11.3 and libc 0.2.192; in the desktop
+  app gethostname 1.1, tokio 1.55, rand 0.10.5 and libc 0.2.192.
+
 ### Fixed
 
 - `main` builds again after the dependency updates to zip 9.10 and MiniJinja 3
@@ -32,6 +50,21 @@ see the notices in the README.
   no release with a fixed zbus yet. The advisory is ignored with its reason in
   `deny.toml` and accepted in the threat model: only the user's own programs
   can reach the session bus, and the app then behaves as without a keychain.
+
+### Mixed versions
+
+- **This server, a 0.3 desktop app:** it works as against a 0.3.2 server, but
+  shows the version notice once per server (0.3 and 0.4 differ; signing in
+  stays possible). Its update window offers 0.4.0 and says that it fits the
+  server. A 0.3.0 or 0.3.1 app lacks what 0.3.2 added (0.3.2, *Mixed
+  versions*).
+- **0.4.0 desktop app, a 0.3 server:** the same notice. Against a 0.3.2 server
+  everything works; against 0.3.0 or 0.3.1 what needs the 0.3.2 server is
+  missing, as for a 0.3.2 app.
+- **A 0.3 desktop app on a 0.3 server** is offered 0.4.0 as an update with the
+  advice to keep its version until the administrator upgrades the server.
+- **Inventor add-in:** unchanged; the add-in of 0.3.2 works with the 0.4.0
+  desktop app.
 
 ## [0.3.2] - 2026-12-24
 
@@ -3762,7 +3795,8 @@ Changes since the `v0.2.0` tag.
   app keeps the private file and shows a warning. Server addresses with plain
   `http://` to another computer get a warning.
 
-[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/WARR-eV/TeamCraft/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/WARR-eV/TeamCraft/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/WARR-eV/TeamCraft/compare/v0.2.20...v0.3.0

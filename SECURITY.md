@@ -11,7 +11,7 @@ numbers.
 | Version                             | Supported                         |
 |-------------------------------------|-----------------------------------|
 | `main`                              | yes – fixes land here first       |
-| the latest release (0.3.x)          | yes – a fix release when needed   |
+| the latest release (0.4.x)          | yes – a fix release when needed   |
 | older releases, forks, snapshots    | no – upgrade to the latest release |
 
 TeamCraft has **not had an independent security review**. Until there is a
