@@ -75,7 +75,7 @@ OFFER_ADMIN=1
 
 need_value() {
   if [ "$#" -lt 2 ] || [ -z "$2" ]; then
-    echo "install.sh: $1 needs a value" >&2
+    echo "install.sh: $1 needs a value"
     exit 2
   fi
 }
@@ -116,7 +116,7 @@ fi
 say() { printf '%s==>%s %s\n' "$BOLD" "$RESET" "$*"; }
 note() { printf '    %s\n' "$*"; }
 warn() { printf '%swarning:%s %s\n' "$YELLOW" "$RESET" "$*" >&2; }
-die() { printf '%serror:%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
+die() { printf '%serror:%s %s\n' "$RED" "$RESET" "$*"; exit 1; }
 
 # Prints a command the way it would be typed.
 show() {
@@ -131,7 +131,7 @@ run() {
   if [ "$DRY_RUN" -eq 0 ]; then "$@"; fi
 }
 
-has() { command -v "$1" >/dev/null 2>&1; }
+has() { command -v "$1" >/dev/null; }
 
 # A terminal for questions, also when the script itself comes from a pipe.
 has_tty() { { : </dev/tty; } 2>/dev/null; }
@@ -285,8 +285,8 @@ EOF
 
   if [ -n "$SUDO" ]; then
     DOCKER_SUDO="sudo"
-  elif ! docker info >/dev/null 2>&1; then
-    if has sudo && sudo docker info >/dev/null 2>&1; then
+  elif ! docker info >/dev/null; then
+    if has sudo && sudo docker info >/dev/null; then
       DOCKER_SUDO="sudo"
     elif [ "$DRY_RUN" -eq 1 ]; then
       warn "the Docker daemon is not reachable (is it running? sudo systemctl enable --now docker)"
@@ -439,7 +439,7 @@ if as_root test -f "$DIR/secrets/db_password"; then
 else
   # PostgreSQL reads the password only when its volume is initialised: a new
   # one would not match a database volume that is still there.
-  if has docker && docker_cmd volume inspect "$VOLUME_DB" >/dev/null 2>&1; then
+  if has docker && docker_cmd volume inspect "$VOLUME_DB" >/dev/null; then
     die "the database volume $VOLUME_DB already exists, but $DIR/secrets/db_password is missing.
   Restore secrets/db_password from the previous installation directory (or a backup),
   or – only if its data is no longer needed – remove the volume: docker volume rm $VOLUME_DB"

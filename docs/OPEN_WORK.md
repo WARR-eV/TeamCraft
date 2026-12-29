@@ -673,10 +673,12 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   HTTPS through Tailscale Funnel (no own domain yet); linked from the top of the README and from
   `docs/src/index.md`. Runbook: [docs/src/admin/live-demo.md](src/admin/live-demo.md). Demo data brought up to date
   (2026-12-21): mass properties, attributes, alternates, CAD archive, a CATIA/Creo/Rhino/SketchUp gallery, a review
-  for the visitor; `demo.sh update` (nightly, newest image) and `demo.sh reseed`. Left: run `demo.sh reseed` on the
-  hosted demo and switch its cron line to `update` (**maintainer action**); confirm that wrong passwords for `demo`
-  are counted per visitor behind Funnel (check in the runbook, step 3b); later an own domain with Caddy for more
-  traffic.
+  for the visitor; `demo.sh update` (nightly, newest image) and `demo.sh reseed`. Runbook for moving a demo to the
+  next release (2026-12-29). Left: the hosted demo still runs a `main` build of 2026-11-18 (its `readyz` says 0.2.9,
+  but the demo account came with 0.2.10; its cron line only resets, so it never pulled again) – move it to 0.4.0,
+  reseed and switch the cron line to `update` (runbook, *Upgrades and new demo data*; **maintainer action**); confirm
+  that wrong passwords for `demo` are counted per visitor behind Funnel (check in the runbook, step 3b); later an own
+  domain with Caddy for more traffic.
 - [ ] Test e-mail (SMTP) and Mattermost notifications against real servers (so far only against fakes)
 - [ ] Enable private vulnerability reporting (*Settings → Code security → Private vulnerability reporting*), which
   `SECURITY.md` points to

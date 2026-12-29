@@ -13,6 +13,18 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Documentation
+
+- **Live demo runbook: moving a demo to the next release.** The installer
+  writes the newest release into `.env` when no `--version` is given, and the
+  nightly `demo.sh update` only pulls that version again, so such a demo never
+  reaches a new release by itself. The runbook now shows the step: the
+  installer of a checkout of the new tag with `--version`, the new `demo.sh`,
+  then `demo.sh reseed`. It also says that a demo set up before 0.3.2 still
+  runs the image of its first day (its cron line runs `reset`, which never
+  pulls), needs the new `demo.sh` and the cron line switched to `update`, and
+  gets `TEAMCRAFT_TRUSTED_PROXIES` from the installer.
+
 ## [0.4.0] - 2026-12-27
 
 0.4.0 is 0.3.2 with updated dependencies, among them MiniJinja 3 for the web

@@ -61,7 +61,10 @@ sudo sh -c 'umask 077; cat > /opt/teamcraft/secrets/admin_password'   # type the
 ```
 
 The demo should show what `main` can do: set `TEAMCRAFT_VERSION=edge` in
-`/opt/teamcraft/.env` (or a release tag, for a quieter demo).
+`/opt/teamcraft/.env` (or a release tag, for a quieter demo). Without a
+`--version` the installer writes the newest release there, and the demo stays
+on that release until you move it
+([Upgrades](#upgrades-and-new-demo-data)).
 
 ## 2. Configure the demo
 
@@ -239,8 +242,37 @@ hosted TeamCraft demo is linked this way:
 
 ## Upgrades and new demo data
 
-* **A new image:** the nightly `update` pulls it (step 5) – nothing else to
-  do. By hand: `sudo bash /opt/teamcraft/demo/demo.sh update`.
+* **A new image of the same tag** (`edge`, `latest`): the nightly `update`
+  pulls it (step 5) – nothing else to do. By hand:
+  `sudo bash /opt/teamcraft/demo/demo.sh update`.
+* **A new release, when the demo runs a release** (`TEAMCRAFT_VERSION=0.4.0`
+  in `/opt/teamcraft/.env`): `update` only pulls that version again, so the
+  demo stays on it. Move it with the installer of a checkout of the new
+  release's tag, then reseed – the snapshot of the old release lacks what the
+  new one shows:
+
+  ```sh
+  git clone --depth 1 --branch v0.4.0 https://github.com/WARR-eV/TeamCraft.git ~/teamcraft-src
+  bash ~/teamcraft-src/deploy/install.sh --version 0.4.0 --no-admin --yes
+  sudo cp ~/teamcraft-src/deploy/demo/demo.sh /opt/teamcraft/demo/
+  sudo bash /opt/teamcraft/demo/demo.sh reseed ~/teamcraft-src
+  ```
+
+  (With an older checkout in `~/teamcraft-src`, move it aside first.) Run
+  from a checkout, the installer takes that checkout's compose file, writes
+  the version into `.env`, keeps `teamcraft.env`, the secrets, the published
+  port and the trusted proxies, pulls the image and restarts. The server
+  migrates the old demo data first; `reseed` then replaces it.
+* **A demo set up before 0.3.2** has a `demo.sh` that knows only `snapshot`
+  and `reset`, and its cron line runs `reset`, which never pulls an image –
+  such a demo still runs the image of the day it was set up, also with
+  `edge`. Move it as for a new release above; the copy of `demo.sh` brings
+  `update` and `reseed`, then switch the cron line to `update` (step 5). Its
+  `.env` may lack `TEAMCRAFT_TRUSTED_PROXIES` (written by the installer since
+  0.2.12); the installer adds it – the Docker networks, for a port published
+  on `127.0.0.1`. Without it the server would see every visitor under the
+  address of the Docker network, and wrong passwords for the demo account
+  would lock it for everybody.
 * **New demo data** (the seeding changed, or the demo no longer shows what
   TeamCraft can do): update the checkout and the copy of `demo.sh`, then
   reseed:
@@ -259,7 +291,7 @@ hosted TeamCraft demo is linked this way:
   of `teamcraft.env` and takes a new snapshot – the nightly reset goes back to
   that one from then on. The checkout must fit the image: `main` for `edge`,
   the release's tag for a release (with the `--depth 1` clone of step 4:
-  `git fetch --depth 1 origin tag v0.3.1`, then `git checkout v0.3.1`). If the
+  `git fetch --depth 1 origin tag v0.4.0`, then `git checkout v0.4.0`). If the
   seeding stops with an error, the snapshot stays the old one: `demo.sh reset`
   (or the next night) brings the previous demo back. The vault keeps the files
   of the previous seeding; they are content-addressed, so the same files are
