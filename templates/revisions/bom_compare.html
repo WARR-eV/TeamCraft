@@ -1,39 +1,39 @@
 {% extends "base.html" %}
-{% block title %}Compare BOM {{ before.item_number }}/{{ before.code }} – {{ after.code }}{% endblock %}
+{% block title %}{{ t("bom_compare.title", number=before.item_number, code=before.code, to=after.code) }}{% endblock %}
 {% block nav_items %}active{% endblock %}
 {% block tc_context %}data-tc-kind="compare" data-tc-item="{{ after.item_number }}" data-tc-revision="{{ after.code }}" data-tc-view="bom-compare"{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <p class="crumbs"><a href="/items">Items</a><a href="/revisions/{{ rev.id }}/bom">BOM</a><span>Compare</span></p>
+    <p class="crumbs"><a href="/items">{{ t("items.title") }}</a><a href="/revisions/{{ rev.id }}/bom">{{ t("common.bom") }}</a><span>{{ t("common.compare") }}</span></p>
     <h1><a class="mono" href="/revisions/{{ before.id }}">{{ before.item_number }}/{{ before.code }}</a> → <a class="mono" href="/revisions/{{ after.id }}">{{ after.item_number }}/{{ after.code }}</a></h1>
-    <p class="subtitle">{{ summary.added }} added · {{ summary.removed }} removed · {{ summary.changed }} changed · {{ summary.unchanged }} unchanged</p>
+    <p class="subtitle">{{ t("bom_compare.counts", a=summary.added, r=summary.removed, c=summary.changed, u=summary.unchanged) }}</p>
   </div>
   <form class="inline" method="get" action="/revisions/{{ rev.id }}/bom/compare">
-    <label class="check">Compare {{ rev.code }} with
+    <label class="check">{{ t("bom_compare.with", code=rev.code) }}
       <select name="with">
         {% set other = after if before.id == rev.id else before %}
-        {% if other.item_id != rev.item_id %}<option value="{{ other.id }}" selected>{{ other.item_number }}/{{ other.code }} · {{ other.state|label }}</option>{% endif %}
-        {% for r in revisions %}{% if r.id != rev.id %}<option value="{{ r.id }}" {% if r.id == before.id or r.id == after.id %}selected{% endif %}>{{ r.code }} · {{ r.state|label }}</option>{% endif %}{% endfor %}
+        {% if other.item_id != rev.item_id %}<option value="{{ other.id }}" selected>{{ other.item_number }}/{{ other.code }} · {{ other.state|label(lang) }}</option>{% endif %}
+        {% for r in revisions %}{% if r.id != rev.id %}<option value="{{ r.id }}" {% if r.id == before.id or r.id == after.id %}selected{% endif %}>{{ r.code }} · {{ r.state|label(lang) }}</option>{% endif %}{% endfor %}
       </select>
     </label>
-    <label class="check">Levels
+    <label class="check">{{ t("where_used.levels") }}
       <select name="depth">
-        <option value="1" {% if depth != "all" %}selected{% endif %}>Direct lines</option>
-        <option value="all" {% if depth == "all" %}selected{% endif %}>All levels</option>
+        <option value="1" {% if depth != "all" %}selected{% endif %}>{{ t("bom_compare.direct") }}</option>
+        <option value="all" {% if depth == "all" %}selected{% endif %}>{{ t("bom_compare.all_levels") }}</option>
       </select>
     </label>
-    <label class="check" title="Which child revisions are compared over all levels">Rule
+    <label class="check" title="{{ t("bom_compare.rule_title") }}">{{ t("bom_compare.rule") }}
       <select name="rule">
-        <option value="latest" {% if rule == "latest" %}selected{% endif %}>Latest</option>
-        <option value="released" {% if rule == "released" %}selected{% endif %}>Latest released</option>
-        <option value="as_released" {% if rule == "as_released" %}selected{% endif %}>As released</option>
+        <option value="latest" {% if rule == "latest" %}selected{% endif %}>{{ t("common.latest") }}</option>
+        <option value="released" {% if rule == "released" %}selected{% endif %}>{{ t("bom.rule.released") }}</option>
+        <option value="as_released" {% if rule == "as_released" %}selected{% endif %}>{{ t("bom_compare.as_released") }}</option>
       </select>
     </label>
-    <button type="submit">Compare</button>
-    <button type="submit" formaction="/revisions/{{ rev.id }}/bom/compare.xlsx" title="The same comparison as an Excel workbook">Download Excel</button>
-    <a class="button" href="/revisions/{{ rev.id }}/bom">← BOM</a>
+    <button type="submit">{{ t("common.compare_action") }}</button>
+    <button type="submit" formaction="/revisions/{{ rev.id }}/bom/compare.xlsx" title="{{ t("bom_compare.excel_title") }}">{{ t("bom_compare.excel") }}</button>
+    <a class="button" href="/revisions/{{ rev.id }}/bom">{{ t("bom_compare.back") }}</a>
   </form>
 </div>
 
@@ -42,17 +42,17 @@
   <div class="table-wrap">
   <table>
     <thead>
-      <tr>{% if depth == "all" %}<th scope="col">Lvl</th>{% endif %}<th scope="col">Change</th><th scope="col">Item</th>{% if depth == "all" %}<th scope="col">Rev</th>{% endif %}<th scope="col">Name</th>
+      <tr>{% if depth == "all" %}<th scope="col">{{ t("bom.lvl") }}</th>{% endif %}<th scope="col">{{ t("common.change") }}</th><th scope="col">{{ t("common.item") }}</th>{% if depth == "all" %}<th scope="col">{{ t("common.rev") }}</th>{% endif %}<th scope="col">{{ t("common.name") }}</th>
         {# the codes name the columns unless both are the same (two items) #}
-        {% set b = before.code if before.code != after.code else "before" %}{% set a = after.code if before.code != after.code else "after" %}
-        <th scope="col" class="num" title="{{ before.item_number }}/{{ before.code }}">Find {{ b }}</th><th scope="col" class="num" title="{{ after.item_number }}/{{ after.code }}">Find {{ a }}</th>
-        <th scope="col" class="num" title="{{ before.item_number }}/{{ before.code }}">Qty {{ b }}</th><th scope="col" class="num" title="{{ after.item_number }}/{{ after.code }}">Qty {{ a }}</th><th scope="col">Notes</th></tr>
+        {% set b = before.code if before.code != after.code else t("bom_compare.before") %}{% set a = after.code if before.code != after.code else t("bom_compare.after") %}
+        <th scope="col" class="num" title="{{ before.item_number }}/{{ before.code }}">{{ t("bom_compare.find", side=b) }}</th><th scope="col" class="num" title="{{ after.item_number }}/{{ after.code }}">{{ t("bom_compare.find", side=a) }}</th>
+        <th scope="col" class="num" title="{{ before.item_number }}/{{ before.code }}">{{ t("bom_compare.qty", side=b) }}</th><th scope="col" class="num" title="{{ after.item_number }}/{{ after.code }}">{{ t("bom_compare.qty", side=a) }}</th><th scope="col">{{ t("common.notes") }}</th></tr>
     </thead>
     <tbody>
     {% for d in diffs %}
       <tr class="bom-diff bom-diff-{{ d.change }}">
         {% if depth == "all" %}<td><span class="lvl">{{ d.level }}</span></td>{% endif %}
-        <td><span class="badge bom-change-{{ d.change }}">{{ d.change|label }}</span></td>
+        <td><span class="badge bom-change-{{ d.change }}">{{ d.change|label(lang) }}</span></td>
         <td class="mono nowrap {% if d.level > 6 %}indent-deep{% elif d.level > 1 %}indent-{{ d.level }}{% endif %}">{{ d.child_number }}</td>
         {% if depth == "all" %}<td class="mono nowrap">{% set rb = d.before.revision if d.before else none %}{% set ra = d.after.revision if d.after else none %}{% if d.before and d.after and rb != ra %}{{ rb or "—" }} → <strong>{{ ra or "—" }}</strong>{% else %}{{ ra or rb or "—" }}{% endif %}</td>{% endif %}
         <td>{{ d.child_name }}</td>
@@ -66,14 +66,14 @@
     </tbody>
   </table>
   </div>
-  {% if diffs_total is defined and diffs_total > diffs|length %}<p class="hint">Showing the first {{ diffs|length }} of {{ diffs_total }} lines; the counts above cover all of them. Download Excel for the complete comparison.</p>{% endif %}
+  {% if diffs_total is defined and diffs_total > diffs|length %}<p class="hint">{{ t("bom_compare.truncated", shown=diffs|length, total=diffs_total) }}</p>{% endif %}
   {% if depth == "all" %}
-  <p class="hint">Comparison over all levels, child revisions resolved with the rule “{{ rule|replace("_", " ") }}”. Lines are matched by child item (and find number) below each matched line; added and removed lines bring their whole sub-tree. {% if rule == "as_released" %}A new child revision counts as a change.{% else %}This rule resolves a child by its item alone, so both sides get the same child revision and the same sub-tree – choose “As released” to see changed child revisions.{% endif %}</p>
+  <p class="hint">{{ t("bom_compare.all_hint", rule=rule|replace("_", " ")) }} {% if rule == "as_released" %}{{ t("bom_compare.counts_child") }}{% else %}{{ t("bom_compare.by_item") }}{% endif %}</p>
   {% else %}
-  <p class="hint">Single-level comparison of the direct BOM lines. Lines are matched by child item (and find number). Choose <em>All levels</em> to compare the whole structure.</p>
+  <p class="hint">{{ t("bom_compare.single_hint", levels=('<em>' ~ t("bom_compare.all_levels") ~ '</em>')|safe) }}</p>
   {% endif %}
   {% else %}
-  <p class="empty">Neither revision has BOM lines.</p>
+  <p class="empty">{{ t("bom_compare.empty") }}</p>
   {% endif %}
 </div>
 {% endblock %}

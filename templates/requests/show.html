@@ -8,76 +8,76 @@
   <div>
     <h1><span class="mono">{{ request.number }}</span> · {{ request.title }}</h1>
     <p class="subtitle">{{ m.badge(request.status) }} {{ m.badge(request.priority) }} <span class="badge badge-reason">{{ reason_label }}</span>
-      · requested by {{ request.requested_by_name }} {{ m.time(request.created_at) }}</p>
+      · {{ t("request.by", name=request.requested_by_name, at=m.time(request.created_at)) }}</p>
   </div>
   <div class="actions">
     <form method="post" action="/requests/{{ request.id }}/watch">
       <input type="hidden" name="watch" value="{% if watching %}0{% else %}1{% endif %}">
       <input type="hidden" name="back" value="/requests/{{ request.id }}">
-      <button type="submit" title="{% if watching %}Stop the notifications about {{ request.number }}{% else %}Get notified about comments and decisions on {{ request.number }}{% endif %}">{% if watching %}Unwatch{% else %}Watch{% endif %}</button>
+      <button type="submit" title="{% if watching %}{{ t("change.stop_title", number=request.number) }}{% else %}{{ t("request.notify_title", number=request.number) }}{% endif %}">{% if watching %}{{ t("notifications.unwatch") }}{% else %}{{ t("common.watch") }}{% endif %}</button>
     </form>
     {% if can.start_triage %}
     <form method="post" action="/requests/{{ request.id }}/triage">
-      <button class="primary" type="submit" title="Take it up: in triage{% if not request.assignee %}, assigned to you{% endif %}">Start triage</button>
+      <button class="primary" type="submit" title="{% if not request.assignee %}{{ t("request.take_assigned") }}{% else %}{{ t("request.take") }}{% endif %}">{{ t("request.start_triage") }}</button>
     </form>
     {% endif %}
     {% if can.reopen %}
-    <form method="post" action="/requests/{{ request.id }}/reopen"><button type="submit">Take up again</button></form>
+    <form method="post" action="/requests/{{ request.id }}/reopen"><button type="submit">{{ t("request.take_again") }}</button></form>
     {% endif %}
     {% if can.withdraw %}
     {#- an administrator withdrawing for somebody else is asked first (#513 T12) -#}
     <form method="post" action="/requests/{{ request.id }}/withdraw"
-          {% if request.requested_by != me.id %}data-confirm="Withdraw {{ request.number }} as an administrator? {{ request.requested_by_name }} requested it, not you."{% endif %}>
-      <button class="danger" type="submit" title="Take {{ request.number }} back{% if request.requested_by == me.id %} at once{% endif %}">Withdraw</button>
+          {% if request.requested_by != me.id %}data-confirm="{{ t("request.withdraw_confirm", number=request.number, name=request.requested_by_name) }}"{% endif %}>
+      <button class="danger" type="submit" title="{% if request.requested_by == me.id %}{{ t("request.back_now", number=request.number) }}{% else %}{{ t("request.back", number=request.number) }}{% endif %}">{{ t("archive.withdraw") }}</button>
     </form>
     {% endif %}
   </div>
 </div>
 
 {% if request.status == "new" %}
-<div class="notice">New: waiting for the CAD editors of the affected project groups to triage it.</div>
+<div class="notice">{{ t("request.st_new") }}</div>
 {% elif request.status == "in_triage" %}
-<div class="notice">In triage{% if request.assignee_name %} with {{ request.assignee_name }}{% endif %}: the problem is being assessed – accept, defer or reject.</div>
+<div class="notice">{% if request.assignee_name %}{{ t("request.triage_with", name=request.assignee_name) }}{% else %}{{ t("request.triage") }}{% endif %}</div>
 {% elif request.status == "accepted" %}
-<div class="notice">Accepted {{ m.time(request.decided_at) }} by {{ request.decided_by_name }}. {% if changes %}Implemented by the change order(s) below – it is done when one of them is released.{% else %}Next: create its change order or link an open one.{% endif %}</div>
+<div class="notice">{{ t("request.accepted", at=m.time(request.decided_at), name=request.decided_by_name) }} {% if changes %}{{ t("request.by_changes") }}{% else %}{{ t("request.next_change") }}{% endif %}</div>
 {% elif request.status == "deferred" %}
-<div class="notice">Deferred {{ m.time(request.decided_at) }} by {{ request.decided_by_name }}: {{ request.decision_comment }}</div>
+<div class="notice">{{ t("request.deferred", at=m.time(request.decided_at), name=request.decided_by_name, why=request.decision_comment) }}</div>
 {% elif request.status == "rejected" %}
-<div class="notice">Rejected {{ m.time(request.decided_at) }} by {{ request.decided_by_name }}: {{ request.decision_comment }}</div>
+<div class="notice">{{ t("request.rejected", at=m.time(request.decided_at), name=request.decided_by_name, why=request.decision_comment) }}</div>
 {% elif request.status == "implemented" %}
-<div class="notice">Implemented {{ m.time(request.closed_at) }} – its change order was released.</div>
+<div class="notice">{{ t("request.implemented", at=m.time(request.closed_at)) }}</div>
 {% elif request.status == "withdrawn" %}
-<div class="notice">Withdrawn by the requester {{ m.time(request.closed_at) }}.</div>
+<div class="notice">{{ t("request.withdrawn", at=m.time(request.closed_at)) }}</div>
 {% endif %}
 
 {% if can.implement %}
 <section class="card">
-  <h2>Change order</h2>
+  <h2>{{ t("request.order") }}</h2>
   <div class="grid grid-2">
     <form class="stack" method="post" action="/requests/{{ request.id }}/create-change">
-      <h3>Create a change order</h3>
-      <label>Title <input type="text" name="title" maxlength="200" value="{{ request.number }}: {{ request.title }}"></label>
+      <h3>{{ t("request.create_order_title") }}</h3>
+      <label>{{ t("common.title") }} <input type="text" name="title" maxlength="200" value="{{ request.number }}: {{ request.title }}"></label>
       {% if in_work %}
-      <p class="hint">Takes along the revisions in work:
+      <p class="hint">{{ t("request.takes_along") }}
         {% for i in in_work %}<span class="mono">{{ i.item_number }}/{{ i.latest_code }}</span>{% if not loop.last %}, {% endif %}{% endfor %}.
-        Revise the other affected items first – or add them later.</p>
+        {{ t("request.revise_first") }}</p>
       {% else %}
-      <p class="hint">No affected item has a revision in work yet – revise them first, or add the revisions to the draft later.</p>
+      <p class="hint">{{ t("request.no_in_work") }}</p>
       {% endif %}
-      <div class="actions"><button class="primary" type="submit">Create change order</button></div>
+      <div class="actions"><button class="primary" type="submit">{{ t("request.create_order") }}</button></div>
     </form>
     <form class="stack" method="post" action="/requests/{{ request.id }}/link-change">
-      <h3>Link an open change order</h3>
+      <h3>{{ t("request.link_title") }}</h3>
       {% if open_changes %}
-      <label>Draft change
+      <label>{{ t("request.draft_change") }}
         <select name="change" required>
           {% for c in open_changes %}<option value="{{ c.id }}">{{ c.number }} – {{ c.title }}</option>{% endfor %}
         </select>
       </label>
       {% else %}
-      <label>Change number <input type="text" name="change" required placeholder="e.g. CHG-000004"></label>
+      <label>{{ t("request.change_number") }} <input type="text" name="change" required placeholder="{{ t("request.change_ph") }}"></label>
       {% endif %}
-      <div class="actions"><button type="submit">Link</button></div>
+      <div class="actions"><button type="submit">{{ t("request.link") }}</button></div>
     </form>
   </div>
 </section>
@@ -85,7 +85,7 @@
 
 {% if changes %}
 <section class="card">
-  <h2>Change orders</h2>
+  <h2>{{ t("request.orders") }}</h2>
   <div class="table-wrap">
   <table>
     <tbody>
@@ -100,67 +100,67 @@
     </tbody>
   </table>
   </div>
-  {{ m.hidden_count(hidden_changes, "change orders") }}
+  {{ m.hidden_count(hidden_changes, t("request.orders_word")) }}
 </section>
 {% elif hidden_changes %}
 <section class="card">
-  <h2>Change orders</h2>
-  {{ m.hidden_count(hidden_changes, "change orders") }}
+  <h2>{{ t("request.orders") }}</h2>
+  {{ m.hidden_count(hidden_changes, t("request.orders_word")) }}
 </section>
 {% endif %}
 
 <div class="grid grid-2">
   <section class="card">
     <div class="card-head">
-      <h2>Details</h2>
-      {% if can.edit %}<button class="small" type="button" data-toggle="edit-request">Edit</button>{% endif %}
+      <h2>{{ t("common.details") }}</h2>
+      {% if can.edit %}<button class="small" type="button" data-toggle="edit-request">{{ t("common.edit") }}</button>{% endif %}
     </div>
     <dl class="props">
-      <dt>Problem and proposed solution</dt><dd class="pre">{{ request.description or "—" }}</dd>
-      <dt>Reason</dt><dd>{{ reason_label }}</dd>
-      <dt>Priority</dt><dd>{{ request.priority|label }}</dd>
-      <dt>Needed by</dt><dd>{{ request.due_date or "—" }}</dd>
-      <dt>Assignee</dt><dd>{{ request.assignee_name or "—" }}</dd>
+      <dt>{{ t("request.problem") }}</dt><dd class="pre">{{ request.description or "—" }}</dd>
+      <dt>{{ t("common.reason") }}</dt><dd>{{ reason_label }}</dd>
+      <dt>{{ t("common.priority") }}</dt><dd>{{ request.priority|label }}</dd>
+      <dt>{{ t("request.needed_by") }}</dt><dd>{{ request.due_date or "—" }}</dd>
+      <dt>{{ t("requests.assignee") }}</dt><dd>{{ request.assignee_name or "—" }}</dd>
       {% if request.decided_at %}
-      <dt>Decision</dt><dd>{{ request.decided_by_name }} {{ m.time(request.decided_at) }}{% if request.decision_comment %}<br><span class="pre">{{ request.decision_comment }}</span>{% endif %}</dd>
+      <dt>{{ t("change.decision") }}</dt><dd>{{ request.decided_by_name }} {{ m.time(request.decided_at) }}{% if request.decision_comment %}<br><span class="pre">{{ request.decision_comment }}</span>{% endif %}</dd>
       {% endif %}
-      <dt>Last update</dt><dd>{{ m.time(request.updated_at) }}</dd>
+      <dt>{{ t("change.updated") }}</dt><dd>{{ m.time(request.updated_at) }}</dd>
     </dl>
     {% if can.assign %}
     <form class="inline" method="post" action="/requests/{{ request.id }}/assign">
-      <select name="username" aria-label="Assignee">
-        <option value="">Nobody</option>
+      <select name="username" aria-label="{{ t("requests.assignee") }}">
+        <option value="">{{ t("request.nobody") }}</option>
         {% for u in candidates %}<option value="{{ u.username }}" {% if request.assignee == u.id %}selected{% endif %}>{{ u.display_name }} ({{ u.username }})</option>{% endfor %}
       </select>
-      <button type="submit">Assign</button>
+      <button type="submit">{{ t("request.assign") }}</button>
     </form>
     {% endif %}
     {% if can.edit %}
     <form id="edit-request" class="stack hidden" method="post" action="/requests/{{ request.id }}">
-      <label>Title <input type="text" name="title" value="{{ request.title }}" maxlength="200" required></label>
-      <label>Problem and proposed solution <textarea name="description" maxlength="20000" rows="8">{{ request.description }}</textarea></label>
-      <label>Reason
+      <label>{{ t("common.title") }} <input type="text" name="title" value="{{ request.title }}" maxlength="200" required></label>
+      <label>{{ t("request.problem") }} <textarea name="description" maxlength="20000" rows="8">{{ request.description }}</textarea></label>
+      <label>{{ t("common.reason") }}
         <select name="reason">
-          {% for r in reasons %}<option value="{{ r.value }}" {% if request.reason == r.value %}selected{% endif %}>{{ r.label }}</option>{% endfor %}
+          {% for r in reasons %}<option value="{{ r.value }}" {% if request.reason == r.value %}selected{% endif %}>{{ m.choice(r.value, r.label, lang, "reason") }}</option>{% endfor %}
         </select>
       </label>
-      <label>Priority
+      <label>{{ t("common.priority") }}
         <select name="priority">
           {% for p in priorities %}<option value="{{ p }}" {% if request.priority == p %}selected{% endif %}>{{ p|label }}</option>{% endfor %}
         </select>
       </label>
-      <label>Needed by <input type="date" name="due_date" value="{{ request.due_date or '' }}"></label>
-      <div class="actions"><button class="primary" type="submit">Save</button></div>
+      <label>{{ t("request.needed_by") }} <input type="date" name="due_date" value="{{ request.due_date or '' }}"></label>
+      <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
     </form>
     {% endif %}
   </section>
 
   <section class="card">
-    <h2>Affected items</h2>
+    <h2>{{ t("request.affected") }}</h2>
     {% if items %}
     <div class="table-wrap">
     <table>
-      <thead><tr><th scope="col">Item</th><th scope="col">Name</th><th scope="col">Latest</th><th scope="col">Note</th>{% if can.edit %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}</tr></thead>
+      <thead><tr><th scope="col">{{ t("common.item") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("common.latest") }}</th><th scope="col">{{ t("common.note") }}</th>{% if can.edit %}<th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th>{% endif %}</tr></thead>
       <tbody>
       {% for i in items %}
         <tr{% if not i.restricted %} data-live-item="{{ i.item_number }}"{% endif %}>
@@ -172,7 +172,7 @@
           {% if can.edit %}
           <td class="right">
             {% if not i.restricted %}<form class="inline" method="post" action="/requests/{{ request.id }}/items/{{ i.item_id }}/remove">
-              <button class="small danger" type="submit">Remove</button>
+              <button class="small danger" type="submit">{{ t("common.remove") }}</button>
             </form>{% endif %}
           </td>
           {% endif %}
@@ -181,33 +181,33 @@
       </tbody>
     </table>
     </div>
-    {% else %}<p class="empty">No items named yet.</p>{% endif %}
+    {% else %}<p class="empty">{{ t("request.no_items") }}</p>{% endif %}
     {% if can.edit %}
     <form class="inline fields" method="post" action="/requests/{{ request.id }}/items">
-      <label>Item <input class="item-no" type="text" name="item_number" placeholder="e.g. PRT-000012" required></label>
-      <label class="grow">Note <input type="text" name="note" placeholder="optional" maxlength="2000"></label>
-      <button type="submit">Add item</button>
+      <label>{{ t("common.item") }} <input class="item-no" type="text" name="item_number" placeholder="{{ t("change.item_ph") }}" required></label>
+      <label class="grow">{{ t("common.note") }} <input type="text" name="note" placeholder="{{ t("common.optional") }}" maxlength="2000"></label>
+      <button type="submit">{{ t("request.add_item") }}</button>
     </form>
     {% endif %}
   </section>
 </div>
 
 <section class="card" id="discussion">
-  <h2>Discussion</h2>
+  <h2>{{ t("request.discussion") }}</h2>
   {% if comments %}
   <ol class="thread">
     {% for c in comments %}
     <li class="thread-entry{% if c.author_id == request.requested_by %} thread-requester{% endif %}">
-      <div class="thread-meta"><strong>{{ c.author_name }}</strong>{% if c.author_id == request.requested_by %} <span class="badge badge-member">requester</span>{% endif %} · {{ m.time(c.created_at) }}</div>
+      <div class="thread-meta"><strong>{{ c.author_name }}</strong>{% if c.author_id == request.requested_by %} <span class="badge badge-member">{{ t("request.requester") }}</span>{% endif %} · {{ m.time(c.created_at) }}</div>
       <div class="pre">{{ c.body }}</div>
     </li>
     {% endfor %}
   </ol>
-  {% else %}<p class="empty">No comments yet.</p>{% endif %}
+  {% else %}<p class="empty">{{ t("request.no_comments") }}</p>{% endif %}
   {% if can.comment %}
   <form class="stack" method="post" action="/requests/{{ request.id }}/comments">
-    <label>Comment <textarea name="body" maxlength="10000" required placeholder="Findings, measurements, questions, a proposal …"></textarea></label>
-    <div class="actions"><button type="submit">Add comment</button></div>
+    <label>{{ t("common.comment") }} <textarea name="body" maxlength="10000" required placeholder="{{ t("request.comment_ph") }}"></textarea></label>
+    <div class="actions"><button type="submit">{{ t("request.add_comment") }}</button></div>
   </form>
   {% endif %}
 </section>
@@ -215,22 +215,22 @@
 {#- the decision after the problem, the affected items and the discussion (#513 T3) -#}
 {% if can.decide %}
 <section class="card" id="decision">
-  <h2>Decision</h2>
+  <h2>{{ t("change.decision") }}</h2>
   <form class="stack" method="post" action="/requests/{{ request.id }}/decide">
-    <label>Comment <span class="hint">required when deferring or rejecting – the requester reads it</span>
+    <label>{{ t("common.comment") }} <span class="hint">{{ t("request.defer_hint") }}</span>
       <textarea name="comment" maxlength="4000"></textarea>
     </label>
     <div class="actions">
-      <button class="primary" type="submit" name="decision" value="accept">Accept</button>
-      {% if request.status != "deferred" %}<button type="submit" name="decision" value="defer">Defer</button>{% endif %}
-      <button class="danger" type="submit" name="decision" value="reject">Reject</button>
+      <button class="primary" type="submit" name="decision" value="accept">{{ t("request.accept") }}</button>
+      {% if request.status != "deferred" %}<button type="submit" name="decision" value="defer">{{ t("request.defer") }}</button>{% endif %}
+      <button class="danger" type="submit" name="decision" value="reject">{{ t("change.reject") }}</button>
     </div>
   </form>
 </section>
 {% endif %}
 
 <section class="card" id="attachments">
-  <h2>Attachments</h2>
+  <h2>{{ t("request.attachments") }}</h2>
   {% if images %}
   <div class="attachment-thumbs">
     {% for a in images %}<a href="/request-attachments/{{ a.id }}?inline=1" title="{{ a.filename }}"><img src="/request-attachments/{{ a.id }}?inline=1" alt="{{ a.filename }}" loading="lazy"></a>{% endfor %}
@@ -248,7 +248,7 @@
         <td class="right">
           {% if can.attach and (a.uploaded_by == me.id or me.is_admin) %}
           <form class="inline" method="post" action="/request-attachments/{{ a.id }}/delete">
-            <button class="small danger" type="submit">Remove</button>
+            <button class="small danger" type="submit">{{ t("common.remove") }}</button>
           </form>
           {% endif %}
         </td>
@@ -257,18 +257,18 @@
     </tbody>
   </table>
   </div>
-  {% else %}<p class="empty">No attachments.</p>{% endif %}
+  {% else %}<p class="empty">{{ t("request.no_attachments") }}</p>{% endif %}
   {% if can.attach %}
   <form class="inline" method="post" action="/requests/{{ request.id }}/attachments" enctype="multipart/form-data">
-    <input type="file" name="file" required accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" aria-label="Screenshot, mark-up or PDF">
-    <button type="submit">Attach</button>
-    <span class="hint">Screenshots, mark-ups and PDF reports, up to {{ max_attachment_mb }} MiB.</span>
+    <input type="file" name="file" required accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" aria-label="{{ t("request.attach_label") }}">
+    <button type="submit">{{ t("request.attach") }}</button>
+    <span class="hint">{{ t("request.attach_hint", mib=max_attachment_mb) }}</span>
   </form>
   {% endif %}
 </section>
 
 <section class="card">
-  <h2>Status history</h2>
+  <h2>{{ t("request.status_history") }}</h2>
   {{ m.history(history) }}
 </section>
 {% endblock %}

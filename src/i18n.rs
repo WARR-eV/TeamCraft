@@ -8,6 +8,7 @@
 //! ID (the guard tests below keep that from shipping). Values are inserted
 //! in one pass after the lookup, so a value containing `{x}` is never
 //! expanded; the templates escape the result like every other value.
+//! Error messages are translated at the edge: [`error_message`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -120,13 +121,29 @@ fn text_of(lang: &str, id: &str, count: Option<i64>) -> Option<String> {
 /// Message `id` in `lang` with `params` filled in; English when the
 /// language lacks it, the ID when English lacks it too.
 pub fn t(lang: &str, id: &str, params: &[(String, String)]) -> String {
+    fill(&message(lang, id, params), params)
+}
+
+/// The message before its values go in: plural chosen by `count`, English
+/// when the language lacks it, the ID when English lacks it too.
+fn message(lang: &str, id: &str, params: &[(String, String)]) -> String {
     let count = params
         .iter()
         .find(|(k, _)| k == "count")
         .and_then(|(_, v)| v.trim().parse::<i64>().ok());
-    let text = text_of(lang, id, count)
+    text_of(lang, id, count)
         .or_else(|| text_of("en", id, count))
-        .unwrap_or_else(|| id.to_string());
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// [`t`] for a page: the message's own `&`, `<`, `>` and `"` escaped, then
+/// the values put in as given – the caller escapes them.
+pub fn t_escaped(lang: &str, id: &str, params: &[(String, String)]) -> String {
+    let text = message(lang, id, params)
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
     fill(&text, params)
 }
 
@@ -181,6 +198,143 @@ pub fn placeholders(text: &str) -> BTreeSet<String> {
         }
     }
     out
+}
+
+// Error messages (#476, #477). The services word them in English (`AppError`,
+// also for logs, the audit log, the command line and MCP); the pages and the
+// API translate the sentence at the edge: it is matched against the English
+// templates of the catalog IDs `msg.*`, its values are taken out and put
+// into the sentence of the reader's language. A sentence without a template
+// stays English. The guard tests below fail when a template no longer is a
+// message of the source.
+
+/// One English `msg.*` template, cut at its placeholders.
+struct Pattern {
+    id: &'static str,
+    /// The text before the first value.
+    head: String,
+    /// Each value's name with the text after it.
+    slots: Vec<(String, String)>,
+}
+
+impl Pattern {
+    fn new(id: &'static str, template: &str) -> Self {
+        let mut head = String::new();
+        let mut slots: Vec<(String, String)> = Vec::new();
+        let mut rest = template;
+        while let Some(c) = rest.chars().next() {
+            let name = rest
+                .strip_prefix('{')
+                .and_then(|after| after.split_once('}'))
+                .filter(|(name, _)| {
+                    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                });
+            if let Some((name, after)) = name {
+                slots.push((name.to_string(), String::new()));
+                rest = after;
+            } else {
+                match slots.last_mut() {
+                    Some((_, text)) => text.push(c),
+                    None => head.push(c),
+                }
+                rest = &rest[c.len_utf8()..];
+            }
+        }
+        Pattern { id, head, slots }
+    }
+
+    /// How much of a sentence the template itself words.
+    fn literal_len(&self) -> usize {
+        self.head.len() + self.slots.iter().map(|(_, t)| t.len()).sum::<usize>()
+    }
+
+    /// The values of `text`, if it is a sentence of this template.
+    fn capture<'a, 't>(&'a self, text: &'t str) -> Option<Vec<(&'a str, &'t str)>> {
+        let mut rest = text.strip_prefix(self.head.as_str())?;
+        let mut values = Vec::new();
+        for (i, (name, after)) in self.slots.iter().enumerate() {
+            let value = if i + 1 == self.slots.len() {
+                let value = rest.strip_suffix(after.as_str())?;
+                rest = "";
+                value
+            } else {
+                let (value, tail) = rest.split_once(after.as_str())?;
+                rest = tail;
+                value
+            };
+            if value.is_empty() {
+                return None;
+            }
+            values.push((name.as_str(), value));
+        }
+        rest.is_empty().then_some(values)
+    }
+}
+
+/// The templates, the most specific first (a fixed sentence before a
+/// template with values that would also match it).
+static PATTERNS: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    let mut patterns: Vec<Pattern> = CATALOGS
+        .get("en")
+        .into_iter()
+        .flatten()
+        .filter(|(id, _)| id.starts_with("msg."))
+        .filter_map(|(id, v)| v.as_str().map(|text| Pattern::new(id, text)))
+        .collect();
+    patterns.sort_by(|a, b| b.literal_len().cmp(&a.literal_len()).then(a.id.cmp(b.id)));
+    patterns
+});
+
+/// A word a message carries as a value (a state, a field name): the catalog
+/// ID `term.*` whose English it is, in `lang`; anything else as it is.
+fn term(lang: &str, value: &str) -> String {
+    CATALOGS
+        .get("en")
+        .into_iter()
+        .flatten()
+        .find(|(id, v)| id.starts_with("term.") && v.as_str() == Some(value))
+        .map_or_else(|| value.to_string(), |(id, _)| t(lang, id, &[]))
+}
+
+/// An English error message in `lang`; unchanged for English and for a
+/// sentence the catalog does not know. Values named `t_…` are looked up as
+/// terms, values named `r_…` are messages of their own (a reason).
+pub fn error_message(lang: &str, english: &str) -> String {
+    translate(lang, english, true)
+}
+
+fn translate(lang: &str, english: &str, reasons: bool) -> String {
+    if lang == "en" || !LANGUAGES.contains(&lang) {
+        return english.to_string();
+    }
+    for pattern in PATTERNS.iter() {
+        let Some(values) = pattern.capture(english) else {
+            continue;
+        };
+        let params: Vec<(String, String)> = values
+            .into_iter()
+            .map(|(name, value)| {
+                let value = if name.starts_with("t_") {
+                    term(lang, value)
+                } else if name.starts_with("r_") && reasons {
+                    translate(lang, value, false)
+                } else {
+                    value.to_string()
+                };
+                (name.to_string(), value)
+            })
+            .collect();
+        return t(lang, pattern.id, &params);
+    }
+    english.to_string()
+}
+
+/// The language of a request's `Accept-Language`, English without one.
+pub fn accept_language(headers: &axum::http::HeaderMap) -> &'static str {
+    headers
+        .get(axum::http::header::ACCEPT_LANGUAGE)
+        .and_then(|v| v.to_str().ok())
+        .map_or("en", negotiate)
 }
 
 #[cfg(test)]
@@ -333,5 +487,206 @@ mod tests {
             used_ids(r#"alert("x.y") t("a.b") format("c.d")"#),
             vec!["a.b"]
         );
+    }
+
+    #[test]
+    fn error_messages_are_translated_with_their_values() {
+        assert_eq!(
+            error_message("de", "Item not found."),
+            "Artikel nicht gefunden."
+        );
+        assert_eq!(
+            error_message("de", "Item 'PRT-1' not found."),
+            "Artikel 'PRT-1' nicht gefunden."
+        );
+        assert_eq!(
+            error_message("de", "Description must not be empty."),
+            "Beschreibung darf nicht leer sein.",
+            "a field name is a term"
+        );
+        assert_eq!(
+            error_message(
+                "de",
+                "Folder 'a.': '..' is not allowed – folders are relative to the project group."
+            ),
+            "Ordner 'a.': '..' ist nicht erlaubt – Ordner sind relativ zur Projektgruppe.",
+            "a reason is translated too"
+        );
+        assert_eq!(
+            error_message("de", "Item '{number}' not found."),
+            "Artikel '{number}' nicht gefunden.",
+            "values are never expanded"
+        );
+        assert_eq!(error_message("en", "Item not found."), "Item not found.");
+        assert_eq!(error_message("de", "Something new."), "Something new.");
+    }
+
+    /// Every English template is the one its own sentences are read by, so
+    /// no other template shadows it, and German has all of them.
+    #[test]
+    fn every_message_template_matches_itself_and_is_german() {
+        let de = &CATALOGS["de"];
+        for (id, message) in &CATALOGS["en"] {
+            if !(id.starts_with("msg.") || id.starts_with("term.")) {
+                continue;
+            }
+            assert!(de.contains_key(id), "de: {id} is missing");
+            let english = message.as_str().expect("one sentence, no plural forms");
+            if id.starts_with("term.") {
+                continue;
+            }
+            let pattern = Pattern::new(id, english);
+            assert!(pattern.literal_len() >= 5, "{id}: too little text to match");
+            let inner = pattern.slots.len().saturating_sub(1);
+            assert!(
+                pattern.slots[..inner].iter().all(|(_, t)| !t.is_empty()),
+                "{id}: two values without text between them"
+            );
+            let samples: Vec<(String, String)> = pattern
+                .slots
+                .iter()
+                .map(|(name, _)| (name.clone(), "7".to_string()))
+                .collect();
+            let sentence = fill(english, &samples);
+            let first = PATTERNS
+                .iter()
+                .find(|p| p.capture(&sentence).is_some())
+                .expect("matches itself");
+            assert_eq!(first.id, id, "{sentence}");
+        }
+    }
+
+    /// Sentences the source puts together from more than one literal, with
+    /// the literal they come from.
+    const COMPOSED: &[(&str, &str)] = &[
+        (
+            "msg.archive.still_used_one",
+            "{} is still used by {} item{} that {} not archived ({}). Archive it anyway only if those uses are going away (confirm_used).",
+        ),
+        (
+            "msg.archive.still_used_many",
+            "{} is still used by {} item{} that {} not archived ({}). Archive it anyway only if those uses are going away (confirm_used).",
+        ),
+        (
+            "msg.users.locked_one",
+            "Too many failed attempts. Try again in {} minute{}.",
+        ),
+        (
+            "msg.users.locked_many",
+            "Too many failed attempts. Try again in {} minute{}.",
+        ),
+        (
+            "msg.auth.locked_one",
+            "Too many failed sign-ins. Try again in {} minute{}.",
+        ),
+        (
+            "msg.auth.locked_many",
+            "Too many failed sign-ins. Try again in {} minute{}.",
+        ),
+        ("msg.moves.cannot", "{} cannot move: {}{} Nothing was moved."),
+        ("msg.moves.cannot_more", "{} cannot move: {}{} Nothing was moved."),
+        ("msg.moves.cannot_more", " ({} more cannot move either.)"),
+        ("msg.moves.own_checkout", "is checked out by you – move the file in your working folder (the file manager); TeamCraft Desktop notices it and the check-in moves it on the server too."),
+    ];
+
+    /// A Rust source with the continued lines of its literals joined, their
+    /// quotes unescaped and every placeholder written as `{}`.
+    fn normalised(source: &str) -> String {
+        let mut joined = String::with_capacity(source.len());
+        let mut chars = source.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c != '\\' {
+                joined.push(c);
+                continue;
+            }
+            match chars.next() {
+                Some('\n' | '\r') => while chars.next_if(|c| c.is_whitespace()).is_some() {},
+                Some(c @ ('"' | '\\')) => joined.push(c),
+                Some('u') => {
+                    let code: String = chars
+                        .by_ref()
+                        .skip_while(|c| *c == '{')
+                        .take_while(|c| *c != '}')
+                        .collect();
+                    joined.extend(u32::from_str_radix(&code, 16).ok().and_then(char::from_u32));
+                }
+                Some(c) => {
+                    joined.push('\\');
+                    joined.push(c);
+                }
+                None => joined.push('\\'),
+            }
+        }
+        let mut out = String::with_capacity(joined.len());
+        let mut rest = joined.as_str();
+        while let Some(c) = rest.chars().next() {
+            if let Some(after) = rest.strip_prefix("{{") {
+                out.push('{');
+                rest = after;
+                continue;
+            }
+            if let Some(after) = rest.strip_prefix("}}") {
+                out.push('}');
+                rest = after;
+                continue;
+            }
+            let placeholder = rest
+                .strip_prefix('{')
+                .and_then(|after| after.split_once('}'))
+                .filter(|(inner, _)| {
+                    let name = inner.split(':').next().unwrap_or("");
+                    name.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+                        && !inner.contains(['{', '"', '\n'])
+                });
+            if let Some((_, after)) = placeholder {
+                out.push_str("{}");
+                rest = after;
+            } else {
+                out.push(c);
+                rest = &rest[c.len_utf8()..];
+            }
+        }
+        out
+    }
+
+    /// A `msg.*` template that no source file words any more would leave
+    /// the changed message in English without anyone noticing.
+    #[test]
+    fn every_message_template_is_a_message_of_the_source() {
+        let mut source = String::new();
+        let mut stack = vec![std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("i18n.rs")
+                {
+                    source.push_str(&normalised(&std::fs::read_to_string(&path).unwrap()));
+                }
+            }
+        }
+        for (id, message) in &CATALOGS["en"] {
+            if !id.starts_with("msg.") {
+                continue;
+            }
+            let literals: Vec<&str> = COMPOSED
+                .iter()
+                .filter(|(composed, _)| composed == id)
+                .map(|(_, literal)| *literal)
+                .collect();
+            if literals.is_empty() {
+                let shape = normalised(message.as_str().unwrap_or_default());
+                assert!(
+                    source.contains(&format!("\"{shape}\"")),
+                    "{id}: no message of src/ reads {shape:?}"
+                );
+            } else {
+                for literal in literals {
+                    assert!(source.contains(literal), "{id}: {literal:?} is gone");
+                }
+            }
+        }
     }
 }

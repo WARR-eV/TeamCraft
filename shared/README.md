@@ -20,7 +20,8 @@ js/locale.js       decimal separator and date locale of the page's language (cla
 js/states.js       glyph(state): the state glyph table (domain::state_glyph on the server)
 js/markdown.js     markdown(text, link): the assistant's markdown-lite as DOM nodes
 js/dom.js          el(tag, attrs, children): text-only DOM builder of the shared modules
-js/i18n.js         t(id, params), negotiate, loadLanguage: the message catalogs (src/i18n.rs is the Rust twin, #379)
+js/i18n.js         t(id, params), negotiate, loadLanguage: the message catalogs (src/i18n.rs is the Rust twin, #379);
+                   errorMessage(english): an error answer of the server in the chosen language (ids msg.*, term.*)
 i18n/              en.json (the source) and de.json: message ID → sentence with {named} placeholders or plural forms
 test-vectors/      JSON input → expected output, run against Rust and JS (not served, not copied)
 ```
@@ -126,3 +127,20 @@ The first shared *component*: one module, one stylesheet, two shells.
   `tc-assistant-open`, no `--tc-assistant-w`).
 * **Answers** are markdown-lite built as DOM nodes (`markdown(text, link)`),
   never as HTML.
+
+## German terms of the message catalogs
+
+Use these in `i18n/de.json` (formal *Sie*):
+
+| English | German |
+|---|---|
+| item | Artikel |
+| revision, revise | Revision, revidieren |
+| check out, check in | auschecken, einchecken |
+| release | freigeben, Freigabe |
+| change (order) | Änderung, Änderungsauftrag |
+| change request, triage | Änderungsantrag, Sichtung |
+| BOM | Stückliste |
+| project group, manager | Projektgruppe, Projektleitung |
+| reviewer, review | Prüfer, Prüfung |
+| folder, material, obsolete, vault | Ordner, Werkstoff, obsolet, Vault |

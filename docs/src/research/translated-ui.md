@@ -54,6 +54,22 @@ shared rules.
 Fluent stays the upgrade path if a language needs grammatical cases or
 gender selectors: the JSON IDs map one to one to Fluent message IDs.
 
+## Error messages (#476, #477)
+
+The services return their errors as English sentences, which logs, the audit
+log, the command line and MCP keep. Two ways to translate them:
+
+* carry a message ID and its values in the error type – every place that
+  builds or matches an error changes, and both stay side by side;
+* match the English sentence at the edge against the English templates of the
+  catalog and fill the reader's language with the values found.
+
+TeamCraft does the second: the error type and the services stay as they are,
+English answers are byte-identical, and the desktop app can do the same with
+the same files. The price: a changed English sentence loses its translation,
+which a test catches (every `msg.*` template must be a literal of `src/`), and
+two values need text between them.
+
 ## Sources
 
 * Unicode CLDR, *Language Plural Rules* (public specification).

@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Request a change{% endblock %}
+{% block title %}{{ t("request_new.title") }}{% endblock %}
 {% block nav_requests %}active{% endblock %}
 {% block content %}
+{% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <h1>Request a change</h1>
-    <p class="subtitle">Describe the problem and what you would change. The CAD editors of the affected project group
-      triage it; an accepted request becomes a change order. Screenshots and PDFs can be attached on the next page.</p>
+    <h1>{{ t("request_new.title") }}</h1>
+    <p class="subtitle">{{ t("request_new.subtitle") }}</p>
   </div>
 </div>
 <div class="card">
@@ -14,40 +14,40 @@
   <form class="stack" method="post" action="/requests">
     <input type="hidden" name="revision_id" value="{{ form.revision_id }}">
     {% if revision %}
-    <div class="notice">About <strong class="mono">{{ revision.item_number }}/{{ revision.code }}</strong> ({{ revision.name }}){% if revision.project_code %} in {{ revision.project_code }}{% endif %}.</div>
+    <div class="notice">{% set rev_label = ('<strong class="mono">' ~ (revision.item_number|e) ~ '/' ~ (revision.code|e) ~ '</strong>')|safe %}{% if revision.project_code %}{{ t("request_new.about_group", rev=rev_label, name=revision.name, group=revision.project_code) }}{% else %}{{ t("request_new.about", rev=rev_label, name=revision.name) }}{% endif %}</div>
     {% else %}
-    <label>Affected item <span class="hint">optional – more items can be added later</span>
-      <input type="text" name="item_number" value="{{ form.item_number }}" maxlength="64" placeholder="e.g. PRT-000012">
+    <label>{{ t("request_new.affected") }} <span class="hint">{{ t("request_new.affected_hint") }}</span>
+      <input type="text" name="item_number" value="{{ form.item_number }}" maxlength="64" placeholder="{{ t("change.item_ph") }}">
     </label>
     {% endif %}
-    <label>Title
+    <label>{{ t("common.title") }}
       <input type="text" name="title" value="{{ form.title }}" maxlength="200" required autofocus
-             placeholder="{% if revision %}What is wrong with {{ revision.item_number }}?{% else %}What is wrong, what should change?{% endif %}">
+             placeholder="{% if revision %}{{ t("request_new.wrong_item", number=revision.item_number) }}{% else %}{{ t("request_new.wrong") }}{% endif %}">
     </label>
-    <label>Problem and proposed solution <span class="hint">what you observed, where, how often – and what you suggest</span>
+    <label>{{ t("request.problem") }} <span class="hint">{{ t("request_new.problem_hint") }}</span>
       <textarea name="description" maxlength="20000" rows="8">{{ form.description }}</textarea>
     </label>
     <div class="grid grid-2">
-      <label>Reason
+      <label>{{ t("common.reason") }}
         <select name="reason">
-          {% for r in reasons %}<option value="{{ r.value }}" {% if form.reason == r.value %}selected{% endif %}>{{ r.label }}</option>{% endfor %}
+          {% for r in reasons %}<option value="{{ r.value }}" {% if form.reason == r.value %}selected{% endif %}>{{ m.choice(r.value, r.label, lang, "reason") }}</option>{% endfor %}
         </select>
       </label>
-      <label>Priority
+      <label>{{ t("common.priority") }}
         <select name="priority">
           {% for p in priorities %}<option value="{{ p }}" {% if form.priority == p %}selected{% endif %}>{{ p|label }}</option>{% endfor %}
         </select>
       </label>
-      <label>Needed by <span class="hint">optional</span>
+      <label>{{ t("request.needed_by") }} <span class="hint">{{ t("common.optional") }}</span>
         <input type="date" name="due_date" value="{{ form.due_date }}">
       </label>
-      <label>Note on the item <span class="hint">optional, e.g. the file or the feature</span>
+      <label>{{ t("request.item_note") }} <span class="hint">{{ t("request_new.note_hint") }}</span>
         <input type="text" name="note" value="{{ form.note }}" maxlength="2000">
       </label>
     </div>
     <div class="actions">
-      <button class="primary" type="submit">Raise request</button>
-      <a class="button" href="{% if revision %}/revisions/{{ revision.id }}{% else %}/requests{% endif %}">Cancel</a>
+      <button class="primary" type="submit">{{ t("request_new.raise") }}</button>
+      <a class="button" href="{% if revision %}/revisions/{{ revision.id }}{% else %}/requests{% endif %}">{{ t("common.cancel") }}</a>
     </div>
   </form>
 </div>

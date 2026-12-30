@@ -1,58 +1,57 @@
 {% extends "base.html" %}
-{% block title %}AI{% endblock %}
+{% block title %}{{ t("adm.ai") }}{% endblock %}
 {% block nav_ai %}active{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>AI</h1>
+    <h1>{{ t("adm.ai") }}</h1>
     <p class="subtitle">
-      Which AI your users work with in TeamCraft: the company AI on the server (<em>Ask TeamCraft</em>) and local agents on their own computers.
-      Both are set in the server configuration and take effect at the next restart.
-      <a href="https://warr-ev.github.io/TeamCraft/admin/configuration.html#local-agents" rel="noopener">Configuration guide</a>
+      {{ t("adm.ai_subtitle", em=('<em>' ~ t("adm.ai_subtitle_1") ~ '</em>')|safe) }}
+      <a href="https://warr-ev.github.io/TeamCraft/admin/configuration.html#local-agents" rel="noopener">{{ t("adm.config_guide") }}</a>
     </p>
   </div>
 </div>
 
 {% if mode == "company-ai" %}
-<p class="notice">Company AI only: users ask <em>Ask TeamCraft</em>, which runs on the provider configured below with each user's rights, per-question audit records and the server's limits. Local agents and the MCP endpoint are off; the desktop app's <strong>Agent</strong> view runs on the company AI, with no local option.</p>
+<p class="notice">{{ t("adm.ai_company", em=('<em>' ~ t("adm.ai_company_1") ~ '</em>')|safe, strong=('<strong>' ~ t("adm.ai_company_2") ~ '</strong>')|safe) }}</p>
 {% elif mode == "no-ai" %}
-<p class="notice">Local agents are off and no assistant is configured: users have no AI in TeamCraft. Set <span class="mono">TEAMCRAFT_ASSISTANT_PROVIDER</span> and its key to offer the company AI.</p>
+<p class="notice">{{ t("adm.ai_none", span=('<span class="mono">' ~ 'TEAMCRAFT_ASSISTANT_PROVIDER' ~ '</span>')|safe) }}</p>
 {% elif mode == "both" %}
-<p class="notice">Users can ask <em>Ask TeamCraft</em> and may also connect their own local agents with their own AI provider (in the desktop app's <strong>Agent</strong> view they choose between both). Set <span class="mono">TEAMCRAFT_LOCAL_AGENTS=off</span> to keep AI use on the company AI.</p>
+<p class="notice">{{ t("adm.ai_both", em=('<em>' ~ t("adm.ai_both_1") ~ '</em>')|safe, strong=('<strong>' ~ t("adm.ai_both_2") ~ '</strong>')|safe, span=('<span class="mono">' ~ 'TEAMCRAFT_LOCAL_AGENTS=off' ~ '</span>')|safe) }}</p>
 {% else %}
-<p class="notice">No assistant is configured; users may connect their own local agents with their own AI provider.</p>
+<p class="notice">{{ t("adm.ai_local_only") }}</p>
 {% endif %}
 
 <section class="card">
-  <h2>Local agents</h2>
+  <h2>{{ t("adm.local_agents") }}</h2>
   <dl class="props">
-    <dt>Setting</dt>
+    <dt>{{ t("adm.setting") }}</dt>
     <dd><span class="mono">TEAMCRAFT_LOCAL_AGENTS={{ local_agents }}</span>
-      {% if local_agents_allowed %}<span class="badge badge-released">allowed</span>{% else %}<span class="badge badge-obsolete">off</span>{% endif %}</dd>
-    <dt>MCP endpoint</dt>
-    <dd>{% if local_agents_allowed %}open to every personal access token{% else %}closed for every token (<span class="mono">403</span>){% endif %}</dd>
-    <dt>Desktop Agent view</dt>
-    <dd>{% if local_agents_allowed and assistant %}the user chooses: company AI or local agent{% elif local_agents_allowed %}local agent{% elif assistant %}company AI (no local option){% else %}a notice that AI is switched off{% endif %}</dd>
+      {% if local_agents_allowed %}<span class="badge badge-released">{{ t("adm.allowed") }}</span>{% else %}<span class="badge badge-obsolete">{{ t("proj.off") }}</span>{% endif %}</dd>
+    <dt>{{ t("adm.mcp_endpoint") }}</dt>
+    <dd>{% if local_agents_allowed %}{{ t("adm.mcp_open") }}{% else %}{{ t("adm.mcp_closed", span=('<span class="mono">' ~ '403' ~ '</span>')|safe) }}{% endif %}</dd>
+    <dt>{{ t("adm.agent_view") }}</dt>
+    <dd>{% if local_agents_allowed and assistant %}{{ t("adm.view_choose") }}{% elif local_agents_allowed %}{{ t("adm.view_local") }}{% elif assistant %}{{ t("adm.view_company") }}{% else %}{{ t("adm.view_off") }}{% endif %}</dd>
   </dl>
   {% if not local_agents_allowed %}
-  <p class="hint">Cooperative enforcement: the REST API stays open to a user's own personal access token, so a program the user writes can still read with that user's rights until scoped tokens exist.</p>
+  <p class="hint">{{ t("adm.cooperative") }}</p>
   {% endif %}
 </section>
 
 <section class="card">
-  <h2>Ask TeamCraft (server assistant)</h2>
+  <h2>{{ t("adm.assistant_h") }}</h2>
   {% if assistant %}
   <dl class="props">
-    <dt>Provider</dt><dd class="mono">{{ assistant.provider }}</dd>
-    <dt>Model</dt><dd class="mono">{{ assistant.model }}</dd>
-    <dt>Host</dt><dd class="mono">{{ assistant.host }}</dd>
-    <dt>API key</dt><dd>{% if assistant.key_set %}set (not shown){% else %}none{% endif %}</dd>
-    <dt>Limits</dt><dd>{{ assistant.max_steps }} steps and {{ assistant.max_tokens }} output tokens per call, {{ assistant.run_timeout_secs }} s per question, {{ assistant.max_concurrent }} at a time</dd>
-    <dt>Conversations</dt><dd>kept {{ assistant.retention_days }} days after the last question</dd>
+    <dt>{{ t("adm.provider") }}</dt><dd class="mono">{{ assistant.provider }}</dd>
+    <dt>{{ t("adm.model") }}</dt><dd class="mono">{{ assistant.model }}</dd>
+    <dt>{{ t("adm.host") }}</dt><dd class="mono">{{ assistant.host }}</dd>
+    <dt>{{ t("adm.api_key") }}</dt><dd>{% if assistant.key_set %}{{ t("adm.key_set") }}{% else %}{{ t("adm.none_word") }}{% endif %}</dd>
+    <dt>{{ t("adm.limits") }}</dt><dd>{{ t("adm.limits_text", max_steps=assistant.max_steps, max_tokens=assistant.max_tokens, run_timeout_secs=assistant.run_timeout_secs, max_concurrent=assistant.max_concurrent) }}</dd>
+    <dt>{{ t("adm.conversations") }}</dt><dd>{{ t("adm.kept", retention_days=assistant.retention_days) }}</dd>
   </dl>
-  <p class="hint">Every question is recorded in the <a href="/admin/audit">audit log</a> as <span class="mono">assistant.run</span> (who, which tools, token counts – never the question or the answer).</p>
+  <p class="hint">{{ t("adm.recorded", link=('<a href="/admin/audit">' ~ t("adm.recorded_1") ~ '</a>')|safe, span=('<span class="mono">' ~ 'assistant.run' ~ '</span>')|safe) }}</p>
   {% else %}
-  <p class="empty">Not configured. Set <span class="mono">TEAMCRAFT_ASSISTANT_PROVIDER</span> (<span class="mono">anthropic</span>, <span class="mono">openai</span> or <span class="mono">openai-compatible</span> for Azure, Ollama, vLLM …), the model and the key.</p>
+  <p class="empty">{{ t("adm.not_configured", span=('<span class="mono">' ~ 'TEAMCRAFT_ASSISTANT_PROVIDER' ~ '</span>')|safe, span2=('<span class="mono">' ~ 'anthropic' ~ '</span>')|safe, span3=('<span class="mono">' ~ 'openai' ~ '</span>')|safe, span4=('<span class="mono">' ~ 'openai-compatible' ~ '</span>')|safe) }}</p>
   {% endif %}
 </section>
 {% endblock %}

@@ -776,6 +776,22 @@ pub(crate) fn render_public(
     let mut data = data;
     let has_flash = flash.is_some();
     if let Value::Object(map) = &mut data {
+        // error messages reach the pages in English and are worded in the
+        // page's language here (#476); success messages are built in it
+        let lang = map
+            .get("lang")
+            .and_then(Value::as_str)
+            .unwrap_or("en")
+            .to_string();
+        if let Some(Value::String(error)) = map.get_mut("error") {
+            *error = crate::i18n::error_message(&lang, error);
+        }
+        let flash = flash.map(|mut flash| {
+            if flash.kind == "error" {
+                flash.message = crate::i18n::error_message(&lang, &flash.message);
+            }
+            flash
+        });
         map.insert("flash".into(), json!(flash));
         map.insert("local_login".into(), json!(st.config.local_login));
         // a hosted live demo: the banner on every page, the account on the login page
@@ -935,6 +951,7 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
         .unwrap_or_else(|| "/".into());
     let is_get = req.method() == Method::GET;
     let skin = skin_from_cookie(req.headers());
+    let accepted = messages::accept_language(req.headers());
     let request_id = req
         .extensions()
         .get::<crate::RequestId>()
@@ -956,7 +973,8 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
     });
     let response = next.run(req).await;
     if passes_through {
-        return response;
+        // shown by the page's own script, in the browser's language
+        return crate::error::localized(response, accepted).await;
     }
     let Some(info) = response.extensions().get::<ErrorInfo>().cloned() else {
         return response;
@@ -978,10 +996,16 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
             .await
             .unwrap_or_default()
     };
+    let ctx = match shell {
+        Some(shell) if keeps_app_shell(info.status) => error_page_ctx(&st, shell).await,
+        _ => None,
+    };
+    let lang = ctx.as_ref().map_or(accepted, |ctx| ctx.lang);
     let data = json!({
+        "lang": lang,
         "status": info.status.as_u16(),
         "reason": info.status.canonical_reason().unwrap_or("Error"),
-        "message": info.message,
+        "message": crate::i18n::error_message(lang, &info.message),
         // *Copy details* (#381): what a bug report needs, nothing more
         "path": path,
         "time": chrono::Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string(),
@@ -993,10 +1017,6 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
         "skin": skin,
         "branding": branding,
     });
-    let ctx = match shell {
-        Some(shell) if keeps_app_shell(info.status) => error_page_ctx(&st, shell).await,
-        _ => None,
-    };
     let rendered = match &ctx {
         Some(ctx) => render(&st, ctx, "error.html", data),
         None => render_public(&st, "error.html", data, None),

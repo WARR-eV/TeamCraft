@@ -1149,10 +1149,13 @@ needs an issue with a reason first (see *Direction*).
 - [ ] Keyboard-first operation, screen-reader checks, skip links and complete table headers. Translated UI (#379):
   catalogs in `shared/i18n/` (English, German), `t()` in templates (`src/i18n.rs`) and JS (`shared/js/i18n.js`),
   web language saved on the account (#476) or from `Accept-Language`, desktop *Settings → Language*, guard tests –
-  done for the web header, the web flash messages and the desktop *Settings* dialog; numbers and dates per language
-  (#477: `src/i18n.rs`, `shared/js/locale.js`). Left: every other template and desktop view (of the account page only
-  the *Language* card is translated), the error messages of the services and web handlers (they also show as red
-  flash messages) and the reasons inside the summaries, API error messages by `Accept-Language`
+  done for the web templates, the web flash messages, the error messages of services, web handlers and the API
+  (`msg.*` / `term.*`, `i18n::error_message`, #476, #477) and the desktop *Settings* dialog; numbers and dates per
+  language (#477: `src/i18n.rs`, `shared/js/locale.js`). Left (#475): the views of the desktop app and its own (Rust)
+  messages; texts set by `static/app.js` and `static/live.js` (upload progress, people filter, pickers, reload line);
+  sentences the server writes into pages (hints, blockers, lifecycle, solver and property lines, the bug report of the
+  error page); error messages without a catalog entry (mostly from readers of uploaded files); warnings in import, BOM
+  and mass reports; notification and e-mail texts; proofreading of the German wording
 - [ ] Native mobile app
 - [ ] Finer notification rules per event and channel, digests for all notifications, Microsoft Teams and Slack
   delivery

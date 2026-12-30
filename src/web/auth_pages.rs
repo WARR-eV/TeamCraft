@@ -32,6 +32,8 @@ pub struct LoginQuery {
 }
 
 struct LoginPage<'a> {
+    /// The language of the browser: nobody is signed in yet.
+    lang: &'static str,
     next: Option<&'a str>,
     error: Option<String>,
     flash: Option<Flash>,
@@ -47,6 +49,7 @@ struct LoginPage<'a> {
 fn render_login(st: &AppState, page: LoginPage<'_>) -> AppResult<Response> {
     let next = util::safe_redirect_target(page.next);
     let data = json!({
+        "lang": page.lang,
         "next_encoded": util::pct_encode(&next),
         "next": next,
         "error": page.error,
@@ -168,8 +171,12 @@ pub async fn setup_submit(
             let mut page = render_login(
                 &st,
                 LoginPage {
+                    lang: accept_language(&headers),
                     next: form.next.as_deref(),
-                    error: Some(e.public_message()),
+                    error: Some(crate::i18n::error_message(
+                        accept_language(&headers),
+                        &e.public_message(),
+                    )),
                     flash: None,
                     username: form.username.trim(),
                     skin: skin_from_cookie(&headers),
@@ -199,6 +206,7 @@ pub async fn login_page(
     render_login(
         &st,
         LoginPage {
+            lang: accept_language(&headers),
             next: q.next.as_deref(),
             error: None,
             flash: read_flash(&headers),
@@ -259,8 +267,12 @@ pub async fn login_submit(
         let mut page = render_login(
             &st,
             LoginPage {
+                lang: accept_language(&headers),
                 next: form.next.as_deref(),
-                error: Some(message),
+                error: Some(crate::i18n::error_message(
+                    accept_language(&headers),
+                    &message,
+                )),
                 flash: None,
                 username: form.username.trim(),
                 skin: skin_from_cookie(&headers),
@@ -440,8 +452,12 @@ pub async fn oidc_callback(
         render_login(
             &st,
             LoginPage {
+                lang: accept_language(&headers),
                 next: None,
-                error: Some(message),
+                error: Some(crate::i18n::error_message(
+                    accept_language(&headers),
+                    &message,
+                )),
                 flash: None,
                 username: "",
                 skin,

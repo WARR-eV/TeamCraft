@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}New change{% endblock %}
+{% block title %}{{ t("dash.new_change") }}{% endblock %}
 {% block nav_changes %}active{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>New change</h1>
-    <p class="subtitle">Collect in-work revisions, assign reviewers, submit – approved changes release all their revisions.</p>
+    <h1>{{ t("dash.new_change") }}</h1>
+    <p class="subtitle">{{ t("change_new.subtitle") }}</p>
   </div>
 </div>
 <div class="card">
@@ -13,23 +13,23 @@
   <form class="stack" method="post" action="/changes">
     <input type="hidden" name="revision_id" value="{{ form.revision_id }}">
     {% if revision %}
-    <div class="notice">The revision <strong class="mono">{{ revision.item_number }}/{{ revision.code }}</strong> ({{ revision.name }}) will be added to this change.</div>
+    <div class="notice">{{ t("change_new.will_add", rev=('<strong class="mono">' ~ (revision.item_number|e) ~ '/' ~ (revision.code|e) ~ '</strong>')|safe, name=revision.name) }}</div>
     {% endif %}
-    <label>Title
+    <label>{{ t("common.title") }}
       <input type="text" name="title" value="{{ form.title }}" maxlength="200" required autofocus
-             placeholder="{% if revision %}Release {{ revision.item_number }}/{{ revision.code }}{% else %}What is changed and why?{% endif %}">
+             placeholder="{% if revision %}{{ t("change_new.release_ph", number=revision.item_number, code=revision.code) }}{% else %}{{ t("change_new.what_ph") }}{% endif %}">
     </label>
-    <label>Description <span class="hint">reason for the change, impact, verification</span>
+    <label>{{ t("common.description") }} <span class="hint">{{ t("change_new.desc_hint") }}</span>
       <textarea name="description" maxlength="20000">{{ form.description }}</textarea>
     </label>
-    <label>Priority
+    <label>{{ t("common.priority") }}
       <select name="priority">
         {% for p in priorities %}<option value="{{ p }}" {% if form.priority == p %}selected{% endif %}>{{ p|label }}</option>{% endfor %}
       </select>
     </label>
     <div class="actions">
-      <button class="primary" type="submit">Create change</button>
-      <a class="button" href="{% if revision %}/revisions/{{ revision.id }}{% else %}/changes{% endif %}">Cancel</a>
+      <button class="primary" type="submit">{{ t("change_new.create") }}</button>
+      <a class="button" href="{% if revision %}/revisions/{{ revision.id }}{% else %}/changes{% endif %}">{{ t("common.cancel") }}</a>
     </div>
   </form>
 </div>

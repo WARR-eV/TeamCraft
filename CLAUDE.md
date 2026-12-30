@@ -93,6 +93,9 @@ src/localserver.rs `teamcraft local`: private PostgreSQL cluster (bundled postgr
                    after the server, port file against a second instance, --exit-with-stdin for the desktop app
 src/lib.rs         AppState, router (healthz/readyz, /api/v1, web UI), security headers, request ids (x-request-id,
                    outermost layer; RequestId extension read by web::html_errors), tracing
+src/i18n.rs        message catalogs shared/i18n (t(), plural, numbers and dates); error_message(): English AppError sentences → the
+                   reader's language by the msg.* / term.* templates (JS twin errorMessage in shared/js/i18n.js; guard: every
+                   msg.* template is a literal of src/); error::localized rewrites API/JSON error answers by Accept-Language
 src/ids.rs         typed ids (ItemId, RevisionId, ChangeId, ProjectId, UserId): newtypes over Uuid, transparent for serde/sqlx, no From<Uuid>;
                    the kind is given where an id is made (`ItemId(id)` from a path, `row.typed_id()`, `Actor::user_id()`)
 src/config.rs      env configuration; every variable also as NAME_FILE; all optional for local use
