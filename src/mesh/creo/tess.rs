@@ -694,7 +694,7 @@ pub fn tessellate(brep: &Brep, fixed: &HashMap<i64, Conv>) -> Result<Coarse> {
 /// Lawson flips towards a Delaunay triangulation in the metric parameter
 /// plane: ear clipping leaves long thin triangles that, mapped to a curved
 /// face, cut through the material. Boundary edges are never flipped.
-pub(crate) fn delaunay_flips(tris: Vec<usize>, coords: &[f64]) -> Vec<usize> {
+fn delaunay_flips(tris: Vec<usize>, coords: &[f64]) -> Vec<usize> {
     let n = tris.len() / 3;
     let mut t: Vec<[usize; 3]> = tris
         .chunks_exact(3)

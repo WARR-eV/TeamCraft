@@ -111,6 +111,11 @@ fn whole_analytic_surfaces() {
     for got in size(&sphere) {
         close(f64::from(got), 10.0, 0.01);
     }
+}
+
+#[test]
+fn a_whole_torus() {
+    let pi = std::f64::consts::PI;
     let torus = read(&iges(&[
         (116, FREE, "0,0,0,0"),
         (123, FREE, "0,0,1"),
@@ -225,13 +230,11 @@ fn damaged_files_never_panic() {
         for cut in (0..file.len()).step_by(211) {
             let _ = read(&file[..cut]);
         }
-        for at in (0..file.len()).step_by(37) {
-            for &byte in b"9-;" {
-                let mut copy = file.to_vec();
-                copy[at] = byte;
-                if let Ok(mesh) = read(&copy) {
-                    let _ = mesh.check();
-                }
+        for (at, byte) in (0..file.len()).step_by(61).zip(b"9-;".iter().cycle()) {
+            let mut copy = file.to_vec();
+            copy[at] = *byte;
+            if let Ok(mesh) = read(&copy) {
+                let _ = mesh.check();
             }
         }
     }

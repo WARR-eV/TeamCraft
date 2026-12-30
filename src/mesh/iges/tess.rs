@@ -8,7 +8,6 @@ use anyhow::{anyhow, bail, Result};
 
 use super::curve::{add, len, mul, sub, P3};
 use super::surface::Surface;
-use crate::mesh::creo::tess::delaunay_flips;
 use crate::mesh::earcut::earcut;
 
 /// Most boundary points of one face.
@@ -423,41 +422,25 @@ impl Face<'_> {
     fn refine(
         &self,
         corners: &mut Vec<Corner>,
-        mut tris: Vec<usize>,
+        mut tris: Vec<[usize; 3]>,
         scale: [f64; 2],
-    ) -> Vec<usize> {
-        let flat = |corners: &[Corner]| -> Vec<f64> {
-            corners
-                .iter()
-                .flat_map(|c| [c.uv[0] * scale[0], c.uv[1] * scale[1]])
-                .collect()
-        };
-        tris = delaunay_flips(tris, &flat(corners));
+    ) -> Vec<[usize; 3]> {
+        let mut edges = delaunay(&mut tris, &plane(corners, scale));
         if self.surface.is_plane() {
             return tris;
         }
-        let key = |a: usize, b: usize| (a.min(b), a.max(b));
         for _ in 0..10 {
-            if tris.len() / 3 >= MAX_FACE_TRIANGLES {
+            if tris.len() >= MAX_FACE_TRIANGLES {
                 break;
             }
-            let mut uses: HashMap<(usize, usize), u32> = HashMap::new();
-            for t in tris.chunks_exact(3) {
-                if let &[a, b, c] = t {
-                    for e in [key(a, b), key(b, c), key(c, a)] {
-                        *uses.entry(e).or_default() += 1;
-                    }
-                }
-            }
-            let mut middles: HashMap<(usize, usize), Option<usize>> = HashMap::new();
+            let mut middles: HashMap<Edge, Option<usize>> = HashMap::new();
             let mut next = Vec::with_capacity(tris.len());
             let mut split = false;
-            for t in tris.chunks_exact(3) {
-                let &[a, b, c] = t else { continue };
+            for &[a, b, c] in &tris {
                 let mids = [(a, b), (b, c), (c, a)].map(|(a, b)| {
-                    let e = key(a, b);
+                    let e = edge(a, b);
                     *middles.entry(e).or_insert_with(|| {
-                        if uses.get(&e).copied() != Some(2) {
+                        if edges.get(&e).map(Vec::len) != Some(2) {
                             return None;
                         }
                         let (p, q) = (*corners.get(e.0)?, *corners.get(e.1)?);
@@ -473,15 +456,15 @@ impl Face<'_> {
                 });
                 split |= mids.iter().any(Option::is_some);
                 match mids {
-                    [None, None, None] => next.extend([a, b, c]),
-                    [Some(x), None, None] => next.extend([a, x, c, x, b, c]),
-                    [None, Some(y), None] => next.extend([b, y, a, y, c, a]),
-                    [None, None, Some(z)] => next.extend([c, z, b, z, a, b]),
-                    [Some(x), Some(y), None] => next.extend([x, b, y, a, x, y, a, y, c]),
-                    [None, Some(y), Some(z)] => next.extend([y, c, z, b, y, z, b, z, a]),
-                    [Some(x), None, Some(z)] => next.extend([z, a, x, c, z, x, c, x, b]),
+                    [None, None, None] => next.push([a, b, c]),
+                    [Some(x), None, None] => next.extend([[a, x, c], [x, b, c]]),
+                    [None, Some(y), None] => next.extend([[b, y, a], [y, c, a]]),
+                    [None, None, Some(z)] => next.extend([[c, z, b], [z, a, b]]),
+                    [Some(x), Some(y), None] => next.extend([[x, b, y], [a, x, y], [a, y, c]]),
+                    [None, Some(y), Some(z)] => next.extend([[y, c, z], [b, y, z], [b, z, a]]),
+                    [Some(x), None, Some(z)] => next.extend([[z, a, x], [c, z, x], [c, x, b]]),
                     [Some(x), Some(y), Some(z)] => {
-                        next.extend([a, x, z, x, b, y, z, y, c, x, y, z]);
+                        next.extend([[a, x, z], [x, b, y], [z, y, c], [x, y, z]]);
                     }
                 }
             }
@@ -489,10 +472,112 @@ impl Face<'_> {
             if !split {
                 break;
             }
-            tris = delaunay_flips(tris, &flat(corners));
+            edges = delaunay(&mut tris, &plane(corners, scale));
         }
         tris
     }
+}
+
+/// The corners in the parameter plane, both directions of one scale.
+fn plane(corners: &[Corner], scale: [f64; 2]) -> Vec<[f64; 2]> {
+    corners
+        .iter()
+        .map(|c| [c.uv[0] * scale[0], c.uv[1] * scale[1]])
+        .collect()
+}
+
+/// The two corners of an edge, the smaller number first.
+type Edge = (usize, usize);
+
+fn edge(a: usize, b: usize) -> Edge {
+    (a.min(b), a.max(b))
+}
+
+/// Twice the signed area of a triangle.
+fn turn(p: [f64; 2], q: [f64; 2], r: [f64; 2]) -> f64 {
+    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+}
+
+/// Whether `d` lies in the circle through the counterclockwise triangle
+/// `a`, `b`, `c` – by more than rounding: the corners of a grid lie on
+/// one circle.
+fn in_circle(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let [a, b, c] = [a, b, c].map(|p| [p[0] - d[0], p[1] - d[1]]);
+    let (mut sum, mut size) = (0.0, 0.0);
+    for (p, q, r) in [(a, b, c), (b, c, a), (c, a, b)] {
+        let square = p[0] * p[0] + p[1] * p[1];
+        sum += square * (q[0] * r[1] - r[0] * q[1]);
+        size += square * ((q[0] * r[1]).abs() + (r[0] * q[1]).abs());
+    }
+    sum > 1e-12 * size
+}
+
+/// Turns the edge between two triangles while a corner lies in the circle
+/// through the triangle next to it (Lawson): every edge once, then only
+/// those around a turned one, because a face goes through here after each
+/// refinement. The triangles are counterclockwise. Returns the triangles at
+/// each edge.
+fn delaunay(tris: &mut [[usize; 3]], plane: &[[f64; 2]]) -> HashMap<Edge, Vec<usize>> {
+    let at = |i: usize| plane.get(i).copied().unwrap_or_default();
+    let mut edges: HashMap<Edge, Vec<usize>> = HashMap::with_capacity(tris.len() * 2);
+    // in the order of the triangles, so that the result is always the same
+    let mut open: Vec<Edge> = Vec::new();
+    for (i, &[a, b, c]) in tris.iter().enumerate() {
+        for e in [edge(a, b), edge(b, c), edge(c, a)] {
+            let owners = edges.entry(e).or_default();
+            owners.push(i);
+            if owners.len() == 2 {
+                open.push(e);
+            }
+        }
+    }
+    let mut left = 32 * tris.len();
+    while let Some(e) = open.pop() {
+        let Some(&[i, j]) = edges.get(&e).map(Vec::as_slice) else {
+            continue;
+        };
+        let (Some(&first), Some(&second)) = (tris.get(i), tris.get(j)) else {
+            continue;
+        };
+        let third = |t: [usize; 3]| t.into_iter().find(|&v| v != e.0 && v != e.1);
+        let (Some(c), Some(d)) = (third(first), third(second)) else {
+            continue;
+        };
+        // first = a, b, c and second = b, a, d
+        let [x, y, z] = first;
+        let (a, b) = if [(x, y), (y, z), (z, x)].contains(&e) {
+            e
+        } else {
+            (e.1, e.0)
+        };
+        let (pa, pb, pc, pd) = (at(a), at(b), at(c), at(d));
+        if !in_circle(pa, pb, pc, pd)
+            || turn(pa, pd, pc) <= 0.0
+            || turn(pd, pb, pc) <= 0.0
+            || edges.contains_key(&edge(c, d))
+        {
+            continue;
+        }
+        if left == 0 {
+            break;
+        }
+        left -= 1;
+        for (k, t) in [(i, [a, d, c]), (j, [d, b, c])] {
+            if let Some(slot) = tris.get_mut(k) {
+                *slot = t;
+            }
+        }
+        for (moved, old, new) in [(edge(b, c), i, j), (edge(a, d), j, i)] {
+            let owners = edges.get_mut(&moved).into_iter().flatten();
+            for owner in owners.filter(|o| **o == old) {
+                *owner = new;
+            }
+        }
+        edges.remove(&e);
+        edges.insert(edge(c, d), vec![i, j]);
+        open.extend([edge(b, c), edge(c, a), edge(a, d), edge(d, b)]);
+    }
+    edges
 }
 
 /// The triangles of the face of `surface` inside `bounds`; `whole`: the
@@ -526,19 +611,15 @@ pub(super) fn face(
             bail!("An IGES face has too many boundary points.");
         }
     }
-    let plane: Vec<[f64; 2]> = corners
-        .iter()
-        .map(|c| [c.uv[0] * scale[0], c.uv[1] * scale[1]])
-        .collect();
+    let plane = plane(&corners, scale);
     // every triangle counterclockwise in the parameter plane
     let mut tris = Vec::new();
     for [a, mut b, mut c] in earcut(&plane, &holes) {
         let at = |i: usize| plane.get(i).copied().unwrap_or_default();
-        let (p, q, r) = (at(a), at(b), at(c));
-        if (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) < 0.0 {
+        if turn(at(a), at(b), at(c)) < 0.0 {
             std::mem::swap(&mut b, &mut c);
         }
-        tris.extend([a, b, c]);
+        tris.push([a, b, c]);
     }
     let tris = face.refine(&mut corners, tris, scale);
     let mut patch = Patch {
@@ -546,8 +627,7 @@ pub(super) fn face(
         triangles: Vec::new(),
     };
     let weld = 1e-3 * tol;
-    for t in tris.chunks_exact(3) {
-        let &[a, b, c] = t else { continue };
+    for [a, b, c] in tris {
         let at = |i: usize| patch.points.get(i).copied().unwrap_or_default();
         let (p, q, r) = (at(a), at(b), at(c));
         // edges that collapse into a pole leave no triangle
