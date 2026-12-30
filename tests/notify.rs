@@ -101,9 +101,16 @@ async fn internal_errors_reach_mattermost_once_a_minute() {
         "{text}"
     );
     assert!(text.contains("`https://plm.example.org`"), "{text}");
+    // the kind and the id of the request, which lead to the line in the log;
+    // the cause can name items and files, and the channel is shared (#438)
+    let id = r.header("x-request-id").expect("x-request-id header");
     assert!(
-        text.contains("items"),
-        "the cause is in the message: {text}"
+        text.contains(&format!("database error\nrequest id: {id}\n")),
+        "{text}"
+    );
+    assert!(
+        !text.contains("items"),
+        "the channel learns nothing of the cause: {text}"
     );
 
     // more errors within the minute are only counted
