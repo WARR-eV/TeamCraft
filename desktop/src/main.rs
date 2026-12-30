@@ -271,6 +271,8 @@ fn main() {
             tauri::async_runtime::spawn(commands::solidcraft_bridge(app.handle().clone()));
             // the add-ins in CAD programs (Inventor): per-user pipe or socket
             cadlink::start(app.handle().clone());
+            // the policy CadAddinsRequired: install or update the add-in
+            commands::keep_required_cad_addin(app.handle().clone());
             // live updates from the server (#603): its event stream while
             // signed in; the user interface and the CAD add-ins follow
             live::start(app.handle().clone());

@@ -3091,7 +3091,10 @@ pub async fn cad_addin_apply(
         let inventors = cadaddin::inventors(cadlaunch::installed());
         let turned_off = !policy::current().cad_link();
         let running = cadaddin::inventor_running();
-        if let Some(why) = cadaddin::refusal(action, turned_off, running, &inventors) {
+        let required = policy::current().cad_addins_required();
+        if let Some(why) = cadaddin::required_refusal(action, required)
+            .or_else(|| cadaddin::refusal(action, turned_off, running, &inventors))
+        {
             return Err(ApiError::local(why));
         }
         match action {
@@ -3115,12 +3118,33 @@ fn addin_bundle(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn addin_status(app: &AppHandle) -> cadaddin::Status {
-    cadaddin::status(
+    let mut status = cadaddin::status(
         addin_bundle(app).as_deref(),
         cadaddin::plugin_dir().as_deref(),
         cadlaunch::installed(),
         !policy::current().cad_link(),
-    )
+    );
+    status.required = policy::current().cad_addins_required();
+    status
+}
+
+/// The policy `CadAddinsRequired`: the add-in is installed or updated in the
+/// background at the start of the app. A failure is logged; the next start
+/// tries again.
+pub fn keep_required_cad_addin(app: AppHandle) {
+    if !policy::current().cad_addins_required() {
+        return;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let (Some(bundle), Some(target)) = (addin_bundle(&app), cadaddin::plugin_dir()) else {
+            return;
+        };
+        let inventors = cadaddin::inventors(cadlaunch::installed());
+        let running = cadaddin::inventor_running();
+        if let Err(e) = cadaddin::keep_installed(&bundle, &target, &inventors, running) {
+            eprintln!("CAD add-in not installed although required: {e}");
+        }
+    });
 }
 
 /// Opens a workspace file of a revision with the CAD program chosen for it

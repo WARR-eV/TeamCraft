@@ -376,7 +376,7 @@ system:
   reg add $k /v ReportUrl /t REG_SZ /d https://helpdesk.example.org/issues/new /f
   reg add $k /v OrganizationName /t REG_SZ /d 'Prüflabor Ω' /f
   reg add $k /v WorkspaceRoot /t REG_SZ /d 'D:\Prüfstände' /f
-  foreach ($n in 'AllowOtherServers','CheckForUpdates','CrashReportPrompt','UsageStatistics','ShowDonateTag','CadAddins') {
+  foreach ($n in 'AllowOtherServers','CheckForUpdates','CrashReportPrompt','UsageStatistics','ShowDonateTag','CadAddins','CadAddinsRequired') {
     reg add $k /v $n /t REG_DWORD /d 0 /f
   }
   ```
@@ -395,7 +395,7 @@ system:
   its `de-DE` folder.
 - [ ] `gpedit.msc` (Windows Pro or Enterprise): *Computer Configuration* and
   *User Configuration → Administrative Templates → TeamCraft Desktop* each
-  list ten settings, without an error message when the editor opens. With a
+  list eleven settings, without an error message when the editor opens. With a
   German display language the texts are German.
 - [ ] Enable the text settings with the values of the table and *Disable* the
   switches (under *Computer Configuration*), leave *Allow other servers* not

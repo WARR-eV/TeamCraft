@@ -255,7 +255,8 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    lanes get + upload (one at a time) and free, holds for dialog flows, duplicates refused
                    (scripts/desktop-task-rules.test.mjs); graph.js = the *Graph* tab (navigable BOM/reference graph, SVG +
                    HTML card layer, checked by scripts/desktop-graph-check.mjs = desktop.yml job graph; graph-rules.js = which neighbours it draws,
-                   scripts/desktop-graph-rules.test.mjs), files-view.js = the *Files* view (rail entry, #513),
+                   scripts/desktop-graph-rules.test.mjs), state-bom.js = *Components per model state* under the BOM of the *Structure* tab
+                   (read-only, `GET /files/{id}/components`, #654), files-view.js = the *Files* view (rail entry, #513),
                    home-rules.js = the pinned *Home* tab (recently opened, worklist counts; tabs.js renderWelcome, #513),
                    list-thumbs.js = row pictures of the *Files* view and the search (lazy, IntersectionObserver, #420),
                    quick-search.js + quick-search-rules.js = live suggestions under the title bar's search field (#583),

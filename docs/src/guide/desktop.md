@@ -134,6 +134,14 @@ check-outs and reviews, and a **local working folder**:
   These use the same REST routes as the web UI (`GET /items/suggest`,
   `POST …/bom`, `PATCH`/`DELETE /bom-lines/{id}`); an older server without
   the suggest route is searched through `GET /items?q=`;
+* below the BOM, the *Structure* tab of a revision with an Inventor assembly
+  that has several **model states** shows *Components per model state*: a list
+  chooses the state (the one saved as active first), and the table lists what
+  the file places in it, with quantities and the model state of each component;
+  what the state suppresses is left out. A sub-assembly opens in the model
+  state it is placed in. It is read from the CAD file and changes nothing: the
+  BOM above stays as it is. Components that are not in TeamCraft, or that you
+  may not see, are only counted;
 * the *Graph* tab draws a navigable reference and BOM graph around the
   revision: the focused item in the middle, its BOM children and references
   below (*ref*), the assemblies whose BOM uses it and the items that reference

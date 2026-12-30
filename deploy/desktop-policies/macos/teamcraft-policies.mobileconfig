@@ -39,6 +39,8 @@
       <integer>0</integer>
       <key>CadAddins</key>
       <integer>1</integer>
+      <key>CadAddinsRequired</key>
+      <integer>0</integer>
     </dict>
   </array>
   <key>PayloadType</key>
