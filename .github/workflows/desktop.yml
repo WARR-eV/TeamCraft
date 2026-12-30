@@ -116,6 +116,9 @@ jobs:
       # which screen follows a failed start: try again or sign in
       - name: Test the connect screen rules
         run: node scripts/desktop-connect-rules.test.mjs
+      # a dialog with typed text stays open (#689)
+      - name: Test the dialog rules
+        run: node scripts/desktop-dialog-rules.test.mjs
       # the one highlighted button of the revision toolbar: Open in CAD on a
       # fresh check-out, Release… only once checked in (#536, #513 T2)
       - name: Test the next-step rule of the revision toolbar
@@ -281,6 +284,10 @@ jobs:
       # aria-pressed of the Z-up toggle (#526)
       - name: Test the 3D viewer's view controls
         run: node scripts/viewer-controls.test.mjs
+      # a 3D mouse: reports (built from the documented layout), axis mapping
+      # and camera arithmetic (#380)
+      - name: Test the 3D mouse of the 3D viewer
+        run: node scripts/viewer-space-mouse.test.mjs
       # the shared rules (labels, numbers, sizes, ages, state glyphs,
       # markdown-lite) against shared/test-vectors – the same vectors
       # src/ui_vectors.rs pins the server's Rust side to

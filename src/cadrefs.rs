@@ -54,6 +54,9 @@ use std::path::Path;
 
 use crate::cadformat::{self, FormatKind};
 
+/// How a KiCad board file starts.
+const KICAD_BOARD: &[u8] = b"(kicad_pcb";
+
 /// Bytes scanned per file.
 pub const MAX_SCAN: u64 = 32 * 1024 * 1024;
 /// References kept per file.
@@ -63,7 +66,7 @@ const MAX_NAME: usize = 160;
 
 /// Whether files of this format are scanned for references: assemblies,
 /// drawings, multi-purpose models (NX, Fusion, FreeCAD, …), STEP/JT (external
-/// references), PLM XML and KiCad projects/schematics.
+/// references), PLM XML and KiCad projects/schematics/boards (3D models).
 pub fn scans(format_id: &str) -> bool {
     match cadformat::by_id(format_id) {
         Some(f) => {
@@ -72,7 +75,7 @@ pub fn scans(format_id: &str) -> bool {
                 FormatKind::Assembly | FormatKind::Drawing | FormatKind::Model
             ) || matches!(
                 f.id,
-                "step" | "jt" | "plmxml" | "kicad-project" | "kicad-schematic"
+                "step" | "jt" | "plmxml" | "kicad-project" | "kicad-schematic" | "kicad-pcb"
             )
         }
         None => false,
@@ -398,26 +401,34 @@ pub fn step_export_name(content: &[u8], own_name: &str) -> Option<String> {
 }
 
 /// [`step_export_name`] of a stored file (its first [`EXPORT_NAME_SCAN`]
-/// bytes); `None` if it cannot be read.
+/// bytes), read in the `parse-file` child ([`crate::isolated`]); `None` if it
+/// cannot be read.
 pub async fn scan_export_name(path: &Path, own_name: &str) -> Option<String> {
-    let path = path.to_path_buf();
-    let own = own_name.to_string();
-    tokio::task::spawn_blocking(move || -> std::io::Result<Option<String>> {
-        let mut head = Vec::new();
-        std::fs::File::open(&path)?
-            .take(EXPORT_NAME_SCAN)
-            .read_to_end(&mut head)?;
-        Ok(step_export_name(&head, &own))
-    })
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .flatten()
+    let job = crate::isolated::Job::ExportName {
+        own_name: own_name.to_string(),
+    };
+    crate::isolated::read_file::<Option<String>>(job, path)
+        .await
+        .ok()
+        .flatten()
+}
+
+/// The work of [`scan_export_name`], in this process.
+pub(crate) fn export_name_in(path: &Path, own_name: &str) -> std::io::Result<Option<String>> {
+    let mut head = Vec::new();
+    std::fs::File::open(path)?
+        .take(EXPORT_NAME_SCAN)
+        .read_to_end(&mut head)?;
+    Ok(step_export_name(&head, own_name))
 }
 
 /// The CAD file names referenced in `content`, without `own_name`; each name
 /// once (case-insensitive), in the order found.
 pub fn find(content: &[u8], own_name: &str) -> Vec<String> {
+    // KiCad boards: the files of the footprints' 3D models
+    if content.starts_with(KICAD_BOARD) {
+        return finish(crate::mesh::kicad_model_names(content), own_name);
+    }
     // NX parts: only the reference streams, never the history in the rest
     // of the file ("Part renamed from …").
     if let Some(streams) = crate::nxpart::reference_streams_in(content) {
@@ -760,6 +771,19 @@ async fn scan_isolated(exe: &Path, path: &Path, own_name: &str, format: &str) ->
 
 fn names_in_file(path: &Path, own: &str) -> std::io::Result<Vec<String>> {
     let mut file = std::io::BufReader::new(std::fs::File::open(path)?);
+    let mut head = Vec::new();
+    (&mut file)
+        .take(KICAD_BOARD.len() as u64)
+        .read_to_end(&mut head)?;
+    file.seek(std::io::SeekFrom::Start(0))?;
+    if head == KICAD_BOARD {
+        // a board is read whole: its models may stand anywhere
+        let mut board = Vec::new();
+        (&mut file)
+            .take(crate::mesh::MAX_BOARD_BYTES as u64)
+            .read_to_end(&mut board)?;
+        return Ok(find(&board, own));
+    }
     if let Some(streams) = crate::nxpart::reference_streams(&mut file, MAX_SCAN)? {
         return Ok(from_nx_streams(&streams, own));
     }
@@ -813,6 +837,7 @@ mod tests {
             "step",
             "jt",
             "kicad-project",
+            "kicad-pcb",
         ] {
             assert!(scans(id), "{id}");
         }

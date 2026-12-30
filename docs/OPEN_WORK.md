@@ -121,10 +121,15 @@ says so in its notes, and nothing moves to the next stage with an open blocker.
       (`/auth/oidc/backchannel-logout`, #173 step 9). Left: shorter SSO sessions for providers without back-channel
       logout (`TEAMCRAFT_OIDC_SESSION_HOURS`, unpublished `ga/oidc-hardening` work)
     - [x] #659 follow-ups: a logout token is accepted once (`jti`, migration 0082); triage and decision of a change
-      request need the view on every affected item. Left in #659: parsers in the server process (F27), webhook
-      secrets at rest, `secure_endpoint`, `Range` answers, `workspace_open_cad`
+      request need the view on every affected item. Parsers moved to the `parse-file` child (F27),
+      webhook secrets encrypted with `TEAMCRAFT_WEBHOOK_SECRET_KEY` (opt-in), `Range` answers check the blob,
+      *Open in CAD* refuses programs. Left in #659: the discovery endpoints of the identity provider are not checked
+      for origin or internal addresses (needs a decision on the default, self-hosted providers are internal)
+    - [ ] Need-to-know groups (#438): Phase 0 done (leak fixes, notices, `no-store`, log route templates). Left: Phases 1
+      to 4 and the open questions of the issue's section 8
     - [x] F8: a download hashes the blob while it streams and ends short on a mismatch (`vault::VerifiedBlob`, audit
-      record `vault.checksum_mismatch`, `tests/download_integrity.rs`). Left: `Range` answers are not hash-checked
+      record `vault.checksum_mismatch`, `tests/download_integrity.rs`). `Range` answers check the blob once per size and
+      modification time (`Vault::verify_once`, #659)
     - [x] F9: disk quota per user and in total for uploads (`services::quotas`, `teamcraft user quota` /
       `teamcraft vault quota`, `tests/quotas.rs`)
     - [x] F10: downloads are served with a Content-Type of the format or a passive document type, else `application/octet-stream` (`cadformat::served_content_type`; pinned in
@@ -184,21 +189,25 @@ says so in its notes, and nothing moves to the next stage with an open blocker.
   sent*), *Admin → Usage statistics*, sharing an aggregate with the developers off by default
   (`TEAMCRAFT_USAGE_STATISTICS[_URL]`, `DO_NOT_TRACK`, `TEAMCRAFT_NO_TELEMETRY`); the desktop counts every
   listed action (guard test in `desktop/src/usage.rs`); a user switch *Send an anonymous usage report*, fixed by
-  the desktop policy `UsageStatistics` (0 off, 1 on, #473). Left: a collection service run by the project (where,
+  the desktop policy `UsageStatistics` (0 off, 1 on, #473), *Reset id*, `DO_NOT_TRACK` / `TEAMCRAFT_NO_TELEMETRY` also in
+  the desktop app. Left: a collection service run by the project (where,
   who operates it, retention) and its published results (#472)
 - [ ] Desktop: report a problem from any error (#381). Done: *Report…* on every toast and dialog error, *Help → Report a
   Problem…*, redacted prefilled report (`desktop/src/report.rs`), *Open issue form* / *Copy* / *Save*, own tracker
   setting, *Copy details* on web error pages, the server version in the report, the tracker as a desktop policy
   (`ReportUrl`), a request id on every answer and web error page (`x-request-id`, in the log line), the key inputs
   of the main actions (check-out/in, park, get, open, 3D preview, STEP/STL export, new item, add files, BOM and
-  folder import, request attachments). Left: screenshot and affected-file attachments (pending a decision: what a
-  screenshot may show, and the warning for a file that leaves the organisation, #470). Done since (#471): key inputs
+  folder import, request attachments). The affected file of an own check-out can go with the
+  report (*Save report…* copies it beside it, #470). Left: a screenshot of the window (#470) – the maintainers decide
+  what it may show; the webview offers no window capture without a new dependency. Done since (#471): key inputs
   of change orders, requests and settings; *Report…* on the errors shown in place (lists and tabs that failed to load,
   the new-item file check, the BOM preview, the 3D viewer's overlay, *Check in all* problems)
 - [ ] Desktop: one-click update (#377). Done: update window (release notes, *Skip this version*, *Remind me later*),
   *Help → Check for Updates…*, download of this installation's file verified against `SHA256SUMS.txt`, Windows
-  installers started, `.dmg` opened, a portable zip or AppImage swapped in place with *Restart now* (#466). Left: a
-  signature on the checksum list (release key built into the app). Done since: the update window and the connect
+  installers started, `.dmg` opened, a portable zip or AppImage swapped in place with *Restart now* (#466). Left:
+  signing is built and inactive (#467) – the maintainers decide signing method and key custody, create the key, set the
+  secret `RELEASE_SIGNING_KEY` and add the public key to `desktop/release-key.pub` (release checklist, *Release signing
+  key*). Done since: the update window and the connect
   notice name the desktop version the connected server needs (#468); the manual test script per install type for each
   RC (docs/src/dev/release-checklist.md, *Desktop update test*, #469)
 - [x] Desktop: managed deployment policies (#378) – Windows registry with ADMX/ADML templates, macOS configuration
@@ -396,9 +405,11 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 - [x] `cargo deny` for `desktop/Cargo.lock`: the first run found three "unmaintained" notices (zvariant,
   zbus_names, zvariant_derive – merged into zbus 6, pulled in by keyring and Tauri through zbus 4/5), ignored with a
   reason in `deny.toml`; the job blocks like the server one
-- [ ] Desktop: the vulnerability RUSTSEC-2026-0724 (zbus 4/5 stop reading a D-Bus connection at an unknown header
-  field or flag) is ignored in `deny.toml` and accepted in the threat model (*Desktop app ↔ server*) – no fixed
-  zbus 4/5 release. Drop the ignore, and the three zbus "unmaintained" ones, when keyring and Tauri move to zbus 6
+- [ ] Desktop: the vulnerabilities RUSTSEC-2026-0724, -0740 and -0741 (a message on the session bus cuts the app off
+  from D-Bus or makes it panic) are fixed in zbus 5 (5.19.2, 2026-12-30) and ignored for zbus 4 / zvariant 4 in
+  `deny.toml`, accepted in the threat model (*Desktop app ↔ server*) – these get no fixed release. Drop the ignores
+  when `keyring` (3.6 needs zbus 4) is replaced by a version without it, and the three zbus "unmaintained" ones when
+  Tauri moves to zbus 6 as well
 - [ ] Flaky desktop test on macOS: `resume::tests::a_wrong_part_is_started_over_and_a_complete_one_only_renamed`
   (`desktop/src/resume.rs`, the assertion on the recorded `Range` headers) fails in about 2 of 15 runs – record the
   header before the test server answers, or compare the set of ranges instead of their order
@@ -571,9 +582,11 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   (`Hub::item_changed`); a checked-out row loses *Move to…*. Tests: `tests/live_updates.rs`, the unit tests of
   `src/live.rs`, `src/services/feed.rs`, `desktop/src/live.rs`, `scripts/desktop-live-rules.test.mjs`. The list of the
   *Files* view follows too (new, moved, renamed, archived files and items, new revisions and states; `followLists` in
-  `shell.js`, `refreshHome` in `navigator.js`). **Left:** search results load again only on *Refresh*; the swap of the
+  `shell.js`, `refreshHome` in `navigator.js`). A step of a change order names its revisions in the feed, so tabs, web
+  pages and the CAD panel follow it; the *Home* tab follows too. **Left:** search results load again only on *Refresh*; the swap of the
   list tried in the real app (`scripts/desktop-home-check.mjs` has a step for it); the latency measured on a real
-  installation behind nginx
+  installation behind nginx or Caddy ("under 2 s" is not measured yet, desktop and Inventor panel); a load measurement
+  with many idle streams (`tests/scale.rs`)
 - [x] Desktop: people in the title bar's search, the page of a person (latest check-ins, current check-outs) and the STL
   export of their part files (#608; `services::people`, `services::stl_export`, `GET /api/v1/files/{id}/stl`,
   `person.js`, `stl-export.js`). Tests: `tests/people.rs`, `scripts/desktop-person-rules.test.mjs`. **Left:** a ZIP of
@@ -644,7 +657,8 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   nav entry with *Folders* / *List*; T15 desktop sub-tabs in the web order; T17 quiet secondary links; T21 labelled
   connection, bell dot, worklist badge tooltip; T23 scope-named edit buttons; T24 *Revise …* button, per-row
   acknowledge in a row menu; T25 display names and number-only links in history, review requests read once answered,
-  per-row *Mark as read*, notifications by day. **Left:** T19, T26, T27, T28, T29 (no decision yet), T22 (kept as it
+  per-row *Mark as read*, notifications by day. **Left:** T19, T26, T27, T28, T29 (no decision yet), T16's
+  second *Agents…* button and agent controls in the navigator (no decision recorded), T22 (kept as it
   is); from the decided themes – T7 hiding *Get TeamCraft Desktop* by "used the app" (it is in the account menu
   now), T9 a getting-started block on desktop Home, T13 the explorer's number link that opens (not chosen), T17 the
   amber of priority and impact (not chosen), T21 the Ko-fi pill (not chosen); screenshots of the new layouts
@@ -821,7 +835,18 @@ real files and belong to section 3 once such files are at hand.
   placed by its pose, cartesian/spherical, float/scaled integer, colour or intensity, invalid points dropped, thinned
   evenly with a note in the viewer. Open: an openly licensed real scan as a test file (the tests build synthetic
   files), per-scan grouping in the viewer, colours from embedded images
-- [ ] Readers for IGES, BREP, Parasolid, FBX, DAE and USD – recognised, not previewed (no pure-Rust readers
+- [ ] 3D mouse in the 3D viewer (#380): built, not tried with a device (the list of manual tests is on the research page
+  *3D mouse*, `docs/src/research/3d-mouse.md`). Left: that test, a reader for the desktop app on macOS
+- [ ] IGES preview (#372, `src/mesh/iges/`) – read and shown; open: offset surfaces (140), spline surfaces (114), CSG
+  solids, copious data (106), subfigure arrays (412, 414); B-rep exports of commercial CAD programs and the entities
+  118, 122, 141, 143 and 408 are read by the specification only (no file yet)
+- [ ] KiCad board preview (#374, `src/mesh/kicad.rs`) – read and shown; open: copper and silkscreen layers, via holes,
+  embedded models, `(angle)` arcs from before KiCad 6, the notes in the desktop app
+- [ ] Gerber and Excellon preview and board view (#375, `src/drawing/`) – shown; open: a comparison with an independent
+  Gerber viewer, files of other CAD programs, block apertures (AB)
+- [ ] 2D preview of DXF drawings (#376, `src/drawing/dxf.rs`) – shown; open: a real flat pattern with bend lines exported by
+  a CAD program
+- [ ] Readers for BREP, Parasolid, FBX, DAE and USD – recognised, not previewed (no pure-Rust readers
   yet). JT 9 and 10 are read with their scene graph (`src/mesh/jt10.rs`); open there: JT 8, shattered
   JT files (parts in other `.jt` files), a real JT 9.5 assembly as a test file (the tests build synthetic ones) – no
   openly licensed test files yet
@@ -911,8 +936,7 @@ real files and belong to section 3 once such files are at hand.
   FreeCAD as the reference add-in for CI. **Inventor add-in, first version, built and briefly tested in Inventor** (2026-12-19, a short manual check, not the full test script; `plugins/cad-addins`, desktop link
   `desktop/src/cadlink.rs`, guide *Inventor add-in*, threat-model entry *CAD add-ins*). **Open in a design view and
   model state (#656), built, not tried in Inventor yet:** *Open in…* in the desktop app, `open` in the protocol,
-  `OpenRules.cs` in the add-in's core. Left of #656: the names of the model states (the server answers none yet, see
-  *Inventor model states*), steps 21 to 30 of the test script in Inventor (what `Documents.OpenWithOptions` does with an
+  `OpenRules.cs` in the add-in's core. Left of #656: steps 21 to 30 of the test script in Inventor (what `Documents.OpenWithOptions` does with an
   assembly that is open already, whether it refuses or ignores an unknown design view), a hint while the locked design
   view *[Primary]* is active, a warning at the check-in when a model state is older than its components, the choice when
   Inventor is only started by the click. Left for Inventor: *Settings →
@@ -920,7 +944,7 @@ real files and belong to section 3 once such files are at hand.
   released installers (prepared: `pack-release.ps1` and `packaging/cad-addin-pin.json`, release checklist *The CAD
   add-in in the installers*; the pin stays empty until Autodesk confirms in writing that the built add-in may be
   passed on, or the project has fitting developer access), a note there about a machine-wide copy of IT, a machine-wide
-  install (the `CadAddins` policy is done: 0 = no link, the add-in says so), a **signed** add-in (Inventor 2027 blocks
+  installer (copying by hand is documented, untried; the policies `CadAddins` and `CadAddinsRequired` are built), a **signed** add-in (Inventor 2027 blocks
   unsigned add-ins until *Block* is unticked in
   its Add-In Manager), a re-test in Inventor of the panel fixes of 2026-12-12 and of the follow-ups of 2026-12-14
   (Inventor's own update of an assembly on open no longer warns – `CadChanges.cs`; the warning comes back once a
@@ -1040,9 +1064,11 @@ needs an issue with a reason first (see *Direction*).
   the view each sub-assembly shows, `[Primary]`), applied on the way down in `services/assemblies.rs`;
   `GET /api/v1/files/{id}/design-views`, `?view=` on the mesh routes. Left: files whose records all have a title, views
   that only a member document has, and a check in Inventor of the order "outermost assembly first" (a conclusion).
-  **Model states: read** (#650, `src/invstates.rs`): preview, `?model_state=`, design-views answer, instance counts.
-  Left (#654): a switch in the 3D viewer, BOM, preview and graph per model state, part numbers per state, and a
-  rescan of the instance counts of files stored before.
+  **Model states: read** (#650, #654, `src/invstates.rs`): preview, `?model_state=`, design-views answer, instance counts
+  (files stored before are read again, migration 0084), switches in the 3D viewer, the desktop *Graph* tab and
+  *Components per model state* in the desktop *Structure* tab (not tried in a running app yet). Left: part numbers and
+  iProperties per state, features suppressed in a part without a member document, a model state switch for the BOM in
+  the web UI.
   Public prior work (`docs/src/research/inventor-public-readers.md`): design views of releases 2012–2027 are
   described in public (extend the reader to older files from it); model states are not. A comparison of that
   description with #649 to #651 is on the page *Inventor previews from the exact solid*.

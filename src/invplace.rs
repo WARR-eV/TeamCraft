@@ -162,14 +162,14 @@ const MAX_TEXT: usize = 4096;
 const TO_MM: f64 = 10.0;
 
 /// A referenced file of the table.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct FileRef {
     id: u32,
     path: String,
 }
 
 /// An occurrence record of `UFRxDoc`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Record {
     file: u32,
     id: u32,
@@ -184,7 +184,7 @@ struct Record {
 }
 
 /// A placed occurrence of an Inventor assembly.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Occurrence {
     /// The model state the occurrence shows of its component in the state of
     /// its assembly; empty: the component's `[Primary]`.
@@ -204,7 +204,7 @@ pub struct Occurrence {
 /// it: paths of occurrence ids from there down, an empty path stands for
 /// the place itself. For one place the first entry and the first link count:
 /// those of the outermost assembly come first.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ViewRules {
     pub entries: Vec<ViewEntry>,
     pub links: Vec<ViewLink>,
@@ -220,14 +220,14 @@ impl ViewRules {
 
 /// A component a design view hides, or shows although the view of an
 /// assembly further down hides it.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct ViewEntry {
     pub path: Vec<u32>,
     pub hidden: bool,
 }
 
 /// A component that shows a design view of its own file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ViewLink {
     pub path: Vec<u32>,
     /// The name of the view in the component's file.
@@ -292,7 +292,7 @@ impl ViewRules {
 }
 
 /// A pose a parent assembly gives a component further down.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Override {
     /// Occurrence ids from the current level down to the sub-assembly whose
     /// child is re-posed; empty: a child of the current level.
@@ -383,6 +383,7 @@ impl<'a> Overrides<'a> {
 }
 
 /// The placement of an occurrence: matrix and persistent key.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Placement {
     matrix: [[f64; 4]; 4],
     key: u32,
@@ -391,7 +392,7 @@ struct Placement {
 /// The design views (view representations) of an Inventor assembly: their
 /// names, what each says about the components, and the view that was active
 /// when the file was saved.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DesignViews {
     /// The active view; `None` when the file names none of `views` (the
     /// assembly is then shown like in its primary view).
@@ -401,7 +402,7 @@ pub struct DesignViews {
 }
 
 /// One design view.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DesignView {
     pub name: String,
     /// What it says about the components (entries sorted, each once);
@@ -514,6 +515,7 @@ pub fn design_views_of(data: &[u8]) -> Option<DesignViews> {
 
 /// The parts of an assembly the preview needs: placements, overrides, the
 /// file table and the occurrence records.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Assembly {
     /// Those of the document saved last, with every occurrence there is.
     current: Placed,
@@ -539,7 +541,7 @@ struct Assembly {
 }
 
 /// Where one document of the file places its occurrences.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Placed {
     placements: HashMap<u32, Placement>,
     overrides: Vec<Override>,
@@ -745,7 +747,7 @@ fn views_of<F: Read + Seek>(
 }
 
 /// Where one file of an assembly's table is placed, over all its model states.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileUse {
     /// The file has an occurrence, suppressed or not.
     pub placed: bool,
@@ -755,7 +757,7 @@ pub struct FileUse {
 }
 
 /// Where the files of an assembly's table are placed (see [`file_uses`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileUses {
     /// The name of the model state active at the last save, where it can be
     /// told.
@@ -854,6 +856,7 @@ struct Found {
 
 /// An assembly file as read once: every design view and model state is shown
 /// from this without reading the file again.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Stored {
     assembly: Assembly,
     views: Option<DesignViews>,

@@ -104,7 +104,11 @@ fn memory_owner(api: &Api, root: &Path) -> String {
 /// moved or renamed on the server since (#593). `moved_locally`: a file of
 /// the user's check-out moved to another folder here by hand
 /// ([`crate::localmove`]) – the check-in moves it on the server too.
-pub const SHOWN: [&str; 7] = [
+/// `deleted`: deleted on the server, the copy is still here (#716). `in_use`:
+/// cannot be read, another program holds it (#683).
+pub const SHOWN: [&str; 9] = [
+    "in_use",
+    "deleted",
     "modified",
     "outdated",
     "conflict",
@@ -194,8 +198,7 @@ pub struct ChangedFile {
     pub name: String,
     /// Relative path in the working folder.
     pub path: String,
-    /// `modified`, `outdated`, `conflict`, `new`, `moved`, `moved_locally` or
-    /// `missing`.
+    /// One of [`SHOWN`].
     pub state: String,
     pub server_version: Option<i64>,
     /// The server version the local copy came from, if known.
@@ -517,6 +520,7 @@ fn still_on_disk(root: &Path, mut r: Remembered) -> Remembered {
             .moved_locally_from
             .as_deref()
             .is_some_and(|from| !layout::join_rel(root, from).is_file()),
+        "deleted" => layout::join_rel(root, &f.path).is_file(),
         _ => true,
     });
     r

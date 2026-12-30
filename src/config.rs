@@ -22,6 +22,8 @@ use std::{net::SocketAddr, path::PathBuf, str::FromStr, time::Duration};
 use anyhow::{anyhow, bail, Context, Result};
 use sqlx::postgres::{PgConnectOptions, PgSslMode};
 
+use crate::webhooks::SecretKey;
+
 /// Local configuration file, relative to the working directory (the repository root).
 pub const LOCAL_ENV_FILE: &str = "secrets/.env";
 
@@ -109,6 +111,7 @@ pub const KNOWN_VARIABLES: &[&str] = &[
     "TEAMCRAFT_LOCAL_AGENTS",
     "TEAMCRAFT_LOCAL_LOGIN",
     "TEAMCRAFT_LOG_FORMAT",
+    "TEAMCRAFT_LOG_ROUTE_TEMPLATES",
     "TEAMCRAFT_MAIL_FROM",
     "TEAMCRAFT_MATTERMOST_BOT_TOKEN",
     "TEAMCRAFT_MATTERMOST_DIRECT",
@@ -151,6 +154,7 @@ pub const KNOWN_VARIABLES: &[&str] = &[
     "TEAMCRAFT_WEBHOOK_ALLOWED_HOSTS",
     "TEAMCRAFT_WEBHOOK_ALLOW_PRIVATE",
     "TEAMCRAFT_WEBHOOK_RETENTION_DAYS",
+    "TEAMCRAFT_WEBHOOK_SECRET_KEY",
 ];
 
 /// Variables of the build and the test tooling: documented and never warned
@@ -329,6 +333,8 @@ pub struct Config {
     /// Adds the `Secure` attribute to cookies (required when served via HTTPS).
     pub cookie_secure: bool,
     pub log_format: LogFormat,
+    /// The request log names the matched route instead of the path (#438).
+    pub log_route_templates: bool,
     /// Initial administrator that is created when the database has no users.
     pub bootstrap_admin: Option<BootstrapAdmin>,
     /// The read-only account of a hosted live demo; `None` = no demo.
@@ -362,6 +368,9 @@ pub struct Config {
     pub local_agents: LocalAgents,
     /// Which targets outgoing event webhooks may reach.
     pub webhooks: WebhookConfig,
+    /// `TEAMCRAFT_WEBHOOK_SECRET_KEY`: new and rotated webhook secrets are
+    /// stored encrypted with it.
+    pub webhook_secret_key: Option<SecretKey>,
     /// Usage statistics shared with the developers (#383).
     pub usage: UsageConfig,
 }
@@ -1187,6 +1196,13 @@ impl Config {
             other => bail!("TEAMCRAFT_LOG_FORMAT must be 'text' or 'json', got '{other}'"),
         };
 
+        let log_route_templates = match env.get("TEAMCRAFT_LOG_ROUTE_TEMPLATES")? {
+            Some(v) => {
+                parse_bool(&v).context("TEAMCRAFT_LOG_ROUTE_TEMPLATES must be true or false")?
+            }
+            None => false,
+        };
+
         let bootstrap_admin = env
             .get("TEAMCRAFT_BOOTSTRAP_ADMIN_PASSWORD")?
             .map(|password| -> Result<BootstrapAdmin> {
@@ -1326,6 +1342,14 @@ impl Config {
         if !(1..=3650).contains(&webhooks.retention_days) {
             bail!("TEAMCRAFT_WEBHOOK_RETENTION_DAYS must be between 1 and 3650");
         }
+        let webhook_secret_key = env
+            .get("TEAMCRAFT_WEBHOOK_SECRET_KEY")?
+            .map(|raw| {
+                SecretKey::parse(&raw).context(
+                    "TEAMCRAFT_WEBHOOK_SECRET_KEY must be 64 hex digits (openssl rand -hex 32)",
+                )
+            })
+            .transpose()?;
 
         // DO_NOT_TRACK / TEAMCRAFT_NO_TELEMETRY: any value but a "no" counts
         let set = |key: &str| -> Result<bool> {
@@ -1381,6 +1405,7 @@ impl Config {
             metrics_token,
             cookie_secure,
             log_format,
+            log_route_templates,
             bootstrap_admin,
             demo,
             oidc,
@@ -1394,6 +1419,7 @@ impl Config {
             assistant_quota,
             local_agents,
             webhooks,
+            webhook_secret_key,
             usage,
         })
     }

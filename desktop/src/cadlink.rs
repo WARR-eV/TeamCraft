@@ -562,6 +562,8 @@ pub fn summary(f: &Facts) -> String {
         Some("conflict") => Some("Changed here and on the server".into()),
         Some("new") => Some("Not checked in yet".into()),
         Some("missing") => Some("Missing on this computer".into()),
+        Some("deleted") => Some("Deleted on the server".into()),
+        Some("in_use") => Some("Cannot be read – open in another program?".into()),
         // #593: Get moves the copy, with its changes – not while a CAD
         // program has it open
         Some("moved") => Some(match &f.moved_to {
@@ -3215,6 +3217,8 @@ mod tests {
                 open_in: None,
                 moved_from: moved_from.map(str::to_string),
                 moved_locally_from: None,
+                changed_locally: false,
+                problem: None,
             };
         let status = |files| Status {
             dir: PathBuf::from("/w"),
@@ -3291,6 +3295,8 @@ mod tests {
                 open_in: None,
                 moved_from: None,
                 moved_locally_from: None,
+                changed_locally: false,
+                problem: None,
             }],
             inaccessible: false,
             released: None,

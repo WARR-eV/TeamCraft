@@ -56,7 +56,7 @@ const MAX_OBJECTS: usize = 1 << 20;
 const BASE: usize = 0x0e;
 
 /// A component instance of an assembly.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Component {
     /// The component's file name without `.prt`, as NX stores it (upper case).
     pub name: String,
@@ -131,7 +131,7 @@ pub fn components(bytes: &[u8]) -> Option<Vec<Component>> {
 
 /// What an NX file is for the 3D preview, read with seeks (only the
 /// directory, the structure stream and the layer settings).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     /// It has a tessellation of its own (`/Root/FastLoad/JT`) – and maybe
     /// components besides its own bodies.

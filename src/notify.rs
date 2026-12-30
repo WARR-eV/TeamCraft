@@ -67,13 +67,20 @@ impl Notifier {
         Some(self.suppressed.swap(0, Ordering::Relaxed))
     }
 
-    /// The Mattermost message for an error.
-    fn text(&self, message: &str, suppressed: u64) -> String {
+    /// The Mattermost message for an error: its kind and the id of the
+    /// request, never its text – error texts can name items and files, and
+    /// the channel is shared (#438). The text is in the server log.
+    fn text(&self, kind: &str, request_id: Option<&str>, suppressed: u64) -> String {
+        let request = match request_id {
+            Some(id) => format!("request id: {id}"),
+            None => "outside a request".to_string(),
+        };
         let mut text = format!(
-            "#### :rotating_light: {} error\n`{}`\n```\n{}\n```",
+            "#### :rotating_light: {} error\n`{}`\n```\n{}\n{request}\n```\n\
+             The details are in the server log.",
             self.instance,
             self.public_url,
-            truncate(message, 3000)
+            truncate(kind, 3000)
         );
         if suppressed > 0 {
             text.push_str(&format!(
@@ -84,8 +91,10 @@ impl Notifier {
     }
 }
 
-/// Reports an internal error. Never blocks and never fails.
-pub fn report_error(message: &str) {
+/// Reports an internal error. Never blocks and never fails. `kind` is a
+/// fixed text (`&'static str`), so nothing a user or the database supplied
+/// can be passed on; the id of the current request is added.
+pub fn report_error(kind: &'static str) {
     let Some(n) = NOTIFIER.get() else { return };
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return;
@@ -93,7 +102,7 @@ pub fn report_error(message: &str) {
     let Some(suppressed) = n.admit(Instant::now()) else {
         return;
     };
-    let text = n.text(message, suppressed);
+    let text = n.text(kind, crate::current_request_id().as_deref(), suppressed);
     let request = n
         .http
         .post(&n.url)
@@ -163,16 +172,29 @@ mod tests {
     #[test]
     fn the_message_names_instance_and_address_and_is_bounded() {
         let n = notifier();
-        let text = n.text("database error: boom", 0);
+        let text = n.text("database error", Some("abc-123"), 0);
         assert!(text.starts_with("#### :rotating_light: TeamCraft Test error\n"));
         assert!(text.contains("`https://plm.example.org/`"));
-        assert!(text.contains("```\ndatabase error: boom\n```"));
+        assert!(text.contains("```\ndatabase error\nrequest id: abc-123\n```"));
         assert!(!text.contains("suppressed"));
-        let text = n.text("x", 3);
+        let text = n.text("x", None, 3);
+        assert!(text.contains("outside a request"));
         assert!(text.ends_with("_3 further error(s) were suppressed during the last minute._"));
-        // a huge error text is cut at 3000 characters (multi-byte safe)
-        let text = n.text(&"ü".repeat(10_000), 0);
+        // a huge text is cut at 3000 characters (multi-byte safe)
+        let text = n.text(&"ü".repeat(10_000), None, 0);
         assert_eq!(text.matches('ü').count(), 3000);
-        assert!(text.contains("ü…\n```"));
+        assert!(text.contains("ü…\n"));
+    }
+
+    #[test]
+    fn the_message_of_a_failed_request_holds_no_error_text() {
+        let n = notifier();
+        let error = crate::error::AppError::Other(anyhow::anyhow!(
+            "cannot release item PRT-000042 (secret-gear.ipt)"
+        ));
+        let text = n.text(error.report_kind(), Some("abc-123"), 0);
+        assert!(text.contains("internal error"), "{text}");
+        assert!(!text.contains("PRT-000042"), "{text}");
+        assert!(!text.contains("secret-gear"), "{text}");
     }
 }

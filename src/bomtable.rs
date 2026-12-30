@@ -40,7 +40,7 @@ use serde::Serialize;
 pub const MAX_ROWS: usize = 20_000;
 
 /// One component row of the table.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
 pub struct BomRow {
     /// Row in the file (1-based, for messages).
     pub line: usize,
@@ -72,8 +72,31 @@ pub struct Column {
     pub label: &'static str,
 }
 
+/// The `field` and `label` of a [`Column`] are the fixed names of this
+/// module: reading a table back (`crate::isolated`) takes only those.
+impl<'de> serde::Deserialize<'de> for Column {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Wire {
+            header: String,
+            field: String,
+        }
+        let wire = <Wire as serde::Deserialize>::deserialize(deserializer)?;
+        let field = FIELDS
+            .iter()
+            .map(|(field, _)| *field)
+            .find(|field| *field == wire.field)
+            .ok_or_else(|| <D::Error as serde::de::Error>::custom("unknown column field"))?;
+        Ok(Column {
+            header: wire.header,
+            field,
+            label: field_label(field),
+        })
+    }
+}
+
 /// The rows of a table and how its columns were understood.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
 pub struct BomTable {
     /// The assembly itself, if the table lists it (one first row on level 0).
     pub root: Option<BomRow>,
@@ -362,8 +385,8 @@ pub fn run_sheet_job(
 
 /// The cells of the first worksheet or of the CSV file, read without
 /// blocking the server: a spreadsheet in the isolated `text-extract` child
-/// (memory and time limits; on a blocking thread in tests), a CSV file on a
-/// blocking thread (GHSA-54vc-vgp2-8whr, F13).
+/// (memory and time limits; on a blocking thread in tests), a CSV file in the
+/// `parse-file` child ([`crate::isolated`]; GHSA-54vc-vgp2-8whr, F13).
 pub async fn read_grid_isolated(filename: &str, bytes: &[u8]) -> Result<Vec<Vec<String>>, String> {
     if is_spreadsheet(filename) {
         let json =
@@ -373,8 +396,10 @@ pub async fn read_grid_isolated(filename: &str, bytes: &[u8]) -> Result<Vec<Vec<
         return serde_json::from_str(&json)
             .map_err(|e| format!("{filename} could not be read: {e}"));
     }
-    let (name, bytes) = (filename.to_string(), bytes.to_vec());
-    tokio::task::spawn_blocking(move || read_grid(&name, &bytes))
+    let job = crate::isolated::Job::CsvGrid {
+        filename: filename.to_string(),
+    };
+    crate::isolated::read_bytes::<Result<Vec<Vec<String>>, String>>(job, bytes.to_vec())
         .await
         .map_err(|e| format!("{filename} could not be read: {e}"))?
 }

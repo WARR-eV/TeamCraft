@@ -121,6 +121,17 @@ impl AppError {
         }
     }
 
+    /// What the error notification says about an error: its kind only. The
+    /// text can name items and files and stays in the server log (#438).
+    pub(crate) fn report_kind(&self) -> &'static str {
+        match self {
+            AppError::Database(_) => "database error",
+            AppError::Io(_) => "file system error",
+            AppError::Template(_) => "page template error",
+            _ => "internal error",
+        }
+    }
+
     /// Message that is safe to show to end users (internal details are hidden).
     pub fn public_message(&self) -> String {
         match self {
@@ -160,7 +171,7 @@ impl IntoResponse for AppError {
             );
         } else if status.is_server_error() && !matches!(self, AppError::Unavailable(_)) {
             tracing::error!(error = %self, "request failed");
-            crate::notify::report_error(&self.to_string());
+            crate::notify::report_error(self.report_kind());
         } else if matches!(&self, AppError::Database(e) if is_unstorable_text(e)) {
             tracing::warn!(error = %self, "the database refused a text of the request");
         }

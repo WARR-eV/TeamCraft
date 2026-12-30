@@ -13,8 +13,17 @@
 //! cut there and the full text on the clipboard), *Copy report*, *Save
 //! report…*. Operators can point the form at their own tracker
 //! (*Settings → Report problems to*).
+//!
+//! One file can go with a report (#470): only a file of the user's own
+//! check-outs, only when ticked, and never through the form's address – *Save
+//! report…* copies it into a new folder beside the report. Its content is not
+//! redacted; the dialog says so. There is no screenshot.
 
-use serde::Deserialize;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::layout;
 
 /// Longest title (characters).
 pub const MAX_TITLE: usize = 100;
@@ -50,6 +59,10 @@ pub struct Problem {
     /// the user ticked it.
     #[serde(default)]
     pub log: Option<Vec<String>>,
+    /// The affected file the user ticked, as the dialog shows it (name and
+    /// size) – the report names it, the file itself goes by hand (#470).
+    #[serde(default)]
+    pub attachment: Option<String>,
 }
 
 /// `text` cut at a word boundary to at most `max` characters, ended with "…".
@@ -133,6 +146,12 @@ pub fn body(p: &Problem, home: Option<&str>) -> String {
             clean(p.answer.trim(), home)
         ));
     }
+    if let Some(file) = p.attachment.as_deref().filter(|f| !f.trim().is_empty()) {
+        out.push_str(&format!(
+            "**Affected file:** {} – not in this text; it is added by hand.\n\n",
+            cut_at_word(&clean(file, home), MAX_INPUT)
+        ));
+    }
     if let Some(log) = p.log.as_ref().filter(|l| !l.is_empty()) {
         let start = log.len().saturating_sub(MAX_LOG_LINES);
         let lines: Vec<String> = log[start..]
@@ -182,6 +201,98 @@ pub fn form_url(base: &str, title: &str, body: &str) -> Result<(String, bool), S
     }
 }
 
+/// A file of one of the user's check-outs that can go with a report (#470).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Attachable {
+    /// The file's place in the working folder, relative, with `/`.
+    pub path: String,
+    pub name: String,
+    pub item: String,
+    pub revision: String,
+    pub size: u64,
+}
+
+/// The file on disk of a working-folder entry: the file itself, or its
+/// highest Creo iteration. A link is not followed: it is no file here.
+fn on_disk(root: &Path, rel: &str) -> Option<(PathBuf, u64)> {
+    let full = layout::join_rel(root, rel);
+    let wanted = layout::key_of(&full.file_name()?.to_string_lossy());
+    let mut best: Option<(u32, PathBuf, u64)> = None;
+    for entry in std::fs::read_dir(full.parent()?).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let (logical, iteration) = layout::logical_name(&name);
+        if layout::key_of(logical) != wanted {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_file() && best.as_ref().is_none_or(|b| iteration > b.0) {
+            best = Some((iteration, entry.path(), meta.len()));
+        }
+    }
+    best.map(|(_, path, size)| (path, size))
+}
+
+/// The files of the user's check-outs that are on this computer (the state of
+/// the working folder marks them), in the order of their paths.
+pub fn checked_out_files(root: &Path, state: &layout::State) -> Vec<Attachable> {
+    state
+        .files
+        .values()
+        .filter(|e| e.checked_out)
+        .filter_map(|e| {
+            let (file, size) = on_disk(root, &e.path)?;
+            Some(Attachable {
+                path: e.path.clone(),
+                name: file.file_name()?.to_string_lossy().to_string(),
+                item: e.item.clone(),
+                revision: e.revision.clone(),
+                size,
+            })
+        })
+        .collect()
+}
+
+/// The file to copy for the entry at `rel` – `None` unless it is a file of
+/// one of the user's check-outs: the web view names it, never a path of its
+/// own choosing.
+pub fn checked_out_file(root: &Path, state: &layout::State, rel: &str) -> Option<PathBuf> {
+    let entry = state
+        .files
+        .values()
+        .find(|e| e.checked_out && e.path == rel)?;
+    on_disk(root, &entry.path).map(|(file, _)| file)
+}
+
+/// Copies `source` into a new folder beside the saved `report`
+/// (`<report>-files`, `-files-2` …), so nothing there is overwritten.
+/// Returns the copy.
+pub fn save_beside(report: &Path, source: &Path) -> std::io::Result<PathBuf> {
+    let (Some(parent), Some(stem), Some(name)) =
+        (report.parent(), report.file_stem(), source.file_name())
+    else {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    };
+    let stem = stem.to_string_lossy();
+    let mut n = 1;
+    let folder = loop {
+        let folder = parent.join(if n == 1 {
+            format!("{stem}-files")
+        } else {
+            format!("{stem}-files-{n}")
+        });
+        match std::fs::create_dir(&folder) {
+            Ok(()) => break folder,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 100 => n += 1,
+            Err(e) => return Err(e),
+        }
+    };
+    let target = folder.join(name);
+    std::fs::copy(source, &target)?;
+    Ok(target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,6 +309,7 @@ mod tests {
             server_version: Some("0.2.11".into()),
             server_build: None,
             log: None,
+            attachment: None,
         }
     }
 
@@ -272,5 +384,66 @@ mod tests {
         assert!(cut && url.len() <= crate::crash::MAX_ISSUE_URL && url.contains("queue=cad"));
         assert!(form_url("javascript:alert(1)", "T", "b").is_err());
         assert!(form_url("file:///etc/passwd", "T", "b").is_err());
+    }
+}
+
+#[cfg(test)]
+mod attachment_tests {
+    use super::*;
+
+    fn entry(path: &str, checked_out: bool) -> layout::Entry {
+        layout::Entry {
+            path: path.into(),
+            project: Some("ROVER".into()),
+            item: "PRT-000042".into(),
+            revision: "B".into(),
+            file_id: "f".into(),
+            filename: path.rsplit('/').next().unwrap_or(path).into(),
+            version: 1,
+            sha256: String::new(),
+            checked_out,
+            size: 0,
+            modified_ms: 0,
+        }
+    }
+
+    #[test]
+    fn only_files_of_my_check_outs_are_offered_and_copied() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("ROVER")).unwrap();
+        std::fs::write(root.join("ROVER/mine.ipt"), b"mine").unwrap();
+        std::fs::write(root.join("ROVER/other.ipt"), b"other").unwrap();
+        let mut state = layout::State::default();
+        state.insert(entry("ROVER/mine.ipt", true));
+        state.insert(entry("ROVER/other.ipt", false));
+        state.insert(entry("ROVER/gone.ipt", true));
+        let files = checked_out_files(root, &state);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!(
+            (files[0].name.as_str(), files[0].size),
+            ("mine.ipt", 4),
+            "{files:?}"
+        );
+        assert!(checked_out_file(root, &state, "ROVER/other.ipt").is_none());
+        assert!(checked_out_file(root, &state, "../secret").is_none());
+        let source = checked_out_file(root, &state, "ROVER/mine.ipt").unwrap();
+
+        let report = root.join("report.md");
+        let first = save_beside(&report, &source).unwrap();
+        assert_eq!(first, root.join("report-files").join("mine.ipt"));
+        assert_eq!(std::fs::read(&first).unwrap(), b"mine");
+        let second = save_beside(&report, &source).unwrap();
+        assert_eq!(second, root.join("report-files-2").join("mine.ipt"));
+    }
+
+    #[test]
+    fn the_report_names_the_ticked_file() {
+        let p = Problem {
+            attachment: Some("bracket.ipt (4 B)".into()),
+            ..Problem::default()
+        };
+        assert!(body(&p, None).contains("**Affected file:** bracket.ipt (4 B)"));
+        assert!(!body(&Problem::default(), None).contains("Affected file"));
     }
 }

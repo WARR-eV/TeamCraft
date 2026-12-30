@@ -30,11 +30,16 @@
 <div class="notice">{{ state_note }}</div>
 {% endif %}
 
+{% if board_notes %}
+<div class="notice">{% for note in board_notes %}<div>{{ note }}</div>{% endfor %}</div>
+{% endif %}
+
 <section class="card viewer-card">
   <div class="viewer-stage">
     <canvas id="viewer-canvas" class="viewer-canvas" tabindex="0" data-src="/file-versions/{{ shown.id }}/mesh?instances=1{% if view_param %}&view={{ view_param|urlencode }}{% endif %}{% if state_param %}&model_state={{ state_param|urlencode }}{% endif %}"
             {% if exact_solid or exact_parts %}data-exact="/file-versions/{{ shown.id }}/surfaces"{% endif %}
             {% if not is_points %}data-notes="/file-versions/{{ shown.id }}/annotations"{% endif %}
+            {% if space_mouse %}data-space-mouse="{{ space_mouse }}"{% endif %}
             data-name="{{ file.filename }}" aria-label="{{ t("files.a_view3d", filename=file.filename, version=shown.version) }}"></canvas>
     {#- loading and errors on the canvas itself, never only below it (#290) -#}
     <div id="viewer-overlay" class="viewer-overlay is-busy"><span>{{ t("files.loading_model") }}</span></div>
@@ -42,6 +47,7 @@
     <div class="viewer-tools actions" role="toolbar" aria-label="{{ t("files.view") }}">
       <button id="viewer-up" class="small viewer-up" type="button" title="{{ t("files.up_title") }}">{{ t("files.z_up") }}</button>
       <button id="viewer-reset" class="small" type="button" title="{{ t("files.reset_title") }}">{{ t("files.reset") }}</button>
+      <button id="viewer-spacemouse" class="small" type="button" title="{{ t("files.mouse_title") }}" hidden>{{ t("files.mouse") }}</button>
       {% if design_views or model_states %}<form class="inline viewer-views" method="get" action="{% if is_current %}/files/{{ file.id }}/preview{% else %}/file-versions/{{ shown.id }}/preview{% endif %}">
         {% if model_states %}<select id="viewer-model-state" name="model_state" class="small" data-autosubmit aria-label="{{ t("files.state_aria") }}" title="{{ t("files.state_title") }}">
           {% if not active_state %}<option value="">{{ t("files.state_saved") }}</option>{% endif %}
@@ -77,5 +83,6 @@
   {% endif %}
 </section>
 {% if exact_solid or exact_parts %}<script src="/static/shared/v/{{ assets }}/js/exact-measure.js" defer></script>{% endif %}
+<script src="/static/shared/v/{{ assets }}/js/space-mouse.js" defer></script>
 <script src="/static/shared/v/{{ assets }}/js/viewer.js" defer></script>
 {% endblock %}

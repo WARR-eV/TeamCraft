@@ -3,7 +3,7 @@
 // a component picker, quantity editing and removing lines of an own check-out.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { api, badge, confirmDialog, dialog, enc, errorText, field, h, invoke, run, toast } from "./core.js";
+import { api, badge, confirmDialog, dialog, enc, errorNotice, errorText, field, h, invoke, run, toast } from "./core.js";
 import { fmtNum } from "/static/shared/js/format.js";
 import { reloadActive } from "./tabs.js";
 import { forgetLost } from "./picture-rules.js";
@@ -111,7 +111,7 @@ export function addLineDialog(rev) {
     chosen = null;
     if (q.length < 2) { render([]); info.textContent = "Type at least 2 characters."; return; }
     suggestItems(q).then(function (items) { if (search.value.trim() === q) render(items); },
-      function (err) { info.textContent = errorText(err); });
+      function (err) { info.replaceChildren(errorNotice("span", errorText(err), "Searching items for a BOM line")); });
   }
   search.addEventListener("input", function () {
     // a typed change drops the earlier choice at once, not after the debounce

@@ -25,6 +25,7 @@
       </label>
     </div>
     <label class="check"><input type="checkbox" name="files" value="1" checked> {{ t("saveas.copy_files", file_count=file_count) }}</label>
+    <p class="hint">{{ t("saveas.folder_hint", item_number=rev.item_number) }}</p>
     <label class="check"><input type="checkbox" name="bom" value="1" checked> {{ t("saveas.copy_bom", lines=line_count) }}</label>
     <div class="actions">
       <button class="primary" type="submit">{{ t("saveas.create") }}</button>

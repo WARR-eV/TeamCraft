@@ -16,7 +16,7 @@ export function addinState(status) {
   var canInstall = status.bundled && !status.turned_off;
   function view(text, level, install) {
     var buttons = install && canInstall ? [install] : [];
-    if (status.installed !== "none") buttons = buttons.concat([REMOVE]);
+    if (status.installed !== "none" && !status.required) buttons = buttons.concat([REMOVE]);
     return { text: text, level: level, buttons: buttons };
   }
   switch (status.installed) {
@@ -51,11 +51,14 @@ export function cadAddinView(status) {
   });
   // installed although no Inventor takes it (uninstalled since): removable
   if (!supported.length && status.installed !== "none") {
-    rows.push({ name: "Installed add-in", text: state.text, level: state.level, buttons: [REMOVE] });
+    rows.push({ name: "Installed add-in", text: state.text, level: state.level, buttons: status.required ? [] : [REMOVE] });
   }
   var notes = [];
   if (status.turned_off) {
     notes.push({ level: "warn", text: "Your organization turned off the TeamCraft add-ins: they cannot be installed or updated here, and an installed one does not connect." });
+  }
+  if (status.required) {
+    notes.push({ level: "note", text: "Your organization requires the add-in: TeamCraft installs and updates it when it starts while Inventor is closed, and it cannot be removed here." });
   }
   if (!inventors.length) notes.push({ level: "note", text: "No Autodesk Inventor was found on this computer." });
   if (!status.bundled) {

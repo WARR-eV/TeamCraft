@@ -6,7 +6,7 @@
 
 // (`$` only for scripts/check-desktop-modules.mjs, which reads the `$` of the
 // regular expressions below as a use)
-import { $, api, call, errorText, h, toast } from "./core.js";
+import { $, api, call, errorText, h, reportLink, toast } from "./core.js";
 import { canEdit, refreshWorklistCount } from "./shell.js";
 import { openRevision } from "./revision.js";
 
@@ -130,6 +130,7 @@ export function companyPanel(getContext, onBusy) {
         reset: function () { return api("DELETE", "/assistant/thread").catch(function (e) { throw assistantError(e); }); }
       },
       onBusy: onBusy,
+      errorAction: function (text) { return reportLink("Asking the company AI", text); },
       onDraftsMayHaveChanged: refreshWorklistCount
     });
     return companyAi.panel;

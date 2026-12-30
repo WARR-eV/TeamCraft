@@ -274,7 +274,7 @@ impl Delivery {
         let rows = sqlx::query_as::<_, Pending>(sql!(
             "SELECT n.id, n.user_id, n.title, n.body, n.link, n.email_state, n.chat_state,
                     n.delivery_attempts,
-                    u.email, u.display_name, COALESCE(u.mattermost_username, u.username) AS chat_user,
+                    COALESCE(n.email_to, u.email) AS email, u.display_name, COALESCE(u.mattermost_username, u.username) AS chat_user,
                     {} AS confidential, {} AS generic
              FROM notifications n JOIN users u ON u.id = n.user_id
              WHERE (n.email_state = 'pending' OR n.chat_state = 'pending') AND u.active

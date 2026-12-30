@@ -78,6 +78,9 @@ Out of scope:
   migration 0024 are shown as written, backups and the command line contain
   everything, and the assistant sends what a member reads to the configured
   model provider.
+* what the administrator of the identity provider grants through its groups,
+  and encrypted backups keeping the plain SHA-256 of a file as its object
+  name.
 * what a user's own AI agent does with their token: a local agent (the
   desktop app's *Agent* view, an MCP client set up by hand) sends what it
   reads to its own provider. `TEAMCRAFT_LOCAL_AGENTS=off` closes the MCP

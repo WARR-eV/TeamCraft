@@ -2,7 +2,8 @@
 //!
 //! Pure-Rust readers for the common mesh, 3D-printing, visualisation and
 //! point-cloud formats (PTS, XYZ, LAS, E57), plus STEP B-rep tessellation with the `truck` CAD
-//! kernel (Apache-2.0). Every reader produces one [`Mesh`] in model
+//! kernel (Apache-2.0) and IGES with an own reader (`mesh/iges/`). Every
+//! reader produces one [`Mesh`] in model
 //! coordinates; [`Mesh::encode`] writes the compact binary form that
 //! `shared/js/viewer.js` draws (`TCMESH01`, little endian).
 //!
@@ -31,12 +32,14 @@ mod earcut;
 mod f3d;
 mod gltf;
 mod helpers;
+mod iges;
 mod instanced;
 mod inventor;
 #[cfg(test)]
 pub(crate) use inventor::tests::with_member_named;
 mod jt;
 mod jt10;
+mod kicad;
 mod model;
 mod obj;
 mod off;
@@ -46,6 +49,7 @@ mod pn;
 mod points;
 pub mod render;
 pub mod rhino;
+mod sexpr;
 mod sketchup;
 mod step;
 mod stl;
@@ -55,12 +59,17 @@ mod tessellated;
 mod test_support;
 mod three_ds;
 mod three_mf;
+mod vrml;
 
 pub(crate) use e57::seal_pages as seal_e57_pages;
 pub(crate) use helpers::*;
 pub use instanced::{part_key, read_part_key, Instance, Instanced, PartKey, MAX_DRAWN_TRIANGLES};
 pub use inventor::exact::{
     EdgeKind, EdgeLine, Round, Shape, Surfaces, TWICE as BODY_TWICE, VERSION as EXACT_VERSION,
+};
+pub use kicad::{
+    model_names as kicad_model_names, placements as kicad_placements, Model as BoardModel,
+    Placements as BoardPlacements, MAX_BOARD_BYTES,
 };
 pub use model::{color_map, Field, LeftOut, Mesh, Paint, MAX_FIELDS, MAX_POINTS, MAX_TRIANGLES};
 pub(crate) use model::{read_face_sizes, read_paint, write_face_sizes, write_paint};
@@ -106,6 +115,7 @@ pub fn read(format: &str, data: &[u8]) -> Result<Mesh> {
         "las" => points::read_las(data)?,
         "e57" => e57::read_e57(data)?,
         "step" => step::read(data)?,
+        "iges" => iges::read(data)?,
         "nx-part" => jt::read_nx(data)?,
         "jt" => jt10::read(data)?,
         "solidworks-part" => sw::read_part(data)?,
@@ -126,6 +136,8 @@ pub fn read(format: &str, data: &[u8]) -> Result<Mesh> {
             "A CATIA product is shown with the previews of its parts (found by document or part number)."
         ),
         "sketchup" => sketchup::read(data)?,
+        "kicad-pcb" => kicad::read(data)?,
+        "vrml" => vrml::read(data)?,
         "fusion-design" => f3d::read_f3d(data)?,
         "vtk-legacy" => crate::simmesh::vtk_legacy(data)?,
         "vtk-unstructured" | "vtk-polydata" => crate::simmesh::vtk_xml(data)?,

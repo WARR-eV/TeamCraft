@@ -34,6 +34,11 @@ use std::{
     time::Duration,
 };
 
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use chacha20poly1305::{
+    aead::{generic_array::GenericArray, Aead, Payload},
+    KeyInit, XChaCha20Poly1305, XNonce,
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -42,7 +47,7 @@ use uuid::Uuid;
 use crate::{
     config::{Config, WebhookConfig},
     domain,
-    error::AppResult,
+    error::{AppError, AppResult},
 };
 
 /// Attempts per delivery before it is marked `failed`.
@@ -113,6 +118,91 @@ pub fn verify_signature(secret: &str, body: &[u8], header: &str) -> bool {
         .zip(expected.as_bytes())
         .fold(0u8, |acc, (a, b)| acc | (a ^ b))
         == 0
+}
+
+// ---------------------------------------------------------------------------
+// Secrets at rest
+// ---------------------------------------------------------------------------
+
+/// Start of a secret stored encrypted. Generated secrets start with
+/// `tc_whsec_`, so a stored value says which of the two it is.
+const SEALED_PREFIX: &str = "enc:v1:";
+
+/// Bytes of the XChaCha20-Poly1305 nonce in front of the ciphertext.
+const SEAL_NONCE: usize = 24;
+
+/// `TEAMCRAFT_WEBHOOK_SECRET_KEY`: encrypts the webhook secrets in the
+/// database. Never printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SecretKey([u8; 32]);
+
+impl std::fmt::Debug for SecretKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretKey(..)")
+    }
+}
+
+impl SecretKey {
+    /// 64 hex digits (32 random bytes, `openssl rand -hex 32`).
+    pub fn parse(raw: &str) -> Option<SecretKey> {
+        let bytes = hex::decode(raw.trim()).ok()?;
+        Some(SecretKey(bytes.try_into().ok()?))
+    }
+
+    fn cipher(&self) -> XChaCha20Poly1305 {
+        XChaCha20Poly1305::new(GenericArray::from_slice(&self.0))
+    }
+}
+
+/// What is stored for the secret of webhook `id`: encrypted and bound to that
+/// webhook with a key, as it is without one.
+pub fn seal_secret(key: Option<&SecretKey>, id: Uuid, secret: &str) -> AppResult<String> {
+    let Some(key) = key else {
+        return Ok(secret.to_string());
+    };
+    // new random bytes for every secret stored
+    let mut nonce = XNonce::default();
+    crate::auth::os_random(&mut nonce);
+    let ciphertext = key
+        .cipher()
+        .encrypt(
+            &nonce,
+            Payload {
+                msg: secret.as_bytes(),
+                aad: id.as_bytes(),
+            },
+        )
+        .map_err(|_| AppError::Other(anyhow::anyhow!("encrypting a webhook secret failed")))?;
+    let mut sealed = nonce.to_vec();
+    sealed.extend(ciphertext);
+    Ok(format!("{SEALED_PREFIX}{}", URL_SAFE_NO_PAD.encode(sealed)))
+}
+
+/// The secret behind a stored value: one stored without a key is returned as
+/// it is; an encrypted one needs the key it was encrypted with.
+pub fn open_secret(key: Option<&SecretKey>, id: Uuid, stored: &str) -> Result<String, String> {
+    let Some(sealed) = stored.strip_prefix(SEALED_PREFIX) else {
+        return Ok(stored.to_string());
+    };
+    let refused = || {
+        "the webhook secret is encrypted and cannot be read: set \
+         TEAMCRAFT_WEBHOOK_SECRET_KEY to the key it was stored with, or rotate the secret"
+            .to_string()
+    };
+    let key = key.ok_or_else(refused)?;
+    let bytes = URL_SAFE_NO_PAD.decode(sealed).map_err(|_| refused())?;
+    let (nonce, ciphertext) = bytes.split_at_checked(SEAL_NONCE).ok_or_else(refused)?;
+    let plain = key
+        .cipher()
+        .decrypt(
+            GenericArray::from_slice(nonce),
+            Payload {
+                msg: ciphertext,
+                aad: id.as_bytes(),
+            },
+        )
+        .map_err(|_| refused())?;
+    String::from_utf8(plain).map_err(|_| refused())
 }
 
 // ---------------------------------------------------------------------------
@@ -399,6 +489,8 @@ struct Claimed {
     /// repeat after "Retry" reset it).
     lease_until: chrono::DateTime<chrono::Utc>,
     url: String,
+    webhook_id: Uuid,
+    /// As stored: see [`open_secret`].
     secret: String,
 }
 
@@ -427,6 +519,7 @@ pub struct Dispatcher {
     http: reqwest::Client,
     policy: Arc<TargetPolicy>,
     public_url: String,
+    secret_key: Option<SecretKey>,
 }
 
 const CLAIM: &str = "
@@ -443,7 +536,7 @@ const CLAIM: &str = "
     FROM due, webhooks w
     WHERE d.id = due.id AND w.id = d.webhook_id
     RETURNING d.id, d.event, d.payload, d.attempts, d.next_attempt_at AS lease_until,
-              w.url, w.secret";
+              w.url, w.id AS webhook_id, w.secret";
 
 /// SQL condition on a delivery `d` of webhook `w`: one of the event's
 /// project groups is restricted now and is not the webhook's own group. The
@@ -485,7 +578,14 @@ async fn withhold(pool: &PgPool) -> AppResult<u64> {
 
 impl Dispatcher {
     pub fn from_config(config: &Config) -> anyhow::Result<Dispatcher> {
-        Dispatcher::new(&config.public_url, &config.webhooks)
+        let mut dispatcher = Dispatcher::new(&config.public_url, &config.webhooks)?;
+        dispatcher.secret_key = config.webhook_secret_key.clone();
+        Ok(dispatcher)
+    }
+
+    /// The key the stored webhook secrets are encrypted with, if any.
+    pub fn secret_key(&self) -> Option<&SecretKey> {
+        self.secret_key.as_ref()
     }
 
     pub fn new(public_url: &str, config: &WebhookConfig) -> anyhow::Result<Dispatcher> {
@@ -515,6 +615,7 @@ impl Dispatcher {
             http,
             policy,
             public_url: public_url.trim_end_matches('/').to_string(),
+            secret_key: None,
         })
     }
 
@@ -642,13 +743,15 @@ impl Dispatcher {
         let mut payload = c.payload.clone();
         absolutize(&mut payload, &self.public_url);
         let body = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
+        // never signed with the stored form of an encrypted secret
+        let secret = open_secret(self.secret_key(), c.webhook_id, &c.secret)?;
         let response = self
             .http
             .post(url)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header("X-TeamCraft-Event", &c.event)
             .header("X-TeamCraft-Delivery", c.id.to_string())
-            .header("X-TeamCraft-Signature", signature(&c.secret, &body))
+            .header("X-TeamCraft-Signature", signature(&secret, &body))
             .body(body)
             .send()
             .await
@@ -984,6 +1087,25 @@ mod tests {
         };
         let none = resolve(&r, "gone.example.org").await.unwrap_err();
         assert!(none.contains("has no address"), "{none}");
+    }
+
+    #[test]
+    fn secrets_are_sealed_for_one_webhook_and_one_key() {
+        let key = SecretKey::parse(&"0a".repeat(32)).unwrap();
+        let other = SecretKey::parse(&"0b".repeat(32)).unwrap();
+        let (id, secret) = (Uuid::new_v4(), "tc_whsec_0123456789abcdef0123456789abcdef");
+        let sealed = seal_secret(Some(&key), id, secret).unwrap();
+        assert!(sealed.starts_with(SEALED_PREFIX) && !sealed.contains(secret));
+        assert_ne!(sealed, seal_secret(Some(&key), id, secret).unwrap());
+        assert_eq!(open_secret(Some(&key), id, &sealed).unwrap(), secret);
+        assert!(open_secret(None, id, &sealed).is_err());
+        assert!(open_secret(Some(&other), id, &sealed).is_err());
+        assert!(open_secret(Some(&key), Uuid::new_v4(), &sealed).is_err());
+        assert!(open_secret(Some(&key), id, SEALED_PREFIX).is_err());
+        // without a key, and for rows written without one, nothing changes
+        assert_eq!(seal_secret(None, id, secret).unwrap(), secret);
+        assert_eq!(open_secret(Some(&key), id, secret).unwrap(), secret);
+        assert!(SecretKey::parse("too short").is_none());
     }
 
     #[test]

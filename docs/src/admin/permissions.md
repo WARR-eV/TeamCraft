@@ -51,6 +51,52 @@ members to give read-only access. Linking a group to an identity-provider
 group (`oidc_group`) stays with administrators, because it grants read
 access.
 
+## Setting up a need-to-know group
+
+For data that only a named group may read, set the group up in this order:
+
+1. Create it **restricted** from the start, so nothing is ever visible to
+   others. Give it a neutral code and name: administrators see the codes,
+   names and member counts of groups they cannot read.
+2. Give it its own numbering scheme (see [What stays visible](#what-stays-visible)).
+3. Set the administrator policy (`admin_read` = `none` or `with_reason`) and
+   switch off the interfaces it does not need; switch on the read log.
+4. With single sign-on, require what the identity provider can prove
+   (`required_claims`, for example a second factor reported as `amr` or
+   `acr`) and limit the sign-in age (`max_signin_age_hours`).
+5. Encrypt the disks of the server and of the members' computers
+   ([Operations](operations.md#security)) and take backups with
+   `teamcraft backup --encrypt`.
+
+Limits to accept, or to close outside TeamCraft:
+
+* encrypted backups keep the plain SHA-256 as the object name, so somebody
+  who holds a file can tell whether the backup contains it;
+* previews and shape signatures are shared per file content across groups;
+* the storage used per user counts bytes across all groups;
+* `TEAMCRAFT_ASSISTANT_INTERNAL_URLS` is taken at the operator's word;
+* whoever administers the identity provider decides who is in its groups;
+* a reverse proxy in front of TeamCraft writes its own request log with the
+  paths; `TEAMCRAFT_LOG_ROUTE_TEMPLATES` only covers TeamCraft's log.
+
+### What a group with a policy adds
+
+For a restricted group with a need-to-know policy:
+
+* when somebody else sets a member's password or changes a member's e-mail
+  address (an administrator, or the command line for the password), the
+  managers and the member get an *access alert*. The notice about a new
+  address goes to the **old** one;
+* the managers get an access alert when a member or manager is added,
+  removed or demoted, or a membership's end date changes – also by single
+  sign-on and by *Offboard and deactivate*.
+
+For every restricted group, with or without a policy, the server sends files,
+thumbnails, previews and exports of the group with `Cache-Control: private,
+no-store`, so browsers do not keep copies. Pictures and previews composed
+from several parts, and exports of structures, are sent that way as soon as
+any restricted group exists. Pages and table downloads are not covered.
+
 ## Need to know: administrator access
 
 By default an administrator reads every restricted group. A restricted group

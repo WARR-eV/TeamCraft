@@ -22,6 +22,8 @@
 //!   open;
 //! * the policy `CadAddins` = 0 (src/policy.rs) refuses install and update;
 //!   removing stays possible;
+//! * the policy `CadAddinsRequired` = 1 installs and updates the add-in at
+//!   the start of the app ([`keep_installed`]) and refuses removing it;
 //! * Inventor's own *Block* of an unsigned add-in (2027) is the user's to
 //!   lift in its Add-In Manager – the app never touches it.
 //!
@@ -94,6 +96,8 @@ pub struct Status {
     pub available: bool,
     /// The policy `CadAddins` is 0.
     pub turned_off: bool,
+    /// The policy `CadAddinsRequired` is in force (set by the caller).
+    pub required: bool,
     /// This build carries the add-in's files.
     pub bundled: bool,
     pub bundled_version: Option<String>,
@@ -207,6 +211,7 @@ pub fn status(
     Status {
         available: target.is_some(),
         turned_off,
+        required: false,
         bundled: bundle.is_some(),
         bundled_version: bundle.and_then(version_in),
         installed: installed_state,
@@ -387,6 +392,33 @@ pub fn refusal(
     )
 }
 
+/// Why removing is refused while the policy requires the add-in.
+pub fn required_refusal(action: Action, required: bool) -> Option<&'static str> {
+    (required && action == Action::Remove)
+        .then_some("Your organization requires the TeamCraft add-in on this computer.")
+}
+
+/// For the policy `CadAddinsRequired`: installs the bundled add-in when none,
+/// an incomplete one or another build is there; a newer one stays. Nothing
+/// happens while Inventor runs, without a supported Inventor or without
+/// bundled files. `true` when it installed.
+pub fn keep_installed(
+    bundle: &Path,
+    target: &Path,
+    inventors: &[Inventor],
+    inventor_running: bool,
+) -> Result<bool, String> {
+    if refusal(Action::Install, false, inventor_running, inventors).is_some() || !bundled(bundle) {
+        return Ok(false);
+    }
+    match state(Some(bundle), target) {
+        State::None | State::Different | State::Incomplete => {
+            install(bundle, target).map(|()| true)
+        }
+        State::Current | State::Newer | State::Unknown => Ok(false),
+    }
+}
+
 /// Whether an `Inventor.exe` runs on this computer. A `tasklist` that does not
 /// run counts as no: the swap then fails on files in use and changes nothing.
 pub fn inventor_running() -> bool {
@@ -455,6 +487,34 @@ mod tests {
         theirs.sort_unstable();
         ours.sort_unstable();
         assert_eq!(ours, theirs);
+    }
+
+    #[test]
+    fn a_required_add_in_is_installed_updated_and_not_removed() {
+        let (_tmp, bundle, target) = folders();
+        let found = inventors(&[inventor("2026")]);
+        // nothing bundled, no Inventor for it, or Inventor running: untouched
+        assert_eq!(keep_installed(&bundle, &target, &found, false), Ok(false));
+        build(&bundle, "0.2.0", "new");
+        assert_eq!(keep_installed(&bundle, &target, &[], false), Ok(false));
+        assert_eq!(keep_installed(&bundle, &target, &found, true), Ok(false));
+        assert_eq!(state(Some(&bundle), &target), State::None);
+
+        assert_eq!(keep_installed(&bundle, &target, &found, false), Ok(true));
+        assert_eq!(state(Some(&bundle), &target), State::Current);
+        assert_eq!(keep_installed(&bundle, &target, &found, false), Ok(false));
+
+        build(&target, "0.1.0", "old");
+        assert_eq!(keep_installed(&bundle, &target, &found, false), Ok(true));
+        assert_eq!(state(Some(&bundle), &target), State::Current);
+
+        build(&target, "0.3.0", "newer");
+        assert_eq!(keep_installed(&bundle, &target, &found, false), Ok(false));
+        assert_eq!(state(Some(&bundle), &target), State::Newer);
+
+        assert!(required_refusal(Action::Remove, true).is_some());
+        assert_eq!(required_refusal(Action::Remove, false), None);
+        assert_eq!(required_refusal(Action::Install, true), None);
     }
 
     #[test]

@@ -42,6 +42,7 @@
           <td class="right"><div class="format-kind">
             <span class="fmt fmt-{{ f.kind }}">{{ f.kind_label }}</span>
             {% if f.preview %}<span class="badge badge-released" title="{{ t("formats.preview_title") }}">3D</span>{% endif %}
+            {% if f.drawing %}<span class="badge badge-released" title="{{ t("formats.drawing_title") }}">2D</span>{% endif %}
             {% if f.searchable_text %}<span class="badge" title="{{ t("formats.searched_title") }}">{{ t("formats.text_badge") }}</span>{% endif %}
             {% if f.ambiguous %}<span class="badge" title="{{ t("formats.ambiguous_title") }}">{{ t("formats.by_content") }}</span>{% endif %}
           </div></td>

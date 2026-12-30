@@ -15,6 +15,80 @@ see the notices in the README.
 
 ### Added
 
+- **Problem report: attach the affected file** (#470). *Report a problem* can
+  take one file of your own check-outs along: off until ticked, shown with name,
+  size and a warning that it leaves the organisation; *Save report…* copies it
+  into a new folder beside the report. The app takes no screenshot.
+- *Settings → Privacy → Show what is sent* has **Reset id**, a new random
+  installation id (#383).
+- **Desktop app: the update download can check a signature of the release's
+  checksum list** (#467). With a public key in `desktop/release-key.pub` the app
+  installs only a release whose `SHA256SUMS.txt` carries a valid Ed25519
+  signature naming that release (`SHA256SUMS.txt.sig`); the release workflow
+  signs when the secret `RELEASE_SIGNING_KEY` exists. **No key is set yet:**
+  releases are unsigned and the app behaves as before.
+- **Desktop app: a file deleted on the server is no longer invisible** (#716).
+  Its copy in the working folder is listed as *Deleted on the server* in the
+  *Workspace* tab, in *Local changes* and in the check-in dialog. *Delete
+  locally* removes an unchanged copy and moves a changed one to
+  `.teamcraft/recovered/<date>`; *Add again* uploads it once more and is never
+  ticked by itself. *Check in all* names the changed ones.
+- **Desktop app: components per model state** (#654). Below the BOM, the
+  *Structure* tab of a revision with an Inventor assembly of several model
+  states lists what the CAD file places in a chosen state, with quantities and
+  the model state of each component; a sub-assembly opens in the state it is
+  placed in. Read-only: the stored BOM does not change.
+- **Desktop app: policy to require the Inventor add-in** (#433). With
+  `CadAddinsRequired` = 1 the app installs and updates the add-in it carries
+  when it starts while Inventor is closed, and *Settings → CAD add-ins* offers
+  no *Remove*. ADMX/ADML, the macOS profile and the Linux example have the new
+  setting. The released installers do not carry the add-in yet, so there it
+  does nothing so far. Not tried on a computer with Inventor.
+- **Need-to-know groups, first part** (#438). When somebody else resets a
+  member's password or changes a member's e-mail address, or a manager or
+  member is added, removed, demoted or gets another end date, the managers of
+  a group with a need-to-know policy get an access alert; the old e-mail
+  address is told about its replacement. Database migration 0085.
+- `TEAMCRAFT_LOG_ROUTE_TEMPLATES=true`: the request log names the route, not
+  item numbers or file ids (#438).
+- `TEAMCRAFT_WEBHOOK_SECRET_KEY`: webhook secrets created or rotated with it are
+  stored encrypted; secrets stored before keep working (#659).
+- **3D preview of IGES files** (`.igs`, `.iges`, #372): an own pure-Rust reader
+  of the fixed ASCII form – B-rep solids, trimmed and bounded surfaces, analytic
+  and B-spline surfaces, colours, units and subfigures. Faces that are not read
+  are counted in the viewer; IGES files get a rendered thumbnail and can serve
+  as geometry for the mass properties. Checked against the IGES 5.3
+  specification, B-rep solids written with OpenCASCADE and a SolidWorks 2010
+  export. The names of parts are not shown. The full-text search now finds the
+  names inside IGES files.
+- **3D preview of KiCad boards** (`.kicad_pcb`, and from the `.kicad_pro` of the
+  same name, #374): the board from its `Edge.Cuts` outline with cut-outs and
+  drilled pad holes, the STEP and VRML models of the footprints of the same
+  revision (or found by file name) placed on it, and a note on what is not
+  shown. VRML 2.0 files (`.wrl`) have a 3D preview too, and the 3D models of a
+  board are listed under *Found in the CAD files*. No copper or silkscreen
+  layers yet.
+- **2D preview of Gerber and drill files with a board view** (#375): Gerber
+  layers (RS-274X, X2, X3) and Excellon drill files in a zoomable view with
+  thumbnail, and a board view of a revision that stacks them with layer
+  switches, board size, copper layers, hole and slot counts
+  (`GET /api/v1/files/{id}/drawing`, `/file-versions/{id}/drawing`,
+  `/revisions/{id}/board`). Common Gerber extensions (`.gtl`, `.gbl`, `.gts`, …,
+  `.gm1`, `.gko`) are now recognised. Checked with a KiCad 7 board only.
+- **2D preview of DXF drawings** (part of #376): ASCII and binary DXF files in
+  the same view with layer switches, in the browser (*2D view*) and the desktop
+  app (*2D viewer*), and as a thumbnail. The size in millimetres and, for flat
+  parts with closed contours, the area inside the outer contour and the cut
+  length are shown only when they are certain. Not yet tried with a flat
+  pattern of a CAD program.
+- **3D viewer: a 3D mouse (6-axis controller) moves the view** (#380) – in
+  browsers with WebHID (*Connect 3D mouse*) and in the desktop app on Windows
+  (WebHID) and Linux (hidraw, needs a udev rule), not yet on macOS. Settings per
+  user (web: *Account → 3D mouse*, desktop: *Settings → 3D mouse*): speed,
+  direction and speed per axis, turning around the view centre or the point of
+  the model, no zoom through the model; buttons for *Fit* and the standard
+  views. **Built from public descriptions of the devices, not yet tried with a
+  real one.** Database migration 0086.
 - **The web pages in German** (#475). They follow the chosen language (English
   and German), including status, type and role words and the fixed choices of
   lists. Texts that `static/app.js` and `live.js` put into a page, some
@@ -27,6 +101,77 @@ see the notices in the README.
   are audit records, MCP answers and the warnings inside import and mass
   reports. A message without a translation stays English.
 
+### Changed
+
+- **Desktop app: a file another program holds no longer stops the *Workspace*
+  tab** (#683). It is listed as *In use*, the other files stay usable and a
+  *Get* skips it. While there is one, only *Park* is possible, and *Check in
+  all* leaves that check-out checked out.
+- **The server process no longer parses uploaded files itself** (#659). The
+  search text, the name of a STEP export, the properties of SolidCraft designs,
+  embedded thumbnails, BOM imports from STEP, SolidCraft and CSV files and
+  assembly structures are read in the confined `parse-file` child, with memory
+  and time limits.
+- A download of a part of a file (`Range`) checks the stored content once
+  before it answers, and again when the stored file changed; changed content is
+  refused and audited (#659).
+- The error webhook (`MATTERMOST_ERROR_WEBHOOK`) sends only the kind of error
+  and the request id, no longer the error text (#438).
+
+### Fixed
+
+- **Change requests: repeating *Create change order* leaves no empty drafts**
+  (#679). When nothing could be taken over and an open change order is linked
+  already, the call answers 409 and names it, also for calls at the same time.
+- **Expanded BOM:** a line whose total mass or cost is too large for a number
+  is marked incomplete (values stored before the upper limit) (#678).
+- ***Save as…* no longer puts two items on one place in the working folder**
+  (#713). With files, and in the source's project group, the copy goes into a
+  sub-folder named after the new item number; the file names stay. The desktop
+  *Get* reports a copy of another item's file as a name clash also when the
+  content is the same, as the *Workspace* tab does.
+- ***Save as…* keeps the mass settings** (#725): the density override, and with
+  the files the length unit, the units shown and the geometry file. Measured
+  mass, centre of gravity and inertia are not copied.
+- The desktop app obeys `DO_NOT_TRACK` and `TEAMCRAFT_NO_TELEMETRY`: the usage
+  report is then off (#383).
+- *Report…* is now also offered on the errors of the connect screen, the *Agent*
+  view, the settings, the results of a *Get*, of *Get project groups* and of a
+  CAD folder import, and on a few more that are shown in place (#381).
+- *Report a problem* shows its text at once, without waiting for the server
+  (#381).
+- **Live updates: a step of a change order** (submit, withdraw, rejection,
+  reopen, cancel, release) reaches open revision pages and tabs and the CAD
+  add-in panel at once (#603). The live feed names the revisions of the change
+  too, not only the change order.
+- Desktop app: the *Home* tab fills its counts and recent activity again while it
+  is shown, and the worklist follows trash requests and acknowledged dependents
+  of others (#603).
+- Desktop *Settings → Updates* no longer says that the app never downloads or
+  installs anything (the update window does, after a click).
+- **Desktop app: *Check in all* also names the new file that a missing one may
+  have been renamed to** (#691), and *Check in…* looks for new files at that
+  moment instead of using the last scan in the background.
+- **Desktop app: a sign-in that expires while a dialog is open** (#687). The
+  dialog no longer covers the sign-in: it is put aside with what was typed and
+  comes back after signing in again as the same user.
+- **Desktop app: a click beside a dialog no longer discards what was typed**
+  (#689). *Esc* with changed fields asks *Discard what you typed?* first.
+  Dialogs that only show something close as before.
+- Files, thumbnails, previews and exports of restricted project groups are sent
+  with `Cache-Control: private, no-store` (#438).
+- Desktop app: *Open in CAD* refuses files the system would run (scripts,
+  programs), as *Open* did (#659).
+
+### Security
+
+- Desktop app on Linux: `zbus` 5.19.2 and `zvariant` 5.15.2 fix
+  RUSTSEC-2026-0724, RUSTSEC-2026-0740 and RUSTSEC-2026-0741 (a message on the
+  D-Bus session bus cuts the app off from the bus, fills its memory or ends it)
+  for *Show in folder*. The keychain access still needs `zbus` 4, which gets no
+  fix: `deny.toml` ignores the three advisories for it with the reason, and the
+  threat model accepts them – only the user's own programs reach that bus.
+
 ### Documentation
 
 - **Live demo runbook: moving a demo to the next release.** The installer
@@ -38,6 +183,15 @@ see the notices in the README.
   runs the image of its first day (its cron line runs `reset`, which never
   pulls), needs the new `demo.sh` and the cron line switched to `update`, and
   gets `TEAMCRAFT_TRUSTED_PROXIES` from the installer.
+- The table of what is sent on the *Privacy* page is whole again (a row had
+  slipped above the title).
+- *Deploying the desktop app*: where IT copies the Inventor add-in for all users
+  of a computer (not tried yet).
+- The add-in guide and the research pages no longer say that the model states
+  of Inventor files are not read; the page *Model states and design views of
+  Inventor files* names what the synthetic tests prove and what is left.
+- *Permissions*: setting up a need-to-know group and the accepted limits; threat
+  model: the adversaries of need-to-know groups (#438).
 
 ## [0.4.0] - 2026-12-27
 

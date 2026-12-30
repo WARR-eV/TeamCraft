@@ -193,8 +193,21 @@ to the real target. See [Configuration](configuration.md#event-webhooks).
 The server needs the secret itself to sign, so – unlike passwords and API
 tokens, which are stored as hashes – it is kept in the `webhooks.secret`
 column of the database. It is never shown again in the web UI or returned by
-the API, and it is not written to logs or the audit trail. Anyone with read
-access to the database or to a [backup](operations.md) can sign payloads, so
-protect both like the vault. Rotate the secret on the webhook's page after a
-suspected leak; the new secret applies at once, also to deliveries that are
-still waiting.
+the API, and it is not written to logs or the audit trail. Without further
+configuration it is stored in plain text: anyone with read access to the
+database or to a [backup](operations.md) can sign payloads, so protect both
+like the vault. Rotate the secret on the webhook's page after a suspected
+leak; the new secret applies at once, also to deliveries that are still
+waiting.
+
+With `TEAMCRAFT_WEBHOOK_SECRET_KEY` (64 hex digits, best as
+`TEAMCRAFT_WEBHOOK_SECRET_KEY_FILE`) the secret of every webhook **created or
+rotated from then on** is stored encrypted. Secrets stored before keep working
+and stay plain until you rotate them.
+
+* Keep the key with your other secrets, apart from the backups: a restored
+  database needs the same key, and every server of one database the same one.
+* Without the key, or with another one, encrypted webhooks are not sent; the
+  delivery shows the reason. Set the old key again or rotate the secret.
+* A TeamCraft version without this variable would sign with the stored,
+  encrypted text: rotate the secrets after going back to such a version.

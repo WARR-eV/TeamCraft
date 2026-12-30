@@ -133,6 +133,7 @@
         <a href="/files/{{ f.id }}/download" title="{{ t("common.download_v", v=f.version) }}">{{ f.filename }}</a>
         <span class="muted small">v{{ f.version }} · {{ f.size_bytes|filesize }}{% if f.format_info %} · {{ f.format_info.label }}{% endif %}</span>
         {% if f.preview %}<a class="view-3d" href="/files/{{ f.id }}/preview">{{ t("common.view_3d") }}</a>{% endif %}
+        {% if f.drawing %}<a class="view-3d" href="/files/{{ f.id }}/preview">{{ t("common.view_2d") }}</a>{% endif %}
         {% if f.solver_line %}<div class="muted small solver-line" title="{{ t("common.solver_title") }}">{{ f.solver_line }}</div>{% endif %}
       </li>
       {% endfor %}

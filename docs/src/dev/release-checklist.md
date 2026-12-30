@@ -171,6 +171,9 @@ mismatch. A regular release raises the middle number and sets the last one to
 - [ ] Download `SHA256SUMS.txt` and at least one archive and check the hash
   with `sha256sum -c SHA256SUMS.txt --ignore-missing`. A mismatch means
   the release is withdrawn, not patched.
+- [ ] Once there is a [release signing key](#release-signing-key): the release
+  also lists `SHA256SUMS.txt.sig`. Without it, apps that carry the key refuse
+  the update.
 - [ ] The release notes are the generated notes, with the changelog section
   added when it is more complete.
 
@@ -200,6 +203,56 @@ The image `ghcr.io/warr-ev/teamcraft` is published by CI only.
 - [ ] Report security fixes in the release through the advisory that was
   prepared under [SECURITY.md](https://github.com/WARR-eV/TeamCraft/blob/main/SECURITY.md),
   and publish it on the release day.
+
+## Release signing key
+
+The desktop app can check that a release's `SHA256SUMS.txt` was signed by the
+project (#467). **It does not yet:** `desktop/release-key.pub` holds no key,
+`release.yml` has no secret and releases are unsigned. Setting it up is the
+maintainers' decision – who holds the private key, where the copy lives and
+who may change the secrets. What is built:
+
+* With the secret `RELEASE_SIGNING_KEY`, the tag's run signs the list and
+  publishes `SHA256SUMS.txt.sig` (step *Sign the checksum list*): an Ed25519
+  signature (64 raw bytes) of the line `TeamCraft release v<version>`, a line
+  feed, and the bytes of `SHA256SUMS.txt`. Without the secret the step is
+  skipped.
+* With a key in `desktop/release-key.pub`, the app built from it installs
+  only a release with a valid signature. Apps released before that do not
+  look at the signature.
+
+**Create** the key once, on a trusted computer, not in CI and never inside
+the repository:
+
+```sh
+openssl genpkey -algorithm ed25519 -out teamcraft-release.pem
+openssl pkey -in teamcraft-release.pem -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n'; echo
+gh secret set RELEASE_SIGNING_KEY < teamcraft-release.pem
+```
+
+The second command prints the public key (64 hex digits). Add it as a line to
+`desktop/release-key.pub` through a pull request. Set the secret **before**
+the first tag whose app carries the key: a release without
+`SHA256SUMS.txt.sig` is refused by every such app.
+
+**Keep** an offline copy of the private key (encrypted storage, or
+`openssl pkey -aes256` for a passphrase-protected copy) with more than one
+maintainer. The secret must be the unencrypted PEM. GitHub cannot show it
+again, and anyone who can change the workflows of the repository can use it;
+a protected environment with required reviewers narrows that and is part of
+the decision.
+
+**Rotate** in two releases, so installed apps keep updating:
+
+1. Add the new public key as a second line and release, still signed with the
+   **old** secret.
+2. Set the secret to the new private key, remove the old line and release.
+
+An app that skipped release 1 refuses release 2; its user downloads the new
+version from the release page. **A leaked key** is rotated the same way at
+once, but it stays trusted by every installed app that has it: say so in the
+release notes and a security advisory. **A lost key** cannot sign release 1:
+remove the line, add the new one and ask users to download by hand.
 
 ## Desktop update test
 
@@ -259,7 +312,8 @@ For each row also check:
 `SHA256SUMS.txt` of the same release. A file that does not match is deleted
 and nothing changes. This cannot be provoked against a real release without
 changing a published asset – never do that. It is covered by the unit tests
-in `desktop/src/update.rs` (`verify_digest`, the checksum list parser).
+in `desktop/src/update.rs` (`verify_digest`, the checksum list parser; a bad or
+missing signature: `a_signed_release_needs_a_valid_signature`).
 Manually, check only that a broken network during the download ends in an
 error message with *Report…* and leaves no partial file in *Downloads*.
 
@@ -301,6 +355,7 @@ address; the folder is one that exists or can be created):
 | `OrganizationName` | `Prüflabor Ω` | *Managed by Prüflabor Ω* in *Settings* and *About*, umlaut and Ω as written |
 | `WorkspaceRoot` | a folder with an umlaut, e.g. `D:\Prüfstände` | with a fresh settings folder, *Getting started* shows this folder as a line, and a new working folder is created in it |
 | `CadAddins` | `0` | `cad-link.json` holds `"cad_addins": false` (Windows: `%LOCALAPPDATA%\TeamCraft`); the Inventor add-in says *Your organization turned off the TeamCraft add-ins …* |
+| `CadAddinsRequired` | `0` | each user decides; *Settings → CAD add-ins* offers *Remove* as usual. What `1` does needs an installer that carries the add-in (the released ones do not yet) |
 
 *Settings* marks each fixed setting *Set by your organization*. Then, on each
 system:
@@ -321,7 +376,7 @@ system:
   reg add $k /v ReportUrl /t REG_SZ /d https://helpdesk.example.org/issues/new /f
   reg add $k /v OrganizationName /t REG_SZ /d 'Prüflabor Ω' /f
   reg add $k /v WorkspaceRoot /t REG_SZ /d 'D:\Prüfstände' /f
-  foreach ($n in 'AllowOtherServers','CheckForUpdates','CrashReportPrompt','UsageStatistics','ShowDonateTag','CadAddins') {
+  foreach ($n in 'AllowOtherServers','CheckForUpdates','CrashReportPrompt','UsageStatistics','ShowDonateTag','CadAddins','CadAddinsRequired') {
     reg add $k /v $n /t REG_DWORD /d 0 /f
   }
   ```
@@ -340,7 +395,7 @@ system:
   its `de-DE` folder.
 - [ ] `gpedit.msc` (Windows Pro or Enterprise): *Computer Configuration* and
   *User Configuration → Administrative Templates → TeamCraft Desktop* each
-  list ten settings, without an error message when the editor opens. With a
+  list eleven settings, without an error message when the editor opens. With a
   German display language the texts are German.
 - [ ] Enable the text settings with the values of the table and *Disable* the
   switches (under *Computer Configuration*), leave *Allow other servers* not

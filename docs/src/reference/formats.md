@@ -333,7 +333,7 @@ searchable and compared with the item – see
 | Format                   | Extensions                                    |
 |--------------------------|-----------------------------------------------|
 | STEP (ISO 10303)         | `.step` `.stp` `.p21` (3D, refs)              |
-| IGES                     | `.iges` `.igs`                                |
+| IGES                     | `.iges` `.igs` (3D)                           |
 | Parasolid                | `.x_t` `.xmt_txt` `.x_b` `.xmt_bin`           |
 | ACIS                     | `.sat` `.sab`                                 |
 | JT (ISO 14306), PLM XML  | `.jt` (3D, refs), `.plmxml`                   |
@@ -348,7 +348,7 @@ searchable and compared with the item – see
 | 3MF, AMF                   | `.3mf` `.amf` (3D)                                     |
 | glTF                       | `.gltf` `.glb` (3D)                                    |
 | FBX, COLLADA, USD, Alembic | `.fbx`, `.dae`, `.usd` `.usda` `.usdc` `.usdz`, `.abc` |
-| VRML, X3D                  | `.wrl` `.vrml`, `.x3d`                                 |
+| VRML, X3D                  | `.wrl` `.vrml` (3D, VRML 2.0), `.x3d`                  |
 
 ## Point clouds and scans
 
@@ -360,7 +360,7 @@ searchable and compared with the item – see
 
 ## Electronics, simulation, manufacturing, documents
 
-KiCad (`.kicad_pcb` `.kicad_sch` `.kicad_pro` `.kicad_sym` `.kicad_mod`,
+KiCad (`.kicad_pcb` (3D) `.kicad_sch` `.kicad_pro` `.kicad_sym` `.kicad_mod`,
 refs), Altium, Eagle, SEE Electrical, Gerber and Excellon; OpenRocket,
 RockSim, RASAero, motor curves (`.eng` `.rse`); ANSYS Workbench, Abaqus,
 COMSOL; G-code; PDF, office documents, CSV, images and archives.
@@ -476,6 +476,32 @@ the file) and assembly placements (`MAPPED_ITEM`, `CONTEXT_DEPENDENT_SHAPE_REPRE
 not previewed; the conversion has a time limit of 180 s and the usual
 triangle limit.
 
+## IGES in the 3D preview
+
+IGES files (`.igs`, `.iges`; the fixed 80-column ASCII form of IGES 5.3) are
+read by TeamCraft's own reader (`src/mesh/iges/`) and tessellated on the
+server ([research](../research/iges-preview.md)).
+
+| Read                                  | Entities |
+|---------------------------------------|----------|
+| Solids and shells                     | 186, 514, 510, 508, 504, 502 |
+| Trimmed and bounded surfaces          | 144, 142, 143, 141 |
+| Surfaces                              | plane 108 (bounded) and 190, B-spline 128, revolution 120, tabulated cylinder 122, ruled 118, cylinder 192, cone 194, sphere 196, torus 198 |
+| Curves                                | line 110, circular arc 100, conic 104, B-spline 126, composite 102 |
+| Placement, colour                     | matrix 124, subfigures 308 and 408, colour number and 314 |
+
+The length unit of the global section (parameters 14 and 15) is applied, so
+the preview is in millimetres. Faces that cannot be read (for example offset
+surfaces 140, spline surfaces 114, CSG solids) are left out and the viewer
+says **partial preview: N of M faces**; a partial preview has no mass
+properties. A file with nothing to show says why. Mass properties need a
+closed model: a solid (186), not surfaces that only touch.
+
+Not read: names (406 form 15, entity labels – the preview mesh carries no
+names), subfigure arrays, the compressed and binary forms, the model space scale, wireframe and
+annotation entities. The files are limited to 256 MB like STEP files, with
+the same time and triangle limits.
+
 ## E57 in the 3D preview
 
 E57 files (ASTM E2807) are read by an own reader in the isolated preview
@@ -508,6 +534,72 @@ as too large before any thinning starts. To preview larger scans, raise
 least about the file size plus 100 MB – the reader holds the whole file in
 memory to check the checksum of every page (see
 [Configuration](../admin/configuration.md)).
+
+## DXF in the 2D preview
+
+ASCII and binary DXF files are read by an own reader in the isolated preview
+process (`src/drawing/`; format notes in the research page
+[2D preview of DXF drawings](../research/dxf-preview.md)), up to 64 MiB:
+
+* shown: lines, arcs, circles, ellipses, polylines (with bulges), splines,
+  points, texts and multiline texts (as plain text), solids, hatch outlines,
+  block references (nested, arrays, attributes), leader lines and dimensions as drawn; layers
+  with their colour, frozen and switched-off layers hidden; model space only;
+* everything else is counted and named as *Entities not shown*;
+* **size** in millimetres only with a unit (`$INSUNITS`) and nothing left out;
+  **area inside the outer contour** and **cut length** only for a flat drawing
+  without dimensions whose lines all form closed contours that neither branch,
+  overlap nor cross; layers named like bend or tangent lines are not counted;
+* the thumbnail is drawn from the preview (without texts).
+
+Not yet tried with a flat pattern exported by a CAD program.
+
+## Gerber and drill files in the 2D preview
+
+Gerber layers (RS-274X, X2, X3: `.gbr`, `.ger`, `.gtl`, `.gbl`, `.gts`,
+`.gbs`, `.gto`, `.gbo`, `.gtp`, `.gbp`, `.gko`, `.gm1`, `.g2`, `.g3`) and
+Excellon drill files (`.drl`, `.xln`) have the same 2D preview and a
+thumbnail, up to 64 MiB (research page
+[Gerber and Excellon preview](../research/gerber-preview.md)):
+
+* a revision with such files has a **board view** that stacks them in fixed
+  colours, one switch per layer. A file's layer comes from its
+  `.FileFunction` attribute, else from its name;
+* **board size** from the centre lines of the outline layer, copper layer
+  count, drilled holes and slots; a note when the outline or the drill file is
+  missing;
+* what is not read is counted and named as *Entities not shown* (block
+  apertures, repeat codes of drill files); no size is
+  given then;
+* drill files without decimal points need a stated number format, else only
+  the tool sizes are shown.
+
+Checked with files of KiCad 7 only.
+
+## KiCad boards in the 3D preview
+
+The preview of a `.kicad_pcb` (and *3D view* on a `.kicad_pro` when the
+revision has a board of the same name) is read by an own reader (research page
+[3D preview of KiCad boards](../research/kicad-board-preview.md)), up to 64 MiB:
+
+* the **board** is the outline on `Edge.Cuts` – lines, arcs, circles,
+  rectangles, polygons and curves of the board and inside footprints – extruded
+  to the board thickness (1.6 mm if the file names none). Ends up to 0.01 mm
+  apart are joined; an outline inside another is a cut-out; drilled pad holes
+  (round and oval) are cut;
+* the footprints' **3D models** (`.step`/`.stp`, VRML 2.0 `.wrl`) are placed on
+  their side of the board with their offset, scale and rotation. They are found
+  by **file name** (folders and `${KIPRJMOD}` or library variables are ignored),
+  first among the files of the board's revision, then in other items. A `.wrl`
+  that is nowhere is replaced by a `.step`/`.stp` of the same name. Upload your
+  project's models with the board; library models are not part of TeamCraft;
+* what is **not shown** is named above the 3D view: models not found, outline
+  parts that are not closed, holes on the board edge and models with a scale of
+  zero;
+* placement and board were compared with KiCad 7.0.11's own STEP export;
+* **not read**: copper, silkscreen and solder mask, holes of vias, arcs in the
+  pre-6 `(angle …)` form, models embedded in the board file, VRML prototypes;
+* *mass properties* use the bare substrate; the components add nothing.
 
 ## Why not every format is previewed
 

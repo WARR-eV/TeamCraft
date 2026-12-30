@@ -130,10 +130,16 @@ function extensionOf(rel) { var m = /\.[^./]+$/.exec(String(rel || "").toLowerCa
  */
 export function goneFiles(files, loose) {
   return (files || []).filter(function (f) { return f.state === "missing" && f.base_version != null; }).map(function (f) {
-    return { name: f.name, maybe: (loose || []).filter(function (l) {
-      return folderOf(l.rel) === folderOf(f.path) && extensionOf(l.rel) === extensionOf(f.path);
-    }).map(function (l) { return l.name; }).slice(0, 3) };
+    return { name: f.name, maybe: possibleNewNames(f.path, loose) };
   });
+}
+
+/** The new files (`new_files_scan`) that the file which was at `path` may be
+ *  renamed to: same folder, same extension, at most three. */
+export function possibleNewNames(path, loose) {
+  return (loose || []).filter(function (l) {
+    return folderOf(l.rel) === folderOf(path) && extensionOf(l.rel) === extensionOf(path);
+  }).map(function (l) { return l.name; }).slice(0, 3);
 }
 
 /** The notice of the *Check in…* dialog about them; "" for none. */

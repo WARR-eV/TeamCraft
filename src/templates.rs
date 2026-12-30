@@ -45,6 +45,8 @@ pub const TEMPLATES: &[(&str, &str)] = embed![
     "projects/checkouts.html",
     "projects/season.html",
     "files/preview.html",
+    "files/drawing.html",
+    "files/board.html",
     "admin/users.html",
     "admin/user_edit.html",
     "admin/holdings.html",
@@ -1945,6 +1947,11 @@ mod tests {
             html.contains("id=\"viewer-stl\"") && html.contains("data-name=\"nozzle.step\""),
             "STL export of STEP models"
         );
+        let html = render(&env, "files/drawing.html", preview("dxf", false));
+        assert!(html.contains(&format!("data-src=\"/file-versions/{ME}/drawing\"")));
+        assert!(html.contains("/js/drawing.js\"") && html.contains("older version"));
+        let html = render(&env, "files/board.html", preview("gerber", false));
+        assert!(html.contains("/board/data\"") && html.contains("/js/drawing.js\""));
         let html = render(&env, "files/preview.html", preview("las", true));
         assert!(
             !html.contains("viewer-stl"),

@@ -3,7 +3,7 @@
 //! The server converts a file once into the compact mesh of [`crate::mesh`]
 //! and caches it next to the vault (`previews/ab/<sha256>.v<N>.tcm`); the
 //! browser (`shared/js/viewer.js`) and the desktop app only draw it. Meshes,
-//! point clouds, STEP B-reps (tessellated with the `truck` kernel) and
+//! point clouds, STEP B-reps (tessellated with the `truck` kernel), IGES and
 //! simulation results (VTK, VTU/VTP, CalculiX FRD with result fields, see
 //! [`crate::simmesh`]) are supported, see [`PreviewFormat`].
 //!
@@ -30,6 +30,9 @@ use crate::{
     massprops, shape,
     vault::Vault,
 };
+
+mod drawing;
+pub use drawing::{drawing_child, run_drawing_job};
 
 /// Bump to invalidate every cached preview (reader fixes, new format).
 /// Bump `shape::VERSION` with it: the shape signatures stored in the
@@ -298,6 +301,8 @@ pub enum PreviewFormat {
     Glb,
     ThreeDs,
     Step,
+    /// IGES 5.3: solids and surfaces, tessellated by the own reader.
+    Iges,
     /// Siemens NX parts: the lightweight (JT) representation they store.
     NxPart,
     /// Standalone JT visualisation files: JT 10 with its scene graph (parts
@@ -325,6 +330,11 @@ pub enum PreviewFormat {
     CreoAssembly,
     /// Autodesk Fusion designs: the display scene they store.
     FusionDesign,
+    /// KiCad boards: the substrate, the footprints' 3D models placed on it
+    /// (`services::assemblies`).
+    KicadPcb,
+    /// VRML 2.0 models (`.wrl`).
+    Vrml,
     Pts,
     Xyz,
     Las,
@@ -338,7 +348,7 @@ pub enum PreviewFormat {
 }
 
 impl PreviewFormat {
-    pub const ALL: [PreviewFormat; 31] = [
+    pub const ALL: [PreviewFormat; 34] = [
         PreviewFormat::Stl,
         PreviewFormat::Obj,
         PreviewFormat::Ply,
@@ -349,6 +359,7 @@ impl PreviewFormat {
         PreviewFormat::Glb,
         PreviewFormat::ThreeDs,
         PreviewFormat::Step,
+        PreviewFormat::Iges,
         PreviewFormat::NxPart,
         PreviewFormat::Jt,
         PreviewFormat::SwPart,
@@ -362,6 +373,8 @@ impl PreviewFormat {
         PreviewFormat::CreoPart,
         PreviewFormat::CreoAssembly,
         PreviewFormat::FusionDesign,
+        PreviewFormat::KicadPcb,
+        PreviewFormat::Vrml,
         PreviewFormat::Pts,
         PreviewFormat::Xyz,
         PreviewFormat::Las,
@@ -395,6 +408,7 @@ impl PreviewFormat {
             PreviewFormat::Glb => "glb",
             PreviewFormat::ThreeDs => "3ds",
             PreviewFormat::Step => "step",
+            PreviewFormat::Iges => "iges",
             PreviewFormat::NxPart => "nx-part",
             PreviewFormat::Jt => "jt",
             PreviewFormat::SwPart => "solidworks-part",
@@ -408,6 +422,8 @@ impl PreviewFormat {
             PreviewFormat::CreoPart => "creo-part",
             PreviewFormat::CreoAssembly => "creo-assembly",
             PreviewFormat::FusionDesign => "fusion-design",
+            PreviewFormat::KicadPcb => "kicad-pcb",
+            PreviewFormat::Vrml => "vrml",
             PreviewFormat::Pts => "pts",
             PreviewFormat::Xyz => "xyz",
             PreviewFormat::Las => "las",
@@ -429,13 +445,16 @@ impl PreviewFormat {
 
     /// B-rep formats are tessellated (slower) – the rest is read as is.
     pub fn is_brep(self) -> bool {
-        matches!(self, PreviewFormat::Step | PreviewFormat::CreoPart)
+        matches!(
+            self,
+            PreviewFormat::Step | PreviewFormat::Iges | PreviewFormat::CreoPart
+        )
     }
 
     /// Assemblies whose preview is put together from their parts' previews
     /// (`services::assemblies`): NX files without a lightweight
     /// representation of their own, SOLIDWORKS and Inventor assemblies,
-    /// CATIA products, Creo assemblies.
+    /// CATIA products, Creo assemblies, KiCad boards.
     pub fn may_be_assembly(self) -> bool {
         matches!(
             self,
@@ -444,6 +463,7 @@ impl PreviewFormat {
                 | PreviewFormat::InvAssembly
                 | PreviewFormat::CatiaProduct
                 | PreviewFormat::CreoAssembly
+                | PreviewFormat::KicadPcb
         )
     }
 
@@ -461,7 +481,8 @@ impl PreviewFormat {
             PreviewFormat::SwAssembly
             | PreviewFormat::InvAssembly
             | PreviewFormat::CatiaProduct
-            | PreviewFormat::CreoAssembly => None,
+            | PreviewFormat::CreoAssembly
+            | PreviewFormat::KicadPcb => None,
             _ if self.is_point_cloud() || self.is_result() => None,
             _ => Some(StlSource::Preview),
         }
@@ -1976,6 +1997,16 @@ pub fn cache_entry(name: &str) -> CacheEntry<'_> {
     if rest.ends_with(".tmp") {
         return CacheEntry::Temporary;
     }
+    // 2D drawing previews: `2d.v<N>.json|err`
+    if let Some((n, ext)) = rest.strip_prefix("2d.v").and_then(|r| r.split_once('.')) {
+        if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && matches!(ext, "json" | "err") {
+            return if n == crate::drawing::VERSION.to_string() {
+                CacheEntry::Current(sha256)
+            } else {
+                CacheEntry::Stale
+            };
+        }
+    }
     // composed assembly previews: `asm-<hex key>.v<N>.tcm`, and their picture
     // `asm-<hex key>.v<N>.t<M>.png`
     if let Some((key, tail)) = rest.strip_prefix("asm-").and_then(|r| r.split_once('.')) {
@@ -2198,11 +2229,9 @@ mod tests {
         );
         assert!(PreviewFormat::CreoAssembly.may_be_assembly());
         assert_eq!(PreviewFormat::of("Bracket.par"), None, "native CAD");
-        assert_eq!(
-            PreviewFormat::of("plate.iges"),
-            None,
-            "no B-rep reader for IGES"
-        );
+        assert_eq!(PreviewFormat::of("plate.iges"), Some(PreviewFormat::Iges));
+        assert_eq!(PreviewFormat::of("plate.IGS"), Some(PreviewFormat::Iges));
+        assert!(PreviewFormat::Iges.is_brep());
         assert_eq!(PreviewFormat::of("drawing.pdf"), None);
         assert_eq!(PreviewFormat::of("stl"), None);
         assert_eq!(PreviewFormat::of(".stl"), None);

@@ -1,4 +1,3 @@
-| *Support us on Ko-fi* tag | nothing | a static note in the desktop status bar, once per start; nothing is loaded from ko-fi.com, and only a click opens `https://ko-fi.com/warr_ev` in the browser (#403) | shown once per start | *Settings → Support TeamCraft*; desktop policy `ShowDonateTag = 0` |
 # Privacy: what TeamCraft sends
 
 Everything TeamCraft sends over the network **by itself** – not as an action
@@ -7,12 +6,15 @@ a user starts – and how to turn each off.
 | What | From → to | Content | Default | Off with |
 |---|---|---|---|---|
 | Update check | desktop app → `api.github.com` | the request for the latest release (the app's version in the `User-Agent`) | on, at most once an hour | *Settings → Updates*; desktop policy `CheckForUpdates = 0` ([Deploying the desktop app](desktop-deployment.md)) |
-| Usage report | desktop app → **your own** TeamCraft server | the daily report below | on (it stays in your organisation) | *Settings → Privacy → Send an anonymous usage report* on each computer; desktop policy `UsageStatistics = 0` for all (`1` keeps it on): nothing is counted, kept or sent |
+| Usage report | desktop app → **your own** TeamCraft server | the daily report below | on (it stays in your organisation) | *Settings → Privacy → Send an anonymous usage report* on each computer; desktop policy `UsageStatistics = 0` for all (`1` keeps it on); `DO_NOT_TRACK` or `TEAMCRAFT_NO_TELEMETRY` in the computer's environment: nothing is counted, kept or sent |
 | Usage statistics | your TeamCraft server → the TeamCraft developers | an aggregate of the server and its desktop apps (below) | **off** | stays off unless an administrator turns it on; `TEAMCRAFT_USAGE_STATISTICS=0`, `DO_NOT_TRACK=1`, `TEAMCRAFT_NO_TELEMETRY=1` |
+| *Support us on Ko-fi* tag | nothing | a static note in the desktop status bar, once per start; nothing is loaded from ko-fi.com, and only a click opens `https://ko-fi.com/warr_ev` in the browser (#403) | shown once per start | *Settings → Support TeamCraft*; desktop policy `ShowDonateTag = 0` |
 
 Crash reports of the desktop app are written on the computer and never sent;
 the user can open a prefilled GitHub issue from them
-([TeamCraft Desktop](../guide/desktop.md#crash-reports)).
+([TeamCraft Desktop](../guide/desktop.md#crash-reports)). A *problem
+report* is sent only by the user too; what it can hold, including one file of
+their own check-outs, is in [Report a problem](../guide/desktop.md#report-a-problem).
 
 ## The desktop report (to your server)
 
@@ -43,7 +45,10 @@ item, file, group or server names, numbers, paths, search terms, assistant
 text or anything typed – the report does not even say which user sent it.
 *Settings → Privacy → Show what is sent* shows today's report so far, a
 finished one waiting to be sent and the one sent last – while the report is
-switched off, only that it is off.
+switched off, only that it is off. *Reset id* there makes a new random
+installation id and drops a report not sent yet. `DO_NOT_TRACK` or
+`TEAMCRAFT_NO_TELEMETRY` (any value but `0`, `false`, `no`, `off`) in the
+desktop app's environment keeps the report off, also with the policy at `1`.
 
 The server keeps the reports for 400 days (`usage_reports`); *Admin → Usage
 statistics* shows installations per version, system and package and the

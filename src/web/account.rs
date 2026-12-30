@@ -1,5 +1,7 @@
 //! The signed-in user's own account: skin, language, password and API tokens.
 
+use std::collections::HashMap;
+
 use axum::{
     extract::{Path, State},
     http::{header, HeaderMap},
@@ -27,6 +29,14 @@ async fn render_account(
     let user = users::get(&st.db, ctx.me.id).await?;
     let tokens = users::list_tokens(&st.db, ctx.me.id).await?;
     let settings = notifications::settings(&st.db, ctx.me.id).await?;
+    let space_mouse = users::space_mouse(&st.db, &ctx.me).await?;
+    let axes: Vec<Value> = domain::SPACE_MOUSE_AXES
+        .iter()
+        .enumerate()
+        .map(|(i, key)| {
+            json!({ "key": key, "invert": space_mouse.invert[i], "speed": space_mouse.axis_speed[i] })
+        })
+        .collect();
     let kinds: Vec<Value> = domain::NotificationKind::MUTABLE
         .iter()
         .map(|k| {
@@ -48,6 +58,7 @@ async fn render_account(
             // longest lifetime of a new token (0 = none, #313)
             "token_max_days": st.config.token_max_days,
             "skins": domain::SKINS,
+            "space_mouse": { "settings": space_mouse, "axes": axes },
             "cad_families": crate::cadformat::families()
                 .iter()
                 .map(|s| json!({ "id": s.id, "short": s.short, "name": s.name }))
@@ -129,6 +140,19 @@ pub async fn set_preferred_cad(
         }
         _ => tr(ctx.lang, "flash.account.cad_all", &[]),
     };
+    finish(&st, result, back, |()| (back.to_string(), message))
+}
+
+/// Saves the 3D mouse settings of the browser's 3D viewer.
+pub async fn set_space_mouse(
+    State(st): State<AppState>,
+    ctx: WebCtx,
+    Form(form): Form<HashMap<String, String>>,
+) -> AppResult<Response> {
+    let back = "/account#space-mouse";
+    let settings = domain::SpaceMouseSettings::from_form(&form);
+    let result = users::set_space_mouse(&st.db, &ctx.me, &settings).await;
+    let message = tr(ctx.lang, "flash.account.space_mouse", &[]);
     finish(&st, result, back, |()| (back.to_string(), message))
 }
 

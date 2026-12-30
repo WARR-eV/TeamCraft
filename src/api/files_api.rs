@@ -97,6 +97,38 @@ pub(super) async fn file_mesh(
     web::mesh_response(&st, &me, &file, &sha, &headers, &query).await
 }
 
+/// The stacked board view of a revision as JSON.
+pub(super) async fn revision_board(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Response> {
+    web::board_response(&st, &me, id).await
+}
+
+/// 2D preview of a drawing as JSON.
+pub(super) async fn file_drawing(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
+) -> AppResult<Response> {
+    let file = files::get(&st.db, &me, id).await?;
+    web::drawing_response(&st, &file, &file.sha256, &headers).await
+}
+
+/// 2D preview of a drawing of a file version.
+pub(super) async fn version_drawing(
+    State(st): State<AppState>,
+    ApiUser(me): ApiUser,
+    Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
+) -> AppResult<Response> {
+    let (version, _) = files::get_version(&st.db, &me, id).await?;
+    let file = files::get(&st.db, &me, version.file_id).await?;
+    web::drawing_response(&st, &file, &version.sha256, &headers).await
+}
+
 /// 3D preview mesh of a file version.
 pub(super) async fn version_mesh(
     State(st): State<AppState>,
