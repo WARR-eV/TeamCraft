@@ -113,6 +113,26 @@ fn whole_analytic_surfaces() {
     }
 }
 
+/// Boundaries also come as curves in the parameters of their surface, often
+/// in degrees: they do not make the model larger and its triangles coarser.
+#[test]
+fn parameter_curves_do_not_count_for_the_size() {
+    let sphere = [(116, FREE, "0,0,0,0"), (196, FREE, "1,5.0")];
+    let expected = read(&iges(&sphere)).unwrap().triangle_count();
+    let line = (110, DEPENDENT, "0,0,0,360,180,0");
+    let chain = (102, DEPENDENT, "1,5");
+    for boundary in [
+        (142, DEPENDENT, "0,0,7,0,1"),
+        (141, DEPENDENT, "1,3,0,1,0,1,1,7"),
+        (508, DEPENDENT, "1,0,0,1,1,1,0,7"),
+    ] {
+        let mut entities = sphere.to_vec();
+        entities.extend([line, chain, boundary]);
+        let mesh = read(&iges(&entities)).unwrap();
+        assert_eq!(mesh.triangle_count(), expected, "{}", boundary.0);
+    }
+}
+
 #[test]
 fn a_whole_torus() {
     let pi = std::f64::consts::PI;

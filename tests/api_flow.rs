@@ -6827,6 +6827,10 @@ async fn dxf_drawings_get_a_2d_preview_and_a_thumbnail() {
         Some("image/png")
     );
 
+    sqlx::query("UPDATE projects SET visibility = 'restricted' WHERE code = 'GEARBOX'")
+        .execute(&app.pool)
+        .await
+        .unwrap();
     let (_, outsider) = app.user_in("outsider", Role::Editor, &["DRONE"]).await;
     let hidden = app
         .api(
@@ -6893,6 +6897,10 @@ async fn gerber_and_drill_files_stack_into_a_board_view() {
     assert_eq!(board["layers"].as_array().unwrap().len(), 5);
     assert_eq!(board["layers"][0]["role"], "copper-bottom");
 
+    sqlx::query("UPDATE projects SET visibility = 'restricted' WHERE code = 'GEARBOX'")
+        .execute(&app.pool)
+        .await
+        .unwrap();
     let (_, outsider) = app.user_in("outsider", Role::Editor, &["DRONE"]).await;
     let hidden = app
         .api(

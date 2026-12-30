@@ -575,8 +575,60 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// The curves that lie in the parameters of a surface (boundaries 141,
+    /// 142 and 508): their numbers are no lengths, angles in degrees for
+    /// example.
+    fn parameter_curves(&self) -> HashSet<usize> {
+        let mut open = Vec::new();
+        for (index, entry) in self.file.entries.iter().enumerate() {
+            if !matches!(entry.kind, 141 | 142 | 508) {
+                continue;
+            }
+            let Ok(p) = self.file.params(index) else {
+                continue;
+            };
+            // (number of curves, first pointer, distance between pointers)
+            let mut take = |count: usize, first: usize, step: usize| {
+                let pointers = (0..count).filter_map(|i| p.int(first + step * i).ok());
+                open.extend(pointers.filter_map(|at| self.file.index(at).ok()));
+            };
+            match entry.kind {
+                142 => take(1, 2, 1),
+                141 => {
+                    let mut at = 4;
+                    for _ in 0..p.count(3, 3).unwrap_or(0) {
+                        let curves = p.count(at + 2, 1).unwrap_or(0);
+                        take(curves, at + 3, 1);
+                        at += 3 + curves;
+                    }
+                }
+                _ => {
+                    let mut at = 1;
+                    for _ in 0..p.count(0, 5).unwrap_or(0) {
+                        let curves = p.count(at + 4, 2).unwrap_or(0);
+                        take(curves, at + 6, 2);
+                        at += 5 + 2 * curves;
+                    }
+                }
+            }
+        }
+        // the parts of composite curves (102) as well
+        let mut found = HashSet::new();
+        while let Some(index) = open.pop() {
+            if !found.insert(index) || self.file.entry(index).kind != 102 {
+                continue;
+            }
+            if let Ok(p) = self.file.params(index) {
+                let parts = (0..p.count(0, 1).unwrap_or(0)).filter_map(|i| p.int(1 + i).ok());
+                open.extend(parts.filter_map(|at| self.file.index(at).ok()));
+            }
+        }
+        found
+    }
+
     /// The size of the model from its vertices, curves and control points.
     fn size(&mut self) -> f64 {
+        let flat = self.parameter_curves();
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
         let mut grow = |p: P3| {
@@ -593,7 +645,7 @@ impl Reader<'_> {
                 continue;
             };
             match entry.kind {
-                100 | 110 | 126 => {
+                100 | 110 | 126 if !flat.contains(&index) => {
                     if let Ok(curve) = Curve::read(&self.file, pointer, &mut self.budget, 0) {
                         curve.extent().into_iter().for_each(&mut grow);
                     }

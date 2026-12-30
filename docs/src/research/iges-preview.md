@@ -67,7 +67,8 @@ and run for the first time by CI.
   triangulated in the parameters of its surface (ear clipping, as for Creo
   parts) and interior edges are halved until they lie within 0.1 % of the model
   size of the surface. Edges of a solid are sampled once for both faces, so a
-  solid comes out closed.
+  solid comes out closed. Curves in the parameter plane do not count for the
+  model size: OpenCASCADE writes those of a sphere in degrees, up to 360.
 * **Curves in space first.** A trimming curve in space is projected onto the
   surface; the curve in the parameter plane is used only where there is none.
 * **Model space is shown.** The model space scale (global parameter 13) is not
