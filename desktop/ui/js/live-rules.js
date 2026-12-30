@@ -28,9 +28,12 @@ function addOnce(list, value) {
 var LISTING = /^(item\.(create|save_as|update|deleted?|archive|restore|supersede)|file\.(upload|folder|delete)|revision\.(revise|update|released|obsoleted?))$/;
 /** *Structure* shows the BOM lines as well. */
 var BOM = /^bom\./;
-/** Steps of a change order that give its revisions another state: the feed
- *  names the change order, not the revisions. */
+/** Steps of a change order that give its revisions another state (the feed
+ *  of an older server names the change order only). */
 var STATE_STEPS = /^change\.(submit|withdraw|rejected|reopen|cancel|released)$/;
+/** Entries that change the worklist without naming a check-out, change order
+ *  or request: trash requests of the CAD archive and *Dependents to check*. */
+var WORKLIST = /^(item\.(archive\w*|restore)|impact\.(acknowledge|flag))$/;
 /** The server names at most this many actions of a subject (feed.rs). */
 var MAX_ACTIONS = 10;
 
@@ -79,6 +82,7 @@ export function planLive(event, me, worklist) {
     if (!s || typeof s.kind !== "string") return;
     plan.bell = true;
     addListed(plan.lists, s);
+    if (Array.isArray(s.actions) && s.actions.some(function (a) { return WORKLIST.test(a); })) plan.worklist = true;
     if (s.kind === "revision" || s.kind === "item") plan.stamps = true;
     if (s.kind === "revision" && s.item_number && s.revision_code) {
       var key = s.item_number + "\u0000" + s.revision_code;

@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{
     auth::Actor,
     error::{AppError, AppResult},
-    services::audit,
+    services::{access, audit},
 };
 
 /// Most entries one answer carries; with more, the answer says `reset` and
@@ -36,6 +36,17 @@ pub const MAX_CURSOR_LEN: usize = 8192;
 pub const MAX_AGE_XIDS: u64 = 100_000;
 /// Most actions listed per subject.
 pub const MAX_ACTIONS: usize = 10;
+/// Steps of a change order that give its revisions another state. Their audit
+/// entry names the change order only, so the feed names the revisions too
+/// (open revision pages and tabs, and the CAD add-ins, follow them).
+const STATE_STEPS: [&str; 6] = [
+    "change.submit",
+    "change.withdraw",
+    "change.rejected",
+    "change.reopen",
+    "change.cancel",
+    "change.released",
+];
 
 /// A snapshot in PostgreSQL's text form `xmin:xmax:xip,…` (`pg_snapshot`),
 /// checked: numbers only, `0 < xmin <= xmax`, the in-progress ids ascending
@@ -200,6 +211,8 @@ pub async fn cursor_now(pool: &PgPool) -> AppResult<String> {
 ///   rule (`audit::visible_clause`: need-to-know groups, restricted items,
 ///   change orders and requests the reader may see, the reader's own
 ///   account entries; administrators all but what their policy hides).
+/// * **Change orders:** an entry that gives revisions another state also
+///   names those revisions whose item the reader may see (`STATE_STEPS`).
 /// * **Data:** subjects only (kind, ids, numbers, the current lock holder of
 ///   a revision the reader can see), never summaries or details; the rows
 ///   and the next cursor come from one snapshot (`REPEATABLE READ`), so the
@@ -265,16 +278,63 @@ pub async fn since(pool: &PgPool, actor: &Actor, since: Option<&str>) -> AppResu
     .bind(i64::try_from(MAX_ROWS + 1).unwrap_or(i64::MAX))
     .fetch_all(&mut *tx)
     .await?;
-    tx.commit().await?;
     if rows.len() > MAX_ROWS {
+        tx.commit().await?;
         return Ok(fresh(true));
     }
     rows.sort_by_key(|r| r.id);
+    let revisions = stepped_revisions(&mut tx, actor, &rows).await?;
+    tx.commit().await?;
+    if revisions.len() > MAX_ROWS {
+        return Ok(fresh(true));
+    }
+    rows.extend(revisions);
     Ok(Feed {
         cursor: now_text,
         reset: false,
         subjects: subjects(rows),
     })
+}
+
+/// The revisions of the change orders whose entries in `rows` are one of
+/// [`STATE_STEPS`], as revision rows with that action – only those whose item
+/// `actor` may see. At most [`MAX_ROWS`] + 1.
+async fn stepped_revisions(
+    conn: &mut sqlx::PgConnection,
+    actor: &Actor,
+    rows: &[Row],
+) -> AppResult<Vec<Row>> {
+    let (changes, actions): (Vec<Uuid>, Vec<String>) = rows
+        .iter()
+        .filter(|r| r.entity_type == "change" && STATE_STEPS.contains(&r.action.as_str()))
+        .filter_map(|r| r.entity_id.map(|id| (id, r.action.clone())))
+        .unzip();
+    if changes.is_empty() {
+        return Ok(Vec::new());
+    }
+    // $1 changes, $2 their actions, $3 hidden groups, $4 limit
+    Ok(sqlx::query_as::<_, Row>(sql!(
+        "SELECT 0::bigint AS id, c.action, 'revision'::text AS entity_type, r.id AS entity_id,
+                i.id AS item_id, i.number AS item_number, r.code AS revision_code,
+                p.code AS project_code, r.checked_out_by,
+                u.display_name AS checked_out_by_name,
+                NULL::text AS change_number, NULL::text AS request_number
+         FROM UNNEST($1::uuid[], $2::text[]) AS c(change_id, action)
+         JOIN change_items ci ON ci.change_id = c.change_id
+         JOIN revisions r ON r.id = ci.revision_id
+         JOIN items i ON i.id = r.item_id
+         LEFT JOIN projects p ON p.id = i.project_id
+         LEFT JOIN users u ON u.id = r.checked_out_by
+         WHERE {visible}
+         LIMIT $4",
+        visible = access::item_visible("i", 3),
+    ))
+    .bind(changes)
+    .bind(actions)
+    .bind(&actor.hidden_projects)
+    .bind(i64::try_from(MAX_ROWS + 1).unwrap_or(i64::MAX))
+    .fetch_all(conn)
+    .await?)
 }
 
 /// One subject per entity (kind and id), in the order they first changed,

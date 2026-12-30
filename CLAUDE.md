@@ -261,7 +261,8 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    lanes get + upload (one at a time) and free, holds for dialog flows, duplicates refused
                    (scripts/desktop-task-rules.test.mjs); graph.js = the *Graph* tab (navigable BOM/reference graph, SVG +
                    HTML card layer, checked by scripts/desktop-graph-check.mjs = desktop.yml job graph; graph-rules.js = which neighbours it draws,
-                   scripts/desktop-graph-rules.test.mjs), files-view.js = the *Files* view (rail entry, #513),
+                   scripts/desktop-graph-rules.test.mjs), state-bom.js = *Components per model state* under the BOM of the *Structure* tab
+                   (read-only, `GET /files/{id}/components`, #654), files-view.js = the *Files* view (rail entry, #513),
                    home-rules.js = the pinned *Home* tab (recently opened, worklist counts; tabs.js renderWelcome, #513),
                    list-thumbs.js = row pictures of the *Files* view and the search (lazy, IntersectionObserver, #420),
                    quick-search.js + quick-search-rules.js = live suggestions under the title bar's search field (#583),
@@ -275,10 +276,13 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    feed and sends `live`; lock marks, tabs, worklist, bell and the CAD add-ins follow (fallback: the feed every 10 s),
                    move-dialog.js + move-rules.js + desktop/src/follow.rs = *Move to…* (files to another folder, preview, Undo; own copies follow, copies moved elsewhere at the next Get – #593),
                    desktop/src/localmove.rs = files of the own check-out moved by hand in the working folder (state moved_locally; the check-in moves them on the server – Move to… refuses checked-out files),
+                   desktop/src/update.rs = the update window: release check, checksum-verified download, in-place swap, signature of
+                   SHA256SUMS.txt against desktop/release-key.pub (empty = unsigned, #467),
                    crash.js = crash reports; desktop/src/commands.rs `blocking` = command work that can wait (keychain,
                    working folder, browser/opener, crash store, settings readers) on the blocking pool – only the instant,
                    click-ordered commands of tests::MAIN_THREAD_COMMANDS run on the main thread (guard test);
                    desktop/src/workspace.rs + layout.rs = working folder, park, local changes;
+                   desktop/src/deleted.rs + deleted.js = files deleted on the server (#716): listed, *Delete locally*, *Add again*;
                    folder-import.js + folder-import-rules.js = *Import a CAD folder* (what it creates:
                    scripts/desktop-folder-import-rules.test.mjs),
                    new-files.js + desktop/src/newfiles.rs = new items from local files, worklist *New on this computer* (#359);
@@ -296,6 +300,9 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    late-rules.js = answers that arrive late: only the newest load of a view or tab shows (scripts/desktop-late-rules.test.mjs),
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);
                    submit-rules.js = a dialog's action that returns its promise is sent once (core.js dialog; scripts/desktop-submit-rules.test.mjs),
+                   dialog-rules.js = a dialog with changed fields is not closed by a click beside it, Esc asks first (#689,
+                   scripts/desktop-dialog-rules.test.mjs); core.js also puts open dialogs aside while an expired sign-in is
+                   renewed (#687),
                    desktop/src/cadlink.rs + cad-addin.js = the link to the CAD add-ins (per-user named pipe / Unix socket,
                    protocol teamcraft.cad, states and untrusted intents; plugins/cad-addins/protocol/vectors.json; the app's own
                    request `open` = an Inventor assembly in a model state and design view, `open_chosen`, #656);

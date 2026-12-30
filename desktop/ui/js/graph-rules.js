@@ -60,6 +60,20 @@ export function hiddenMark(n) {
   return { short: String(n.hidden), text: n.hidden + " of " + n.qty + " hidden in this design view" };
 }
 
+/** The components of `GET /files/{id}/components` as lines of a parts list: one
+ *  per file and model state – the design view a component shows does not
+ *  change what is in the assembly. */
+export function stateLines(components) {
+  var by = {}, out = [];
+  (components || []).forEach(function (c) {
+    var k = c.file_id + "\n" + (c.model_state || "");
+    if (by[k]) { by[k].count += c.count; return; }
+    by[k] = Object.assign({}, c);
+    out.push(by[k]);
+  });
+  return out;
+}
+
 /** The note about placed components without an item to draw; null for none. */
 export function graphMissingText(count) {
   if (!count) return null;

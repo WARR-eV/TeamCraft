@@ -611,3 +611,29 @@ async fn a_list_page_asks_which_changed_items_fall_into_it() {
     assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.text());
     app.teardown().await;
 }
+
+/// A step of a change order gives its revisions another state: the feed names
+/// them too, so their pages, tabs and the CAD add-ins follow.
+#[tokio::test]
+async fn a_change_step_names_the_revisions_it_moves() {
+    let app = app_or_skip!();
+    let (_, max) = app.user_in("max", Role::Editor, &["ROVER"]).await;
+    app.user_in("rita", Role::Editor, &["ROVER"]).await;
+    let (_, erika) = app.user_in("erika", Role::Viewer, &["ROVER"]).await;
+    let number = app
+        .create_item(
+            &max,
+            json!({ "item_type": "part", "name": "Upright", "project": "ROVER" }),
+        )
+        .await;
+    let before = feed_of(&app, &erika, None).await;
+    app.submit_change(&max, "Release", &[&number], &["rita"])
+        .await;
+    let submitted = feed_of(&app, &erika, Some(&cursor(&before))).await;
+    let s = subjects(&submitted);
+    let revs = about(&s, "revision", &number);
+    assert_eq!(revs.len(), 1, "{submitted}");
+    assert_eq!(revs[0]["revision_code"], "A");
+    assert!(has_action(revs[0], "change.submit"), "{submitted}");
+    app.teardown().await;
+}

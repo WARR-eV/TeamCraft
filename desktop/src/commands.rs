@@ -236,6 +236,8 @@ pub struct Session {
     /// The daily usage report to the own server (#473): the policy, else the
     /// user's choice.
     pub usage_report: bool,
+    /// `DO_NOT_TRACK` or `TEAMCRAFT_NO_TELEMETRY` keeps the report off.
+    pub usage_opted_out: bool,
     /// *Settings → Report problems to* (#381); `None` = GitHub.
     pub report_url: Option<String>,
     /// A *with local server* installation: the connect screen offers *Try
@@ -268,7 +270,8 @@ pub async fn session(app: AppHandle) -> CmdResult<Session> {
             report_url: policy::current().report_target(s.report_url.clone()),
             crash_prompt: policy::current().crash_prompt(s.crash_prompt),
             donate_tag: policy::current().donate_tag(s.donate_tag),
-            usage_report: policy::current().usage_report(s.usage_report),
+            usage_report: usage_on(policy::current(), s.usage_report),
+            usage_opted_out: crate::usage::environment_opted_out(),
             server_url: s.server_url.clone(),
             signed_in: s.token.is_some(),
             skin: s.skin.clone().unwrap_or_else(|| "teamcraft".into()),
@@ -1137,6 +1140,34 @@ pub async fn archived_local_delete(
     done
 }
 
+/// *Delete locally* of files deleted on the server (#716): the server is asked
+/// for the revision's files first; of `paths`, the unchanged copies of files
+/// it no longer has are deleted, changed ones move to
+/// `.teamcraft/recovered/<date>` (`src/deleted.rs`).
+#[tauri::command]
+pub async fn deleted_local_delete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project: Option<String>,
+    item: String,
+    code: String,
+    paths: Vec<String>,
+) -> CmdResult<crate::archived::Deleted> {
+    let api = signed_in_api(&state)?;
+    let done = crate::deleted::delete(
+        &api,
+        &workspace_root(&app, &state),
+        project.as_deref(),
+        &item,
+        &code,
+        &paths,
+    )
+    .await;
+    // the CAD add-ins show the deleted files as missing (src/cadlink.rs)
+    state.cad_link.files_changed();
+    done
+}
+
 /// "Get": a revision with its structure (BOM under the revision rule
 /// `latest` or `released`) and the CAD files it references – only missing
 /// and outdated files are downloaded, with progress events and cancel.
@@ -1288,32 +1319,55 @@ pub async fn workspace_local_changes(
     // (revision id, lower-case file name) → path below the working folder
     let mut rels: HashMap<(String, String), String> = HashMap::new();
     let mut gone = Vec::new();
+    let mut deleted = Vec::new();
     for r in revisions {
         let mut lost = Vec::new();
+        let mut left_over = Vec::new();
         let files: Result<Vec<(String, String)>, String> =
             workspace::status(&api, &root, r.project.as_deref(), &r.item, &r.code)
                 .await
-                .map(|s| {
-                    s.files
+                .map_err(|e| e.to_string())
+                .and_then(|s| {
+                    // #683: a file that cannot be read may hold changes – the
+                    // revision is not compared, so it stays checked out
+                    let busy = s
+                        .files
+                        .iter()
+                        .filter_map(|f| f.problem.as_deref())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if !busy.is_empty() {
+                        return Err(busy);
+                    }
+                    Ok(s.files
                         .into_iter()
                         .map(|f| {
                             // a file that was never fetched has no base version
                             if f.state == "missing" && f.base_version.is_some() {
-                                lost.push(f.name.clone());
+                                lost.push(layout::GoneFile {
+                                    name: f.name.clone(),
+                                    path: f.path.clone(),
+                                });
+                            }
+                            if f.state == "deleted" && f.changed_locally {
+                                left_over.push(f.name.clone());
                             }
                             rels.insert((r.id.clone(), f.name.to_lowercase()), f.path);
                             (f.name, f.state)
                         })
-                        .collect()
-                })
-                .map_err(|e| e.to_string());
+                        .collect())
+                });
         if !lost.is_empty() {
             gone.push((r.id.clone(), lost));
+        }
+        if !left_over.is_empty() {
+            deleted.push((r.id.clone(), left_over));
         }
         results.push((r, files));
     }
     let mut report = layout::local_changes(results);
     report.gone = gone;
+    report.deleted = deleted;
     // where the files to check in are: *Check in all* reads them for the
     // names of new files they use (#561)
     for c in &mut report.changed {
@@ -2065,6 +2119,11 @@ pub async fn donate_tag_due(app: AppHandle) -> CmdResult<bool> {
 /// on this computer that were not sent yet.
 #[tauri::command]
 pub fn set_usage_report(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
+    if crate::usage::environment_opted_out() {
+        return Err(ApiError::local(
+            "DO_NOT_TRACK or TEAMCRAFT_NO_TELEMETRY keeps the usage report switched off.",
+        ));
+    }
     usage_report_settable(policy::current())?;
     update_settings(&state, |s| apply_usage_report(s, enabled))?;
     Ok(())
@@ -3054,7 +3113,10 @@ pub async fn cad_addin_apply(
         let inventors = cadaddin::inventors(cadlaunch::installed());
         let turned_off = !policy::current().cad_link();
         let running = cadaddin::inventor_running();
-        if let Some(why) = cadaddin::refusal(action, turned_off, running, &inventors) {
+        let required = policy::current().cad_addins_required();
+        if let Some(why) = cadaddin::required_refusal(action, required)
+            .or_else(|| cadaddin::refusal(action, turned_off, running, &inventors))
+        {
             return Err(ApiError::local(why));
         }
         match action {
@@ -3078,12 +3140,33 @@ fn addin_bundle(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn addin_status(app: &AppHandle) -> cadaddin::Status {
-    cadaddin::status(
+    let mut status = cadaddin::status(
         addin_bundle(app).as_deref(),
         cadaddin::plugin_dir().as_deref(),
         cadlaunch::installed(),
         !policy::current().cad_link(),
-    )
+    );
+    status.required = policy::current().cad_addins_required();
+    status
+}
+
+/// The policy `CadAddinsRequired`: the add-in is installed or updated in the
+/// background at the start of the app. A failure is logged; the next start
+/// tries again.
+pub fn keep_required_cad_addin(app: AppHandle) {
+    if !policy::current().cad_addins_required() {
+        return;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let (Some(bundle), Some(target)) = (addin_bundle(&app), cadaddin::plugin_dir()) else {
+            return;
+        };
+        let inventors = cadaddin::inventors(cadlaunch::installed());
+        let running = cadaddin::inventor_running();
+        if let Err(e) = cadaddin::keep_installed(&bundle, &target, &inventors, running) {
+            eprintln!("CAD add-in not installed although required: {e}");
+        }
+    });
 }
 
 /// Opens a workspace file of a revision with the CAD program chosen for it
@@ -3923,6 +4006,13 @@ pub(crate) fn usage(state: &State<'_, AppState>, change: impl FnOnce(&mut crate:
     }
 }
 
+/// Whether the usage report is on: never with `DO_NOT_TRACK` or
+/// `TEAMCRAFT_NO_TELEMETRY` in the environment, else the policy, else the
+/// user's choice.
+fn usage_on(policies: &policy::Policies, user: Option<bool>) -> bool {
+    !crate::usage::environment_opted_out() && policies.usage_report(user)
+}
+
 /// [`usage`] without the app state: switched off – by the user or the
 /// policy UsageStatistics = 0 (#378, #473) – nothing is counted, kept or
 /// sent (counts still kept are cleared); else the day rolls to `today` and
@@ -3933,7 +4023,7 @@ fn gate_usage(
     today: &str,
     change: impl FnOnce(&mut crate::usage::Usage),
 ) -> bool {
-    if !policies.usage_report(s.usage_report) {
+    if !usage_on(policies, s.usage_report) {
         if s.usage != crate::usage::Usage::default() {
             s.usage = crate::usage::Usage::default();
             return true;
@@ -3966,13 +4056,24 @@ pub async fn usage_tick(app: AppHandle) -> CmdResult<()> {
     .await
 }
 
+/// *Settings → Privacy → Reset id* (#383): a new random installation id; a
+/// report not sent yet is dropped with the old one.
+#[tauri::command]
+pub async fn usage_reset_id(app: AppHandle) -> CmdResult<()> {
+    blocking(app, "Resetting the installation id", |_, state| {
+        usage(state, |u| u.reset_id());
+        Ok(())
+    })
+    .await
+}
+
 /// Sends a finished day's report to the server the app is signed in to
 /// (`POST /api/v1/usage`); kept for *Show what is sent*. A failure is
 /// silent – the report is replaced by the next day's.
 #[tauri::command]
 pub async fn usage_flush(state: State<'_, AppState>) -> CmdResult<()> {
     usage(&state, |_| {});
-    if !policy::current().usage_report(snapshot(&state).usage_report) {
+    if !usage_on(policy::current(), snapshot(&state).usage_report) {
         return Ok(());
     }
     let Some(pending) = snapshot(&state).usage.pending.clone() else {
@@ -3987,7 +4088,7 @@ pub async fn usage_flush(state: State<'_, AppState>) -> CmdResult<()> {
         // the lock was not held during the send: the report may have been
         // switched off, or a newer day become pending, meanwhile
         let mut s = state.settings.lock().expect("settings lock");
-        let on = policy::current().usage_report(s.usage_report);
+        let on = usage_on(policy::current(), s.usage_report);
         if crate::usage::after_sent(&mut s.usage, pending, on) {
             let _ = s.save(&state.config_dir);
         }
@@ -4003,7 +4104,7 @@ pub async fn usage_show(app: AppHandle) -> CmdResult<Value> {
     blocking(app, "Reading the usage report", |_, state| {
         usage(state, |_| {});
         let s = snapshot(state);
-        let on = policy::current().usage_report(s.usage_report);
+        let on = usage_on(policy::current(), s.usage_report);
         Ok(crate::usage::show(&s.usage, on, crate::usage::package()))
     })
     .await
@@ -4039,9 +4140,54 @@ pub async fn problem_report_open(
     Ok(cut)
 }
 
-/// *Save report…*: the reviewed text into a file the user picks.
+/// The files of the user's check-outs a report can take along (#470): name,
+/// item, revision and size.
 #[tauri::command]
-pub async fn problem_report_save(app: AppHandle, text: String) -> CmdResult<Option<PathBuf>> {
+pub async fn problem_report_files(app: AppHandle) -> CmdResult<Vec<crate::report::Attachable>> {
+    blocking(app, "Reading the working folder", |app, state| {
+        let root = workspace_root(app, state);
+        let index = crate::layout::State::load(&root);
+        Ok(crate::report::checked_out_files(&root, &index))
+    })
+    .await
+}
+
+/// A saved report: the text, and the copy of the attached file.
+#[derive(Serialize)]
+pub struct SavedReport {
+    path: PathBuf,
+    file: Option<PathBuf>,
+}
+
+/// *Save report…*: the reviewed text into a file the user picks. `file` (the
+/// place in the working folder of a file of one of the user's check-outs,
+/// #470) is copied into a new folder beside it.
+#[tauri::command]
+pub async fn problem_report_save(
+    app: AppHandle,
+    text: String,
+    file: Option<String>,
+) -> CmdResult<Option<SavedReport>> {
+    // looked up before the dialog: nothing is written for another file
+    let source = match file {
+        Some(rel) => Some(
+            blocking(
+                app.clone(),
+                "Reading the working folder",
+                move |app, state| {
+                    let root = workspace_root(app, state);
+                    let index = crate::layout::State::load(&root);
+                    crate::report::checked_out_file(&root, &index, &rel).ok_or_else(|| {
+                        ApiError::local(
+                        "That file is not in one of your check-outs any more – nothing was saved.",
+                    )
+                    })
+                },
+            )
+            .await?,
+        ),
+        None => None,
+    };
     let Some(path) = ask_save_path(
         &app,
         "teamcraft-problem-report.md",
@@ -4051,9 +4197,20 @@ pub async fn problem_report_save(app: AppHandle, text: String) -> CmdResult<Opti
     else {
         return Ok(None);
     };
-    std::fs::write(&path, text)
-        .map_err(|e| ApiError::local(format!("The report could not be saved: {e}")))?;
-    Ok(Some(path))
+    blocking(app, "Saving the report", move |_, _| {
+        std::fs::write(&path, text)
+            .map_err(|e| ApiError::local(format!("The report could not be saved: {e}")))?;
+        let file = match source {
+            Some(source) => Some(crate::report::save_beside(&path, &source).map_err(|e| {
+                ApiError::local(format!(
+                    "The report was saved, but the file could not be copied beside it: {e}"
+                ))
+            })?),
+            None => None,
+        };
+        Ok(Some(SavedReport { path, file }))
+    })
+    .await
 }
 
 /// *Settings → Report problems to*: an http(s) address of the operator's
