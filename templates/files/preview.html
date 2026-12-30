@@ -35,6 +35,7 @@
     <canvas id="viewer-canvas" class="viewer-canvas" tabindex="0" data-src="/file-versions/{{ shown.id }}/mesh?instances=1{% if view_param %}&view={{ view_param|urlencode }}{% endif %}{% if state_param %}&model_state={{ state_param|urlencode }}{% endif %}"
             {% if exact_solid or exact_parts %}data-exact="/file-versions/{{ shown.id }}/surfaces"{% endif %}
             {% if not is_points %}data-notes="/file-versions/{{ shown.id }}/annotations"{% endif %}
+            {% if space_mouse %}data-space-mouse="{{ space_mouse }}"{% endif %}
             data-name="{{ file.filename }}" aria-label="3D view of {{ file.filename }} version {{ shown.version }}"></canvas>
     {#- loading and errors on the canvas itself, never only below it (#290) -#}
     <div id="viewer-overlay" class="viewer-overlay is-busy"><span>Loading the 3D model …</span></div>
@@ -42,6 +43,7 @@
     <div class="viewer-tools actions" role="toolbar" aria-label="View">
       <button id="viewer-up" class="small viewer-up" type="button" title="Switch between Z-up (most CAD programs, 3D printing) and Y-up models (glTF, games)">Z up</button>
       <button id="viewer-reset" class="small" type="button" title="Back to the initial view (double-click)">Reset view</button>
+      <button id="viewer-spacemouse" class="small" type="button" title="{{ t("files.mouse_title") }}" hidden>{{ t("files.mouse") }}</button>
       {% if design_views or model_states %}<form class="inline viewer-views" method="get" action="{% if is_current %}/files/{{ file.id }}/preview{% else %}/file-versions/{{ shown.id }}/preview{% endif %}">
         {% if model_states %}<select id="viewer-model-state" name="model_state" class="small" data-autosubmit aria-label="Model state of the assembly" title="Model state (Inventor): which components are suppressed and which shape parts have.">
           {% if not active_state %}<option value="">Model state as saved</option>{% endif %}
@@ -77,5 +79,6 @@
   {% endif %}
 </section>
 {% if exact_solid or exact_parts %}<script src="/static/shared/v/{{ assets }}/js/exact-measure.js" defer></script>{% endif %}
+<script src="/static/shared/v/{{ assets }}/js/space-mouse.js" defer></script>
 <script src="/static/shared/v/{{ assets }}/js/viewer.js" defer></script>
 {% endblock %}

@@ -9,6 +9,7 @@ import { LANGUAGES, negotiate, t } from "/static/shared/js/i18n.js";
 import { applySkin } from "./skins.js";
 import { settingInputs } from "./report-inputs.js";
 import { cadAddinSettings } from "./cad-addin-setup.js";
+import { spaceMouseSettings } from "./space-mouse.js";
 import { checkServerUrl, showConnect } from "./connect.js";
 import { atRisk, checkUpdate, checkoutsWithChanges, forgetWorklist, localChangesList, refreshWorklistCount, sendLocalChanges, showDonateTag } from "./shell.js";
 import { changeWorkspaceDir } from "./workspace.js";
@@ -36,7 +37,7 @@ function languageSelector() {
   var saved = null;
   try { saved = localStorage.getItem(LANGUAGE_KEY); } catch (e) { saved = null; }
   var system = negotiate(navigator.languages || [navigator.language]);
-  var select = h("select", { on: { change: function () {
+  var select = h("select", { "data-applied": true, on: { change: function () {
     try {
       if (select.value === "system") localStorage.removeItem(LANGUAGE_KEY);
       else localStorage.setItem(LANGUAGE_KEY, select.value);
@@ -155,6 +156,8 @@ export function openSettings() {
       "and you are told at once when a CAD program saves files you have not checked out"]),
     h("label.check", null, [getAtStart, "When TeamCraft starts, get the latest version of outdated files – files you changed are never overwritten"]),
     h("p.hint", { text: "Only the assembly is locked. Its parts are copied read-only into your working folder, so it opens in the CAD program; parts you changed locally are never overwritten and are listed in the report. Switch off to copy only the assembly." }),
+    h("h3", { text: t("account.space_mouse.title") }),
+    spaceMouseSettings(),
     h("h3", { text: "CAD add-ins" }),
     addinBox,
     // the administrator may have turned local agents off (TEAMCRAFT_LOCAL_AGENTS):

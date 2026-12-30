@@ -821,6 +821,8 @@ real files and belong to section 3 once such files are at hand.
   placed by its pose, cartesian/spherical, float/scaled integer, colour or intensity, invalid points dropped, thinned
   evenly with a note in the viewer. Open: an openly licensed real scan as a test file (the tests build synthetic
   files), per-scan grouping in the viewer, colours from embedded images
+- [ ] 3D mouse in the 3D viewer (#380): built, not tried with a device (the list of manual tests is on the research page
+  *3D mouse*, `docs/src/research/3d-mouse.md`). Left: that test, a reader for the desktop app on macOS
 - [ ] Readers for IGES, BREP, Parasolid, FBX, DAE and USD – recognised, not previewed (no pure-Rust readers
   yet). JT 9 and 10 are read with their scene graph (`src/mesh/jt10.rs`); open there: JT 8, shattered
   JT files (parts in other `.jt` files), a real JT 9.5 assembly as a test file (the tests build synthetic ones) – no

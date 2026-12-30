@@ -222,6 +222,8 @@ pub struct Session {
     pub watch_folder: bool,
     /// Outdated copies are replaced when the app starts.
     pub get_at_start: bool,
+    /// The 3D mouse settings (#380), `null` = the defaults.
+    pub space_mouse: Option<serde_json::Value>,
     /// After a crash, ask at the next start whether to share the report.
     pub crash_prompt: bool,
     /// Show the *Support us on Ko-fi* tag once at this start (#403): the
@@ -259,6 +261,7 @@ pub async fn session(app: AppHandle) -> CmdResult<Session> {
             checkout_parts: s.checkout_parts != Some(false),
             watch_folder: s.watch_folder != Some(false),
             get_at_start: s.get_at_start != Some(false),
+            space_mouse: s.space_mouse.clone(),
             report_url: policy::current().report_target(s.report_url.clone()),
             crash_prompt: policy::current().crash_prompt(s.crash_prompt),
             donate_tag: policy::current().donate_tag(s.donate_tag),
@@ -1872,6 +1875,16 @@ pub fn set_watch_folder(state: State<'_, AppState>, enabled: bool) -> CmdResult<
 pub fn set_get_at_start(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
     update_settings(&state, |s| s.get_at_start = Some(enabled))?;
     Ok(())
+}
+
+/// *Settings → 3D mouse* (#380).
+#[tauri::command]
+pub async fn set_space_mouse(app: AppHandle, settings: serde_json::Value) -> CmdResult<()> {
+    blocking(app, "Saving the 3D mouse settings", move |_, state| {
+        update_settings(state, |s| s.space_mouse = Some(settings))?;
+        Ok(())
+    })
+    .await
 }
 
 /// The stamp of the working folder (src/folderwatch.rs): metadata of the

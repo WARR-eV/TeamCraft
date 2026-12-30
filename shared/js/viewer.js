@@ -15,7 +15,8 @@
 // wheel = zoom, double-click = reset. Touch: one finger rotates, two fingers
 // pan and pinch zooms. Keyboard (canvas focused): arrows rotate, Shift +
 // arrows pan, +/- zoom, 0 resets. Below the canvas a section plane (X, Y or
-// Z, position, side) cuts the model open.
+// Z, position, side) cuts the model open. A 3D mouse (6-axis controller)
+// moves the view too, where the page or the app passes one in (space-mouse.js).
 (function () {
   "use strict";
 
@@ -939,6 +940,9 @@
    *                   computed for a part of an assembly, so that the next view
    *                   that places it does not compute them again
    * options.onReady   called when the model is shown
+   * options.spaceMouse  { settings, source, button }: a 3D mouse (6-axis
+   *                   controller, see space-mouse.js); button asks the browser
+   *                   for the device and stays hidden once one is connected
    * options.onError   called with the text of every error the viewer shows
    *                   (after the overlay shows it): the desktop adds *Report…*
    *
@@ -1391,6 +1395,11 @@
     function rotationY(a) {
       var c = Math.cos(a), s = Math.sin(a);
       return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]);
+    }
+
+    function rotationZ(a) {
+      var c = Math.cos(a), s = Math.sin(a);
+      return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
     }
 
     // ---------------------------------------------------------------- colours
@@ -2135,7 +2144,8 @@
     var display = displayMode(stored(DISPLAY_KEY));
     var cadColors = stored(COLORS_KEY) !== "neutral";
     // zUp: CAD convention (NX, CATIA, FreeCAD, 3D printing); toggle for Y-up exports.
-    var view = { yaw: -0.6, pitch: 0.45, dist: 1, center: [0, 0, 0], radius: 1, zUp: true };
+    // (roll: only a 3D mouse tilts the view sideways)
+    var view = { yaw: -0.6, pitch: 0.45, roll: 0, dist: 1, center: [0, 0, 0], radius: 1, zUp: true };
     var home = null, bounds = null;
     var fittedDist = null; // the distance of the last fit
     var mouseScheme = storedMouseScheme();
@@ -2718,8 +2728,7 @@
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
       if (!drawable) return;
-      var rot = multiply(rotationX(view.pitch), rotationY(view.yaw));
-      if (view.zUp) rot = multiply(rot, rotationX(-Math.PI / 2));
+      var rot = viewRotation();
       var c = view.center;
       var model = multiply(rot, translation(-c[0], -c[1], -c[2]));
       var viewM = multiply(translation(0, 0, -view.dist), model);
@@ -2810,6 +2819,14 @@
       markers(notes.map(function (n) { return [n.x, n.y, n.z]; }), [0.15, 0.45, 0.9]);
       gl.bindVertexArray(null);
       drawLayer();
+      drawPivot();
+    }
+
+    // the view direction as a rotation from model coordinates
+    function viewRotation() {
+      var rot = multiply(rotationX(view.pitch), rotationY(view.yaw));
+      if (view.roll) rot = multiply(rotationZ(view.roll), rot);
+      return view.zUp ? multiply(rot, rotationX(-Math.PI / 2)) : rot;
     }
 
     var pending = false;
@@ -2821,8 +2838,7 @@
 
     // the distance that fills the canvas as it is now, in the current direction
     function fitted() {
-      var rot = multiply(rotationX(view.pitch), rotationY(view.yaw));
-      if (view.zUp) rot = multiply(rot, rotationX(-Math.PI / 2));
+      var rot = viewRotation();
       var aspect = canvas.clientWidth > 0 && canvas.clientHeight > 0 ? canvas.clientWidth / canvas.clientHeight : 1.6;
       return Math.max(view.radius * 0.1, fitDistance(bounds, rot, aspect, Math.PI / 4));
     }
@@ -2860,8 +2876,7 @@
     // radii of the model's centre, so the model cannot be lost.
     function pan(dx, dy) {
       if (!home) return;
-      var rot = multiply(rotationX(view.pitch), rotationY(view.yaw));
-      if (view.zUp) rot = multiply(rot, rotationX(-Math.PI / 2));
+      var rot = viewRotation();
       var perPixel = 2 * view.dist * Math.tan(Math.PI / 8) / Math.max(canvas.clientHeight, 1);
       var limit = view.radius * 4;
       for (var i = 0; i < 3; i++) {
@@ -2873,8 +2888,117 @@
 
     function reset() {
       if (!home) return;
-      view.yaw = home.yaw; view.pitch = home.pitch;
+      view.yaw = home.yaw; view.pitch = home.pitch; view.roll = 0;
       fit();
+    }
+
+    // ---------------------------------------------------------------- 3D mouse (#380)
+
+    // what one second of full deflection at 100 % does: the share of the view's
+    // height the model moves, the exponent of the zoom, radians turned
+    var SPACE_PAN = 0.8, SPACE_ZOOM = 1.5, SPACE_TURN = 1.8;
+    // the standard views; front is -Y of a Z-up model, +Z of a Y-up one
+    var STANDARD = {
+      iso: [-Math.PI / 4, Math.atan(Math.SQRT1_2)], front: [0, 0],
+      top: [0, Math.PI / 2], right: [-Math.PI / 2, 0]
+    };
+    var STANDARD_ORDER = ["iso", "front", "top", "right"], standardNext = 0;
+    var space = null, spaceButton = null, pivot = null, pivotDot = null, surface = null;
+
+    // the model point in the middle of the view, or null
+    function middlePoint() {
+      return pick(canvas.clientWidth / 2, canvas.clientHeight / 2);
+    }
+
+    function standardView(name) {
+      if (!home) return;
+      var to = STANDARD[name === "next" ? STANDARD_ORDER[standardNext++ % STANDARD_ORDER.length] : name];
+      if (!to) return;
+      view.yaw = to[0]; view.pitch = to[1]; view.roll = 0;
+      fit();
+    }
+
+    // `v`: move right, up, toward the user, then turn about those three axes
+    function spaceMove(v, seconds, first, settings) {
+      if (!home) return;
+      moved();
+      if (v[3] || v[4] || v[5]) {
+        if (settings.orbit === "model" && (first || !pivot)) pivot = middlePoint() || view.center.slice();
+        var before = viewRotation();
+        var to = window.TeamCraftSpaceMouse.turn(view, v[3] * SPACE_TURN * seconds, v[4] * SPACE_TURN * seconds,
+          v[5] * SPACE_TURN * seconds);
+        view.yaw = to.yaw; view.pitch = to.pitch; view.roll = to.roll;
+        if (pivot) view.center = window.TeamCraftSpaceMouse.orbit(view.center, pivot, before, viewRotation());
+      }
+      var height = canvas.clientHeight * SPACE_PAN * seconds;
+      // (screen y points down)
+      if (v[0] || v[1]) pan(v[0] * height, -v[1] * height);
+      if (v[2]) {
+        var factor = Math.exp(-v[2] * SPACE_ZOOM * seconds);
+        if (settings.stopAtModel && factor < 1) {
+          // a ray through the whole model: not for every frame
+          var now = Date.now();
+          if (first || !surface || now - surface.at > 300) surface = { point: middlePoint(), at: now };
+          if (surface.point) {
+            var R = viewRotation(), q = surface.point, c = view.center;
+            var depth = view.dist - (R[2] * (q[0] - c[0]) + R[6] * (q[1] - c[1]) + R[10] * (q[2] - c[2]));
+            factor = window.TeamCraftSpaceMouse.stopFactor(factor, depth, view.dist, view.radius * 0.02);
+          }
+        }
+        zoom(factor);
+      }
+      redraw();
+    }
+
+    // the small ball at the point the view turns around
+    function drawPivot() {
+      var at = pivot && lastFrame ? screenPoint(lastFrame.mvp, pivot, canvas.clientWidth, canvas.clientHeight) : null;
+      if (!at) {
+        if (pivotDot) pivotDot.hidden = true;
+        return;
+      }
+      if (!pivotDot) {
+        pivotDot = document.createElement("div");
+        pivotDot.setAttribute("aria-hidden", "true");
+        var style = pivotDot.style;
+        style.position = "absolute";
+        style.pointerEvents = "none";
+        style.width = style.height = "10px";
+        style.borderRadius = "50%";
+        style.background = "#e8590c";
+        style.boxShadow = "0 0 0 2px #fff";
+        if (window.getComputedStyle(canvas.parentNode).position === "static") canvas.parentNode.style.position = "relative";
+        canvas.parentNode.insertBefore(pivotDot, canvas.nextSibling);
+      }
+      pivotDot.hidden = false;
+      pivotDot.style.left = canvas.offsetLeft + canvas.clientLeft + at[0] - 5 + "px";
+      pivotDot.style.top = canvas.offsetTop + canvas.clientTop + at[1] - 5 + "px";
+    }
+
+    function connectSpaceMouse() { if (space) space.request(); }
+
+    // options.spaceMouse: { settings, source, button }
+    function startSpaceMouse(wanted) {
+      if (!wanted || !window.TeamCraftSpaceMouse || !wanted.settings.enabled) return;
+      spaceButton = wanted.source.request ? wanted.button || null : null;
+      if (spaceButton) spaceButton.addEventListener("click", connectSpaceMouse);
+      space = window.TeamCraftSpaceMouse.control({
+        source: wanted.source,
+        settings: wanted.settings,
+        active: function () {
+          return !disposed && !!home && canvas.isConnected && canvas.clientWidth > 0 && !document.hidden && document.hasFocus();
+        },
+        frame: function (step) { window.requestAnimationFrame(step); },
+        apply: function (values, seconds, first) { spaceMove(values, seconds, first, wanted.settings); },
+        rest: function () { pivot = null; surface = null; redraw(); },
+        button: function (action) {
+          moved();
+          if (action === "fit") fit(); else standardView(action);
+        },
+        // the button asks for the permission: not needed once a device is here
+        connected: function (count) { if (spaceButton) spaceButton.hidden = count > 0; },
+        failed: function (text) { setStatus(text, false); }
+      });
     }
 
     // ---------------------------------------------------------------- input
@@ -2988,6 +3112,7 @@
     }
     window.addEventListener("resize", redraw);
     windowListeners.push(["resize", redraw]);
+    startSpaceMouse(options.spaceMouse);
 
     // ---------------------------------------------------------------- load
 
@@ -3082,6 +3207,9 @@
         if (sectionEl) sectionEl.remove();
         if (layer) layer.remove();
         window.clearTimeout(hoverTimer);
+        if (space) space.stop();
+        if (spaceButton) spaceButton.removeEventListener("click", connectSpaceMouse);
+        if (pivotDot) pivotDot.remove();
         windowListeners.forEach(function (l) { window.removeEventListener(l[0], l[1]); });
         var lose = gl.getExtension("WEBGL_lose_context");
         if (lose) lose.loseContext();
@@ -3117,7 +3245,14 @@
     }
     // exact dimensions: <canvas data-exact="/file-versions/{id}/surfaces">
     var exactUrl = canvas.getAttribute("data-exact");
+    // a 3D mouse through WebHID: the account's settings are on the canvas
+    var spaceMouse = window.TeamCraftSpaceMouse && window.navigator.hid ? {
+      settings: window.TeamCraftSpaceMouse.normalize(canvas.getAttribute("data-space-mouse")),
+      source: window.TeamCraftSpaceMouse.webhid(window.navigator.hid),
+      button: document.getElementById("viewer-spacemouse")
+    } : null;
     var viewer = mount(canvas, {
+      spaceMouse: spaceMouse,
       unit: /\.(ipt|iam)$/i.test(canvas.getAttribute("data-name") || "") ? "mm" : "",
       exactParts: true,
       exact: exactUrl ? function (part) {

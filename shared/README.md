@@ -13,6 +13,8 @@ css/components.css small components of both apps (the help tip "?" next to a ter
                    the "archived" badge of the CAD archive)
 fonts/             Montserrat, Oswald (variable WOFF2) and their SIL OFL texts
 js/viewer.js       3D preview (WebGL2, TCMESH01), still a classic script
+js/drawing.js      2D preview (DXF, Gerber, drill files): canvas with layer switches, classic script, mount(host, {load, name})
+js/space-mouse.js  a 3D mouse for the viewer: reports, axis mapping, camera arithmetic, WebHID (classic script, loaded before viewer.js; docs/src/research/3d-mouse.md)
 js/exact-measure.js  what Measure says about the exact surfaces of a CAD file (classic script, loaded before viewer.js)
 js/assistant.js    "Ask TeamCraft" sidebar: ES module, mount(host, {api, getContext, link, …}) – no fetch, no invoke
 js/format.js       label, fmtNum, fmtFixed, fmtSize, fmtAge, fmtDate – the Rust filters' rules

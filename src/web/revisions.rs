@@ -1691,6 +1691,7 @@ async fn preview_page(
     } else {
         similar::spawn_ensure(st, &shown.sha256, format);
     }
+    let space_mouse = crate::services::users::space_mouse(&st.db, &ctx.me).await?;
     render(
         st,
         ctx,
@@ -1721,6 +1722,7 @@ async fn preview_page(
             "active_state": states.as_ref().and_then(|s| s.active()),
             "chosen_state": chosen_state,
             "state_param": state_param,
+            "space_mouse": space_mouse.to_json(),
         }),
     )
 }

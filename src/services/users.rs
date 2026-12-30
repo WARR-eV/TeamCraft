@@ -253,6 +253,31 @@ pub async fn set_language(pool: &PgPool, actor: &Actor, language: &str) -> AppRe
     Ok(())
 }
 
+/// The signed-in user's settings of a 3D mouse in the browser's 3D viewer.
+pub async fn space_mouse(pool: &PgPool, actor: &Actor) -> AppResult<domain::SpaceMouseSettings> {
+    let stored: Option<String> = sqlx::query_scalar("SELECT space_mouse FROM users WHERE id = $1")
+        .bind(actor.id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(domain::SpaceMouseSettings::from_stored(
+        &stored.unwrap_or_default(),
+    ))
+}
+
+/// Stores the 3D mouse settings of the signed-in user.
+pub async fn set_space_mouse(
+    pool: &PgPool,
+    actor: &Actor,
+    settings: &domain::SpaceMouseSettings,
+) -> AppResult<()> {
+    sqlx::query("UPDATE users SET space_mouse = $2 WHERE id = $1")
+        .bind(actor.id)
+        .bind(settings.to_json())
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// How a user signed in (recorded in the audit log).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignIn {

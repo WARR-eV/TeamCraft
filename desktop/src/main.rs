@@ -44,6 +44,7 @@ mod scbridge;
 mod scprops;
 mod settings;
 mod signin;
+mod spacemouse;
 mod stepexport;
 mod stlexport;
 mod update;
@@ -415,6 +416,8 @@ fn main() {
             stlexport::stl_export_folder,
             stlexport::stl_export_file,
             stlexport::stl_export_cancel,
+            spacemouse::space_mouse_start,
+            commands::set_space_mouse,
         ])
         .build(tauri::generate_context!())
         .expect("error while building TeamCraft Desktop")
