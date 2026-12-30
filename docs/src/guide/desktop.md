@@ -1426,7 +1426,10 @@ meanwhile is downloaded completely again. The status bar and the
 * Two items with a file of the same folder and name (`chassis/bolt.prt` in
   two items) cannot share one place: the second is reported as a **name
   clash** and not downloaded. Give one of them another folder on the
-  revision page.
+  revision page. The same holds when the file already on your disk belongs
+  to the other item and has the same content: it stays that item's file.
+  (*Save as…* puts its copy into a sub-folder, see
+  [Save As](vault.md#favorites-saved-searches-save-as).)
 * A file in the way that did not come from TeamCraft is reported the same
   way. In the Workspace tab it is *Modified*. The check-in dialog names it:
   its version is unknown, so the check-in replaces the server version without

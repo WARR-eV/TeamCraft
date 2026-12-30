@@ -138,7 +138,9 @@ The **Mass settings** card on the page holds, per revision: the geometry
 file with its length unit and number of units shown, the density override,
 and the measured mass, CG, inertia tensor and a note (scale, data sheet,
 date). Changing them needs the revision checked out, like every other
-attribute; *Revise* carries them over to the next revision.
+attribute; *Revise* carries them over to the next revision. *Save as* copies
+the density override and, with the files, the geometry file, length unit and
+units shown, but not the measured values.
 
 ## Material library
 

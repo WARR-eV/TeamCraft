@@ -30,6 +30,19 @@ see the notices in the README.
 
 ### Fixed
 
+- **Change requests: repeating *Create change order* leaves no empty drafts**
+  (#679). When nothing could be taken over and an open change order is linked
+  already, the call answers 409 and names it, also for calls at the same time.
+- **Expanded BOM:** a line whose total mass or cost is too large for a number
+  is marked incomplete (values stored before the upper limit) (#678).
+- ***Save as…* no longer puts two items on one place in the working folder**
+  (#713). With files, and in the source's project group, the copy goes into a
+  sub-folder named after the new item number; the file names stay. The desktop
+  *Get* reports a copy of another item's file as a name clash also when the
+  content is the same, as the *Workspace* tab does.
+- ***Save as…* keeps the mass settings** (#725): the density override, and with
+  the files the length unit, the units shown and the geometry file. Measured
+  mass, centre of gravity and inertia are not copied.
 - The desktop app obeys `DO_NOT_TRACK` and `TEAMCRAFT_NO_TELEMETRY`: the usage
   report is then off (#383).
 - *Report…* is now also offered on the errors of the connect screen, the *Agent*
@@ -49,8 +62,6 @@ see the notices in the README.
 
 ### Documentation
 
-- The table of what is sent on the *Privacy* page is whole again (a row had
-  slipped above the title).
 - **Live demo runbook: moving a demo to the next release.** The installer
   writes the newest release into `.env` when no `--version` is given, and the
   nightly `demo.sh update` only pulls that version again, so such a demo never
@@ -60,6 +71,17 @@ see the notices in the README.
   runs the image of its first day (its cron line runs `reset`, which never
   pulls), needs the new `demo.sh` and the cron line switched to `update`, and
   gets `TEAMCRAFT_TRUSTED_PROXIES` from the installer.
+- The table of what is sent on the *Privacy* page is whole again (a row had
+  slipped above the title).
+
+### Security
+
+- Desktop app on Linux: `zbus` 5.19.2 and `zvariant` 5.15.2 fix
+  RUSTSEC-2026-0724, RUSTSEC-2026-0740 and RUSTSEC-2026-0741 (a message on the
+  D-Bus session bus cuts the app off from the bus, fills its memory or ends it)
+  for *Show in folder*. The keychain access still needs `zbus` 4, which gets no
+  fix: `deny.toml` ignores the three advisories for it with the reason, and the
+  threat model accepts them – only the user's own programs reach that bus.
 
 ## [0.4.0] - 2026-12-27
 
