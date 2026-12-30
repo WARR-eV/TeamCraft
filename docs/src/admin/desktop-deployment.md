@@ -19,6 +19,7 @@ these *policies*, once at start; nothing about them is sent anywhere
 | `UsageStatistics`   | switch | `0`: the app counts, keeps and sends no usage report to its server (#383); `1`: it reports to its own server and users cannot switch it off; not set: each user chooses (*Settings → Privacy*, on unless switched off, #473). Fixed either way, the switch shows *Set by your organization*. Whether the server shares a summary with the developers is its administrator's choice ([Privacy](privacy.md)) |
 | `ShowDonateTag`     | switch | `0`: the *Support us on Ko-fi* tag is never shown and users cannot turn it on; `1`: it shows once per start of the app and users cannot turn it off; not set: it shows once per start and each user can switch it off in *Settings → Support TeamCraft*. The link (`https://ko-fi.com/warr_ev`) is fixed in the app and cannot be changed (#403) |
 | `CadAddins`         | switch | `0`: the app opens no link for the TeamCraft add-ins in CAD programs (the [Inventor add-in](../guide/inventor-addin.md)) – no named pipe or socket – and writes `cad_addins: false` into `cad-link.json`, so the add-ins say *Your organization turned off the TeamCraft add-ins …* instead of offering *Start TeamCraft*; Inventor works as without the add-in; *Settings → CAD add-ins* does not install or update the add-in (removing stays possible). `1` or not set: the link is on. There is no user setting for it yet |
+| `CadAddinsRequired` | switch | `1`: the app installs and updates the Inventor add-in it carries when it starts while Inventor is closed (another build or an incomplete one is replaced, a newer one stays), and *Settings → CAD add-ins* offers no *Remove*. Nothing happens with a build that does not carry the add-in files (the released installers do not yet), without Inventor 2025 or later, or with `CadAddins` = `0`. `0` or not set: each user decides |
 
 A *switch* is the number `0` or `1` (`REG_DWORD` on Windows; an integer or a
 boolean in a profile or the JSON file). A value of the **wrong type or out of
@@ -75,6 +76,20 @@ where policies are needed. For example:
   "OrganizationName": "Example Lab"
 }
 ```
+
+## The Inventor add-in for all users of a computer
+
+The desktop app installs the add-in for the signed-in Windows user only. IT
+can instead copy it for all users into
+`%ALLUSERSPROFILE%\Autodesk\Inventor Addins\TeamCraft\` – the folder the
+Inventor API help names for add-ins of all users and every version (*What is
+an Add-In?*, source A1 of the research page
+[CAD add-ins](../research/cad-addins.md)). The files are the eight that
+`plugins/cad-addins/inventor/install.ps1 -StageTo <folder>` writes (see the
+[Inventor add-in](../guide/inventor-addin.md#build-it-from-the-source) guide
+for the build). Do not set `CadAddinsRequired` then: the app would install a
+second copy for the user. This way of installing has not been tried with
+Inventor yet; check it on one computer first.
 
 ## The templates
 

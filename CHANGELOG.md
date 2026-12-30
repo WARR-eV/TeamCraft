@@ -13,8 +13,27 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Added
+
+- **Desktop app: components per model state** (#654). Below the BOM, the
+  *Structure* tab of a revision with an Inventor assembly of several model
+  states lists what the CAD file places in a chosen state, with quantities and
+  the model state of each component; a sub-assembly opens in the state it is
+  placed in. Read-only: the stored BOM does not change.
+- **Desktop app: policy to require the Inventor add-in** (#433). With
+  `CadAddinsRequired` = 1 the app installs and updates the add-in it carries
+  when it starts while Inventor is closed, and *Settings → CAD add-ins* offers
+  no *Remove*. ADMX/ADML, the macOS profile and the Linux example have the new
+  setting. The released installers do not carry the add-in yet, so there it
+  does nothing so far. Not tried on a computer with Inventor.
+
 ### Documentation
 
+- *Deploying the desktop app*: where IT copies the Inventor add-in for all users
+  of a computer (not tried yet).
+- The add-in guide and the research pages no longer say that the model states
+  of Inventor files are not read; the page *Model states and design views of
+  Inventor files* names what the synthetic tests prove and what is left.
 - **Live demo runbook: moving a demo to the next release.** The installer
   writes the newest release into `.env` when no `--version` is given, and the
   nightly `demo.sh update` only pulls that version again, so such a demo never

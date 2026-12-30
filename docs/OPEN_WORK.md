@@ -911,8 +911,7 @@ real files and belong to section 3 once such files are at hand.
   FreeCAD as the reference add-in for CI. **Inventor add-in, first version, built and briefly tested in Inventor** (2026-12-19, a short manual check, not the full test script; `plugins/cad-addins`, desktop link
   `desktop/src/cadlink.rs`, guide *Inventor add-in*, threat-model entry *CAD add-ins*). **Open in a design view and
   model state (#656), built, not tried in Inventor yet:** *Open in…* in the desktop app, `open` in the protocol,
-  `OpenRules.cs` in the add-in's core. Left of #656: the names of the model states (the server answers none yet, see
-  *Inventor model states*), steps 21 to 30 of the test script in Inventor (what `Documents.OpenWithOptions` does with an
+  `OpenRules.cs` in the add-in's core. Left of #656: steps 21 to 30 of the test script in Inventor (what `Documents.OpenWithOptions` does with an
   assembly that is open already, whether it refuses or ignores an unknown design view), a hint while the locked design
   view *[Primary]* is active, a warning at the check-in when a model state is older than its components, the choice when
   Inventor is only started by the click. Left for Inventor: *Settings →
@@ -920,7 +919,7 @@ real files and belong to section 3 once such files are at hand.
   released installers (prepared: `pack-release.ps1` and `packaging/cad-addin-pin.json`, release checklist *The CAD
   add-in in the installers*; the pin stays empty until Autodesk confirms in writing that the built add-in may be
   passed on, or the project has fitting developer access), a note there about a machine-wide copy of IT, a machine-wide
-  install (the `CadAddins` policy is done: 0 = no link, the add-in says so), a **signed** add-in (Inventor 2027 blocks
+  installer (copying by hand is documented, untried; the policies `CadAddins` and `CadAddinsRequired` are built), a **signed** add-in (Inventor 2027 blocks
   unsigned add-ins until *Block* is unticked in
   its Add-In Manager), a re-test in Inventor of the panel fixes of 2026-12-12 and of the follow-ups of 2026-12-14
   (Inventor's own update of an assembly on open no longer warns – `CadChanges.cs`; the warning comes back once a
@@ -1040,9 +1039,11 @@ needs an issue with a reason first (see *Direction*).
   the view each sub-assembly shows, `[Primary]`), applied on the way down in `services/assemblies.rs`;
   `GET /api/v1/files/{id}/design-views`, `?view=` on the mesh routes. Left: files whose records all have a title, views
   that only a member document has, and a check in Inventor of the order "outermost assembly first" (a conclusion).
-  **Model states: read** (#650, `src/invstates.rs`): preview, `?model_state=`, design-views answer, instance counts.
-  Left (#654): a switch in the 3D viewer, BOM, preview and graph per model state, part numbers per state, and a
-  rescan of the instance counts of files stored before.
+  **Model states: read** (#650, #654, `src/invstates.rs`): preview, `?model_state=`, design-views answer, instance counts
+  (files stored before are read again, migration 0084), switches in the 3D viewer, the desktop *Graph* tab and
+  *Components per model state* in the desktop *Structure* tab (not tried in a running app yet). Left: part numbers and
+  iProperties per state, features suppressed in a part without a member document, a model state switch for the BOM in
+  the web UI.
   Public prior work (`docs/src/research/inventor-public-readers.md`): design views of releases 2012–2027 are
   described in public (extend the reader to older files from it); model states are not. A comparison of that
   description with #649 to #651 is on the page *Inventor previews from the exact solid*.
