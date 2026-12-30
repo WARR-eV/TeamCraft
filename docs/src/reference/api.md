@@ -825,7 +825,7 @@ decided_at, decision_note, checked_out ("B by Jane Doe" or null), used_in}`.
 | Worklist                | `GET /worklist` (check-outs, reviews, impacts and `impact_groups`, statistics, `archive_requests_to_decide`, `my_archive_requests`), `POST /worklist/checkin-all`; `GET /activity?limit=&exclude_self=&include=&exclude=` – the recent activity the caller may see (audit entries, newest first, 1–50, default 15, redacted like the web dashboard's *Recent activity*; the desktop Home tab, #513); `exclude_self=true` leaves out the caller's own entries, `include=` / `exclude=` take comma-separated user ids (only / never these people, at most 50 each, `400` for a malformed id) – without them everyone, also for administrators and managers (only the web dashboard hides their own entries by default); the web UI has the same rows as an HTML fragment at `/dashboard/activity` (without `exclude_self` the reader's default) and its people picker at `/users/suggest?q=` (`{"people": [{id, username, display_name, active}]}`, at most 10; deactivated users only for administrators)                                                                                                                                                                                                                                 |
 | Live feed               | `GET /feed?since=` (what changed since a cursor, with the caller's rights), `GET /feed/stream` (server-sent events: `ready`, `change`) – see above                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Users                   | `GET /users/suggest?q=` (active people by username or display name) and `GET /users/{id}/overview` (their latest check-ins and current check-outs, as far as the caller may see them), #608, see [People](#people); `GET /users/{id}/holdings` – what a user still holds (check-outs, open change orders, pending reviews, change requests, owned items, memberships, tokens), as the caller may see it: administrators, and group managers for the groups they manage; `POST /users/{id}/offboard` `{hand_over_to?: username, release_checkouts?, revoke_tokens?, confirm_no_manager?}` – administrators deactivate a leaver in one step (see [When someone leaves](../admin/users.md#when-someone-leaves))                                                     |
-| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574; `?view=<name>`: a design view of an Inventor assembly, see below), `/stl` (a part as binary STL, #608, see [below](#a-part-as-an-stl-file)), `/step` (an Inventor part as STEP, see [below](#an-inventor-part-as-a-step-file)), `/surfaces` (its exact dimensions, see [below](#the-exact-surfaces-of-an-inventor-part)), `/design-views`, `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                           |
+| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574; `?view=<name>`: a design view of an Inventor assembly, see below), `/drawing` (the 2D preview of a DXF file as JSON, also `/file-versions/{id}/drawing`, see [below](#the-2d-preview-of-a-drawing)), `/stl` (a part as binary STL, #608, see [below](#a-part-as-an-stl-file)), `/step` (an Inventor part as STEP, see [below](#an-inventor-part-as-a-step-file)), `/surfaces` (its exact dimensions, see [below](#the-exact-surfaces-of-an-inventor-part)), `/design-views`, `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                           |
 | Uploads                 | `POST /uploads`, `PATCH/HEAD/GET/DELETE /uploads/{id}`, `POST /uploads/{id}/finish` – chunked, resumable uploads of large files                                                                                                                                                                                                                                                                                                                                                                                                              |
 | BOM                     | `GET/POST …/bom` (`rule=latest\|released\|as_released`, `expand=true`), `PATCH/DELETE /bom-lines/{id}`, `…/package` (Pack and Go ZIP); the expanded tree has `project_id` per line (`null` for restricted placeholders)                                                                                                                                                                                                                                                                                                                      |
 | BOM import              | `POST /bom-imports` (new assembly), `POST …/bom/import` (into a checked-out revision); multipart `file` = CSV/Excel table or STEP assembly, `dry_run=true` returns the plan (with `attribute_columns`, `unused_columns`, per item `classification` and `attributes`)                                                                                                                                                                                                                                                                         |
@@ -987,6 +987,39 @@ longer than 512 bytes, a view the file does not have or a file that is no
 Inventor assembly answer `400` – a preview is composed and cached only for
 the file's own views. Without `view`, or with the active view, the answer
 is the usual preview (`active: null`: the primary view).
+
+### The 2D preview of a drawing
+
+`GET /files/{id}/drawing` (and `/file-versions/{id}/drawing`) answers the 2D
+preview of a DXF, Gerber or Excellon file; other formats are refused with 400.
+The rights are those of reading the file.
+
+`GET /revisions/{id}/board` answers the Gerber and drill files of a revision in
+the same form, stacked from the bottom up: one layer per file, named like the
+file, with `role` (`copper-top`, `copper-inner`, `copper-bottom`, `mask-*`,
+`silk-*`, `paste-*`, `outline`, `drill`, `drill-npth`, or absent). `size_mm` is
+the size of the outline layer, `holes` and `slots` count the drilled ones; at
+most 64 files. 404 when the revision has no such file. Shapes of board files
+may carry `w` (line width with round ends), `f` (filled area), `e` (erases
+within its layer) and `g` (an object composed of parts).
+
+```json
+{ "unit": "mm", "bounds": [0, 0, 100, 50], "size_mm": [100, 50],
+  "cut": { "outer_area_mm2": 5000, "length_mm": 331.4, "contours": 2 },
+  "layers": [ { "name": "OUTLINE", "color": -1, "visible": true,
+                "shapes": [ { "p": [0, 0, 100, 0] } ],
+                "texts": [] } ],
+  "skipped": 0, "notes": [] }
+```
+
+Coordinates are millimetres when `unit` is set, else those of the file
+(`unit` empty). `p` is a polyline as flat x, y pairs (one pair = a point);
+`color` is `0xRRGGBB` or -1 for the text colour (a shape or text may carry its
+own `c`); a text has `x`, `y`, `h` (height), `a` (degrees), `ax` (0 left, 1
+centre, 2 right), `ay` (0 baseline, 1 bottom, 2 middle, 3 top) and `s`.
+`size_mm` and `cut` are `null` unless certain, `outer_area_mm2` also when there
+are several outer contours ([how](../research/dxf-preview.md#when-numbers-are-shown)).
+The answer has the ETag `"<sha256>-2d<N>"`.
 
 ### A part as an STL file
 

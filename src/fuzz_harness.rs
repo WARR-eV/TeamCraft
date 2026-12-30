@@ -56,6 +56,36 @@ pub fn stepbom(data: &[u8]) {
     let _ = crate::stepbom::read(data);
 }
 
+/// 2D drawing preview of a DXF file, ASCII and binary, and its thumbnail.
+pub fn dxf(data: &[u8]) {
+    if let Ok(drawing) = crate::drawing::read("dxf", data) {
+        let _ = crate::drawing::png(&drawing, 64);
+    }
+}
+
+/// A Gerber layer, the board view of it and its thumbnail.
+pub fn gerber(data: &[u8]) {
+    if let Ok(drawing) = crate::drawing::read("gerber", data) {
+        let board = crate::drawing::stack(vec![("a.gbr".to_string(), drawing)]);
+        let _ = crate::drawing::png(&board, 64);
+    }
+}
+
+/// An Excellon drill file and its thumbnail.
+pub fn excellon(data: &[u8]) {
+    if let Ok(drawing) = crate::drawing::read("excellon", data) {
+        let _ = crate::drawing::png(&drawing, 64);
+    }
+}
+
+/// KiCad boards (s-expression reader, outline, holes, model placements) and
+/// the VRML reader of their models.
+pub fn kicad(data: &[u8]) {
+    let _ = crate::mesh::read("kicad-pcb", data);
+    let _ = crate::mesh::kicad_model_names(data);
+    let _ = crate::mesh::read("vrml", data);
+}
+
 /// SOLIDWORKS 2015+ container: reference sections, the component tree as
 /// XML (files and placements), the preview section, the display
 /// tessellation of the 3D preview.
@@ -272,6 +302,11 @@ pub fn mesh_step(data: &[u8]) {
     let _ = crate::mesh::read("step", data);
 }
 
+/// The IGES reader on its own: `mesh` would spend little time on it.
+pub fn mesh_iges(data: &[u8]) {
+    let _ = crate::mesh::read("iges", data);
+}
+
 /// Simulation result meshes read directly (VTK legacy, VTK XML, CalculiX
 /// FRD) – `mesh` reaches them by format id, this target spends all its time
 /// there.
@@ -309,6 +344,10 @@ pub fn creopart(data: &[u8]) {
 /// Every target by name: the fuzz targets and the corpus test use this list.
 pub const TARGETS: &[Target] = &[
     ("stepbom", stepbom),
+    ("dxf", dxf),
+    ("gerber", gerber),
+    ("excellon", excellon),
+    ("kicad", kicad),
     ("swpart", swpart),
     ("nxpart", nxpart),
     ("invpart", invpart),
@@ -321,6 +360,7 @@ pub const TARGETS: &[Target] = &[
     ("htmltext", htmltext),
     ("mesh", mesh),
     ("mesh_step", mesh_step),
+    ("mesh_iges", mesh_iges),
     ("e57", e57),
     ("cadformat", cadformat),
     ("resultscan", resultscan),

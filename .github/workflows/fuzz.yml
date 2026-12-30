@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [stepbom, swpart, nxpart, invpart, cadrefs, bomtable, thumbnail, scdesign, textindex, htmltext, mesh, mesh_step, e57, cadformat, resultscan, solversummary, simmesh, pdftext]
+        target: [stepbom, dxf, gerber, excellon, kicad, swpart, nxpart, invpart, cadrefs, bomtable, thumbnail, scdesign, textindex, htmltext, mesh, mesh_step, mesh_iges, e57, cadformat, resultscan, solversummary, simmesh, pdftext]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master

@@ -51,6 +51,7 @@ export var state = {
   active: null,
   worklist: null,
   viewer: null,
+  drawing: null,
   zoom: 1,
   update: null, // the newer release the status bar tells about: {version, current}
   tokenFileWarned: false, // the "no keychain" warning shows once per start

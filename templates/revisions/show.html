@@ -119,8 +119,8 @@
   <div><dt>Released</dt><dd>{{ m.time(rev.released_at) }}</dd></div>
 </dl>
 {%- if main_thumbnail %}
-<a class="head-preview" href="/files/{{ main_thumbnail.id }}/{% if main_thumbnail.preview %}preview{% else %}thumbnail{% endif %}"
-   title="{% if main_thumbnail.preview %}3D preview of {{ main_thumbnail.filename }}{% else %}Preview image of {{ main_thumbnail.filename }}{% endif %}">
+<a class="head-preview" href="/files/{{ main_thumbnail.id }}/{% if main_thumbnail.preview or main_thumbnail.drawing %}preview{% else %}thumbnail{% endif %}"
+   title="{% if main_thumbnail.drawing %}{{ t("rev.thumb_2d", filename=main_thumbnail.filename) }}{% elif main_thumbnail.preview %}3D preview of {{ main_thumbnail.filename }}{% else %}Preview image of {{ main_thumbnail.filename }}{% endif %}">
   <img src="/files/{{ main_thumbnail.id }}/thumbnail?v={{ main_thumbnail.sha256 }}" alt="Preview of {{ main_thumbnail.filename }}" loading="lazy" data-hide-broken>
 </a>
 {%- endif %}
@@ -371,6 +371,7 @@
 <section class="card" id="files">
   <div class="card-head">
     <h2>Files</h2>
+    {% if has_board %}<a class="button small" href="/revisions/{{ rev.id }}/board">{{ t("files.board") }}</a>{% endif %}
     <a class="button small" href="/revisions/{{ rev.id }}/package.zip" title="This revision with all files of its structure (BOM), bom.csv and manifest.json – released revisions as released">Pack and Go (ZIP)</a>
   </div>
   {% if files %}
@@ -392,7 +393,8 @@
           {% if f.format_info and f.format_info.thumbnail %}<a class="thumb-link" href="/files/{{ f.id }}/thumbnail" title="Preview image stored in the file"><img class="file-thumb" src="/files/{{ f.id }}/thumbnail?v={{ f.sha256 }}" alt="" loading="lazy" data-hide-broken></a>{% else %}<span class="file-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 16 16"><path d="M4 1.75h5.25L12.5 5v9.25h-8.5z"/><path d="M9 1.75V5.25h3.5"/></svg></span>{% endif %}
           <a href="/files/{{ f.id }}/download">{{ f.filename }}</a>
           {% if f.format_info %}<span class="fmt fmt-{{ f.format_info.kind }}" title="{{ f.format_info.system_name }} · {{ f.format_info.kind_label }} · {{ f.content_type }}">{{ f.format_info.label }}</span>{% else %}<span class="muted small">{{ f.content_type }}</span>{% endif %}
-          {% if f.preview %}<a class="view-3d" href="/files/{{ f.id }}/preview" title="3D preview in the browser">3D view</a>{% endif %}
+          {% if f.preview %}<a class="view-3d" href="/files/{{ f.id }}/preview" title="3D preview in the browser">3D view</a>{% elif f.board_preview %}<a class="view-3d" href="/files/{{ f.board_preview }}/preview" title="{{ t("rev.board_preview") }}">3D view</a>{% endif %}
+          {% if f.drawing %}<a class="view-3d" href="/files/{{ f.id }}/preview" title="{{ t("rev.preview_2d") }}">{{ t("common.view_2d") }}</a>{% endif %}
         </div>
         {% if f.solver_line %}<div class="muted small solver-line" title="Read from the first and last 64 KiB of the file by pattern rules – a hint, not a verified result">{{ f.solver_line }}</div>{% endif %}
         {% if f.properties_line %}<div class="muted small design-properties" title="Design properties read from the file – not the item's attributes">{{ f.properties_line }}</div>{% endif %}</td>
@@ -459,7 +461,7 @@
             {% for v in f.versions %}
               <tr class="{% if v.version == f.version %}current{% endif %}">
                 <td class="nowrap"><a href="/file-versions/{{ v.id }}/download">v{{ v.version }}</a>{% if v.version == f.version %} <span class="badge badge-released">current</span>{% endif %}
-                  {% if f.preview %}<a class="view-3d" href="/file-versions/{{ v.id }}/preview" title="3D preview of v{{ v.version }}">3D view</a>{% endif %}</td>
+                  {% if f.preview %}<a class="view-3d" href="/file-versions/{{ v.id }}/preview" title="3D preview of v{{ v.version }}">3D view</a>{% endif %}{% if f.drawing %}<a class="view-3d" href="/file-versions/{{ v.id }}/preview" title="{{ t("rev.preview_2d_v", version=v.version) }}">{{ t("common.view_2d") }}</a>{% endif %}</td>
                 <td class="small">{{ v.comment }}</td>
                 <td class="num">{{ v.size_bytes|filesize }}</td>
                 <td class="small nowrap">{{ m.time(v.uploaded_at) }} · {{ v.uploaded_by_name }}</td>

@@ -91,7 +91,15 @@ pub fn extract(filename: &str, content: &[u8]) -> String {
             .collect::<Vec<_>>()
             .join(" "),
         // Quoted STEP/IGES strings are names – keep them as they are ("1.4404").
-        Kind::QuotedStrings => quoted_strings(&String::from_utf8_lossy(content)),
+        Kind::QuotedStrings => {
+            let text = String::from_utf8_lossy(content);
+            // IGES writes its strings as `nHtext`, not in quotes
+            let lower = filename.to_ascii_lowercase();
+            let iges = lower.ends_with(".igs") || lower.ends_with(".iges");
+            iges.then(|| hollerith_strings(&text))
+                .flatten()
+                .unwrap_or_else(|| quoted_strings(&text))
+        }
     };
     // PostgreSQL TEXT cannot hold NUL; other control characters are noise.
     text.chars()
@@ -307,15 +315,61 @@ fn quoted_strings(text: &str) -> String {
                 Some(ch) => current.push(ch),
             }
         }
-        let current = current.trim();
-        if !current.is_empty() && current.chars().any(char::is_alphabetic) {
-            if !out.is_empty() {
-                out.push(' ');
-            }
-            out.push_str(current);
-        }
+        push_name(&mut out, &current);
     }
     out
+}
+
+/// A string with letters is a name; numbers and blanks are geometry.
+fn push_name(out: &mut String, text: &str) {
+    let text = text.trim();
+    if !text.is_empty() && text.chars().any(char::is_alphabetic) {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(text);
+    }
+}
+
+/// The `nHtext` strings of the global and parameter sections of an IGES file
+/// (IGES 5.3 §2.2.2.3); `None` when the text has no such sections.
+fn hollerith_strings(text: &str) -> Option<String> {
+    let mut data = Vec::new();
+    for line in text.lines() {
+        let columns = match line.chars().nth(72) {
+            Some('G') => 72,
+            Some('P') => 64,
+            _ => continue,
+        };
+        data.extend(line.chars().take(columns));
+    }
+    if data.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    let mut chars = data.into_iter();
+    // the digits before an `H`, where they begin a parameter
+    let mut length: Option<usize> = None;
+    let mut start = true;
+    while let Some(c) = chars.next() {
+        match (c.to_digit(10), length) {
+            (Some(d), before) if start || before.is_some() => {
+                let n = before.unwrap_or(0).saturating_mul(10);
+                length = Some(n.saturating_add(d as usize));
+                start = false;
+            }
+            (_, Some(n)) if c == 'H' => {
+                let string: String = chars.by_ref().take(n).collect();
+                push_name(&mut out, &string);
+                length = None;
+            }
+            _ => {
+                length = None;
+                start = matches!(c, ',' | ';' | ' ');
+            }
+        }
+    }
+    Some(out)
 }
 
 /// Builds a prefix `tsquery` (`flan:* & m6:*`) from free text, or `None` if
@@ -413,6 +467,27 @@ mod tests {
         assert_eq!(extract("a.stp", b"#1=PRODUCT('Hub"), "Hub");
         // Strings are trimmed.
         assert_eq!(extract("a.stp", b"('  Bolt  ')"), "Bolt");
+    }
+
+    #[test]
+    fn iges_hollerith_strings_are_names() {
+        let line = |data: &str, section: char| format!("{data:<72}{section}{:>7}\n", 1);
+        // a string that runs over the end of a parameter line, and one that
+        // holds the delimiters
+        let file = [
+            line("1H,,1H;,7Hbracket,8H12.5;mm,;", 'G'),
+            line(&format!("{:<64} {:>7}", "406,1,11HFlange DN50;", 1), 'P'),
+            line(
+                &format!("{:<64} {:>7}", format!("{:>64}", "406,1,8HHub "), 1),
+                'P',
+            ),
+            line(&format!("{:<64} {:>7}", "seat;", 1), 'P'),
+        ]
+        .concat();
+        assert_eq!(
+            extract("part.IGS", file.as_bytes()),
+            "bracket 12.5;mm, Flange DN50 Hub seat"
+        );
     }
 
     #[test]

@@ -139,6 +139,7 @@ pub async fn show(
                         .is_some();
                     let mut value = json!(f);
                     value["preview"] = json!(preview);
+                    value["drawing"] = json!(crate::drawing::supports(&f.format));
                     value
                 })
                 .collect();

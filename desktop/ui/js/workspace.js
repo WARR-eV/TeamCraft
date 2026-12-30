@@ -40,7 +40,7 @@ var preview = previewRequests(function (command, args) { return invoke(command, 
 
 /** Whether the preview of `name` can place parts (as may_be_assembly of the server). */
 function mayBeAssembly(name) {
-  return /\.(iam|sldasm|asm|prt|catproduct)(\.\d+)?$/i.test(name || "");
+  return /\.(iam|sldasm|asm|prt|catproduct|kicad_pcb)(\.\d+)?$/i.test(name || "");
 }
 
 // the time measuring of a preview load, when switched on (preview-timing.js)
@@ -91,10 +91,60 @@ function followPreview(timer, canvas, bytes) {
 
 export function disposeViewer() {
   preview.abandon();
+  if (state.drawing) {
+    state.drawing.dispose();
+    state.drawing = null;
+  }
   if (state.viewer) {
     try { state.viewer.dispose(); } catch (e) { /* already gone */ }
     state.viewer = null;
   }
+}
+
+// ---------------------------------------------------------------- 2D viewer
+
+/** The 2D preview of a revision's drawings (shared/js/drawing.js). */
+export function revDrawing(tab, el) {
+  var files = tab.data.files.filter(function (f) { return f.format_info && f.format_info.drawing; });
+  if (!files.length) {
+    el.appendChild(h("p.empty", { text: "No DXF drawings or board files." }));
+    return;
+  }
+  var hasBoard = files.some(function (f) { return f.format === "gerber" || f.format === "excellon"; });
+  var board = hasBoard && tab.drawingFile === "board";
+  var current = board ? { id: "board", filename: "board view" }
+    : files.filter(function (f) { return f.id === tab.drawingFile; })[0] || files[0];
+  if (current.id !== tab.drawingFile) tab.drawingVersion = null;
+  tab.drawingFile = current.id;
+  var version = tab.drawingVersion;
+  if (files.length > 1 || hasBoard) {
+    el.appendChild(h("div.row", null, files.map(function (f) {
+      return h("button.small" + (f.id === current.id ? ".active" : ""), {
+        type: "button",
+        on: { click: function () { tab.drawingFile = f.id; tab.drawingVersion = null; renderActive(); } }
+      }, f.filename);
+    }).concat(hasBoard ? [h("button.small" + (board ? ".active" : ""), {
+      type: "button",
+      on: { click: function () { tab.drawingFile = "board"; renderActive(); } }
+    }, "Board view")] : [])));
+  }
+  if (version) {
+    el.appendChild(h("p.small.muted", null, [
+      "An older version of " + current.filename + " is shown. ",
+      h("button.link", { type: "button", on: { click: function () { tab.drawingVersion = null; renderActive(); } } }, "Show the current version")
+    ]));
+  }
+  var host = h("div.drawing-view");
+  el.appendChild(host);
+  state.drawing = window.TeamCraftDrawing.mount(host, {
+    name: current.filename,
+    load: function () {
+      var kind = board ? "board" : version ? "version-drawing" : "drawing";
+      return invoke("file_bytes", { kind: kind, id: board ? tab.data.rev.id : version || current.id }).then(function (bytes) {
+        return JSON.parse(new TextDecoder().decode(new Uint8Array(bytes)));
+      }, function (e) { throw new Error(errorText(e)); });
+    }
+  });
 }
 
 export function revViewer(tab, el) {

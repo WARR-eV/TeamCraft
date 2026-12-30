@@ -10,7 +10,7 @@ import { openTab, reloadActive, renderActive, renderTabs, table } from "./tabs.j
 import { agentButton } from "./agent.js";
 import { groupImpacts, impactGroup, revChanges, revHistory, revReferences } from "./references.js";
 import { graphBackControl, revGraph } from "./graph.js";
-import { addFilesDialog, checkinDialog, checkoutPartsDialog, doCancelCheckout, doCheckout, doObsolete, doRevise, editDialog, filesHint, getStructureDialog, openFile, openWorkspaceFolder, releaseDialog, revViewer, revWorkspace } from "./workspace.js";
+import { addFilesDialog, checkinDialog, checkoutPartsDialog, doCancelCheckout, doCheckout, doObsolete, doRevise, editDialog, filesHint, getStructureDialog, openFile, openWorkspaceFolder, releaseDialog, revDrawing, revViewer, revWorkspace } from "./workspace.js";
 import { openChange } from "./change.js";
 import { openRequest, requestChangeDialog } from "./requests.js";
 import { bomFromCadDialog, importBomDialog } from "./bom-import.js";
@@ -337,6 +337,7 @@ export function renderRevision(tab, body, toolbar) {
       }))));
   }
 
+  var drawings = d.files.filter(function (f) { return f.format_info && f.format_info.drawing; });
   var files3d = d.files.filter(function (f) { return previewFormat(f); });
   // the tabs both clients share, in the web UI's order; the desktop's own
   // (Graph, 3D viewer, Workspace) at the end (#513 T15)
@@ -354,6 +355,7 @@ export function renderRevision(tab, body, toolbar) {
     { id: "history", label: "History" },
     { id: "graph", label: "Graph" },
     { id: "viewer", label: "3D viewer", count: files3d.length, hide: !files3d.length },
+    { id: "drawing", label: "2D viewer", count: drawings.length, hide: !drawings.length },
     { id: "workspace", label: "Workspace" }
   ];
   var content = h("div.subcontent");
@@ -371,7 +373,7 @@ export function renderRevision(tab, body, toolbar) {
   body.appendChild(content);
   var render = {
     overview: revOverview, files: revFiles, structure: revStructure, whereused: revWhereUsed, references: revReferences,
-    graph: revGraph, changes: revChanges, history: revHistory, viewer: revViewer, workspace: revWorkspace
+    graph: revGraph, changes: revChanges, history: revHistory, viewer: revViewer, drawing: revDrawing, workspace: revWorkspace
   }[tab.sub] || revOverview;
   // a sub-tab that asks the server says so when the answer takes a moment
   var loading = h("p.loading", { text: "Loading" });
@@ -592,6 +594,7 @@ export function revFiles(tab, el) {
         fmtDate(f.uploaded_at) + " · " + f.uploaded_by_name,
         h("span.row", null, [
           fmt ? h("button.small", { type: "button", on: { click: function () { tab.sub = "viewer"; tab.viewerFile = f.id; renderActive(); } } }, "3D") : null,
+          f.format_info && f.format_info.drawing ? h("button.small", { type: "button", on: { click: function () { tab.sub = "drawing"; tab.drawingFile = f.id; tab.drawingVersion = null; renderActive(); } } }, "2D") : null,
           h("button.small", { type: "button", title: "Copy into the workspace and open – CAD files in the CAD program chosen for them, other files with the default application", on: { click: function () { openFile(tab, f.filename); } } }, "Open"),
           h("button.small", { type: "button", on: { click: function () { showVersions(tab, f, can.edit); } } }, "Versions"),
           h("button.small", { type: "button", title: "Request a change to " + f.filename + " (change request)", on: { click: function () { requestChangeDialog(d.rev, f.filename); } } }, "Request…")
@@ -673,6 +676,7 @@ export function showVersions(tab, f, canRestore) {
           v.comment || "—", fmtSize(v.size_bytes), fmtDate(v.uploaded_at) + " · " + v.uploaded_by_name,
           h("span.row", null, [
             previewFormat(f) ? h("button.small", { type: "button", on: { click: function () { dlg.close(); tab.sub = "viewer"; tab.viewerFile = f.id; tab.viewerVersion = v.id; renderActive(); } } }, "3D") : null,
+            f.format_info && f.format_info.drawing ? h("button.small", { type: "button", on: { click: function () { dlg.close(); tab.sub = "drawing"; tab.drawingFile = f.id; tab.drawingVersion = v.id; renderActive(); } } }, "2D") : null,
             canRestore && v.version !== f.version ? h("button.small", {
               type: "button", on: {
                 click: function () {

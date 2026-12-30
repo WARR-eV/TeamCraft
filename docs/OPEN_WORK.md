@@ -826,7 +826,16 @@ real files and belong to section 3 once such files are at hand.
   placed by its pose, cartesian/spherical, float/scaled integer, colour or intensity, invalid points dropped, thinned
   evenly with a note in the viewer. Open: an openly licensed real scan as a test file (the tests build synthetic
   files), per-scan grouping in the viewer, colours from embedded images
-- [ ] Readers for IGES, BREP, Parasolid, FBX, DAE and USD – recognised, not previewed (no pure-Rust readers
+- [ ] IGES preview (#372, `src/mesh/iges/`) – read and shown; open: offset surfaces (140), spline surfaces (114), CSG
+  solids, copious data (106), subfigure arrays (412, 414); B-rep exports of commercial CAD programs and the entities
+  118, 122, 141, 143 and 408 are read by the specification only (no file yet)
+- [ ] KiCad board preview (#374, `src/mesh/kicad.rs`) – read and shown; open: copper and silkscreen layers, via holes,
+  embedded models, `(angle)` arcs from before KiCad 6, the notes in the desktop app
+- [ ] Gerber and Excellon preview and board view (#375, `src/drawing/`) – shown; open: a comparison with an independent
+  Gerber viewer, files of other CAD programs, block apertures (AB)
+- [ ] 2D preview of DXF drawings (#376, `src/drawing/dxf.rs`) – shown; open: a real flat pattern with bend lines exported by
+  a CAD program
+- [ ] Readers for BREP, Parasolid, FBX, DAE and USD – recognised, not previewed (no pure-Rust readers
   yet). JT 9 and 10 are read with their scene graph (`src/mesh/jt10.rs`); open there: JT 8, shattered
   JT files (parts in other `.jt` files), a real JT 9.5 assembly as a test file (the tests build synthetic ones) – no
   openly licensed test files yet

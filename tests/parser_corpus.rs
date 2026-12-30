@@ -27,14 +27,18 @@ fn fixture_types(target: &str) -> Option<&'static [&'static str]> {
         // The STEP tessellation is slow in a debug build: only small files.
         "mesh_step" => &["stp"],
         "mesh" => &["3dm"],
+        "mesh_iges" => &["igs"],
         "e57" => &["e57"],
         // Simulation meshes and PDF reports: no CAD fixture is one, the seeds are the corpus.
+        // Drawing previews: no CAD fixture is one of theirs, the seeds are the corpus.
+        "dxf" | "gerber" | "excellon" => &[],
+        "kicad" => &["kicad_pcb", "wrl"],
         "simmesh" | "pdftext" => &[],
         _ => return None,
     })
 }
 
-/// Largest fixture the slow STEP tessellation gets here (the fuzz job
+/// Largest fixture the slow STEP and IGES tessellations get here (the fuzz job
 /// covers the large ones).
 const MESH_STEP_MAX: u64 = 64 * 1024;
 
@@ -72,7 +76,8 @@ fn inputs(target: &str) -> Vec<PathBuf> {
         match fixture_types(target) {
             None => !matches!(extension(p).as_str(), "md" | "txt" | "tsv"),
             Some(types) => {
-                types.contains(&extension(p).as_str()) && (target != "mesh_step" || small)
+                types.contains(&extension(p).as_str())
+                    && (!matches!(target, "mesh_step" | "mesh_iges") || small)
             }
         }
     });

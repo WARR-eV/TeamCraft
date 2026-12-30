@@ -51,7 +51,7 @@ pub const MAX_GEOMETRY_FILES: usize = 2000;
 /// Formats whose 3D preview can serve as geometry, in the order the
 /// automatic choice prefers them (exported meshes first, then STEP, then the
 /// lightweight representations stored in native CAD files).
-pub const GEOMETRY_FORMATS: [&str; 14] = [
+pub const GEOMETRY_FORMATS: [&str; 16] = [
     "stl",
     "3mf",
     "obj",
@@ -62,10 +62,12 @@ pub const GEOMETRY_FORMATS: [&str; 14] = [
     "glb",
     "3ds",
     "step",
+    "iges",
     "nx-part",
     "solidworks-part",
     "jt",
     "rhino",
+    "kicad-pcb",
 ];
 /// Entered and computed mass differing by more than this share are flagged.
 const MASS_MISMATCH: f64 = 0.05;
