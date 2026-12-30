@@ -230,6 +230,8 @@ pub struct Session {
     /// The daily usage report to the own server (#473): the policy, else the
     /// user's choice.
     pub usage_report: bool,
+    /// `DO_NOT_TRACK` or `TEAMCRAFT_NO_TELEMETRY` keeps the report off.
+    pub usage_opted_out: bool,
     /// *Settings → Report problems to* (#381); `None` = GitHub.
     pub report_url: Option<String>,
     /// A *with local server* installation: the connect screen offers *Try
@@ -262,7 +264,8 @@ pub async fn session(app: AppHandle) -> CmdResult<Session> {
             report_url: policy::current().report_target(s.report_url.clone()),
             crash_prompt: policy::current().crash_prompt(s.crash_prompt),
             donate_tag: policy::current().donate_tag(s.donate_tag),
-            usage_report: policy::current().usage_report(s.usage_report),
+            usage_report: usage_on(policy::current(), s.usage_report),
+            usage_opted_out: crate::usage::environment_opted_out(),
             server_url: s.server_url.clone(),
             signed_in: s.token.is_some(),
             skin: s.skin.clone().unwrap_or_else(|| "teamcraft".into()),
@@ -2110,6 +2113,11 @@ pub async fn donate_tag_due(app: AppHandle) -> CmdResult<bool> {
 /// on this computer that were not sent yet.
 #[tauri::command]
 pub fn set_usage_report(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
+    if crate::usage::environment_opted_out() {
+        return Err(ApiError::local(
+            "DO_NOT_TRACK or TEAMCRAFT_NO_TELEMETRY keeps the usage report switched off.",
+        ));
+    }
     usage_report_settable(policy::current())?;
     update_settings(&state, |s| apply_usage_report(s, enabled))?;
     Ok(())
@@ -3950,6 +3958,13 @@ pub(crate) fn usage(state: &State<'_, AppState>, change: impl FnOnce(&mut crate:
     }
 }
 
+/// Whether the usage report is on: never with `DO_NOT_TRACK` or
+/// `TEAMCRAFT_NO_TELEMETRY` in the environment, else the policy, else the
+/// user's choice.
+fn usage_on(policies: &policy::Policies, user: Option<bool>) -> bool {
+    !crate::usage::environment_opted_out() && policies.usage_report(user)
+}
+
 /// [`usage`] without the app state: switched off – by the user or the
 /// policy UsageStatistics = 0 (#378, #473) – nothing is counted, kept or
 /// sent (counts still kept are cleared); else the day rolls to `today` and
@@ -3960,7 +3975,7 @@ fn gate_usage(
     today: &str,
     change: impl FnOnce(&mut crate::usage::Usage),
 ) -> bool {
-    if !policies.usage_report(s.usage_report) {
+    if !usage_on(policies, s.usage_report) {
         if s.usage != crate::usage::Usage::default() {
             s.usage = crate::usage::Usage::default();
             return true;
@@ -3993,13 +4008,24 @@ pub async fn usage_tick(app: AppHandle) -> CmdResult<()> {
     .await
 }
 
+/// *Settings → Privacy → Reset id* (#383): a new random installation id; a
+/// report not sent yet is dropped with the old one.
+#[tauri::command]
+pub async fn usage_reset_id(app: AppHandle) -> CmdResult<()> {
+    blocking(app, "Resetting the installation id", |_, state| {
+        usage(state, |u| u.reset_id());
+        Ok(())
+    })
+    .await
+}
+
 /// Sends a finished day's report to the server the app is signed in to
 /// (`POST /api/v1/usage`); kept for *Show what is sent*. A failure is
 /// silent – the report is replaced by the next day's.
 #[tauri::command]
 pub async fn usage_flush(state: State<'_, AppState>) -> CmdResult<()> {
     usage(&state, |_| {});
-    if !policy::current().usage_report(snapshot(&state).usage_report) {
+    if !usage_on(policy::current(), snapshot(&state).usage_report) {
         return Ok(());
     }
     let Some(pending) = snapshot(&state).usage.pending.clone() else {
@@ -4014,7 +4040,7 @@ pub async fn usage_flush(state: State<'_, AppState>) -> CmdResult<()> {
         // the lock was not held during the send: the report may have been
         // switched off, or a newer day become pending, meanwhile
         let mut s = state.settings.lock().expect("settings lock");
-        let on = policy::current().usage_report(s.usage_report);
+        let on = usage_on(policy::current(), s.usage_report);
         if crate::usage::after_sent(&mut s.usage, pending, on) {
             let _ = s.save(&state.config_dir);
         }
@@ -4030,7 +4056,7 @@ pub async fn usage_show(app: AppHandle) -> CmdResult<Value> {
     blocking(app, "Reading the usage report", |_, state| {
         usage(state, |_| {});
         let s = snapshot(state);
-        let on = policy::current().usage_report(s.usage_report);
+        let on = usage_on(policy::current(), s.usage_report);
         Ok(crate::usage::show(&s.usage, on, crate::usage::package()))
     })
     .await
@@ -4066,9 +4092,54 @@ pub async fn problem_report_open(
     Ok(cut)
 }
 
-/// *Save report…*: the reviewed text into a file the user picks.
+/// The files of the user's check-outs a report can take along (#470): name,
+/// item, revision and size.
 #[tauri::command]
-pub async fn problem_report_save(app: AppHandle, text: String) -> CmdResult<Option<PathBuf>> {
+pub async fn problem_report_files(app: AppHandle) -> CmdResult<Vec<crate::report::Attachable>> {
+    blocking(app, "Reading the working folder", |app, state| {
+        let root = workspace_root(app, state);
+        let index = crate::layout::State::load(&root);
+        Ok(crate::report::checked_out_files(&root, &index))
+    })
+    .await
+}
+
+/// A saved report: the text, and the copy of the attached file.
+#[derive(Serialize)]
+pub struct SavedReport {
+    path: PathBuf,
+    file: Option<PathBuf>,
+}
+
+/// *Save report…*: the reviewed text into a file the user picks. `file` (the
+/// place in the working folder of a file of one of the user's check-outs,
+/// #470) is copied into a new folder beside it.
+#[tauri::command]
+pub async fn problem_report_save(
+    app: AppHandle,
+    text: String,
+    file: Option<String>,
+) -> CmdResult<Option<SavedReport>> {
+    // looked up before the dialog: nothing is written for another file
+    let source = match file {
+        Some(rel) => Some(
+            blocking(
+                app.clone(),
+                "Reading the working folder",
+                move |app, state| {
+                    let root = workspace_root(app, state);
+                    let index = crate::layout::State::load(&root);
+                    crate::report::checked_out_file(&root, &index, &rel).ok_or_else(|| {
+                        ApiError::local(
+                        "That file is not in one of your check-outs any more – nothing was saved.",
+                    )
+                    })
+                },
+            )
+            .await?,
+        ),
+        None => None,
+    };
     let Some(path) = ask_save_path(
         &app,
         "teamcraft-problem-report.md",
@@ -4078,9 +4149,20 @@ pub async fn problem_report_save(app: AppHandle, text: String) -> CmdResult<Opti
     else {
         return Ok(None);
     };
-    std::fs::write(&path, text)
-        .map_err(|e| ApiError::local(format!("The report could not be saved: {e}")))?;
-    Ok(Some(path))
+    blocking(app, "Saving the report", move |_, _| {
+        std::fs::write(&path, text)
+            .map_err(|e| ApiError::local(format!("The report could not be saved: {e}")))?;
+        let file = match source {
+            Some(source) => Some(crate::report::save_beside(&path, &source).map_err(|e| {
+                ApiError::local(format!(
+                    "The report was saved, but the file could not be copied beside it: {e}"
+                ))
+            })?),
+            None => None,
+        };
+        Ok(Some(SavedReport { path, file }))
+    })
+    .await
 }
 
 /// *Settings → Report problems to*: an http(s) address of the operator's

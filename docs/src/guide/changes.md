@@ -48,7 +48,9 @@ release.
    order* creates a draft with the in-work revisions of the affected items (items without a revision in work are
    listed – revise them and add the
    revision to the draft), or *Link* an existing open change order. The
-   change order runs through review as usual.
+   change order runs through review as usual. Creating again makes no empty drafts:
+   when nothing could be added and an open change order is linked already, the
+   request is refused and names it.
 5. **Implemented** – when a linked change order is released, the request
    becomes *implemented* in the same transaction, and everybody involved is
    told.

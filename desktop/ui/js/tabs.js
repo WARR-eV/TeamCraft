@@ -504,6 +504,7 @@ function openRecent(e) {
  * closed the wizard early goes above the counts (onboarding.js homeStartCard).
  */
 export function renderWelcome(body, toolbar) {
+  homeUpdate = null;
   append(toolbar, [
     canEdit() ? tool("New item", "plus", function () { newItemDialog(); }, { primary: true }) : null,
     tool("Refresh", "refresh", function () { selectView(state.view); refreshWorklistCount(); renderActive(); })
@@ -532,7 +533,9 @@ export function renderWelcome(body, toolbar) {
   var activity = h("section.panel", null, [h("div.panel-head", null, [h("h2", { text: "Recent activity" })]),
     h("p.small.dim", { text: "Loading…" })]);
   append(columns, activity);
-  api("GET", "/activity?limit=12").then(function (entries) {
+  var activityShown = false;
+  var loadActivity = function () { api("GET", "/activity?limit=12").then(function (entries) {
+    activityShown = true;
     clear(activity);
     append(activity, h("div.panel-head", null, [h("h2", { text: "Recent activity" })]));
     append(activity, entries && entries.length ? table(["When", "Who", "What"], entries.map(function (a) {
@@ -540,9 +543,11 @@ export function renderWelcome(body, toolbar) {
         h("span", { title: a.username, text: a.user_display_name || a.username }), a.summary] };
     })) : h("p.empty", { text: "No activity yet." }));
   }, function () {
-    // an older server has no /activity: Home goes without
-    activity.remove();
-  });
+    // an older server has no /activity: Home goes without (a later load
+    // that fails keeps what is shown)
+    if (!activityShown) activity.remove();
+  }); };
+  loadActivity();
   var fill = function (wl) {
     if (!wl) return;
     clear(summary);
@@ -552,6 +557,8 @@ export function renderWelcome(body, toolbar) {
       if (i) summary.appendChild(document.createTextNode(" · "));
       summary.appendChild(h("button.link", { type: "button", title: "Open the Worklist", on: { click: function () { selectView("worklist"); } } }, p.text));
     });
+    var old = welcome.querySelector(".stats");
+    if (old) old.remove();
     var s = wl.stats;
     welcome.insertBefore(h("div.stats", null, [
       stat(s.items, "Items"), stat(s.revisions_in_work, "WIP"), stat(s.revisions_in_review, "In Review"),
@@ -559,12 +566,25 @@ export function renderWelcome(body, toolbar) {
     ]), columns);
     // a Home drawn again meanwhile has its own card
     homeStartCard(wl).then(function (card) {
-      if (card && welcome.isConnected) welcome.insertBefore(card, welcome.querySelector(".stats") || columns);
+      if (card && welcome.isConnected && !welcome.querySelector(".home-start")) welcome.insertBefore(card, welcome.querySelector(".stats") || columns);
     });
   };
+  homeUpdate = { page: welcome, run: function (wl) { fill(wl); loadActivity(); } };
   append(welcome, columns);
   if (w) fill(w);
   else refreshWorklistCount().then(function (wl) { if (wl) fill(wl); }, function () {});
+}
+
+/** The Home page shown now, so that live updates (#603) can fill it again. */
+var homeUpdate = null;
+
+/** Whether the Home page is the one shown. */
+export function homeOpen() { return !!(homeUpdate && homeUpdate.page.isConnected); }
+
+/** A newer worklist: the Home page that is shown fills its counts and recent
+ *  activity again, in place (no redraw: the focus and the toolbar stay). */
+export function updateHome(wl) {
+  if (homeOpen()) homeUpdate.run(wl);
 }
 
 /** A Home card title with its count as a muted trailing number, like the

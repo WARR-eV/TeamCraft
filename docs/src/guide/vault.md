@@ -245,6 +245,20 @@ revision afterwards.
 * **More → Save as…** on a revision page creates a new item from it: the attributes
   and, optionally, the current files and the BOM. The new item starts with
   revision A, checked out to you; the source does not change.
+  * **Folders:** in the project group of the source, the copied files go into a
+    sub-folder named after the new item number (`chassis/bracket.prt` becomes
+    `chassis/PRT-000043/bracket.prt`), and so does the new item. Both items
+    would otherwise claim one place in the desktop working folder. The file
+    names stay, so the references inside the copied CAD files keep their names.
+    A copied assembly is one folder further from parts that were next to the
+    source; its CAD program may ask where they are. In another group, and
+    without the files, the folders stay as they are.
+  * **Mass settings:** the density override is copied; with the files also the
+    length unit and the units shown per file and the chosen geometry file.
+    **Measured** mass, centre of gravity and inertia (with their note) are not
+    copied: they were measured on a part of the source item. Enter them again
+    once the new part has been measured. *Revise* keeps them, because it is the
+    same item.
 
 ## Desktop working folder
 

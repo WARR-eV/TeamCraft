@@ -3,7 +3,7 @@
 // server's assistant) or on a local ACP agent.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, api, append, call, clear, dialog, errorText, field, h, markTyped, rowKeys, setStatus, state, toast, tool } from "./core.js";
+import { $, api, append, call, clear, dialog, errorNotice, errorText, field, h, markTyped, rowKeys, setStatus, state, toast, tool } from "./core.js";
 import { markdown } from "/static/shared/js/markdown.js";
 import { label } from "/static/shared/js/format.js";
 import { refreshWorklistCount } from "./shell.js";
@@ -266,7 +266,9 @@ export function agentRow(el) {
 
 export function agentNote(text, kind) {
   agent.current = null;
-  agentRow(h("p.agent-note" + (kind ? "." + kind : ""), { text: text }));
+  // an error offers *Report…* like every other (#381)
+  agentRow(kind === "error" ? errorNotice("p.agent-note.error", text, "Agent")
+    : h("p.agent-note" + (kind ? "." + kind : ""), { text: text }));
 }
 
 /** Message and thought chunks: one growing block per message. */

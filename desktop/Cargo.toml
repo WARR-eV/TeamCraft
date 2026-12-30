@@ -28,6 +28,9 @@ futures-core = "0.3"
 gethostname = "1.1"
 hex = "0.4"
 rand = "0.10"
+# Ed25519 check of the release signature (src/update.rs, #467); the version
+# the TLS of reqwest builds already
+ring = "0.17"
 # gzip: the server compresses the 3D preview meshes for clients that take it (#574)
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "stream", "gzip"] }
 serde = { version = "1", features = ["derive"] }
