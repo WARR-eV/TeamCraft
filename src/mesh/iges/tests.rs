@@ -118,7 +118,8 @@ fn whole_analytic_surfaces() {
 #[test]
 fn parameter_curves_do_not_count_for_the_size() {
     let sphere = [(116, FREE, "0,0,0,0"), (196, FREE, "1,5.0")];
-    let expected = read(&iges(&sphere)).unwrap().triangle_count();
+    let model = |entities: &[(u32, &str, &str)]| Reader::new(&iges(entities)).unwrap().size();
+    close(model(&sphere), 300.0_f64.sqrt(), 1e-9);
     let line = (110, DEPENDENT, "0,0,0,360,180,0");
     let chain = (102, DEPENDENT, "1,5");
     for boundary in [
@@ -128,9 +129,10 @@ fn parameter_curves_do_not_count_for_the_size() {
     ] {
         let mut entities = sphere.to_vec();
         entities.extend([line, chain, boundary]);
-        let mesh = read(&iges(&entities)).unwrap();
-        assert_eq!(mesh.triangle_count(), expected, "{}", boundary.0);
+        close(model(&entities), 300.0_f64.sqrt(), 1e-9);
     }
+    // a line that belongs to no boundary is part of the model
+    close(model(&[line]), 162_000.0_f64.sqrt(), 1e-9);
 }
 
 #[test]

@@ -693,15 +693,22 @@ impl Reader<'_> {
     }
 }
 
+impl<'a> Reader<'a> {
+    /// The tolerances follow from the size.
+    fn new(data: &'a [u8]) -> Result<Reader<'a>> {
+        Ok(Reader {
+            file: File::parse(data)?,
+            lists: HashMap::new(),
+            edges: HashMap::new(),
+            budget: MAX_GEOMETRY,
+            tol: 0.0,
+            reach: 0.0,
+        })
+    }
+}
+
 pub fn read(data: &[u8]) -> Result<Mesh> {
-    let mut reader = Reader {
-        file: File::parse(data)?,
-        lists: HashMap::new(),
-        edges: HashMap::new(),
-        budget: MAX_GEOMETRY,
-        tol: 0.0,
-        reach: 0.0,
-    };
+    let mut reader = Reader::new(data)?;
     let size = reader.size();
     reader.budget = MAX_GEOMETRY;
     reader.tol = CHORD * size;
