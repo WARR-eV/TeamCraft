@@ -25,6 +25,7 @@ use crate::{
         COMMON_UNITS,
     },
     error::{AppError, AppResult},
+    filecache::Composed,
     httprange,
     mesh::{read_part_key, Instanced, PartKey},
     models::{AttributeDef, FileRecord, Revision},
@@ -1073,7 +1074,8 @@ pub(crate) struct DownloadOf<'a> {
 /// The body of a whole-blob download, hashed while it streams (threat model
 /// F8, [`crate::vault::VerifiedBlob`]): on a mismatch the body ends short,
 /// the error is logged and an audit record `vault.checksum_mismatch` is
-/// written. Range answers are not checked (they never read the whole blob).
+/// written. Range answers check the blob before they start
+/// ([`blob_response_ranged`]).
 pub(crate) async fn verified_body(
     st: &AppState,
     sha256: &str,
@@ -1148,9 +1150,10 @@ pub(crate) async fn blob_response(
 /// [`blob_response`] that answers `Range` / `If-Range` (a client resuming
 /// a download half-way, see `httprange`): `206` with the asked bytes, `416`
 /// past the end, otherwise the whole file. Every answer names
-/// `Accept-Ranges: bytes` and the ETag `"<sha256>"`. Only the whole file is
-/// hash-checked while it streams; a range is not (the client's own check of
-/// the assembled file against the ETag, the SHA-256, covers it).
+/// `Accept-Ranges: bytes` and the ETag `"<sha256>"`. The whole file is
+/// hash-checked while it streams. Before a range is sent, the blob is checked
+/// once ([`crate::vault::Vault::verify_once`]); a changed one is refused and
+/// recorded like a mismatch of a whole download.
 pub(crate) async fn blob_response_ranged(
     st: &AppState,
     sha256: &str,
@@ -1182,6 +1185,25 @@ pub(crate) async fn blob_response_ranged(
             .header(header::CONTENT_RANGE, format!("bytes */{total}"))
             .body(Body::empty()),
         httprange::RangeDecision::Partial { start, end } => {
+            if !st.vault.verify_once(sha256).await? {
+                let mut conn = st.db.acquire().await?;
+                audit::record(
+                    &mut conn,
+                    Some(of.actor),
+                    "vault.checksum_mismatch",
+                    of.entity_type,
+                    Some(of.entity_id),
+                    format!(
+                        "Download of {filename} refused: the stored content does not match its \
+                         checksum (run `teamcraft vault check --verify-hashes`)"
+                    ),
+                    serde_json::json!({ "sha256": sha256 }),
+                )
+                .await?;
+                return Err(AppError::Other(anyhow::anyhow!(
+                    "the stored content of {filename} does not match its checksum {sha256}"
+                )));
+            }
             let mut file = st.vault.open_blob(sha256).await?;
             file.seek(std::io::SeekFrom::Start(start))
                 .await
@@ -1438,12 +1460,7 @@ pub(crate) async fn thumbnail_response(
     let cache = st.vault.root().join("previews");
     let found = match rendered_thumbnail(st, me, &f, &cache).await? {
         Some(rendered) => Some(rendered),
-        None => {
-            let sha256 = f.sha256.clone();
-            tokio::task::spawn_blocking(move || thumbnail::cached(&cache, &sha256, &blob))
-                .await
-                .map_err(|e| AppError::Other(anyhow::anyhow!("thumbnail task failed: {e}")))??
-        }
+        None => thumbnail::cached_isolated(&cache, &f.sha256, &blob).await?,
     };
     let Some(image) = found else {
         return Err(AppError::not_found(format!(
@@ -1451,7 +1468,7 @@ pub(crate) async fn thumbnail_response(
             f.filename
         )));
     };
-    Response::builder()
+    let mut response = Response::builder()
         .header(header::CONTENT_TYPE, image.content_type)
         .header(header::CACHE_CONTROL, "private, no-cache")
         .header(header::ETAG, etag)
@@ -1460,7 +1477,11 @@ pub(crate) async fn thumbnail_response(
             AppError::Other(anyhow::anyhow!(
                 "building the thumbnail response failed: {e}"
             ))
-        })
+        })?;
+    if composed {
+        response.extensions_mut().insert(Composed);
+    }
+    Ok(response)
 }
 
 pub async fn thumbnail(
@@ -1758,6 +1779,8 @@ pub(crate) async fn mesh_response(
             "Design views and model states are read from Inventor assemblies only.".into(),
         )),
     };
+    // put together from other files, possibly of other groups (`filecache`)
+    let composed = direct.is_err();
     let path = match direct {
         Ok(path) => path,
         // an NX or SOLIDWORKS assembly: put together from its parts' previews
@@ -1834,7 +1857,12 @@ pub(crate) async fn mesh_response(
             }
         }
     };
-    built.map_err(|e| AppError::Other(anyhow::anyhow!("building the mesh response failed: {e}")))
+    let mut response = built
+        .map_err(|e| AppError::Other(anyhow::anyhow!("building the mesh response failed: {e}")))?;
+    if composed {
+        response.extensions_mut().insert(Composed);
+    }
+    Ok(response)
 }
 
 /// Part keys taken from a request at most.

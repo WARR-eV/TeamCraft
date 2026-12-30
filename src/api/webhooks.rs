@@ -73,6 +73,7 @@ pub(super) async fn create(
         &st.db,
         &me,
         st.webhooks.policy(),
+        st.webhooks.secret_key(),
         WebhookInput {
             name: body.name,
             url: body.url,
@@ -152,7 +153,8 @@ pub(super) async fn rotate_secret(
     ApiUser(me): ApiUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Value>> {
-    let (webhook, secret) = webhooks::rotate_secret(&st.db, &me, id).await?;
+    let (webhook, secret) =
+        webhooks::rotate_secret(&st.db, &me, st.webhooks.secret_key(), id).await?;
     Ok(Json(json!({ "webhook": webhook, "secret": secret })))
 }
 

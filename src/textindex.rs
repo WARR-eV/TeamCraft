@@ -141,53 +141,79 @@ fn is_decimal_number(word: &str) -> bool {
             .all(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e' | 'E'))
 }
 
-/// Reads (the beginning of) a stored file and extracts its text. A large
-/// plain-text file (solver log, print output) keeps its end as well: the
-/// text of the beginning, the marker [`TAIL_MARK`] and the text of the last
-/// `TAIL_READ` (64 KiB) bytes – where a solver writes its status and final
-/// values. The end is only added when the beginning was text and the end is
-/// text in the same encoding (no NUL, no UTF-16 byte order mark at the start).
+/// The text of a stored file (of its beginning): a PDF or HTML report in the
+/// `text-extract` child, every other format in the `parse-file` child
+/// ([`crate::isolated`]). A large plain-text file (solver log, print output)
+/// keeps its end as well: the text of the beginning, the marker [`TAIL_MARK`]
+/// and the text of the last `TAIL_READ` (64 KiB) bytes – where a solver writes
+/// its status and final values. The end is only added when the beginning was
+/// text and the end is text in the same encoding (no NUL, no UTF-16 byte order
+/// mark at the start).
 pub async fn extract_file(path: &Path, filename: &str) -> String {
-    if kind_of(filename) == Kind::None {
-        return String::new();
-    }
-    let Ok(mut file) = tokio::fs::File::open(path).await else {
-        return String::new();
-    };
     match kind_of(filename) {
-        Kind::Pdf => return crate::pdftext::extract_file(file).await,
-        Kind::Html => return crate::htmltext::extract_file(file).await,
+        Kind::None => return String::new(),
+        kind @ (Kind::Pdf | Kind::Html) => {
+            let Ok(file) = tokio::fs::File::open(path).await else {
+                return String::new();
+            };
+            return if kind == Kind::Pdf {
+                crate::pdftext::extract_file(file).await
+            } else {
+                crate::htmltext::extract_file(file).await
+            };
+        }
         _ => {}
     }
-    let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
-    let mut content = Vec::new();
-    if (&mut file)
-        .take(MAX_READ)
-        .read_to_end(&mut content)
-        .await
-        .is_err()
-    {
-        return String::new();
+    let job = crate::isolated::Job::TextIndex {
+        filename: filename.to_string(),
+    };
+    match crate::isolated::read_file::<String>(job, path).await {
+        Ok(text) => text,
+        Err(e) => {
+            tracing::debug!(error = %e, "no text from the file");
+            String::new()
+        }
     }
+}
+
+/// The work of [`extract_file`] for the formats that are no PDF or HTML, in
+/// this process (the `parse-file` child).
+pub(crate) fn extract_path(path: &Path, filename: &str) -> std::io::Result<String> {
+    let mut file = std::fs::File::open(path)?;
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut content = Vec::new();
+    let mut beginning = std::io::Read::take(&file, MAX_READ);
+    std::io::Read::read_to_end(&mut beginning, &mut content)?;
     let tail = if kind_of(filename) == Kind::PlainText && len > 2 * TAIL_READ {
-        read_tail(&mut file, TAIL_READ).await
+        tail_of(&mut file, len, TAIL_READ)
     } else {
         Vec::new()
     };
-    // CPU work on up to MAX_READ bytes: off the async worker threads, so
-    // other requests are not held up by a large upload
-    let filename = filename.to_string();
-    tokio::task::spawn_blocking(move || {
-        let text = extract(&filename, &content);
-        let cut = len > MAX_READ || text.chars().count() >= MAX_TEXT;
-        if cut && tail_usable(&content, &text, &tail) {
-            with_tail(text, &tail)
-        } else {
-            text
-        }
+    let text = extract(filename, &content);
+    let cut = len > MAX_READ || text.chars().count() >= MAX_TEXT;
+    Ok(if cut && tail_usable(&content, &text, &tail) {
+        with_tail(text, &tail)
+    } else {
+        text
     })
-    .await
-    .unwrap_or_default()
+}
+
+/// [`read_tail`] of a file of `len` bytes, without the async runtime.
+fn tail_of(file: &mut std::fs::File, len: u64, max: u64) -> Vec<u8> {
+    use std::io::Seek as _;
+    let start = len.saturating_sub(max);
+    if file.seek(std::io::SeekFrom::Start(start)).is_err() {
+        return Vec::new();
+    }
+    let mut tail = Vec::new();
+    let mut end = std::io::Read::take(&*file, max);
+    if std::io::Read::read_to_end(&mut end, &mut tail).is_err() {
+        return Vec::new();
+    }
+    if start == 0 {
+        return tail;
+    }
+    from_next_line(tail)
 }
 
 /// Bytes read from the end of a large plain-text file.

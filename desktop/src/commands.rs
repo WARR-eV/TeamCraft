@@ -127,16 +127,22 @@ async fn open_in_browser(app: AppHandle, url: String) -> CmdResult<()> {
 /// program that takes the file: call it through [`blocking`], as
 /// [`open_file`] does.
 fn open_with_system(app: &AppHandle, path: &std::path::Path) -> CmdResult<()> {
-    // the files of the working folder come from other people
+    refuse_programs(path)?;
+    app.opener()
+        .open_path(path.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| ApiError::local(format!("Could not open {}: {e}", path.display())))
+}
+
+/// The files of the working folder come from other people: one the system
+/// would run is opened neither by the system nor by a CAD program.
+fn refuse_programs(path: &std::path::Path) -> CmdResult<()> {
     if crate::layout::starts_a_program(path) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         return Err(ApiError::local(format!(
             "{name} can run commands on this computer, so TeamCraft does not open it. Use “Show in folder” and start it yourself if you trust where it comes from."
         )));
     }
-    app.opener()
-        .open_path(path.to_string_lossy().to_string(), None::<&str>)
-        .map_err(|e| ApiError::local(format!("Could not open {}: {e}", path.display())))
+    Ok(())
 }
 
 /// [`open_with_system`] off the main thread.
@@ -2181,6 +2187,22 @@ pub fn set_zoom(app: AppHandle, state: State<'_, AppState>, level: f64) -> CmdRe
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_file_that_starts_a_program_is_given_to_no_program() {
+        for name in ["macro.py", "drawing.pdf.exe", "part.ipt.lnk"] {
+            assert!(
+                refuse_programs(std::path::Path::new(name)).is_err(),
+                "{name}"
+            );
+        }
+        for name in ["part.ipt", "frame.sldasm", "bracket.FCStd", "model.prt.12"] {
+            assert!(
+                refuse_programs(std::path::Path::new(name)).is_ok(),
+                "{name}"
+            );
+        }
+    }
+
     /// Every `api("METHOD", …)` of the user interface is a method the command
     /// knows; one it refused made a setting that could never be saved.
     #[test]
@@ -3176,6 +3198,8 @@ pub async fn workspace_open_cad(
             "{file} is not in the working folder – check out or use “Get files” first."
         )));
     };
+    // before any way to a CAD program: a script given to one would run (#659)
+    refuse_programs(&path)?;
     // a group that pins no version lets any running installation open it (#483)
     let any_version = !wish.pins_version();
     let mut plan =

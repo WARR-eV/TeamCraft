@@ -1,6 +1,6 @@
 //! Downloads check the blob's SHA-256 while they stream (threat model F8): a
 //! vault object changed on disk ends the body short – the client discards
-//! the download – and leaves an audit record; ranges are served unchecked.
+//! the download – and leaves an audit record; a range of it is refused.
 
 mod common;
 
@@ -131,8 +131,14 @@ async fn a_changed_blob_ends_the_download_and_is_audited() {
     assert_eq!(details["sha256"], sha256);
     assert_ne!(details["actual"], sha256);
 
-    // a range is served as stored, unchecked (documented)
+    // a range of a changed blob is refused (#659)
+    let (status, _, body) = download(&app, &uri, &token, Some("bytes=0-3")).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_ne!(body.unwrap(), &changed[..4]);
+
+    // and served again once the content is back
+    tamper(&app, &sha256, content);
     let (status, _, body) = download(&app, &uri, &token, Some("bytes=0-3")).await;
     assert_eq!(status, StatusCode::PARTIAL_CONTENT);
-    assert_eq!(body.unwrap(), &changed[..4]);
+    assert_eq!(body.unwrap(), &content[..4]);
 }

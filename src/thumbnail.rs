@@ -85,11 +85,32 @@ pub fn supports(format_id: &str) -> bool {
 }
 
 /// An image found in a file.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Thumbnail {
     /// `image/png` or `image/bmp`.
     pub content_type: &'static str,
     pub bytes: Vec<u8>,
+}
+
+/// Read back from the parser child (`crate::isolated`): only the content
+/// types this module writes are taken.
+impl<'de> serde::Deserialize<'de> for Thumbnail {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Wire {
+            content_type: String,
+            bytes: Vec<u8>,
+        }
+        let wire = <Wire as serde::Deserialize>::deserialize(deserializer)?;
+        let content_type = ["image/png", "image/bmp", "image/jpeg"]
+            .into_iter()
+            .find(|t| *t == wire.content_type)
+            .ok_or_else(|| <D::Error as serde::de::Error>::custom("unknown image type"))?;
+        Ok(Thumbnail {
+            content_type,
+            bytes: wire.bytes,
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -498,6 +519,33 @@ pub fn cached(cache_dir: &Path, sha256: &str, blob: &Path) -> io::Result<Option<
     let found = extract(blob)?;
     store(cache_dir, sha256, found.as_ref())?;
     Ok(found)
+}
+
+/// [`cached`] for the server: a blob not looked at yet is read in the
+/// `parse-file` child ([`crate::isolated`]), never in the server process.
+pub(crate) async fn cached_isolated(
+    cache_dir: &Path,
+    sha256: &str,
+    blob: &Path,
+) -> io::Result<Option<Thumbnail>> {
+    let (cache, sha) = (cache_dir.to_path_buf(), sha256.to_string());
+    let known = tokio::task::spawn_blocking(move || lookup(&cache, &sha))
+        .await
+        .map_err(io::Error::other)??;
+    if let Some(known) = known {
+        return Ok(known);
+    }
+    let found =
+        crate::isolated::read_file::<Option<Thumbnail>>(crate::isolated::Job::Thumbnail, blob)
+            .await
+            .map_err(|e| io::Error::other(e.to_string()))?;
+    let (cache, sha) = (cache_dir.to_path_buf(), sha256.to_string());
+    tokio::task::spawn_blocking(move || {
+        store(&cache, &sha, found.as_ref())?;
+        Ok(found)
+    })
+    .await
+    .map_err(io::Error::other)?
 }
 
 /// Side of the thumbnails rendered from a 3D preview.

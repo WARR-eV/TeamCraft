@@ -1069,7 +1069,7 @@ async fn csrf_guard(State(st): State<AppState>, req: Request, next: Next) -> Res
     if !safe && !same_origin(req.headers(), &st.config.public_url) {
         tracing::warn!(
             origin = ?req.headers().get(header::ORIGIN),
-            path = %req.uri().path(),
+            path = %crate::logged_path(req.extensions(), req.uri(), st.config.log_route_templates),
             "blocked cross-site request"
         );
         return AppError::Forbidden(

@@ -208,6 +208,22 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         max_memory_bytes: u64,
     },
+    /// One job of `teamcraft::isolated` on an uploaded file (used by the
+    /// server, which parses no uploads in its own process: the sandbox of the
+    /// other parser children, plus time and memory limits). The answer goes to
+    /// standard output as JSON.
+    #[command(hide = true)]
+    ParseFile {
+        /// The job as JSON.
+        #[arg(long)]
+        job: String,
+        /// The stored file to read; jobs on uploaded bytes read standard input.
+        #[arg(long)]
+        input: Option<std::path::PathBuf>,
+        /// Limit the address space of this process (0 = unlimited).
+        #[arg(long, default_value_t = 0)]
+        max_memory_bytes: u64,
+    },
 }
 
 #[derive(Subcommand)]
@@ -478,6 +494,15 @@ fn main() -> ExitCode {
             }
         };
     }
+    if let Some(Command::ParseFile {
+        job,
+        input,
+        max_memory_bytes,
+    }) = &cli.command
+    {
+        teamcraft::preview::limit_memory(*max_memory_bytes);
+        return parse_file(job, input.as_deref());
+    }
     match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -505,6 +530,7 @@ async fn run(cli: Cli) -> ExitCode {
         Command::PreviewMesh { .. } => unreachable!("handled above"),
         Command::TextExtract { .. } => unreachable!("handled above"),
         Command::ScanRefs { .. } => unreachable!("handled above"),
+        Command::ParseFile { .. } => unreachable!("handled above"),
         Command::Healthcheck { addr } => return healthcheck(addr),
         Command::Mcp {
             server,
@@ -974,6 +1000,32 @@ fn exact_solid(
         }
     }
     match teamcraft::preview::run_exact_job(format, input, job, max_input_bytes) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `teamcraft parse-file`: only the input file may be read, nothing is
+/// written; errors as the last line of stderr.
+fn parse_file(job: &str, input: Option<&std::path::Path>) -> ExitCode {
+    use std::io::Write as _;
+    let read: Vec<&std::path::Path> = input.into_iter().collect();
+    let confined = teamcraft::sandbox::confine(&read, &[]);
+    teamcraft::sandbox::warn_unconfined(confined);
+    // the parser's panic messages are not meant for users
+    std::panic::set_hook(Box::new(|_| {}));
+    let answer = serde_json::from_str::<teamcraft::isolated::Job>(job)
+        .map_err(anyhow::Error::from)
+        .and_then(|job| teamcraft::isolated::run_job(&job, input, std::io::stdin().lock()))
+        .and_then(|answer| {
+            let mut out = std::io::stdout().lock();
+            out.write_all(&answer)?;
+            Ok(out.flush()?)
+        });
+    match answer {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("Error: {e}");
