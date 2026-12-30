@@ -732,3 +732,64 @@ async fn too_many_items_are_rejected_before_any_is_resolved() {
     }
     app.teardown().await;
 }
+
+/// Raises a request and accepts it; its API path.
+async fn raise_and_accept(app: &common::TestApp, token: &str, body: Value) -> String {
+    let created = raise(app, token, body).await;
+    let ecr = created["change_request"]["number"].as_str().unwrap();
+    let url = format!("/api/v1/change-requests/{ecr}");
+    let r = app
+        .api(
+            Method::POST,
+            &format!("{url}/decide"),
+            token,
+            Some(json!({ "decision": "accept" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    url
+}
+
+/// A second `create-change` that could take nothing over is refused and names
+/// the change order, also when two calls arrive at once; a request without
+/// items gets its first one.
+#[tokio::test]
+async fn repeated_create_change_leaves_no_empty_drafts() {
+    let app = app_or_skip!();
+    let (_, eng) = app.user_in("erika", Role::Editor, &["ROCKET"]).await;
+    let part = create_part(&app, &eng, "Bracket").await;
+
+    for body in [
+        json!({ "title": "With an item", "items": [{ "item": part }] }),
+        json!({ "title": "Without items" }),
+    ] {
+        let url = raise_and_accept(&app, &eng, body).await;
+        let create = format!("{url}/create-change");
+        let (first, second) = tokio::join!(
+            app.api(Method::POST, &create, &eng, None),
+            app.api(Method::POST, &create, &eng, None),
+        );
+        let (won, lost) = if first.status == StatusCode::CREATED {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        assert_eq!(won.status, StatusCode::CREATED, "{}", won.text());
+        assert_eq!(lost.status, StatusCode::CONFLICT, "{}", lost.text());
+        let chg = won.json()["change"]["number"].as_str().unwrap().to_string();
+        assert!(lost.text().contains(&chg), "{}", lost.text());
+        let r = app.api(Method::GET, &url, &eng, None).await;
+        assert_eq!(
+            r.json()["changes"].as_array().unwrap().len(),
+            1,
+            "{}",
+            r.text()
+        );
+    }
+    let drafts: i64 = sqlx::query_scalar("SELECT count(*) FROM changes")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(drafts, 2, "the refused calls keep nothing");
+    app.teardown().await;
+}
