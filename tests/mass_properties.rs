@@ -806,3 +806,86 @@ async fn the_nist_assembly_in_one_revision_is_ambiguous() {
     assert_eq!(g.files, names.len());
     assert_eq!(g.candidates[0].files.len(), 2);
 }
+
+/// *Save as* (#713, #725): in the same group the copy goes into a sub-folder
+/// named after it, and it keeps the mass settings, not the measurements.
+#[tokio::test]
+async fn save_as_moves_the_copy_aside_and_keeps_the_mass_settings() {
+    let app = app_or_skip!();
+    let (max_actor, max) = app.user_in("max", Role::Editor, &["ROCKET"]).await;
+    let part = app
+        .create_item(
+            &max,
+            json!({ "item_type": "part", "name": "Panel", "project": "ROCKET", "folder": "chassis" }),
+        )
+        .await;
+    upload(&app, &max, &part, "panel.stl", &box_stl([0.0; 3], [1.0; 3])).await;
+    let rev = revision_id(&app, &part, "A").await;
+    let file: Uuid = sqlx::query_scalar("SELECT id FROM files WHERE revision_id = $1")
+        .bind(rev)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    mass::update_settings(
+        &app.pool,
+        &max_actor,
+        rev,
+        mass::MassSettingsUpdate {
+            density_kg_m3: Some(2700.0),
+            geometry_file_id: Some(file),
+            length_unit: Some("m".into()),
+            instances: Some(3),
+            measured_mass_kg: Some(12.0),
+            measured_cg_m: Some([0.1, 0.2, 0.3]),
+            measured_inertia_kg_m2: None,
+            measured_note: "scale".into(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let save_as = format!("/api/v1/items/{part}/revisions/A/save-as");
+    let r = app.api(Method::POST, &save_as, &max, Some(json!({}))).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    let copy = r.json()["item_number"].as_str().unwrap().to_string();
+    let copy_rev = revision_id(&app, &copy, "A").await;
+    let expected = format!("chassis/{copy}");
+    assert_eq!(r.json()["item_folder"], expected.as_str(), "{}", r.text());
+    let folder: String = sqlx::query_scalar("SELECT folder FROM files WHERE revision_id = $1")
+        .bind(copy_rev)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(folder, expected);
+    let stored = mass::revision_settings(&app.pool, &max_actor, copy_rev)
+        .await
+        .unwrap();
+    assert_eq!(stored.settings.density_kg_m3, Some(2700.0));
+    let new_file = &stored.files[0];
+    assert_ne!(new_file.id, file);
+    assert_eq!(stored.settings.geometry_file_id, Some(new_file.id));
+    assert_eq!(new_file.length_unit.as_deref(), Some("m"));
+    assert_eq!(new_file.instances, 3);
+    assert_eq!(stored.settings.measured_mass_kg, None);
+    assert_eq!(stored.settings.measured_cg_m, None);
+    assert_eq!(stored.settings.measured_note, "");
+
+    // without files: the density only, and the item stays next to its source
+    let r = app
+        .api(
+            Method::POST,
+            &save_as,
+            &max,
+            Some(json!({ "files": false })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text());
+    assert_eq!(r.json()["item_folder"], "chassis");
+    let bare = r.json()["item_number"].as_str().unwrap().to_string();
+    let bare_rev = revision_id(&app, &bare, "A").await;
+    let stored = mass::revision_settings(&app.pool, &max_actor, bare_rev)
+        .await
+        .unwrap();
+    assert_eq!(stored.settings.density_kg_m3, Some(2700.0));
+    assert_eq!(stored.settings.geometry_file_id, None);
+}

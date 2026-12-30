@@ -678,8 +678,8 @@ pub enum GetAction {
     /// Changed here: kept untouched, never overwritten.
     KeepModified,
     /// Another file sits at this place (another item with the same folder
-    /// and name, or a file that did not come from TeamCraft): reported,
-    /// never overwritten.
+    /// and name – also with the same content – or a file that did not come
+    /// from TeamCraft): reported, never overwritten.
     Clash { with: String },
 }
 
@@ -703,10 +703,7 @@ pub fn foreign_copies(
     let mut ids: Vec<String> = Vec::new();
     for file in files {
         let rel = file.rel();
-        let Some(sha) = local.get(&key_of(&rel)) else {
-            continue;
-        };
-        if sha.eq_ignore_ascii_case(&file.sha256) {
+        if !local.contains_key(&key_of(&rel)) {
             continue;
         }
         if let Some(e) = state.get(&rel) {
@@ -732,7 +729,9 @@ pub fn still_at_place(entry: &Entry, folder: &str, filename: &str) -> bool {
 /// path of a server file ([`key_of`] → sha256). `gone` holds the file ids of
 /// [`foreign_copies`] whose file is no longer at that place on the server
 /// (its item was deleted, the file moved, was renamed or removed): an
-/// unchanged copy of such a file is replaced, a changed one is kept.
+/// unchanged copy of such a file is replaced, a changed one is kept. A copy
+/// of another item's file that is still there is a clash whatever its
+/// content: the place is that item's, as in the Workspace tab.
 pub fn plan_get(
     files: &[ServerFile],
     state: &State,
@@ -757,9 +756,15 @@ pub fn plan_get(
         }
         claimed.insert(key.clone(), label);
         let entry = state.get(&rel);
+        let of_another_item =
+            |e: &Entry| !e.item.eq_ignore_ascii_case(&file.item) && !gone.contains(&e.file_id);
         let action = match local.get(&key) {
             None => GetAction::Download { replace: false },
-            Some(sha) if sha.eq_ignore_ascii_case(&file.sha256) => GetAction::UpToDate,
+            Some(sha)
+                if sha.eq_ignore_ascii_case(&file.sha256) && !entry.is_some_and(of_another_item) =>
+            {
+                GetAction::UpToDate
+            }
             Some(sha) => match entry {
                 Some(e) if e.item.eq_ignore_ascii_case(&file.item) => {
                     if sha.eq_ignore_ascii_case(&e.sha256) {
@@ -1676,10 +1681,38 @@ mod tests {
             },
             "a file still on the server keeps its place"
         );
-        // an up-to-date copy is not looked up
+        // the same content: another item's copy is looked up all the same, it
+        // is up to date only once that item's file is gone from the place
         let same: HashMap<String, String> =
             [("rover/gcu/cover.prt".to_string(), "new".to_string())].into();
-        assert!(foreign_copies(&files, &state, &same).is_empty());
+        assert_eq!(foreign_copies(&files, &state, &same), vec!["old-0"]);
+        let steps = plan_get(&files, &state, &same, &gone);
+        assert_eq!(steps[0].action, GetAction::UpToDate);
+    }
+
+    #[test]
+    fn a_file_of_another_item_with_the_same_content_is_a_clash() {
+        // #713: a copy made by *Save as* into the folder of its source
+        let source = server("PRT-000001", "A", "a.prt", "chassis", "same");
+        let copy = server("PRT-000002", "A", "a.prt", "chassis", "same");
+        let mut state = State::default();
+        state.insert(source.entry("same", 1, 1));
+        let local: HashMap<String, String> = [(key_of(&source.rel()), "same".to_string())].into();
+        let steps = plan_get(std::slice::from_ref(&copy), &state, &local, &HashSet::new());
+        assert_eq!(
+            steps[0].action,
+            GetAction::Clash {
+                with: "PRT-000001/A a.prt".into()
+            }
+        );
+        // its own item: up to date
+        let steps = plan_get(
+            std::slice::from_ref(&source),
+            &state,
+            &local,
+            &HashSet::new(),
+        );
+        assert_eq!(steps[0].action, GetAction::UpToDate);
     }
 
     #[test]
