@@ -115,7 +115,7 @@
       <fieldset class="plain">
         <legend>{{ t("account.also") }}</legend>
         <label class="check"><input type="checkbox" name="email" value="on" {% if notify.settings.email %}checked{% endif %}>
-          {{ t("account.by_email") }}{% if notify.settings.email_address %} {{ t("account.to_address", address=('<span class="mono">' ~ (notify.settings.email_address|e) ~ '</span>')|safe) }}{% endif %}</label>
+          {{ t("account.by_email") }}{% if notify.settings.email_address %} {{ t("account.to_address", address=('<span class="mono">'|safe ~ (notify.settings.email_address|e) ~ '</span>'|safe)|safe) }}{% endif %}</label>
         {% if not notify.email_enabled %}<p class="hint">{{ t("account.no_smtp") }}</p>
         {% elif not notify.settings.email_address %}<p class="hint">{{ t("account.no_address") }}{% if user.auth_source == "oidc" %}{{ t("account.from_sso") }}{% endif %}.</p>{% endif %}
         <label class="check"><input type="checkbox" name="mattermost" value="on" {% if notify.settings.mattermost %}checked{% endif %}>
@@ -146,7 +146,7 @@
 <div class="grid grid-2">
   <section class="card">
     <h2>{{ t("account.tokens") }}</h2>
-    <p class="hint">{{ t("account.tokens_hint", api=('<span class="mono">' ~ (api_base|e) ~ '</span>')|safe, ro=('<em>' ~ t("token.scope.read_only") ~ '</em>')|safe, mcp=('<em>' ~ t("token.scope.mcp_only") ~ '</em>')|safe) }}</p>
+    <p class="hint">{{ t("account.tokens_hint", api=('<span class="mono">'|safe ~ (api_base|e) ~ '</span>'|safe)|safe, ro=('<em>'|safe ~ t("token.scope.read_only") ~ '</em>'|safe)|safe, mcp=('<em>'|safe ~ t("token.scope.mcp_only") ~ '</em>'|safe)|safe) }}</p>
     {% if tokens %}
     <table>
       <thead><tr><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("account.prefix") }}</th><th scope="col">{{ t("account.scope") }}</th><th scope="col">{{ t("account.last_used") }}</th><th scope="col">{{ t("account.expires") }}</th><th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th></tr></thead>

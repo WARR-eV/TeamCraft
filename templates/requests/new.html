@@ -14,7 +14,7 @@
   <form class="stack" method="post" action="/requests">
     <input type="hidden" name="revision_id" value="{{ form.revision_id }}">
     {% if revision %}
-    <div class="notice">{% set rev_label = ('<strong class="mono">' ~ (revision.item_number|e) ~ '/' ~ (revision.code|e) ~ '</strong>')|safe %}{% if revision.project_code %}{{ t("request_new.about_group", rev=rev_label, name=revision.name, group=revision.project_code) }}{% else %}{{ t("request_new.about", rev=rev_label, name=revision.name) }}{% endif %}</div>
+    <div class="notice">{% set rev_label = ('<strong class="mono">'|safe ~ (revision.item_number|e) ~ '/'|safe ~ (revision.code|e) ~ '</strong>'|safe)|safe %}{% if revision.project_code %}{{ t("request_new.about_group", rev=rev_label, name=revision.name, group=revision.project_code) }}{% else %}{{ t("request_new.about", rev=rev_label, name=revision.name) }}{% endif %}</div>
     {% else %}
     <label>{{ t("request_new.affected") }} <span class="hint">{{ t("request_new.affected_hint") }}</span>
       <input type="text" name="item_number" value="{{ form.item_number }}" maxlength="64" placeholder="{{ t("change.item_ph") }}">

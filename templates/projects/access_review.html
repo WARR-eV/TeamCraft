@@ -25,7 +25,7 @@
   <p>{{ t("arev.every", interval_days=report.schedule.interval_days) }}
     {% if not report.schedule.due and report.schedule.next_review_at %}{{ t("arev.next", at=m.time(report.schedule.next_review_at)) }}{% endif %}</p>
   {% else %}
-  <p class="muted">{{ t("arev.no_schedule", link=('<a href="/projects/' ~ (project_id|e) ~ '#interfaces">' ~ t("arev.no_schedule_1") ~ '</a>')|safe) }}</p>
+  <p class="muted">{{ t("arev.no_schedule", link=('<a href="/projects/'|safe ~ (project_id|e) ~ '#interfaces">'|safe ~ t("arev.no_schedule_1") ~ '</a>'|safe)|safe) }}</p>
   {% endif %}
 </section>
 
@@ -37,8 +37,8 @@
   <h3>{{ t("arev.conditions_h") }}</h3>
   {% if report.conditions.required_claims or report.conditions.allowed_networks or report.conditions.max_signin_age_hours %}
   <ul>
-    {% for c in report.conditions.required_claims %}<li>{{ t("arev.claim", claim=('<span class="mono">' ~ (c.claim|e) ~ '</span>')|safe, values=c.values | join(", ")) }}</li>{% endfor %}
-    {% if report.conditions.allowed_networks %}<li>{{ t("arev.networks", allowed_networks=('<span class="mono">' ~ (report.conditions.allowed_networks | join(", ")|e) ~ '</span>')|safe) }}</li>{% endif %}
+    {% for c in report.conditions.required_claims %}<li>{{ t("arev.claim", claim=('<span class="mono">'|safe ~ (c.claim|e) ~ '</span>'|safe)|safe, values=c.values | join(", ")) }}</li>{% endfor %}
+    {% if report.conditions.allowed_networks %}<li>{{ t("arev.networks", allowed_networks=('<span class="mono">'|safe ~ (report.conditions.allowed_networks | join(", ")|e) ~ '</span>'|safe)|safe) }}</li>{% endif %}
     {% if report.conditions.max_signin_age_hours %}<li>{{ t("arev.signed_within", max_signin_age_hours=report.conditions.max_signin_age_hours) }}</li>{% endif %}
   </ul>
   {% else %}

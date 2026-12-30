@@ -13,7 +13,7 @@
   <form class="stack" method="post" action="/changes">
     <input type="hidden" name="revision_id" value="{{ form.revision_id }}">
     {% if revision %}
-    <div class="notice">{{ t("change_new.will_add", rev=('<strong class="mono">' ~ (revision.item_number|e) ~ '/' ~ (revision.code|e) ~ '</strong>')|safe, name=revision.name) }}</div>
+    <div class="notice">{{ t("change_new.will_add", rev=('<strong class="mono">'|safe ~ (revision.item_number|e) ~ '/'|safe ~ (revision.code|e) ~ '</strong>'|safe)|safe, name=revision.name) }}</div>
     {% endif %}
     <label>{{ t("common.title") }}
       <input type="text" name="title" value="{{ form.title }}" maxlength="200" required autofocus

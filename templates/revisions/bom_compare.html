@@ -70,7 +70,7 @@
   {% if depth == "all" %}
   <p class="hint">{{ t("bom_compare.all_hint", rule=rule|replace("_", " ")) }} {% if rule == "as_released" %}{{ t("bom_compare.counts_child") }}{% else %}{{ t("bom_compare.by_item") }}{% endif %}</p>
   {% else %}
-  <p class="hint">{{ t("bom_compare.single_hint", levels=('<em>' ~ t("bom_compare.all_levels") ~ '</em>')|safe) }}</p>
+  <p class="hint">{{ t("bom_compare.single_hint", levels=('<em>'|safe ~ t("bom_compare.all_levels") ~ '</em>'|safe)|safe) }}</p>
   {% endif %}
   {% else %}
   <p class="empty">{{ t("bom_compare.empty") }}</p>

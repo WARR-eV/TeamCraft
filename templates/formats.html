@@ -16,7 +16,7 @@
   <ul class="plain-list">
     <li><strong>{{ t("formats.preview") }}</strong> {{ t("formats.for") }} {% for p in previews %}<span class="mono">{{ p }}</span>{% if not loop.last %}, {% endif %}{% endfor %}.
       {{ t("formats.native", save='<em>Save as → STEP AP242</em>'|safe) }}</li>
-    <li><strong>{{ t("formats.same_ext") }}</strong> {{ t("formats.content_wins", prt='<span class="mono">.prt</span>'|safe, asm='<span class="mono">.asm</span>'|safe, heuristic=('<strong>' ~ t("formats.heuristic") ~ '</strong>')|safe, ugc='<span class="mono">#UGC:</span>'|safe) }}</li>
+    <li><strong>{{ t("formats.same_ext") }}</strong> {{ t("formats.content_wins", prt='<span class="mono">.prt</span>'|safe, asm='<span class="mono">.asm</span>'|safe, heuristic=('<strong>'|safe ~ t("formats.heuristic") ~ '</strong>'|safe)|safe, ugc='<span class="mono">#UGC:</span>'|safe) }}</li>
     <li><strong>{{ t("formats.case") }}</strong> {{ t("formats.case_text", a='<span class="mono">.CATPart</span>'|safe, b='<span class="mono">.SLDPRT</span>'|safe) }}</li>
     <li><strong>{{ t("formats.searched") }}</strong> {{ t("formats.searched_text") }}</li>
     <li><strong>JT</strong> ({{ t("formats.jt", jt='<span class="mono">.jt</span>'|safe) }}</li>

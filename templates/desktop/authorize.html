@@ -4,10 +4,10 @@
 <section class="card narrow">
   <p class="meta">TeamCraft Desktop</p>
   <h1>{{ t("desktop.heading", device=req.device) }}</h1>
-  <p>{{ t("desktop.asks", device=('<strong>' ~ (req.device|e) ~ '</strong>')|safe) }}
-    <strong>{{ me.display_name }}</strong> ({{ me.role|label(lang) }}). {{ t("desktop.token", token_days=token_days, link=('<a href="/account">' ~ t("desktop.token_1") ~ '</a>')|safe) }}</p>
+  <p>{{ t("desktop.asks", device=('<strong>'|safe ~ (req.device|e) ~ '</strong>'|safe)|safe) }}
+    <strong>{{ me.display_name }}</strong> ({{ me.role|label(lang) }}). {{ t("desktop.token", token_days=token_days, link=('<a href="/account">'|safe ~ t("desktop.token_1") ~ '</a>'|safe)|safe) }}</p>
   {% if demo %}
-  <p class="hint">{{ t("desktop.demo", device=('<strong>' ~ (req.device|e) ~ '</strong>')|safe) }}</p>
+  <p class="hint">{{ t("desktop.demo", device=('<strong>'|safe ~ (req.device|e) ~ '</strong>'|safe)|safe) }}</p>
   {% endif %}
   <p class="hint">{{ t("desktop.only") }}</p>
   <form method="post" action="/desktop/authorize" class="actions">

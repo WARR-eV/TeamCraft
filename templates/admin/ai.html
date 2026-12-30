@@ -6,18 +6,18 @@
   <div>
     <h1>{{ t("adm.ai") }}</h1>
     <p class="subtitle">
-      {{ t("adm.ai_subtitle", em=('<em>' ~ t("adm.ai_subtitle_1") ~ '</em>')|safe) }}
+      {{ t("adm.ai_subtitle", em=('<em>'|safe ~ t("adm.ai_subtitle_1") ~ '</em>'|safe)|safe) }}
       <a href="https://warr-ev.github.io/TeamCraft/admin/configuration.html#local-agents" rel="noopener">{{ t("adm.config_guide") }}</a>
     </p>
   </div>
 </div>
 
 {% if mode == "company-ai" %}
-<p class="notice">{{ t("adm.ai_company", em=('<em>' ~ t("adm.ai_company_1") ~ '</em>')|safe, strong=('<strong>' ~ t("adm.ai_company_2") ~ '</strong>')|safe) }}</p>
+<p class="notice">{{ t("adm.ai_company", em=('<em>'|safe ~ t("adm.ai_company_1") ~ '</em>'|safe)|safe, strong=('<strong>'|safe ~ t("adm.ai_company_2") ~ '</strong>'|safe)|safe) }}</p>
 {% elif mode == "no-ai" %}
-<p class="notice">{{ t("adm.ai_none", span=('<span class="mono">' ~ 'TEAMCRAFT_ASSISTANT_PROVIDER' ~ '</span>')|safe) }}</p>
+<p class="notice">{{ t("adm.ai_none", span=('<span class="mono">'|safe ~ 'TEAMCRAFT_ASSISTANT_PROVIDER'|safe ~ '</span>'|safe)|safe) }}</p>
 {% elif mode == "both" %}
-<p class="notice">{{ t("adm.ai_both", em=('<em>' ~ t("adm.ai_both_1") ~ '</em>')|safe, strong=('<strong>' ~ t("adm.ai_both_2") ~ '</strong>')|safe, span=('<span class="mono">' ~ 'TEAMCRAFT_LOCAL_AGENTS=off' ~ '</span>')|safe) }}</p>
+<p class="notice">{{ t("adm.ai_both", em=('<em>'|safe ~ t("adm.ai_both_1") ~ '</em>'|safe)|safe, strong=('<strong>'|safe ~ t("adm.ai_both_2") ~ '</strong>'|safe)|safe, span=('<span class="mono">'|safe ~ 'TEAMCRAFT_LOCAL_AGENTS=off'|safe ~ '</span>'|safe)|safe) }}</p>
 {% else %}
 <p class="notice">{{ t("adm.ai_local_only") }}</p>
 {% endif %}
@@ -29,7 +29,7 @@
     <dd><span class="mono">TEAMCRAFT_LOCAL_AGENTS={{ local_agents }}</span>
       {% if local_agents_allowed %}<span class="badge badge-released">{{ t("adm.allowed") }}</span>{% else %}<span class="badge badge-obsolete">{{ t("proj.off") }}</span>{% endif %}</dd>
     <dt>{{ t("adm.mcp_endpoint") }}</dt>
-    <dd>{% if local_agents_allowed %}{{ t("adm.mcp_open") }}{% else %}{{ t("adm.mcp_closed", span=('<span class="mono">' ~ '403' ~ '</span>')|safe) }}{% endif %}</dd>
+    <dd>{% if local_agents_allowed %}{{ t("adm.mcp_open") }}{% else %}{{ t("adm.mcp_closed", span=('<span class="mono">'|safe ~ '403'|safe ~ '</span>'|safe)|safe) }}{% endif %}</dd>
     <dt>{{ t("adm.agent_view") }}</dt>
     <dd>{% if local_agents_allowed and assistant %}{{ t("adm.view_choose") }}{% elif local_agents_allowed %}{{ t("adm.view_local") }}{% elif assistant %}{{ t("adm.view_company") }}{% else %}{{ t("adm.view_off") }}{% endif %}</dd>
   </dl>
@@ -49,9 +49,9 @@
     <dt>{{ t("adm.limits") }}</dt><dd>{{ t("adm.limits_text", max_steps=assistant.max_steps, max_tokens=assistant.max_tokens, run_timeout_secs=assistant.run_timeout_secs, max_concurrent=assistant.max_concurrent) }}</dd>
     <dt>{{ t("adm.conversations") }}</dt><dd>{{ t("adm.kept", retention_days=assistant.retention_days) }}</dd>
   </dl>
-  <p class="hint">{{ t("adm.recorded", link=('<a href="/admin/audit">' ~ t("adm.recorded_1") ~ '</a>')|safe, span=('<span class="mono">' ~ 'assistant.run' ~ '</span>')|safe) }}</p>
+  <p class="hint">{{ t("adm.recorded", link=('<a href="/admin/audit">'|safe ~ t("adm.recorded_1") ~ '</a>'|safe)|safe, span=('<span class="mono">'|safe ~ 'assistant.run'|safe ~ '</span>'|safe)|safe) }}</p>
   {% else %}
-  <p class="empty">{{ t("adm.not_configured", span=('<span class="mono">' ~ 'TEAMCRAFT_ASSISTANT_PROVIDER' ~ '</span>')|safe, span2=('<span class="mono">' ~ 'anthropic' ~ '</span>')|safe, span3=('<span class="mono">' ~ 'openai' ~ '</span>')|safe, span4=('<span class="mono">' ~ 'openai-compatible' ~ '</span>')|safe) }}</p>
+  <p class="empty">{{ t("adm.not_configured", span=('<span class="mono">'|safe ~ 'TEAMCRAFT_ASSISTANT_PROVIDER'|safe ~ '</span>'|safe)|safe, span2=('<span class="mono">'|safe ~ 'anthropic'|safe ~ '</span>'|safe)|safe, span3=('<span class="mono">'|safe ~ 'openai'|safe ~ '</span>'|safe)|safe, span4=('<span class="mono">'|safe ~ 'openai-compatible'|safe ~ '</span>'|safe)|safe) }}</p>
   {% endif %}
 </section>
 {% endblock %}

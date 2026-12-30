@@ -59,7 +59,7 @@
 <div class="notice">{{ t("change.implements") }} {% for r in implements %}<a href="/requests/{{ r.id }}">{{ r.number }}</a> {{ r.title }} ({{ r.status|label(lang) }}){% if not loop.last %} · {% endif %}{% endfor %}{% if change.status != "released" %} {% if implements|length > 1 %}{{ t("change.implemented_many") }}{% else %}{{ t("change.implemented_one") }}{% endif %}{% endif %}.</div>
 {% endif %}
 {% if change.status == "draft" %}
-<div class="notice">{{ t("change.draft_notice") }}{% if not can.submit and can.modify %} {{ t("change.submit_needs", link=('<a href="#readiness">' ~ t("change.readiness") ~ '</a>')|safe) }}{% endif %}</div>
+<div class="notice">{{ t("change.draft_notice") }}{% if not can.submit and can.modify %} {{ t("change.submit_needs", link=('<a href="#readiness">'|safe ~ t("change.readiness") ~ '</a>'|safe)|safe) }}{% endif %}</div>
 {% elif change.status == "in_review" %}
 <div class="notice">{{ t("change.in_review", at=m.time(change.submitted_at)) }}</div>
 {% elif change.status == "rejected" %}
@@ -71,7 +71,7 @@
 {% if can.review %}
 {#- the evidence comes before the signature (#513 T3): the decision card is
     after the impact analysis; this notice says it is waiting -#}
-<div class="notice review-pending" role="note"><strong>{{ t("change.pending") }}</strong> {{ t("change.pending_text", decide=('<a href="#decision">' ~ t("change.decide") ~ '</a>')|safe) }}</div>
+<div class="notice review-pending" role="note"><strong>{{ t("change.pending") }}</strong> {{ t("change.pending_text", decide=('<a href="#decision">'|safe ~ t("change.decide") ~ '</a>'|safe)|safe) }}</div>
 {% endif %}
 
 <div class="grid grid-2">

@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <p class="crumbs"><a href="/items">{{ t("items.title") }}</a><a href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a><span>{{ t("saveas.crumb") }}</span></p>
-    <h1>{{ t("saveas.heading", code=('<a class="mono" href="/revisions/' ~ (rev.id|e) ~ '">' ~ (rev.item_number|e) ~ '/' ~ (rev.code|e) ~ '</a>')|safe) }} · {{ rev.name }}</h1>
+    <h1>{{ t("saveas.heading", code=('<a class="mono" href="/revisions/'|safe ~ (rev.id|e) ~ '">'|safe ~ (rev.item_number|e) ~ '/'|safe ~ (rev.code|e) ~ '</a>'|safe)|safe) }} · {{ rev.name }}</h1>
     <p class="subtitle">{{ t("saveas.subtitle", item_number=rev.item_number) }}</p>
   </div>
 </div>

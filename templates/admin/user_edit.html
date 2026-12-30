@@ -101,7 +101,7 @@
     {% for p in memberships %}<li><a class="badge badge-member" href="/projects/{{ p.id }}">{{ p.code }}</a></li>{% endfor %}
   </ul>
   {% else %}<p class="empty">{{ t("adm.not_member") }}</p>{% endif %}
-  <p class="hint">{{ t("adm.managed_on", link=('<a href="/projects">' ~ t("adm.managed_on_1") ~ '</a>')|safe) }}</p>
+  <p class="hint">{{ t("adm.managed_on", link=('<a href="/projects">'|safe ~ t("adm.managed_on_1") ~ '</a>'|safe)|safe) }}</p>
 </section>
 
 <section class="card">

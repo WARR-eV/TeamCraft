@@ -7,7 +7,7 @@
   <div>
     <p class="crumbs"><a href="/items">{{ t("items.title") }}</a><a href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a><span>{{ t("bom_refs.crumb") }}</span></p>
     <h1>{{ t("bom_refs.heading") }}</h1>
-    <p class="subtitle">{{ t("bom_refs.subtitle", rev=('<span class="mono">' ~ (rev.item_number|e) ~ '/' ~ (rev.code|e) ~ '</span>')|safe) }}</p>
+    <p class="subtitle">{{ t("bom_refs.subtitle", rev=('<span class="mono">'|safe ~ (rev.item_number|e) ~ '/'|safe ~ (rev.code|e) ~ '</span>'|safe)|safe) }}</p>
   </div>
 </div>
 {% if not editable and not can_checkout %}

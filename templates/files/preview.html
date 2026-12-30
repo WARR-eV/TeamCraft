@@ -64,7 +64,7 @@
     <p id="viewer-status" class="small muted" role="status">{{ t("files.loading") }}</p>
   </div>
   {% if state_param %}<p class="hint">{{ t("files.state_hint") }}</p>{% endif %}
-  <p class="hint">{{ t("files.drag_hint", em=('<em>' ~ t("files.drag_hint_1") ~ '</em>')|safe) }}
+  <p class="hint">{{ t("files.drag_hint", em=('<em>'|safe ~ t("files.drag_hint_1") ~ '</em>'|safe)|safe) }}
     {% if is_brep %}{{ t("files.brep_hint") }}{% endif %}
     {% if is_points %}{{ t("files.points_hint") }}{% endif %}
     {% if is_result %}{{ t("files.result_hint") }}{% endif %}</p>

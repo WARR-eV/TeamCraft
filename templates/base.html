@@ -154,7 +154,7 @@
 </nav>
 {% endif %}
 <main id="main" {% block tc_context %}{% endblock %}>
-  {% if demo %}<div class="demo-banner" role="note">{{ t("base.demo", title=('<strong>' ~ t("base.demo_title") ~ '</strong>')|safe, install=('<a href="https://github.com/WARR-eV/TeamCraft#quick-start">' ~ t("base.demo_install") ~ '</a>')|safe) }}</div>{% endif %}
+  {% if demo %}<div class="demo-banner" role="note">{{ t("base.demo", title=('<strong>'|safe ~ t("base.demo_title") ~ '</strong>'|safe)|safe, install=('<a href="https://github.com/WARR-eV/TeamCraft#quick-start">'|safe ~ t("base.demo_install") ~ '</a>'|safe)|safe) }}</div>{% endif %}
   {% if flash %}<div class="flash flash-{{ flash.kind }}" role="{% if flash.kind == 'error' %}alert{% else %}status{% endif %}"><span class="glyph" aria-hidden="true">{% if flash.kind == 'error' %}×{% elif flash.kind == 'success' %}✓{% else %}i{% endif %}</span><span>{{ flash.message }}</span></div>{% endif %}
   {% block content %}{% endblock %}
 </main>

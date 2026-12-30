@@ -596,6 +596,32 @@ mod tests {
         }
     }
 
+    /// `~` escapes a plain text that is joined with safe markup, as in Jinja:
+    /// without its own `|safe` a tag in a literal is shown as text.
+    #[test]
+    fn markup_in_a_literal_is_marked_safe() {
+        for (name, source) in TEMPLATES {
+            let mut rest = *source;
+            while let Some(at) = rest.find("{{").into_iter().chain(rest.find("{%")).min() {
+                let block = &rest[at + 2..];
+                let ends = block.find("}}").into_iter().chain(block.find("%}"));
+                let (mut code, tail) = block.split_at(ends.min().unwrap_or(block.len()));
+                while let Some(open) = code.find(['\'', '"']) {
+                    let Some((literal, after)) = code[open + 1..].split_once(&code[open..=open])
+                    else {
+                        panic!("{name}: a quote stays open in {code}");
+                    };
+                    assert!(
+                        !literal.contains(['<', '>']) || after.starts_with("|safe"),
+                        "{name}: {literal:?} needs |safe"
+                    );
+                    code = after;
+                }
+                rest = tail;
+            }
+        }
+    }
+
     /// `t()` escapes the values put into a message; markup that is safe
     /// already goes in as it is, once.
     #[test]

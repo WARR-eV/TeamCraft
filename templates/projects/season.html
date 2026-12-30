@@ -5,7 +5,7 @@
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <h1>{{ t("season.heading", code=('<span class="muted mono">' ~ (project.code|e) ~ '</span>')|safe) }}</h1>
+    <h1>{{ t("season.heading", code=('<span class="muted mono">'|safe ~ (project.code|e) ~ '</span>'|safe)|safe) }}</h1>
     <p class="subtitle">{{ t("season.subtitle") }}</p>
   </div>
   <div class="actions"><a class="button" href="/projects/{{ project.id }}">← {{ project.code }}</a></div>

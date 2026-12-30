@@ -100,7 +100,7 @@
       </form>
       {% endif %}
       {% if project.oidc_group %}
-      <p class="hint">{{ t("proj.idp_members", oidc_group=('<span class="mono">' ~ (project.oidc_group|e) ~ '</span>')|safe) }}{% if not oidc_enabled %} {{ t("proj.no_sso") }}{% endif %}{{ t("proj.idp_revoke") }}</p>
+      <p class="hint">{{ t("proj.idp_members", oidc_group=('<span class="mono">'|safe ~ (project.oidc_group|e) ~ '</span>'|safe)|safe) }}{% if not oidc_enabled %} {{ t("proj.no_sso") }}{% endif %}{{ t("proj.idp_revoke") }}</p>
       {% endif %}
     {% endif %}
   </section>
@@ -161,9 +161,9 @@
       <input type="text" name="role_group" maxlength="40" value="{% if review_policy.role_group %}{{ review_policy.role_group.code }}{% endif %}">
       {% if review_policy.role_group_hidden %}<span class="hint">{{ t("proj.role_hidden") }}</span>{% endif %}
     </label>
-    <label class="check"><input type="checkbox" name="obsolete_requires_change" value="1"{% if review_policy.obsolete_requires_change %} checked{% endif %}> {{ t("proj.obsolete_only", span=('<span class="hint">' ~ t("proj.obsolete_only_1") ~ '</span>')|safe) }}</label>
-    <label class="check"><input type="checkbox" name="requester_cannot_decide" value="1"{% if review_policy.requester_cannot_decide %} checked{% endif %}> {{ t("proj.requester", span=('<span class="hint">' ~ t("proj.requester_1") ~ '</span>')|safe) }}</label>
-    <label class="check"><input type="checkbox" name="concessions_need_review" value="1"{% if review_policy.concessions_need_review %} checked{% endif %}> {{ t("proj.concessions", span=('<span class="hint">' ~ t("proj.concessions_1") ~ '</span>')|safe) }}</label>
+    <label class="check"><input type="checkbox" name="obsolete_requires_change" value="1"{% if review_policy.obsolete_requires_change %} checked{% endif %}> {{ t("proj.obsolete_only", span=('<span class="hint">'|safe ~ t("proj.obsolete_only_1") ~ '</span>'|safe)|safe) }}</label>
+    <label class="check"><input type="checkbox" name="requester_cannot_decide" value="1"{% if review_policy.requester_cannot_decide %} checked{% endif %}> {{ t("proj.requester", span=('<span class="hint">'|safe ~ t("proj.requester_1") ~ '</span>'|safe)|safe) }}</label>
+    <label class="check"><input type="checkbox" name="concessions_need_review" value="1"{% if review_policy.concessions_need_review %} checked{% endif %}> {{ t("proj.concessions", span=('<span class="hint">'|safe ~ t("proj.concessions_1") ~ '</span>'|safe)|safe) }}</label>
     <p class="hint">{{ t("proj.policy_hint") }}</p>
     <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
   </form>
@@ -227,7 +227,7 @@
     </fieldset>
     <p class="hint">{{ t("proj.switched_off") }}</p>
     <label class="check"><input type="checkbox" name="read_log" {% if policy.access.read_log %}checked{% endif %}> {{ t("proj.log_check") }}</label>
-    <label>{{ t("proj.keep_log") }} <span class="hint">{{ t("proj.keep_hint", span=('<span class="mono">' ~ 'teamcraft access-log purge' ~ '</span>')|safe) }}</span>
+    <label>{{ t("proj.keep_log") }} <span class="hint">{{ t("proj.keep_hint", span=('<span class="mono">'|safe ~ 'teamcraft access-log purge'|safe ~ '</span>'|safe)|safe) }}</span>
       <input type="number" name="retention_days" min="1" max="36500" value="{% if policy.access.log_retention_days %}{{ policy.access.log_retention_days }}{% endif %}">
     </label>
     <label>{{ t("proj.review_every") }} <span class="hint">{{ t("proj.review_every_hint") }}</span>
@@ -247,7 +247,7 @@
     </tbody>
   </table>
   </div>
-  <p><a href="/projects/{{ project.id }}/access-log">{{ t("proj.whole_log") }}</a> <span class="hint">{{ t("proj.newest", span=('<span class="mono">' ~ 'GET /api/v1/projects/{code}/access-log' ~ '</span>')|safe) }}</span></p>
+  <p><a href="/projects/{{ project.id }}/access-log">{{ t("proj.whole_log") }}</a> <span class="hint">{{ t("proj.newest", span=('<span class="mono">'|safe ~ 'GET /api/v1/projects/{code}/access-log'|safe ~ '</span>'|safe)|safe) }}</span></p>
   {% elif not readable %}
   <p class="muted">{{ t("proj.log_closed") }}</p>
   {% else %}
@@ -258,10 +258,10 @@
   <h2>{{ t("proj.ntk_conditions") }}</h2>
   <p class="hint">{{ t("proj.cond_hint") }}</p>
   <form class="stack" method="post" action="/projects/{{ project.id }}/conditions">
-    <label>{{ t("proj.claims") }} <span class="hint">{{ t("proj.claims_hint", span=('<span class="mono">' ~ 'claim = value, value' ~ '</span>')|safe, span2=('<span class="mono">' ~ 'site = main-office, partner-workshop' ~ '</span>')|safe) }}</span>
+    <label>{{ t("proj.claims") }} <span class="hint">{{ t("proj.claims_hint", span=('<span class="mono">'|safe ~ 'claim = value, value'|safe ~ '</span>'|safe)|safe, span2=('<span class="mono">'|safe ~ 'site = main-office, partner-workshop'|safe ~ '</span>'|safe)|safe) }}</span>
       <textarea name="required_claims" rows="3" maxlength="4000">{{ claim_lines or "" }}</textarea>
     </label>
-    <label>{{ t("proj.networks") }} <span class="hint">{{ t("proj.networks_hint", span=('<span class="mono">' ~ '10.20.0.0/16' ~ '</span>')|safe) }}{% if my_address %}{{ t("proj.your_address", my_address=('<span class="mono">' ~ (my_address|e) ~ '</span>')|safe) }}{% endif %}</span>
+    <label>{{ t("proj.networks") }} <span class="hint">{{ t("proj.networks_hint", span=('<span class="mono">'|safe ~ '10.20.0.0/16'|safe ~ '</span>'|safe)|safe) }}{% if my_address %}{{ t("proj.your_address", my_address=('<span class="mono">'|safe ~ (my_address|e) ~ '</span>'|safe)|safe) }}{% endif %}</span>
       <textarea name="allowed_networks" rows="3" maxlength="4000">{{ policy.conditions.allowed_networks | join("\n") }}</textarea>
     </label>
     <label>{{ t("proj.max_age") }} <span class="hint">{{ t("proj.max_age_hint") }}</span>
@@ -275,8 +275,8 @@
 
 <section class="card" id="default-cad">
   <h2>{{ t("proj.cad_h") }}</h2>
-  <p>{% if default_cad_label %}{{ t("proj.cad_opens", program=('<strong>' ~ (default_cad_label|e) ~ '</strong>')|safe, action=('<em>' ~ t("proj.checkout_open") ~ '</em>')|safe) }}
-    {% else %}{{ t("proj.cad_each", no_cad=('<span class="muted">' ~ t("proj.cad_none") ~ '</span>')|safe) }}{% endif %}</p>
+  <p>{% if default_cad_label %}{{ t("proj.cad_opens", program=('<strong>'|safe ~ (default_cad_label|e) ~ '</strong>'|safe)|safe, action=('<em>'|safe ~ t("proj.checkout_open") ~ '</em>'|safe)|safe) }}
+    {% else %}{{ t("proj.cad_each", no_cad=('<span class="muted">'|safe ~ t("proj.cad_none") ~ '</span>'|safe)|safe) }}{% endif %}</p>
   {% if can_manage %}
   <form class="stack" method="post" action="/projects/{{ project.id }}/default-cad">
     <div class="stack">
@@ -293,12 +293,12 @@
     <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
   </form>
   {% endif %}
-  <p class="hint">{{ t("proj.cad_hint", em=('<em>' ~ t("proj.cad_hint_1") ~ '</em>')|safe) }}</p>
+  <p class="hint">{{ t("proj.cad_hint", em=('<em>'|safe ~ t("proj.cad_hint_1") ~ '</em>'|safe)|safe) }}</p>
 </section>
 
 <section class="card" id="numbering">
   <h2>{{ t("proj.numbers_h") }}</h2>
-  <p>{{ t("proj.scheme", scheme=('<span class="mono">' ~ (numbering.scheme|e) ~ '</span>')|safe) }}
+  <p>{{ t("proj.scheme", scheme=('<span class="mono">'|safe ~ (numbering.scheme|e) ~ '</span>'|safe)|safe) }}
     {% if previewing %}<span class="badge badge-in_work">{{ t("proj.preview_unsaved") }}</span>{% elif not project.number_scheme %}<span class="muted small">{{ t("proj.builtin") }}</span>{% endif %}</p>
   <div class="table-wrap">
   <table>
@@ -320,12 +320,12 @@
     </div>
   </form>
   {% endif %}
-  <p class="hint">{{ t("proj.placeholders", span=('<span class="mono">' ~ '{PROJECT}' ~ '</span>')|safe, span2=('<span class="mono">' ~ '{TYPE}' ~ '</span>')|safe, span3=('<span class="mono">' ~ '{YYYY}' ~ '</span>')|safe, span4=('<span class="mono">' ~ '{YY}' ~ '</span>')|safe, span5=('<span class="mono">' ~ '{MM}' ~ '</span>')|safe, span6=('<span class="mono">' ~ '{SEQ:n}' ~ '</span>')|safe, em=('<em>' ~ 'n' ~ '</em>')|safe, span7=('<span class="mono">' ~ '{PROJECT}-{TYPE}-{YYYY}-{SEQ:4}' ~ '</span>')|safe, span8=('<span class="mono">' ~ '{YYYY}' ~ '</span>')|safe) }}</p>
+  <p class="hint">{{ t("proj.placeholders", span=('<span class="mono">'|safe ~ '{PROJECT}'|safe ~ '</span>'|safe)|safe, span2=('<span class="mono">'|safe ~ '{TYPE}'|safe ~ '</span>'|safe)|safe, span3=('<span class="mono">'|safe ~ '{YYYY}'|safe ~ '</span>'|safe)|safe, span4=('<span class="mono">'|safe ~ '{YY}'|safe ~ '</span>'|safe)|safe, span5=('<span class="mono">'|safe ~ '{MM}'|safe ~ '</span>'|safe)|safe, span6=('<span class="mono">'|safe ~ '{SEQ:n}'|safe ~ '</span>'|safe)|safe, em=('<em>'|safe ~ 'n'|safe ~ '</em>'|safe)|safe, span7=('<span class="mono">'|safe ~ '{PROJECT}-{TYPE}-{YYYY}-{SEQ:4}'|safe ~ '</span>'|safe)|safe, span8=('<span class="mono">'|safe ~ '{YYYY}'|safe ~ '</span>'|safe)|safe) }}</p>
 </section>
 
 <section class="card" id="result-templates">
   <h2>{{ t("proj.res_h") }}</h2>
-  <p class="hint">{{ t("proj.res_hint", em=('<em>' ~ t("proj.res_hint_1") ~ '</em>')|safe, span=('<span class="mono">' ~ 'teamcraft-results.json' ~ '</span>')|safe, span2=('<span class="mono">' ~ '.csv' ~ '</span>')|safe) }}</p>
+  <p class="hint">{{ t("proj.res_hint", em=('<em>'|safe ~ t("proj.res_hint_1") ~ '</em>'|safe)|safe, span=('<span class="mono">'|safe ~ 'teamcraft-results.json'|safe ~ '</span>'|safe)|safe, span2=('<span class="mono">'|safe ~ '.csv'|safe ~ '</span>'|safe)|safe) }}</p>
   {% if result_templates %}
   <div class="table-wrap">
   <table>
@@ -335,7 +335,7 @@
       <tr>
         <td>{{ tpl.name }}{% if tpl.load_case %} <span class="small muted">· {{ tpl.load_case }}</span>{% endif %}{% if not tpl.enabled %} <span class="badge badge-none">{{ t("proj.off") }}</span>{% endif %}</td>
         <td class="mono small">{{ tpl.file_pattern }}</td>
-        <td class="small">{% if tpl.method == "regex" %}<span class="mono">{{ tpl.pattern }}</span>{% else %}{{ t("proj.res_column_of", kind=t("proj.res_kind_table") if tpl.method == "table" else "CSV", column=('<span class="mono">' ~ (tpl.csv_column|e) ~ '</span>')|safe) }}{% if tpl.csv_key_column %} {{ t("proj.res_where", key=('<span class="mono">' ~ (tpl.csv_key_column|e) ~ '</span>')|safe, value=('<span class="mono">' ~ (tpl.csv_key_value|e) ~ '</span>')|safe) }}{% endif %}{% endif %} · {% if tpl.pick == "last" %}{{ t("proj.res_match_last") }}{% elif tpl.pick == "first" %}{{ t("proj.res_match_first") }}{% else %}{{ t("proj.res_match", pick=tpl.pick) }}{% endif %}</td>
+        <td class="small">{% if tpl.method == "regex" %}<span class="mono">{{ tpl.pattern }}</span>{% else %}{{ t("proj.res_column_of", kind=t("proj.res_kind_table") if tpl.method == "table" else "CSV", column=('<span class="mono">'|safe ~ (tpl.csv_column|e) ~ '</span>'|safe)|safe) }}{% if tpl.csv_key_column %} {{ t("proj.res_where", key=('<span class="mono">'|safe ~ (tpl.csv_key_column|e) ~ '</span>'|safe)|safe, value=('<span class="mono">'|safe ~ (tpl.csv_key_value|e) ~ '</span>'|safe)|safe) }}{% endif %}{% endif %} · {% if tpl.pick == "last" %}{{ t("proj.res_match_last") }}{% elif tpl.pick == "first" %}{{ t("proj.res_match_first") }}{% else %}{{ t("proj.res_match", pick=tpl.pick) }}{% endif %}</td>
         <td class="small">{{ tpl.unit }}</td>
         <td class="num small">{% if tpl.lower_limit is not none %}{{ tpl.lower_limit }}{% else %}—{% endif %} … {% if tpl.upper_limit is not none %}{{ tpl.upper_limit }}{% else %}—{% endif %}</td>
         {% if can_manage %}

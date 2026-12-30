@@ -7,7 +7,7 @@
   <div>
     <h1>{{ webhook.name }} {% if webhook.active %}<span class="badge badge-released">{{ t("proj.active_word") }}</span>{% else %}<span class="badge badge-obsolete">{{ t("adm.inactive") }}</span>{% endif %}</h1>
     <p class="subtitle">
-      {{ t("adm.sends_to", host=('<span class="mono">' ~ (host|e) ~ '</span>')|safe) }}
+      {{ t("adm.sends_to", host=('<span class="mono">'|safe ~ (host|e) ~ '</span>'|safe)|safe) }}
       · {{ webhook.project_code or t("adm.sends_all") }}
       · {% if webhook.created_by_name %}{{ t("adm.created_by", at=m.time(webhook.created_at), name=webhook.created_by_name) }}{% else %}{{ t("adm.created_at", at=m.time(webhook.created_at)) }}{% endif %}
     </p>
@@ -23,7 +23,7 @@
 {% if secret %}
 <section class="card">
   <h2>{{ t("adm.secret_of", name=webhook.name) }}</h2>
-  <p>{{ t("adm.copy_secret", span=('<span class="mono">' ~ 'X-TeamCraft-Signature' ~ '</span>')|safe) }}</p>
+  <p>{{ t("adm.copy_secret", span=('<span class="mono">'|safe ~ 'X-TeamCraft-Signature'|safe ~ '</span>'|safe)|safe) }}</p>
   <div class="token-box" id="webhook-secret">{{ secret }}</div>
   <div class="actions"><button type="button" data-copy="webhook-secret">{{ t("common.copy") }}</button></div>
   <h3>{{ t("adm.check_delivery") }}</h3>
@@ -57,7 +57,7 @@
 
   <section class="card">
     <h2>{{ t("adm.secret_h") }}</h2>
-    <p>{{ t("adm.current_secret", secret_hint=('<span class="mono">' ~ (webhook.secret_hint|e) ~ '</span>')|safe, at=m.time(webhook.secret_rotated_at)) }}</p>
+    <p>{{ t("adm.current_secret", secret_hint=('<span class="mono">'|safe ~ (webhook.secret_hint|e) ~ '</span>'|safe)|safe, at=m.time(webhook.secret_rotated_at)) }}</p>
     <p class="hint">{{ t("adm.new_secret_hint") }}</p>
     <form class="stack" method="post" action="/admin/webhooks/{{ webhook.id }}/rotate-secret"
           data-confirm="{{ t("adm.new_secret_confirm", name=webhook.name) }}">
@@ -105,7 +105,7 @@
     </tbody>
   </table>
   </div>
-  <p class="hint">{{ t("adm.kept_days", span=('<span class="mono">' ~ 'X-TeamCraft-Delivery' ~ '</span>')|safe, retention_days=retention_days) }}</p>
+  <p class="hint">{{ t("adm.kept_days", span=('<span class="mono">'|safe ~ 'X-TeamCraft-Delivery'|safe ~ '</span>'|safe)|safe, retention_days=retention_days) }}</p>
   {% else %}
   <p class="empty">{{ t("adm.nothing_sent") }}</p>
   {% endif %}

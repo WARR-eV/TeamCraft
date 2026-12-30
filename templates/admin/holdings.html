@@ -38,7 +38,7 @@
   <p class="hint">{% if me.is_admin %}{{ t("adm.release_on_user") }}{% else %}{{ t("adm.release_on_members") }}{% endif %}</p>
   {% else %}<p class="empty">{{ t("adm.none_dot") }}</p>{% endif %}
   {% for g in h.hidden_checkouts %}
-  <p>{{ t("adm.hidden_checkouts", g=g.count, project_code=('<span class="mono">' ~ (g.project_code|e) ~ '</span>')|safe) }}</p>
+  <p>{{ t("adm.hidden_checkouts", g=g.count, project_code=('<span class="mono">'|safe ~ (g.project_code|e) ~ '</span>'|safe)|safe) }}</p>
   {% endfor %}
 </section>
 
