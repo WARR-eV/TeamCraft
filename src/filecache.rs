@@ -4,7 +4,7 @@
 //! (`private, no-cache`: kept, but revalidated before use).
 //!
 //! One middleware for web UI and REST API, so a handler cannot forget it;
-//! [`ROUTES`] is the list of routes that answer with file content or what is
+//! `ROUTES` is the list of routes that answer with file content or what is
 //! derived from it. A new such route belongs there.
 
 use axum::{
