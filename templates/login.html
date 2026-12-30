@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Sign in{% endblock %}
+{% block title %}{{ t("login.title") }}{% endblock %}
 {% block content %}
 <div class="login">
   {% if branding and branding.wide %}
@@ -10,60 +10,58 @@
   {% endif %}
   {% if setup %}
   <div class="card">
-    <p class="meta">{{ (branding.display_name if branding and branding.display_name else instance_name) }} · first start</p>
-    <h2>Create the administrator</h2>
-    <p class="hint">This server has no accounts yet. The account you create here is the administrator; afterwards this form is gone.
-      It is only offered while the server listens on this computer (localhost), through the setup link of its log.</p>
+    <p class="meta">{{ (branding.display_name if branding and branding.display_name else instance_name) }} · {{ t("login.first_start") }}</p>
+    <h2>{{ t("login.create_admin") }}</h2>
+    <p class="hint">{{ t("login.setup_hint") }}</p>
     {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
     <form class="stack" method="post" action="/setup">
       <input type="hidden" name="next" value="{{ next }}">
       <input type="hidden" name="setup_code" value="{{ setup_code }}">
-      <label>Username <input type="text" name="username" value="{{ username or 'admin' }}" autocomplete="username" required autofocus></label>
-      <label>Display name <input type="text" name="display_name" placeholder="Administrator" maxlength="200"></label>
-      <label>Password <span class="hint">at least 10 characters</span>
+      <label>{{ t("common.username") }} <input type="text" name="username" value="{{ username or 'admin' }}" autocomplete="username" required autofocus></label>
+      <label>{{ t("login.display_name") }} <input type="text" name="display_name" placeholder="{{ t("login.admin_ph") }}" maxlength="200"></label>
+      <label>{{ t("common.password") }} <span class="hint">{{ t("login.password_hint") }}</span>
         <input type="password" name="password" autocomplete="new-password" minlength="10" required>
       </label>
-      <label>Repeat the password <input type="password" name="password_repeat" autocomplete="new-password" minlength="10" required></label>
-      <button class="primary" type="submit">Create the administrator and sign in</button>
+      <label>{{ t("login.repeat") }} <input type="password" name="password_repeat" autocomplete="new-password" minlength="10" required></label>
+      <button class="primary" type="submit">{{ t("login.create_sign_in") }}</button>
     </form>
   </div>
   {% else %}
   {% if setup_needs_code %}
   <div class="card">
-    <p class="meta">first start</p>
-    <h2>No administrator yet</h2>
-    <p class="hint">Open the <strong>setup link</strong> the server wrote to its log when it started (for example <code>journalctl -u teamcraft</code>, or the terminal of <code>cargo run</code>) – it creates the administrator. Or run <code>teamcraft user create --role admin</code> on the server.</p>
+    <p class="meta">{{ t("login.first_start") }}</p>
+    <h2>{{ t("login.no_admin") }}</h2>
+    <p class="hint">{{ t("login.needs_code", link=('<strong>'|safe ~ t("login.setup_link") ~ '</strong>'|safe)|safe, journal='<code>journalctl -u teamcraft</code>'|safe, cargo='<code>cargo run</code>'|safe, command='<code>teamcraft user create --role admin</code>'|safe) }}</p>
   </div>
   {% endif %}
   <div class="card">
-    <h2>Sign in</h2>
+    <h2>{{ t("login.title") }}</h2>
     {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
 
     {% if oidc_name %}
-    <a class="button primary sso" href="/auth/oidc/login?next={{ next_encoded }}">Sign in with {{ oidc_name }}</a>
+    <a class="button primary sso" href="/auth/oidc/login?next={{ next_encoded }}">{{ t("login.sso", name=oidc_name) }}</a>
     {% endif %}
 
-    {% if oidc_name and local_login %}<div class="divider">or with a local account</div>{% endif %}
+    {% if oidc_name and local_login %}<div class="divider">{{ t("login.or_local") }}</div>{% endif %}
 
     {% if local_login %}
     {% if demo %}
-    <div class="notice demo-account" role="note">Sign in to the live demo as <strong class="mono">{{ demo.username }}</strong>
-      with the password <strong class="mono">{{ demo.password }}</strong> – read-only, nothing can be changed.</div>
+    <div class="notice demo-account" role="note">{{ t("login.demo", user=('<strong class="mono">'|safe ~ (demo.username|e) ~ '</strong>'|safe)|safe, password=('<strong class="mono">'|safe ~ (demo.password|e) ~ '</strong>'|safe)|safe) }}</div>
     {% endif %}
     <form class="stack" method="post" action="/login">
       <input type="hidden" name="next" value="{{ next }}">
-      <label>Username
+      <label>{{ t("common.username") }}
         <input type="text" name="username" value="{{ username or (demo.username if demo else '') }}" autocomplete="username" required autofocus>
       </label>
-      <label>Password
+      <label>{{ t("common.password") }}
         <input type="password" name="password" autocomplete="current-password" required>
       </label>
-      <button class="{% if not oidc_name %}primary{% endif %}" type="submit">Sign in</button>
+      <button class="{% if not oidc_name %}primary{% endif %}" type="submit">{{ t("login.title") }}</button>
     </form>
     {% endif %}
 
     {% if not oidc_name and not local_login %}
-    <p class="muted">No login method is configured. Please contact your administrator.</p>
+    <p class="muted">{{ t("login.no_method") }}</p>
     {% endif %}
   </div>
   {% endif %}

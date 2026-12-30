@@ -6,60 +6,60 @@
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <p class="crumbs"><a href="/projects">Projects</a><span>{{ project.code }}</span></p>
+    <p class="crumbs"><a href="/projects">{{ t("proj.projects") }}</a><span>{{ project.code }}</span></p>
     <h1><span class="mono">{{ project.code }}</span> · {{ project.name }}</h1>
     <p class="subtitle">
-      {% if project.active %}<span class="badge badge-released">active</span>{% else %}<span class="badge badge-obsolete">archived</span>{% endif %}
-      {% if project.visibility == "restricted" %}{{ m.restricted("Restricted") }}{% endif %}
-      {% if is_member %}<span class="badge badge-member">you are a member</span>{% endif %}
-      {% if can_edit %}· you can create and change items here{% else %}· read-only for you{% endif %}
+      {% if project.active %}<span class="badge badge-released">{{ t("proj.active_word") }}</span>{% else %}<span class="badge badge-obsolete">{{ t("common.archived") }}</span>{% endif %}
+      {% if project.visibility == "restricted" %}{{ m.restricted(t("proj.restricted_word")) }}{% endif %}
+      {% if is_member %}<span class="badge badge-member">{{ t("proj.you_member") }}</span>{% endif %}
+      {% if can_edit %}{{ t("proj.can_edit") }}{% else %}{{ t("proj.read_only") }}{% endif %}
     </p>
   </div>
   <div class="actions">
-    <a class="button" href="/items?project={{ project.id }}">Items of {{ project.code }}</a>
-    {% if can_edit and project.active %}{{ m.new_button("/items/new?project=" ~ project.id, "New item") }}{% endif %}
+    <a class="button" href="/items?project={{ project.id }}">{{ t("proj.items_of", code=project.code) }}</a>
+    {% if can_edit and project.active %}{{ m.new_button("/items/new?project=" ~ project.id, t("items.new")) }}{% endif %}
   </div>
 </div>
 
 <div class="grid grid-2">
   <section class="card">
-    <h2>Members</h2>
-    {% if can_manage %}<p class="small"><a href="/projects/{{ project.id }}/checkouts">Check-outs</a> <span class="hint">– who has what checked out in this group, as a graph</span></p>{% endif %}
-    {% if can_manage %}<p class="small"><a href="/projects/{{ project.id }}/season">Season handover</a> <span class="hint">– release, demote, remove or set "member until" for many members at once</span></p>{% endif %}
+    <h2>{{ t("arev.col_members") }}</h2>
+    {% if can_manage %}<p class="small"><a href="/projects/{{ project.id }}/checkouts">{{ t("co.label") }}</a> <span class="hint">{{ t("proj.co_hint") }}</span></p>{% endif %}
+    {% if can_manage %}<p class="small"><a href="/projects/{{ project.id }}/season">{{ t("proj.season") }}</a> <span class="hint">{{ t("proj.season_hint") }}</span></p>{% endif %}
     {% if members %}
     <table>
-      <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Added</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("arev.col_role") }}</th><th scope="col">{{ t("proj.added") }}</th><th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th></tr></thead>
       <tbody>
       {% for u in members %}
         <tr>
-          <td>{{ u.display_name }} <span class="muted small mono">{{ u.username }}</span>{% if u.manager %} <span class="badge badge-member">manager</span>{% endif %}{% if not u.active %} <span class="badge badge-obsolete">deactivated</span>{% endif %}{% if can_manage and u.checkouts > 0 %} <span class="muted small">{{ u.checkouts }} checked out</span>{% endif %}{% if can_manage %} <a class="small" href="/users/{{ u.user_id }}/holdings">holds…</a>{% endif %}</td>
-          <td><span class="badge badge-{{ u.role }}">{{ u.role|label }}</span></td>
-          <td class="small nowrap">{% if u.source == "oidc" %}via IdP group{% else %}manually{% endif %} · {{ m.time(u.added_at) }}</td>
+          <td>{{ u.display_name }} <span class="muted small mono">{{ u.username }}</span>{% if u.manager %} <span class="badge badge-member">{{ t("proj.manager_word") }}</span>{% endif %}{% if not u.active %} <span class="badge badge-obsolete">{{ t("common.deactivated_word") }}</span>{% endif %}{% if can_manage and u.checkouts > 0 %} <span class="muted small">{{ t("proj.checked_out_n", checkouts=u.checkouts) }}</span>{% endif %}{% if can_manage %} <a class="small" href="/users/{{ u.user_id }}/holdings">{{ t("proj.holds") }}</a>{% endif %}</td>
+          <td><span class="badge badge-{{ u.role }}">{{ u.role|label(lang) }}</span></td>
+          <td class="small nowrap">{% if u.source == "oidc" %}{{ t("proj.via_group") }}{% else %}{{ t("proj.manually") }}{% endif %} · {{ m.time(u.added_at) }}</td>
           <td class="right nowrap">
             {% if can_manage and u.checkouts > 0 and (not u.active or me.is_admin) %}
             <form class="inline" method="post" action="/projects/{{ project.id }}/members/{{ u.user_id }}/release-checkouts"
-                  data-confirm="Release the {{ u.checkouts }} check-outs of {{ u.display_name }} in {{ project.code }}? Changes they have not checked in stay in their working folder.">
-              <button class="small" type="submit">Release {{ u.checkouts }} check-outs</button>
+                  data-confirm="{{ t("proj.release_confirm", checkouts=u.checkouts, display_name=u.display_name, code=project.code) }}">
+              <button class="small" type="submit">{{ t("proj.release_n", checkouts=u.checkouts) }}</button>
             </form>
             {% endif %}
             {% if can_manage and not u.manager and u.active %}
             <form class="inline" method="post" action="/projects/{{ project.id }}/members">
               <input type="hidden" name="username" value="{{ u.username }}">
               <input type="hidden" name="manager" value="1">
-              <button class="small" type="submit" title="Managers edit the group and its members">Make manager</button>
+              <button class="small" type="submit" title="{{ t("proj.make_title") }}">{{ t("proj.make_manager") }}</button>
             </form>
             {% elif can_manage and u.manager %}
             <form class="inline" method="post" action="/projects/{{ project.id }}/members/{{ u.user_id }}/demote"
-                  data-confirm="{{ u.display_name }} will no longer manage {{ project.code }}. Continue?">
-              <button class="small" type="submit" title="Keeps the membership; at least one active manager must remain">Demote</button>
+                  data-confirm="{{ t("proj.demote_confirm", display_name=u.display_name, code=project.code) }}">
+              <button class="small" type="submit" title="{{ t("proj.demote_title") }}">{{ t("season.demote") }}</button>
             </form>
             {% endif %}
             {% if u.source == "oidc" and project.oidc_group and (u.active or not can_manage) %}
-            <span class="muted small" title="Removed when the identity provider drops the user from {{ project.oidc_group }}">via IdP</span>
+            <span class="muted small" title="{{ t("proj.removed_idp", oidc_group=project.oidc_group) }}">{{ t("proj.via_idp") }}</span>
             {% elif can_manage or u.user_id == me.id %}
             <form class="inline" method="post" action="/projects/{{ project.id }}/members/{{ u.user_id }}/remove"
-                  data-confirm="{% if u.user_id == me.id %}Leave {{ project.code }}?{% else %}Remove {{ u.display_name }} from {{ project.code }}?{% endif %}">
-              <button class="small danger" type="submit">{% if u.user_id == me.id %}Leave{% else %}Remove{% endif %}</button>
+                  data-confirm="{% if u.user_id == me.id %}{{ t("proj.leave_confirm", code=project.code) }}{% else %}{{ t("proj.remove_confirm", display_name=u.display_name, code=project.code) }}{% endif %}">
+              <button class="small danger" type="submit">{% if u.user_id == me.id %}{{ t("proj.leave") }}{% else %}{{ t("common.remove") }}{% endif %}</button>
             </form>
             {% endif %}
           </td>
@@ -67,20 +67,20 @@
       {% endfor %}
       </tbody>
     </table>
-    {% else %}<p class="empty">No members yet.</p>{% endif %}
+    {% else %}<p class="empty">{{ t("proj.no_members") }}</p>{% endif %}
     {% if former_holders %}
-    <h3>Former members still holding check-outs</h3>
+    <h3>{{ t("proj.former") }}</h3>
     <table>
-      <thead><tr><th scope="col">Name</th><th scope="col">Check-outs</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("season.col_checkouts") }}</th><th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th></tr></thead>
       <tbody>
       {% for h in former_holders %}
         <tr>
-          <td>{{ h.display_name }} <span class="muted small mono">{{ h.username }}</span>{% if not h.active %} <span class="badge badge-obsolete">deactivated</span>{% endif %}</td>
+          <td>{{ h.display_name }} <span class="muted small mono">{{ h.username }}</span>{% if not h.active %} <span class="badge badge-obsolete">{{ t("common.deactivated_word") }}</span>{% endif %}</td>
           <td>{{ h.checkouts }}</td>
           <td class="right nowrap">
             <form class="inline" method="post" action="/projects/{{ project.id }}/members/{{ h.user_id }}/release-checkouts"
-                  data-confirm="Release the {{ h.checkouts }} check-outs of {{ h.display_name }} in {{ project.code }}? Changes they have not checked in stay in their working folder.">
-              <button class="small" type="submit">Release {{ h.checkouts }} check-outs</button>
+                  data-confirm="{{ t("proj.release_confirm", checkouts=h.checkouts, display_name=h.display_name, code=project.code) }}">
+              <button class="small" type="submit">{{ t("proj.release_n", checkouts=h.checkouts) }}</button>
             </form>
           </td>
         </tr>
@@ -90,57 +90,57 @@
     {% endif %}
     {% if can_manage %}
       {% if candidates %}
-      <h3>Add member</h3>
+      <h3>{{ t("proj.add_member") }}</h3>
       <form class="inline" method="post" action="/projects/{{ project.id }}/members">
-        <select name="username" required aria-label="User">
-          {% for u in candidates %}<option value="{{ u.username }}">{{ u.display_name }} ({{ u.username }}, {{ u.role|label }})</option>{% endfor %}
+        <select name="username" required aria-label="{{ t("alog.user") }}">
+          {% for u in candidates %}<option value="{{ u.username }}">{{ u.display_name }} ({{ u.username }}, {{ u.role|label(lang) }})</option>{% endfor %}
         </select>
-        <label class="check"><input type="checkbox" name="manager" value="1"> manager</label>
-        <button type="submit">Add</button>
+        <label class="check"><input type="checkbox" name="manager" value="1"> {{ t("proj.manager_word") }}</label>
+        <button type="submit">{{ t("common.add") }}</button>
       </form>
       {% endif %}
       {% if project.oidc_group %}
-      <p class="hint">Members of the IdP group <span class="mono">{{ project.oidc_group }}</span> are added and removed automatically at their SSO login{% if not oidc_enabled %} (SSO is not configured on this instance){% endif %}; to revoke such a membership, remove the user from the IdP group. A deactivated user's synchronised membership can be removed here (SSO refuses them, so it cannot come back). Making them a manager keeps the membership synchronised; Demote lowers it again. Manually added members stay. A manually added member who is also in the IdP group comes back at their next SSO login when removed here.</p>
+      <p class="hint">{{ t("proj.idp_members", oidc_group=('<span class="mono">'|safe ~ (project.oidc_group|e) ~ '</span>'|safe)|safe) }}{% if not oidc_enabled %} {{ t("proj.no_sso") }}{% endif %}{{ t("proj.idp_revoke") }}</p>
       {% endif %}
     {% endif %}
   </section>
 
   <section class="card">
     <div class="card-head">
-      <h2>Details</h2>
-      {% if can_manage %}<button class="small" type="button" data-toggle="edit-project">Edit</button>{% endif %}
+      <h2>{{ t("common.details") }}</h2>
+      {% if can_manage %}<button class="small" type="button" data-toggle="edit-project">{{ t("common.edit") }}</button>{% endif %}
     </div>
     <dl class="props">
-      <dt>Code</dt><dd class="mono">{{ project.code }}</dd>
-      <dt>Name</dt><dd>{{ project.name }}</dd>
-      <dt>Area</dt><dd>{{ project.description or "—" }}</dd>
-      <dt>IdP group</dt><dd class="mono">{{ project.oidc_group or "—" }}</dd>
-      <dt>Visibility</dt><dd>{% if project.visibility == "restricted" %}Restricted – only members and administrators see the group and its items{% else %}Internal – every signed-in user reads it, members edit{% endif %}</dd>
-      <dt>Created</dt><dd>{{ m.time(project.created_at) }}</dd>
+      <dt>{{ t("proj.col_code") }}</dt><dd class="mono">{{ project.code }}</dd>
+      <dt>{{ t("common.name") }}</dt><dd>{{ project.name }}</dd>
+      <dt>{{ t("proj.col_area") }}</dt><dd>{{ project.description or "—" }}</dd>
+      <dt>{{ t("proj.idp") }}</dt><dd class="mono">{{ project.oidc_group or "—" }}</dd>
+      <dt>{{ t("proj.visibility") }}</dt><dd>{% if project.visibility == "restricted" %}{{ t("proj.vis_restricted") }}{% else %}{{ t("proj.vis_internal") }}{% endif %}</dd>
+      <dt>{{ t("common.created") }}</dt><dd>{{ m.time(project.created_at) }}</dd>
     </dl>
     {% if can_manage %}
     <form id="edit-project" class="stack hidden" method="post" action="/projects/{{ project.id }}">
-      <label>Name <input type="text" name="name" value="{{ project.name }}" maxlength="200" required></label>
-      <label>Area / description <textarea name="description" maxlength="4000">{{ project.description }}</textarea></label>
+      <label>{{ t("common.name") }} <input type="text" name="name" value="{{ project.name }}" maxlength="200" required></label>
+      <label>{{ t("proj.area") }} <textarea name="description" maxlength="4000">{{ project.description }}</textarea></label>
       {% if me.is_admin %}
-      <label>IdP group <span class="hint">empty = no synchronisation</span>
+      <label>{{ t("proj.idp") }} <span class="hint">{{ t("proj.no_sync") }}</span>
         <input type="text" name="oidc_group" value="{{ project.oidc_group or '' }}" maxlength="200">
       </label>
       {% endif %}
-      <label class="check"><input type="checkbox" name="active" {% if project.active %}checked{% endif %}> Active (archived groups accept no new items)</label>
-      <div class="actions"><button class="primary" type="submit">Save</button></div>
+      <label class="check"><input type="checkbox" name="active" {% if project.active %}checked{% endif %}> {{ t("proj.active_check") }}</label>
+      <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
     </form>
-    <h3>Visibility</h3>
+    <h3>{{ t("proj.visibility") }}</h3>
     <form class="inline" method="post" action="/projects/{{ project.id }}/visibility"
-          data-confirm="{% if project.visibility == "restricted" %}Open {{ project.code }} to all signed-in users?{% else %}Restrict {{ project.code }} to its members?{% endif %}">
+          data-confirm="{% if project.visibility == "restricted" %}{{ t("proj.open_confirm", code=project.code) }}{% else %}{{ t("proj.restrict_confirm", code=project.code) }}{% endif %}">
       {% if project.visibility == "restricted" %}
       <input type="hidden" name="visibility" value="internal">
-      <p class="hint">Only members (viewers included) and administrators can see this group, its items, files and changes. Everybody else gets "not found".</p>
-      <button type="submit">Open to all users</button>
+      <p class="hint">{{ t("proj.internal_hint") }}</p>
+      <button type="submit">{{ t("proj.open_all") }}</button>
       {% else %}
       <input type="hidden" name="visibility" value="restricted">
-      <p class="hint">Restrict the group to hide it, its items, files and changes from everybody who is not a member (administrators still see everything unless the need-to-know policy below says otherwise). Add viewers as members to give read-only access.</p>
-      <button type="submit">Restrict to members</button>
+      <p class="hint">{{ t("proj.restrict_hint") }}</p>
+      <button type="submit">{{ t("proj.restrict") }}</button>
       {% endif %}
     </form>
     {% endif %}
@@ -149,203 +149,199 @@
 
 {% if review_policy %}
 <section class="card" id="review-policy">
-  <h2>Review policy</h2>
+  <h2>{{ t("proj.review_h") }}</h2>
   <form class="stack" method="post" action="/projects/{{ project.id }}/review-policy">
-    <label>Minimum approvals <span class="hint">empty = every reviewer must approve</span>
+    <label>{{ t("proj.min_approvals") }} <span class="hint">{{ t("proj.min_hint") }}</span>
       <input type="number" name="min_approvals" min="1" max="50" value="{% if review_policy.min_approvals %}{{ review_policy.min_approvals }}{% endif %}">
     </label>
-    <label>Required reviewers <span class="hint">user names, separated by commas; they must be reviewers of every change and approve it</span>
+    <label>{{ t("proj.required") }} <span class="hint">{{ t("proj.required_hint") }}</span>
       <input type="text" name="required_reviewers" maxlength="600" value="{% for p in review_policy.required_reviewers %}{{ p.username }}{% if not loop.last %}, {% endif %}{% endfor %}">
     </label>
-    <label>Approval required from members of <span class="hint">code of another project group used as a role group, e.g. QA</span>
+    <label>{{ t("proj.role_group") }} <span class="hint">{{ t("proj.role_hint") }}</span>
       <input type="text" name="role_group" maxlength="40" value="{% if review_policy.role_group %}{{ review_policy.role_group.code }}{% endif %}">
-      {% if review_policy.role_group_hidden %}<span class="hint">A role group is set that you cannot see; saving this form with the field empty removes it.</span>{% endif %}
+      {% if review_policy.role_group_hidden %}<span class="hint">{{ t("proj.role_hidden") }}</span>{% endif %}
     </label>
-    <label class="check"><input type="checkbox" name="obsolete_requires_change" value="1"{% if review_policy.obsolete_requires_change %} checked{% endif %}> Obsolete and supersede only through a change order <span class="hint">the direct buttons are refused; add an obsolete or supersede line to a change order instead, which the reviewers approve</span></label>
-    <label class="check"><input type="checkbox" name="requester_cannot_decide" value="1"{% if review_policy.requester_cannot_decide %} checked{% endif %}> Requesters do not decide their own change requests <span class="hint">another CAD editor of the group accepts, rejects or defers them</span></label>
-    <label class="check"><input type="checkbox" name="concessions_need_review" value="1"{% if review_policy.concessions_need_review %} checked{% endif %}> A reviewer confirms each "use as is" deviation <span class="hint">as-built changes: before approving, a reviewer other than the person who recorded it confirms every "use as is" concession</span></label>
-    <p class="hint">Applies to every change that touches items of this group. A change that cannot meet the policy of all its groups is refused when it is submitted. A single rejection always rejects the change.</p>
-    <div class="actions"><button class="primary" type="submit">Save</button></div>
+    <label class="check"><input type="checkbox" name="obsolete_requires_change" value="1"{% if review_policy.obsolete_requires_change %} checked{% endif %}> {{ t("proj.obsolete_only", span=('<span class="hint">'|safe ~ t("proj.obsolete_only_1") ~ '</span>'|safe)|safe) }}</label>
+    <label class="check"><input type="checkbox" name="requester_cannot_decide" value="1"{% if review_policy.requester_cannot_decide %} checked{% endif %}> {{ t("proj.requester", span=('<span class="hint">'|safe ~ t("proj.requester_1") ~ '</span>'|safe)|safe) }}</label>
+    <label class="check"><input type="checkbox" name="concessions_need_review" value="1"{% if review_policy.concessions_need_review %} checked{% endif %}> {{ t("proj.concessions", span=('<span class="hint">'|safe ~ t("proj.concessions_1") ~ '</span>'|safe)|safe) }}</label>
+    <p class="hint">{{ t("proj.policy_hint") }}</p>
+    <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
   </form>
 </section>
 {% endif %}
 
 {% if policy %}
 <section class="card" id="need-to-know">
-  <h2>Need to know: administrator access</h2>
-  <p><a href="/projects/{{ project.id }}/access-review">Access review and evidence report</a>
-    {% if review_schedule and review_schedule.due %}<span class="badge badge-in_review">access review due</span>{% endif %}</p>
-  {% if not readable %}<p class="hint">Your administrator access to this group is closed: you manage it, but you cannot read its items, files or changes.</p>{% endif %}
+  <h2>{{ t("proj.ntk_admin") }}</h2>
+  <p><a href="/projects/{{ project.id }}/access-review">{{ t("proj.arev_link") }}</a>
+    {% if review_schedule and review_schedule.due %}<span class="badge badge-in_review">{{ t("proj.review_due") }}</span>{% endif %}</p>
+  {% if not readable %}<p class="hint">{{ t("proj.closed") }}</p>{% endif %}
   <form class="stack" method="post" action="/projects/{{ project.id }}/policy">
-    <label>Administrators who are not members
+    <label>{{ t("proj.non_members") }}
       <select name="admin_read">
-        {% for mode in admin_modes %}<option value="{{ mode.value }}" {% if mode.value == policy.admin_read %}selected{% endif %}>{{ mode.label }}</option>{% endfor %}
+        {% for mode in admin_modes %}<option value="{{ mode.value }}" {% if mode.value == policy.admin_read %}selected{% endif %}>{{ m.choice(mode.value, mode.label, lang, "admin_read") }}</option>{% endfor %}
       </select>
     </label>
-    <p class="hint">With a reason: an administrator opens {{ elevation_minutes }} minutes of access and writes why; the managers are notified and the access is listed below. None: administrators manage members and this policy but only read the group as members (they cannot add themselves; a manager does). Every change is audited.</p>
-    <div class="actions"><button class="primary" type="submit">Save</button></div>
+    <p class="hint">{{ t("proj.elev_hint", elevation_minutes=elevation_minutes) }}</p>
+    <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
   </form>
   {% if me.is_admin and policy.admin_read == "with_reason" and not readable %}
-  <h3>Open administrator access</h3>
+  <h3>{{ t("proj.open_access") }}</h3>
   <form class="stack" method="post" action="/projects/{{ project.id }}/elevate">
-    <label>Reason <span class="hint">at least 10 characters, shown to the managers</span>
+    <label>{{ t("arev.col_reason") }} <span class="hint">{{ t("proj.reason_hint") }}</span>
       <textarea name="reason" maxlength="1000" required></textarea>
     </label>
-    <div class="actions"><button type="submit">Open access for {{ elevation_minutes }} minutes</button></div>
+    <div class="actions"><button type="submit">{{ t("proj.open_for", elevation_minutes=elevation_minutes) }}</button></div>
   </form>
   {% endif %}
   {% if me.is_admin and policy.admin_read == "with_reason" and readable %}
   <form class="inline" method="post" action="/projects/{{ project.id }}/elevate/end">
-    <button type="submit">End my administrator access now</button>
+    <button type="submit">{{ t("proj.end_access") }}</button>
   </form>
   {% endif %}
-  <h3>Administrator access history</h3>
+  <h3>{{ t("proj.history") }}</h3>
   {% if policy.elevations %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Administrator</th><th scope="col">Reason</th><th scope="col">From</th><th scope="col">Until</th></tr></thead>
+    <thead><tr><th scope="col">{{ t("arev.col_admin") }}</th><th scope="col">{{ t("arev.col_reason") }}</th><th scope="col">{{ t("alog.from") }}</th><th scope="col">{{ t("arev.col_until") }}</th></tr></thead>
     <tbody>
     {% for e in policy.elevations %}
     <tr><td>{{ e.username }}</td><td>{{ e.reason }}</td><td>{{ m.time(e.started_at) }}</td>
-        <td>{% if e.active %}{{ m.time(e.expires_at) }} (running){% elif e.ended_at %}{{ m.time(e.ended_at) }} (ended){% else %}{{ m.time(e.expires_at) }}{% endif %}</td></tr>
+        <td>{% if e.active %}{{ m.time(e.expires_at) }} {{ t("proj.running") }}{% elif e.ended_at %}{{ m.time(e.ended_at) }} {{ t("arev.ended") }}{% else %}{{ m.time(e.expires_at) }}{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
   {% else %}
-  <p class="muted">No administrator has opened access to this group.</p>
+  <p class="muted">{{ t("arev.no_elev") }}</p>
   {% endif %}
 </section>
 <section class="card" id="interfaces">
-  <h2>Need to know: interfaces and read log</h2>
+  <h2>{{ t("proj.ntk_interfaces") }}</h2>
   <form class="stack" method="post" action="/projects/{{ project.id }}/access">
     <fieldset>
-      <legend>Interfaces that may reach this group</legend>
+      <legend>{{ t("proj.interfaces_legend") }}</legend>
       {% for row in interface_rows %}
-      <label class="check"><input type="checkbox" name="{{ row.name }}" {% if row.allowed %}checked{% endif %}> {{ row.label }}</label>
+      <label class="check"><input type="checkbox" name="{{ row.name }}" {% if row.allowed %}checked{% endif %}> {{ m.choice(row.name, row.label, lang, "interface") }}</label>
       {% endfor %}
     </fieldset>
-    <p class="hint">A switched-off interface sees the group as if it did not exist (the web UI is not affected). Everything is allowed by default.</p>
-    <label class="check"><input type="checkbox" name="read_log" {% if policy.access.read_log %}checked{% endif %}> Log who views and downloads items, revisions and files of this group</label>
-    <label>Keep the log for (days) <span class="hint">empty keeps it until purged with <span class="mono">teamcraft access-log purge</span></span>
+    <p class="hint">{{ t("proj.switched_off") }}</p>
+    <label class="check"><input type="checkbox" name="read_log" {% if policy.access.read_log %}checked{% endif %}> {{ t("proj.log_check") }}</label>
+    <label>{{ t("proj.keep_log") }} <span class="hint">{{ t("proj.keep_hint", span=('<span class="mono">'|safe ~ 'teamcraft access-log purge'|safe ~ '</span>'|safe)|safe) }}</span>
       <input type="number" name="retention_days" min="1" max="36500" value="{% if policy.access.log_retention_days %}{{ policy.access.log_retention_days }}{% endif %}">
     </label>
-    <label>Review the access every (days) <span class="hint">empty = no schedule; the managers are reminded when a review is due</span>
+    <label>{{ t("proj.review_every") }} <span class="hint">{{ t("proj.review_every_hint") }}</span>
       <input type="number" name="review_interval_days" min="1" max="3650" value="{% if policy.access.review_interval_days %}{{ policy.access.review_interval_days }}{% endif %}">
     </label>
-    <div class="actions"><button class="primary" type="submit">Save</button></div>
+    <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
   </form>
-  <h3>Read and download log</h3>
+  <h3>{{ t("proj.log_h") }}</h3>
   {% if access_entries %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Object</th><th scope="col">Through</th><th scope="col">Channel</th><th scope="col">Address</th></tr></thead>
+    <thead><tr><th scope="col">{{ t("alog.when") }}</th><th scope="col">{{ t("common.who") }}</th><th scope="col">{{ t("common.what") }}</th><th scope="col">{{ t("alog.object") }}</th><th scope="col">{{ t("alog.through") }}</th><th scope="col">{{ t("alog.channel") }}</th><th scope="col">{{ t("alog.address") }}</th></tr></thead>
     <tbody>
     {% for e in access_entries %}
-    <tr><td>{{ m.time(e.at) }}</td><td>{{ e.username }}</td><td>{{ e.kind }}</td><td>{{ e.label }}</td><td>{{ e.detail }}</td><td>{{ e.channel }}</td><td class="mono">{{ e.client_address or "" }}</td></tr>
+    <tr><td>{{ m.time(e.at) }}</td><td>{{ e.username }}</td><td>{{ m.choice(e.kind, e.kind, lang, "access_value") }}</td><td>{{ e.label }}</td><td>{{ e.detail }}</td><td>{{ m.choice(e.channel, e.channel, lang, "channel_value") }}</td><td class="mono">{{ e.client_address or "" }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
-  <p><a href="/projects/{{ project.id }}/access-log">The whole log, with filters</a> <span class="hint">(here: the newest 50 entries; also <span class="mono">GET /api/v1/projects/{code}/access-log</span>)</span></p>
+  <p><a href="/projects/{{ project.id }}/access-log">{{ t("proj.whole_log") }}</a> <span class="hint">{{ t("proj.newest", span=('<span class="mono">'|safe ~ 'GET /api/v1/projects/{code}/access-log'|safe ~ '</span>'|safe)|safe) }}</span></p>
   {% elif not readable %}
-  <p class="muted">The log is shown to readers of the group; your administrator access to it is closed.</p>
+  <p class="muted">{{ t("proj.log_closed") }}</p>
   {% else %}
-  <p class="muted">Nothing logged{% if not policy.access.read_log %} (the log is off){% endif %}.</p>
+  <p class="muted">{% if policy.access.read_log %}{{ t("proj.nothing_logged") }}{% else %}{{ t("proj.nothing_logged_off") }}{% endif %}</p>
   {% endif %}
 </section>
 <section class="card" id="conditions">
-  <h2>Need to know: conditions on membership</h2>
-  <p class="hint">Besides being a member, a reader must meet every condition set here, or the group is hidden from them – administrators included. Empty fields set no condition.</p>
+  <h2>{{ t("proj.ntk_conditions") }}</h2>
+  <p class="hint">{{ t("proj.cond_hint") }}</p>
   <form class="stack" method="post" action="/projects/{{ project.id }}/conditions">
-    <label>Required claims of the identity provider <span class="hint">one per line: <span class="mono">claim = value, value</span> (e.g. <span class="mono">site = main-office, partner-workshop</span>); taken from the last single sign-on, compared without case – local accounts never meet them</span>
+    <label>{{ t("proj.claims") }} <span class="hint">{{ t("proj.claims_hint", span=('<span class="mono">'|safe ~ 'claim = value, value'|safe ~ '</span>'|safe)|safe, span2=('<span class="mono">'|safe ~ 'site = main-office, partner-workshop'|safe ~ '</span>'|safe)|safe) }}</span>
       <textarea name="required_claims" rows="3" maxlength="4000">{{ claim_lines or "" }}</textarea>
     </label>
-    <label>Allowed networks <span class="hint">address ranges, one per line (e.g. <span class="mono">10.20.0.0/16</span>){% if my_address %}; your address is <span class="mono">{{ my_address }}</span>{% endif %}</span>
+    <label>{{ t("proj.networks") }} <span class="hint">{{ t("proj.networks_hint", span=('<span class="mono">'|safe ~ '10.20.0.0/16'|safe ~ '</span>'|safe)|safe) }}{% if my_address %}{{ t("proj.your_address", my_address=('<span class="mono">'|safe ~ (my_address|e) ~ '</span>'|safe)|safe) }}{% endif %}</span>
       <textarea name="allowed_networks" rows="3" maxlength="4000">{{ policy.conditions.allowed_networks | join("\n") }}</textarea>
     </label>
-    <label>Maximum sign-in age (hours) <span class="hint">the group is visible for so many hours after signing in; tokens count from the last sign-in</span>
+    <label>{{ t("proj.max_age") }} <span class="hint">{{ t("proj.max_age_hint") }}</span>
       <input type="number" name="max_signin_age_hours" min="1" max="8760" value="{% if policy.conditions.max_signin_age_hours %}{{ policy.conditions.max_signin_age_hours }}{% endif %}">
     </label>
-    <p class="hint">Conditions that would hide the group from you are refused. Every change is audited and the other managers are told; a member refused by a condition is recorded once per session.</p>
-    <div class="actions"><button class="primary" type="submit">Save</button></div>
+    <p class="hint">{{ t("proj.cond_refused") }}</p>
+    <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
   </form>
 </section>
 {% endif %}
 
 <section class="card" id="default-cad">
-  <h2>Default CAD program</h2>
-  <p>{% if default_cad_label %}CAD files of this group open in <strong>{{ default_cad_label }}</strong> with <em>Check out and open</em> in TeamCraft Desktop.
-    {% else %}<span class="muted">None set</span> – TeamCraft Desktop opens each file with the newest installed program that fits its file type.{% endif %}</p>
+  <h2>{{ t("proj.cad_h") }}</h2>
+  <p>{% if default_cad_label %}{{ t("proj.cad_opens", program=('<strong>'|safe ~ (default_cad_label|e) ~ '</strong>'|safe)|safe, action=('<em>'|safe ~ t("proj.checkout_open") ~ '</em>'|safe)|safe) }}
+    {% else %}{{ t("proj.cad_each", no_cad=('<span class="muted">'|safe ~ t("proj.cad_none") ~ '</span>'|safe)|safe) }}{% endif %}</p>
   {% if can_manage %}
   <form class="stack" method="post" action="/projects/{{ project.id }}/default-cad">
     <div class="stack">
-      <label>Program
+      <label>{{ t("proj.program") }}
         <select name="program">
-          <option value="" {% if not project.default_cad %}selected{% endif %}>None – newest installed program per file type</option>
+          <option value="" {% if not project.default_cad %}selected{% endif %}>{{ t("proj.cad_none_option") }}</option>
           {% for s in cad_families %}<option value="{{ s.id }}" {% if project.default_cad == s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
         </select>
       </label>
-      <label>Version <span class="hint">e.g. 2026 – empty = the newest installed</span>
+      <label>{{ t("common.version") }} <span class="hint">{{ t("proj.version_hint") }}</span>
         <input type="text" name="version" value="{{ project.default_cad_version }}" maxlength="32" placeholder="2026" autocomplete="off">
       </label>
     </div>
-    <div class="actions"><button class="primary" type="submit">Save</button></div>
+    <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
   </form>
   {% endif %}
-  <p class="hint">TeamCraft Desktop looks for the program on each computer: the chosen version, else the newest installed version of the program, else the program the operating system opens the file with. Files of another CAD program open in the newest installed version of their own program. <em>Import CAD folder</em> in the desktop app detects the program (and, for Inventor, the version) and offers to set it here.</p>
+  <p class="hint">{{ t("proj.cad_hint", em=('<em>'|safe ~ t("proj.cad_hint_1") ~ '</em>'|safe)|safe) }}</p>
 </section>
 
 <section class="card" id="numbering">
-  <h2>Item numbers</h2>
-  <p>Scheme <span class="mono">{{ numbering.scheme }}</span>
-    {% if previewing %}<span class="badge badge-in_work">preview – not saved</span>{% elif not project.number_scheme %}<span class="muted small">(built-in default)</span>{% endif %}</p>
+  <h2>{{ t("proj.numbers_h") }}</h2>
+  <p>{{ t("proj.scheme", scheme=('<span class="mono">'|safe ~ (numbering.scheme|e) ~ '</span>'|safe)|safe) }}
+    {% if previewing %}<span class="badge badge-in_work">{{ t("proj.preview_unsaved") }}</span>{% elif not project.number_scheme %}<span class="muted small">{{ t("proj.builtin") }}</span>{% endif %}</p>
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Item type</th><th scope="col">Next generated number</th></tr></thead>
+    <thead><tr><th scope="col">{{ t("proj.item_type") }}</th><th scope="col">{{ t("proj.next_number") }}</th></tr></thead>
     <tbody>
-    {% for n in numbering.next %}<tr><td>{{ n.label }}</td><td class="mono">{{ n.number }}</td></tr>{% endfor %}
+    {% for n in numbering.next %}<tr><td>{{ m.choice(n.item_type, n.label, lang) }}</td><td class="mono">{{ n.number }}</td></tr>{% endfor %}
     </tbody>
   </table>
   </div>
   {% if can_manage %}
   <form class="stack" method="post" action="/projects/{{ project.id }}/numbering">
     {% if scheme_error %}<div class="flash flash-error" role="alert">{{ scheme_error }}</div>{% endif %}
-    <label>Numbering scheme <span class="hint">empty = {{ default_scheme }}</span>
+    <label>{{ t("proj.num_scheme") }} <span class="hint">{{ t("proj.scheme_hint", default_scheme=default_scheme) }}</span>
       <input class="mono" type="text" name="scheme" value="{{ scheme_input }}" maxlength="100" placeholder="{{ default_scheme }}" autocomplete="off">
     </label>
     <div class="actions">
-      <button type="submit" formmethod="get" formaction="/projects/{{ project.id }}#numbering">Preview</button>
-      <button class="primary" type="submit">Save</button>
+      <button type="submit" formmethod="get" formaction="/projects/{{ project.id }}#numbering">{{ t("common.preview") }}</button>
+      <button class="primary" type="submit">{{ t("common.save") }}</button>
     </div>
   </form>
   {% endif %}
-  <p class="hint">Placeholders: <span class="mono">{PROJECT}</span> project code, <span class="mono">{TYPE}</span> PRT/ASM/DOC/SW,
-    <span class="mono">{YYYY}</span>, <span class="mono">{YY}</span>, <span class="mono">{MM}</span> creation date (UTC) and
-    <span class="mono">{SEQ:n}</span> the sequence with <em>n</em> digits, e.g. <span class="mono">{PROJECT}-{TYPE}-{YYYY}-{SEQ:4}</span>.
-    Each expansion counts on its own (a scheme with <span class="mono">{YYYY}</span> starts at 1 every year). The scheme applies to new items
-    created here, in the BOM import and by “Save as”; numbers typed in by hand and existing items keep their numbers.</p>
+  <p class="hint">{{ t("proj.placeholders", span=('<span class="mono">'|safe ~ '{PROJECT}'|safe ~ '</span>'|safe)|safe, span2=('<span class="mono">'|safe ~ '{TYPE}'|safe ~ '</span>'|safe)|safe, span3=('<span class="mono">'|safe ~ '{YYYY}'|safe ~ '</span>'|safe)|safe, span4=('<span class="mono">'|safe ~ '{YY}'|safe ~ '</span>'|safe)|safe, span5=('<span class="mono">'|safe ~ '{MM}'|safe ~ '</span>'|safe)|safe, span6=('<span class="mono">'|safe ~ '{SEQ:n}'|safe ~ '</span>'|safe)|safe, em=('<em>'|safe ~ 'n'|safe ~ '</em>'|safe)|safe, span7=('<span class="mono">'|safe ~ '{PROJECT}-{TYPE}-{YYYY}-{SEQ:4}'|safe ~ '</span>'|safe)|safe, span8=('<span class="mono">'|safe ~ '{YYYY}'|safe ~ '</span>'|safe)|safe) }}</p>
 </section>
 
 <section class="card" id="result-templates">
-  <h2>Result extraction templates</h2>
-  <p class="hint">Simulation key numbers are never read out of big result files. A template finds one number in a small <em>text</em> file (solver log, Fluent report or transcript, Nastran .f06, summary .txt/.csv/.html; at most the first 2 MB, and for “use the last” the last 2 MB as well) when it is checked in with a simulation revision of this group; the value is stored with its file and line. A <span class="mono">teamcraft-results.json</span> or <span class="mono">.csv</span> checked in with the revision does the same without any template.</p>
+  <h2>{{ t("proj.res_h") }}</h2>
+  <p class="hint">{{ t("proj.res_hint", em=('<em>'|safe ~ t("proj.res_hint_1") ~ '</em>'|safe)|safe, span=('<span class="mono">'|safe ~ 'teamcraft-results.json'|safe ~ '</span>'|safe)|safe, span2=('<span class="mono">'|safe ~ '.csv'|safe ~ '</span>'|safe)|safe) }}</p>
   {% if result_templates %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Result</th><th scope="col">Files</th><th scope="col">Finds</th><th scope="col">Unit</th><th scope="col" class="num">Limits</th>{% if can_manage %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}</tr></thead>
+    <thead><tr><th scope="col">{{ t("common.result") }}</th><th scope="col">{{ t("common.files") }}</th><th scope="col">{{ t("proj.res_col_finds") }}</th><th scope="col">{{ t("common.unit") }}</th><th scope="col" class="num">{{ t("proj.res_col_limits") }}</th>{% if can_manage %}<th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th>{% endif %}</tr></thead>
     <tbody>
-    {% for t in result_templates %}
+    {% for tpl in result_templates %}
       <tr>
-        <td>{{ t.name }}{% if t.load_case %} <span class="small muted">· {{ t.load_case }}</span>{% endif %}{% if not t.enabled %} <span class="badge badge-none">off</span>{% endif %}</td>
-        <td class="mono small">{{ t.file_pattern }}</td>
-        <td class="small">{% if t.method == "regex" %}<span class="mono">{{ t.pattern }}</span>{% else %}{% if t.method == "table" %}Table{% else %}CSV{% endif %} column <span class="mono">{{ t.csv_column }}</span>{% if t.csv_key_column %} where <span class="mono">{{ t.csv_key_column }}</span> = <span class="mono">{{ t.csv_key_value }}</span>{% endif %}{% endif %} · {{ t.pick }} match</td>
-        <td class="small">{{ t.unit }}</td>
-        <td class="num small">{% if t.lower_limit is not none %}{{ t.lower_limit }}{% else %}—{% endif %} … {% if t.upper_limit is not none %}{{ t.upper_limit }}{% else %}—{% endif %}</td>
+        <td>{{ tpl.name }}{% if tpl.load_case %} <span class="small muted">· {{ tpl.load_case }}</span>{% endif %}{% if not tpl.enabled %} <span class="badge badge-none">{{ t("proj.off") }}</span>{% endif %}</td>
+        <td class="mono small">{{ tpl.file_pattern }}</td>
+        <td class="small">{% if tpl.method == "regex" %}<span class="mono">{{ tpl.pattern }}</span>{% else %}{{ t("proj.res_column_of", kind=t("proj.res_kind_table") if tpl.method == "table" else "CSV", column=('<span class="mono">'|safe ~ (tpl.csv_column|e) ~ '</span>'|safe)|safe) }}{% if tpl.csv_key_column %} {{ t("proj.res_where", key=('<span class="mono">'|safe ~ (tpl.csv_key_column|e) ~ '</span>'|safe)|safe, value=('<span class="mono">'|safe ~ (tpl.csv_key_value|e) ~ '</span>'|safe)|safe) }}{% endif %}{% endif %} · {% if tpl.pick == "last" %}{{ t("proj.res_match_last") }}{% elif tpl.pick == "first" %}{{ t("proj.res_match_first") }}{% else %}{{ t("proj.res_match", pick=tpl.pick) }}{% endif %}</td>
+        <td class="small">{{ tpl.unit }}</td>
+        <td class="num small">{% if tpl.lower_limit is not none %}{{ tpl.lower_limit }}{% else %}—{% endif %} … {% if tpl.upper_limit is not none %}{{ tpl.upper_limit }}{% else %}—{% endif %}</td>
         {% if can_manage %}
         <td class="right">
-          <form class="inline" method="post" action="/result-templates/{{ t.id }}/delete">
-            <button class="small danger" type="submit">Remove</button>
+          <form class="inline" method="post" action="/result-templates/{{ tpl.id }}/delete">
+            <button class="small danger" type="submit">{{ t("common.remove") }}</button>
           </form>
         </td>
         {% endif %}
@@ -354,41 +350,41 @@
     </tbody>
   </table>
   </div>
-  {% else %}<p class="empty">No templates.</p>{% endif %}
+  {% else %}<p class="empty">{{ t("proj.no_templates") }}</p>{% endif %}
   {% if can_manage %}
-  <h3>Add template</h3>
+  <h3>{{ t("proj.add_template") }}</h3>
   <form class="stack" method="post" action="/projects/{{ project.id }}/result-templates">
     <div class="template-fields">
-      <label>Result name<input type="text" name="name" maxlength="200" required placeholder="Pressure drop"></label>
-      <label>File name pattern <span class="hint">* and ?</span><input class="mono" type="text" name="file_pattern" maxlength="200" required placeholder="*.log"></label>
-      <label>Method
+      <label>{{ t("proj.res_name") }}<input type="text" name="name" maxlength="200" required placeholder="{{ t("proj.res_name_ph") }}"></label>
+      <label>{{ t("proj.res_pattern_l") }} <span class="hint">{{ t("proj.res_wild") }}</span><input class="mono" type="text" name="file_pattern" maxlength="200" required placeholder="*.log"></label>
+      <label>{{ t("proj.res_method") }}
         <select name="method">
-          <option value="regex">Regular expression (text)</option>
-          <option value="csv">CSV column</option>
-          <option value="table">Table column (quoted headers, e.g. Fluent report file)</option>
+          <option value="regex">{{ t("proj.res_regex") }}</option>
+          <option value="csv">{{ t("proj.res_csv") }}</option>
+          <option value="table">{{ t("proj.res_table") }}</option>
         </select>
       </label>
-      <label>If several matches
-        <select name="pick"><option value="last">use the last</option><option value="first">use the first</option></select>
+      <label>{{ t("proj.res_several") }}
+        <select name="pick"><option value="last">{{ t("proj.res_last") }}</option><option value="first">{{ t("proj.res_first") }}</option></select>
       </label>
     </div>
     <div class="template-fields">
-      <label>Regular expression <span class="hint">one capture group around the number</span>
+      <label>{{ t("proj.res_regex_l") }} <span class="hint">{{ t("proj.res_group") }}</span>
         <input class="mono" type="text" name="pattern" maxlength="500" placeholder="Pressure drop:\s*([-+0-9.eE]+)"></label>
     </div>
     <div class="template-fields">
-      <label>CSV / table column <span class="hint">header name</span><input type="text" name="csv_column" maxlength="200"></label>
-      <label>Row key column <span class="hint">optional</span><input type="text" name="csv_key_column" maxlength="200"></label>
-      <label>Row key value<input type="text" name="csv_key_value" maxlength="200"></label>
+      <label>{{ t("proj.res_column") }} <span class="hint">{{ t("proj.res_header") }}</span><input type="text" name="csv_column" maxlength="200"></label>
+      <label>{{ t("proj.res_keycol") }} <span class="hint">{{ t("common.optional") }}</span><input type="text" name="csv_key_column" maxlength="200"></label>
+      <label>{{ t("proj.res_keyval") }}<input type="text" name="csv_key_value" maxlength="200"></label>
     </div>
     <div class="template-fields">
-      <label>Unit<input class="unit" type="text" name="unit" maxlength="32"></label>
-      <label>Min<input class="limit" type="text" name="lower_limit" inputmode="decimal"></label>
-      <label>Max<input class="limit" type="text" name="upper_limit" inputmode="decimal"></label>
-      <label>Load case<input type="text" name="load_case" maxlength="200"></label>
-      <label>Solver<input type="text" name="solver" maxlength="100"></label>
+      <label>{{ t("common.unit") }}<input class="unit" type="text" name="unit" maxlength="32"></label>
+      <label>{{ t("proj.res_min") }}<input class="limit" type="text" name="lower_limit" inputmode="decimal"></label>
+      <label>{{ t("proj.res_max") }}<input class="limit" type="text" name="upper_limit" inputmode="decimal"></label>
+      <label>{{ t("cmp.load_case") }}<input type="text" name="load_case" maxlength="200"></label>
+      <label>{{ t("proj.res_solver") }}<input type="text" name="solver" maxlength="100"></label>
     </div>
-    <div class="actions"><button class="primary" type="submit">Add template</button></div>
+    <div class="actions"><button class="primary" type="submit">{{ t("proj.add_template") }}</button></div>
   </form>
   {% endif %}
 </section>

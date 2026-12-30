@@ -13,29 +13,29 @@
   {% endif %}
   {% endif %}
   <div class="card">
-    <p class="meta">Error {{ status }}</p>
+    <p class="meta">{{ t("error.number", status=status) }}</p>
     <h1>{{ reason }}</h1>
     <p>{{ message }}</p>
     {#- the same words for every 404 of a signed-in user: a hidden object and
         one that does not exist must not be told apart (#513 T20) -#}
     {% if me and status == 404 %}
-    <p class="hint">It does not exist, or it belongs to a project group you are not a member of – ask a group manager.</p>
+    <p class="hint">{{ t("error.hidden") }}</p>
     {% endif %}
     <div class="actions">
-      <a class="button" href="/" data-back>Back</a>
-      <a class="button primary" href="/">Dashboard</a>
+      <a class="button" href="/" data-back>{{ t("common.back") }}</a>
+      <a class="button primary" href="/">{{ t("nav.dashboard") }}</a>
     </div>
     {#- only server errors are bugs; a missing or hidden object is not (#524) -#}
     {% if report_details and report_version %}
     <details class="error-details">
-      <summary>Details for a bug report</summary>
+      <summary>{{ t("error.details") }}</summary>
       <pre id="error-details">TeamCraft {{ report_version }}
 Error {{ status }} {{ reason }}
 {{ message }}
 Page: {{ path }}
 Time: {{ time }}{% if request_id %}
 Request id: {{ request_id }}{% endif %}</pre>
-      <button type="button" data-copy="error-details">Copy details</button>
+      <button type="button" data-copy="error-details">{{ t("error.copy") }}</button>
     </details>
     {% endif %}
   </div>

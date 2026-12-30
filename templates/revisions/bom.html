@@ -1,77 +1,77 @@
 {% extends "base.html" %}
-{% block title %}BOM {{ rev.item_number }}/{{ rev.code }}{% endblock %}
+{% block title %}{{ t("bom.title", number=rev.item_number, code=rev.code) }}{% endblock %}
 {% block nav_items %}active{% endblock %}
 {% block tc_context %}data-tc-kind="bom" data-tc-item="{{ rev.item_number }}" data-tc-revision="{{ rev.code }}" data-tc-view="bom" data-tc-rule="{{ rule }}"{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <p class="crumbs"><a href="/items">Items</a><a href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a><span>BOM</span></p>
+    <p class="crumbs"><a href="/items">{{ t("items.title") }}</a><a href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a><span>{{ t("common.bom") }}</span></p>
     <div class="title-row">
       <h1><a class="id title-link" href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a> · {{ rev.name }}</h1>
     </div>
     <p class="meta">
-      Total mass {{ tree.total_mass_kg|fixed(3) }} kg{% if not tree.mass_complete %} <span class="marker-impact" title="A mass is missing in the structure">△ incomplete</span>{% endif %}
-      · Total cost {{ tree.total_cost|fixed(2) }} €{% if not tree.cost_complete %} <span class="marker-impact" title="A cost is missing in the structure">△ incomplete</span>{% endif %}
-      · {{ tree.line_count }} line{% if tree.line_count != 1 %}s{% endif %}
-      · <span class="{% if tree.unresolved_count %}warn-text{% endif %}">{{ tree.unresolved_count }} unresolved</span>
+      {{ t("bom.total_mass", mass=tree.total_mass_kg|fixed(3)) }}{% if not tree.mass_complete %} <span class="marker-impact" title="{{ t("bom.mass_missing") }}">{{ t("bom.incomplete") }}</span>{% endif %}
+      · {{ t("bom.total_cost", cost=tree.total_cost|fixed(2)) }}{% if not tree.cost_complete %} <span class="marker-impact" title="{{ t("bom.cost_missing") }}">{{ t("bom.incomplete") }}</span>{% endif %}
+      · {{ t("bom.lines", count=tree.line_count) }}
+      · <span class="{% if tree.unresolved_count %}warn-text{% endif %}">{{ t("bom.unresolved", n=tree.unresolved_count) }}</span>
     </p>
   </div>
   <div class="actions">
     <form class="inline" method="get" action="/revisions/{{ rev.id }}/bom">
-      <label class="check">Revision rule
+      <label class="check">{{ t("bom.rule") }}
         <select name="rule" data-autosubmit>
-          <option value="latest" {% if rule == "latest" %}selected{% endif %}>Latest (any state)</option>
-          <option value="released" {% if rule == "released" %}selected{% endif %}>Latest released</option>
-          <option value="as_released" {% if rule == "as_released" %}selected{% endif %}>As released (exact configuration)</option>
+          <option value="latest" {% if rule == "latest" %}selected{% endif %}>{{ t("bom.rule.latest") }}</option>
+          <option value="released" {% if rule == "released" %}selected{% endif %}>{{ t("bom.rule.released") }}</option>
+          <option value="as_released" {% if rule == "as_released" %}selected{% endif %}>{{ t("bom.rule.as_released") }}</option>
         </select>
       </label>
-      <label class="check">Levels
-        <select name="depth" data-autosubmit title="Levels of the structure shown; the totals always cover all levels">
+      <label class="check">{{ t("where_used.levels") }}
+        <select name="depth" data-autosubmit title="{{ t("bom.depth_title") }}">
           {% for d in [1, 2, 3, 4, 5] %}<option value="{{ d }}" {% if depth == d %}selected{% endif %}>{{ d }}</option>{% endfor %}
           {% if depth and depth > 5 %}<option value="{{ depth }}" selected>{{ depth }}</option>{% endif %}
-          <option value="all" {% if not depth %}selected{% endif %}>All</option>
+          <option value="all" {% if not depth %}selected{% endif %}>{{ t("common.all") }}</option>
         </select>
       </label>
       {% if groups %}
-      <label class="check">Group
-        <select name="group" data-autosubmit title="Only the lines of one project group and the path to them">
-          <option value="">All groups</option>
+      <label class="check">{{ t("bom.group") }}
+        <select name="group" data-autosubmit title="{{ t("bom.group_title") }}">
+          <option value="">{{ t("bom.all_groups") }}</option>
           {% for g in groups %}<option value="{{ g.code }}" {% if group == g.code %}selected{% endif %}>{{ g.code }}</option>{% endfor %}
         </select>
       </label>
       {% endif %}
-      <noscript><button type="submit">Apply</button></noscript>
+      <noscript><button type="submit">{{ t("common.apply") }}</button></noscript>
     </form>
-    <a class="button" href="/revisions/{{ rev.id }}/bom/compare" title="Added, removed and changed lines compared with another revision">Compare…</a>
-    <a class="button" href="/revisions/{{ rev.id }}/mass?rule={{ rule }}" title="Mass, centre of gravity and inertia from the 3D files, densities and measured masses">Mass properties</a>
+    <a class="button" href="/revisions/{{ rev.id }}/bom/compare" title="{{ t("bom.compare_title") }}">{{ t("bom.compare") }}</a>
+    <a class="button" href="/revisions/{{ rev.id }}/mass?rule={{ rule }}" title="{{ t("bom.mass_title") }}">{{ t("bom.mass_link") }}</a>
     <details class="menu">
-      <summary class="button">Export <span class="chev" aria-hidden="true"></span></summary>
+      <summary class="button">{{ t("common.export") }} <span class="chev" aria-hidden="true"></span></summary>
       <div class="menu-pop menu-right">
         <a href="/revisions/{{ rev.id }}/bom.csv?rule={{ rule }}">CSV</a>
-        <a href="/revisions/{{ rev.id }}/bom.xlsx?rule={{ rule }}" title="The expanded BOM as Excel workbook – the BOM import reads it back">Excel</a>
-        <a href="/revisions/{{ rev.id }}/package.zip?rule={{ rule }}" title="All files of the structure with this revision rule, bom.csv and manifest.json">Pack and Go (ZIP)</a>
+        <a href="/revisions/{{ rev.id }}/bom.xlsx?rule={{ rule }}" title="{{ t("bom.excel_title") }}">Excel</a>
+        <a href="/revisions/{{ rev.id }}/package.zip?rule={{ rule }}" title="{{ t("bom.pack_title") }}">{{ t("bom.pack") }}</a>
       </div>
     </details>
   </div>
 </div>
 
 {% if cad_differences %}
-<p class="notice">{{ cad_differences.lines }} line{% if cad_differences.lines != 1 %}s differ{% else %} differs{% endif %} from the CAD file{% if cad_differences.model_state %} (quantities of {{ cad_differences.model_state }}){% endif %} – <a href="/revisions/{{ rev.id }}/bom/from-references">compare</a></p>
+<p class="notice">{{ t("bom.cad_differs", count=cad_differences.lines) }}{% if cad_differences.model_state %} {{ t("bom.cad_state", state=cad_differences.model_state) }}{% endif %} – <a href="/revisions/{{ rev.id }}/bom/from-references">{{ t("bom.cad_compare") }}</a></p>
 {% endif %}
 <div class="card">
   {% if rows %}
   <p class="bom-tools" data-bom-tools hidden>
-    <button type="button" class="small" data-bom-collapse-all>Collapse all</button>
-    <button type="button" class="small" data-bom-expand-all>Expand all</button>
+    <button type="button" class="small" data-bom-collapse-all>{{ t("bom.collapse") }}</button>
+    <button type="button" class="small" data-bom-expand-all>{{ t("bom.expand") }}</button>
   </p>
   <div class="table-wrap sticky">
   <table class="dense" data-bom-tree>
     <thead>
       <tr>
-        <th scope="col" class="lvl-col" title="Level in the structure">Lvl</th><th scope="col" class="num">Find no.</th><th scope="col" class="bom-item">Item</th><th scope="col">Rev</th><th scope="col">State</th><th scope="col">Name</th><th scope="col" title="Project group of the item">Group</th>
-        <th scope="col" class="num">Qty</th><th scope="col" class="num">Unit mass (kg)</th><th scope="col" class="num">Total mass (kg)</th>
-        <th scope="col" class="num">Cost (€)</th><th scope="col">Notes</th>
+        <th scope="col" class="lvl-col" title="{{ t("bom.level_title") }}">{{ t("bom.lvl") }}</th><th scope="col" class="num">{{ t("common.find_no") }}</th><th scope="col" class="bom-item">{{ t("common.item") }}</th><th scope="col">{{ t("common.rev") }}</th><th scope="col">{{ t("common.state") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col" title="{{ t("bom.group_col_title") }}">{{ t("bom.group") }}</th>
+        <th scope="col" class="num">{{ t("common.qty") }}</th><th scope="col" class="num">{{ t("bom.unit_mass") }}</th><th scope="col" class="num">{{ t("bom.total_mass_col") }}</th>
+        <th scope="col" class="num">{{ t("bom.cost") }}</th><th scope="col">{{ t("common.notes") }}</th>
       </tr>
     </thead>
     <tbody>
@@ -83,22 +83,22 @@
         <td class="nowrap bom-item{% if row.level > 6 %} lvl-deep{% elif row.level > 1 %} lvl-{{ row.level }}{% endif %}">
           {% if row.level > 1 %}<span class="tree-guide" aria-hidden="true">└</span>{% endif %}
           {% if n.restricted %}{{ m.restricted() }}{% elif n.revision %}<a class="mono" href="/revisions/{{ n.revision.id }}">{{ n.item_number }}</a>{% else %}<span class="mono">{{ n.item_number }}</span>{% endif %}
-          {% if n.cycle %}<span class="badge badge-rejected">cycle</span>{% endif %}
-          {% if row.hidden_below %}<span class="dim bom-hidden" title="{{ row.hidden_below }} line{% if row.hidden_below != 1 %}s{% endif %} below {% if depth %}not shown at {{ depth }} level{% if depth != 1 %}s{% endif %}{% else %}left out by the group filter{% endif %}">+{{ row.hidden_below }}</span>{% endif %}
+          {% if n.cycle %}<span class="badge badge-rejected">{{ t("bom.cycle") }}</span>{% endif %}
+          {% if row.hidden_below %}<span class="dim bom-hidden" title="{% if depth %}{{ t("bom.hidden_depth", count=row.hidden_below, levels=t("common.levels_n", count=depth)) }}{% else %}{{ t("bom.hidden_group", count=row.hidden_below) }}{% endif %}">+{{ row.hidden_below }}</span>{% endif %}
         </td>
         <td>{% if n.revision %}{{ m.revbox(n.revision.code) }}{% endif %}</td>
-        <td class="nowrap">{% if n.restricted %}{% elif n.revision %}{{ m.badge(n.revision.state) }}{% else %}<span class="badge badge-in_review"><span class="glyph" aria-hidden="true">○</span>no {{ rule|replace("_", " ") }} revision</span>{% endif %}</td>
+        <td class="nowrap">{% if n.restricted %}{% elif n.revision %}{{ m.badge(n.revision.state) }}{% else %}<span class="badge badge-in_review"><span class="glyph" aria-hidden="true">○</span>{{ t("bom.no_revision", rule=rule|replace("_", " ")) }}</span>{% endif %}</td>
         <td class="ellipsis" title="{% if n.revision %}{{ n.revision.name }}{% endif %}">{% if n.revision %}{{ n.revision.name }}{% endif %}</td>
         <td class="nowrap">{% if row.project_code %}<a class="link-quiet" href="/projects/{{ n.project_id }}">{{ row.project_code }}</a>{% endif %}</td>
         <td class="num">{{ n.quantity|num(6) }}{% if n.unit and n.unit != "each" %} <span class="dim">{{ n.unit }}</span>{% endif %}</td>
         {% if n.restricted %}
-        <td class="num dim" title="Not included in the totals">–</td>
-        <td class="num dim" title="Not included in the totals">–</td>
-        <td class="num dim" title="Not included in the totals">–</td>
+        <td class="num dim" title="{{ t("bom.not_in_totals") }}">–</td>
+        <td class="num dim" title="{{ t("bom.not_in_totals") }}">–</td>
+        <td class="num dim" title="{{ t("bom.not_in_totals") }}">–</td>
         {% else %}
-        <td class="num">{{ n.unit_mass_kg|fixed(3) }}{% if not n.mass_complete %} <span class="marker-impact" title="A mass is missing in this sub-tree">△</span>{% endif %}</td>
+        <td class="num">{{ n.unit_mass_kg|fixed(3) }}{% if not n.mass_complete %} <span class="marker-impact" title="{{ t("bom.mass_missing_sub") }}">△</span>{% endif %}</td>
         <td class="num">{{ n.total_mass_kg|fixed(3) }}</td>
-        <td class="num">{{ n.total_cost|fixed(2) }}{% if not n.cost_complete %} <span class="marker-impact" title="A cost is missing in this sub-tree">△</span>{% endif %}</td>
+        <td class="num">{{ n.total_cost|fixed(2) }}{% if not n.cost_complete %} <span class="marker-impact" title="{{ t("bom.cost_missing_sub") }}">△</span>{% endif %}</td>
         {% endif %}
         <td class="muted ellipsis" title="{{ n.notes }}">{{ n.notes }}</td>
       </tr>
@@ -106,7 +106,7 @@
     </tbody>
     <tfoot>
       <tr>
-        <td colspan="9">Total</td>
+        <td colspan="9">{{ t("common.total") }}</td>
         <td class="num">{{ tree.total_mass_kg|fixed(3) }}</td>
         <td class="num">{{ tree.total_cost|fixed(2) }}</td>
         <td></td>
@@ -114,14 +114,14 @@
     </tfoot>
   </table>
   </div>
-  {% if depth or group %}<p class="hint">{% if depth %}Showing {{ depth }} level{% if depth != 1 %}s{% endif %}. {% endif %}{% if group %}Only lines of group {{ group }} and the path to them. {% endif %}The totals cover the whole structure. <a href="/revisions/{{ rev.id }}/bom?rule={{ rule }}">Show everything</a>. CSV and Excel exports always contain every line.</p>{% endif %}
-  {% if rows_total is defined and rows_total > rows|length %}<p class="hint">Showing the first {{ rows|length }} of {{ rows_total }} lines; the totals cover all of them. Export CSV or Excel for the complete BOM.</p>{% endif %}
-  {% if tree.restricted_lines %}<p class="hint">Mass and cost exclude {{ tree.restricted_lines }} restricted line{% if tree.restricted_lines != 1 %}s{% endif %} (items of project groups you are not a member of).</p>{% endif %}
+  {% if depth or group %}<p class="hint">{% if depth %}{{ t("bom.showing_levels", count=depth) }} {% endif %}{% if group %}{{ t("bom.showing_group", group=group) }} {% endif %}{{ t("bom.totals_cover") }} <a href="/revisions/{{ rev.id }}/bom?rule={{ rule }}">{{ t("bom.show_all") }}</a>. {{ t("bom.export_all") }}</p>{% endif %}
+  {% if rows_total is defined and rows_total > rows|length %}<p class="hint">{{ t("bom.truncated", shown=rows|length, total=rows_total) }}</p>{% endif %}
+  {% if tree.restricted_lines %}<p class="hint">{{ t("bom.restricted_excluded", count=tree.restricted_lines) }}</p>{% endif %}
   {% else %}
-  <p class="empty">{% if group %}No line of group {{ group }} in this structure.{% else %}This revision has no BOM lines.{% endif %}</p>
+  <p class="empty">{% if group %}{{ t("bom.no_group_lines", group=group) }}{% else %}{{ t("bom.no_lines") }}{% endif %}</p>
   {% endif %}
 </div>
 {% if rows and (not tree.mass_complete or not tree.cost_complete) %}
-<p class="hint">Unit mass = own mass of the revision + roll-up of its children. △ marks sub-trees where a mass or cost is missing.</p>
+<p class="hint">{{ t("bom.footnote") }}</p>
 {% endif %}
 {% endblock %}

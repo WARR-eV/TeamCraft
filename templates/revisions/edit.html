@@ -1,51 +1,51 @@
 {% extends "base.html" %}
-{% block title %}Edit {{ rev.item_number }}/{{ rev.code }}{% endblock %}
+{% block title %}{{ t("rev_edit.title", number=rev.item_number, code=rev.code) }}{% endblock %}
 {% block nav_items %}active{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <h1>Edit <span class="mono">{{ rev.item_number }}/{{ rev.code }}</span></h1>
-    <p class="subtitle">Attributes can only be changed while the revision is in work.</p>
+    <h1>{{ t("rev_edit.heading") }} <span class="mono">{{ rev.item_number }}/{{ rev.code }}</span></h1>
+    <p class="subtitle">{{ t("rev_edit.subtitle") }}</p>
   </div>
 </div>
 <div class="card">
   {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
   <form class="stack" method="post" action="/revisions/{{ rev.id }}/edit">
-    <label>Name
+    <label>{{ t("common.name") }}
       <input type="text" name="name" value="{{ rev.name }}" maxlength="200" required autofocus>
     </label>
-    <label>Description
+    <label>{{ t("common.description") }}
       <textarea name="description" maxlength="10000">{{ rev.description }}</textarea>
     </label>
     <div class="form-row">
       {{ m.material_field(rev.material, materials, me.is_admin) }}
-      <label>Mass per unit [kg] <span class="hint">own mass, children are added in the BOM roll-up</span>
+      <label>{{ t("items.new.mass") }} <span class="hint">{{ t("rev_edit.mass_hint") }}</span>
         <input type="text" name="mass_kg" inputmode="decimal"
                value="{% if mass_raw is defined %}{{ mass_raw }}{% elif rev.mass_kg is not none %}{{ rev.mass_kg }}{% endif %}">
       </label>
-      <label>Unit cost [€]
+      <label>{{ t("items.new.cost") }}
         <input type="text" name="unit_cost" inputmode="decimal"
                value="{% if cost_raw is defined %}{{ cost_raw }}{% elif rev.unit_cost is not none %}{{ rev.unit_cost }}{% endif %}">
       </label>
     </div>
     {% if attribute_fields %}
     <fieldset>
-      <legend>Attributes</legend>
+      <legend>{{ t("common.attributes") }}</legend>
       <div class="form-row">
       {% for f in attribute_fields %}
         <label>{{ f.label }}{% if f.unit %} [{{ f.unit }}]{% endif %}
           {% if f.data_type == "boolean" %}
           <select name="attr.{{ f.key }}">
             <option value="" {% if not f.value %}selected{% endif %}>—</option>
-            <option value="yes" {% if f.value == "yes" %}selected{% endif %}>Yes</option>
-            <option value="no" {% if f.value == "no" %}selected{% endif %}>No</option>
+            <option value="yes" {% if f.value == "yes" %}selected{% endif %}>{{ t("common.yes") }}</option>
+            <option value="no" {% if f.value == "no" %}selected{% endif %}>{{ t("common.no") }}</option>
           </select>
           {% elif f.data_type == "choice" %}
           <select name="attr.{{ f.key }}">
             <option value="">—</option>
             {% for c in f.choices %}<option value="{{ c }}" {% if f.value|lower == c|lower %}selected{% endif %}>{{ c }}</option>{% endfor %}
-            {% if f.value and f.value not in f.choices %}<option value="{{ f.value }}" selected>{{ f.value }} (no longer a choice)</option>{% endif %}
+            {% if f.value and f.value not in f.choices %}<option value="{{ f.value }}" selected>{{ f.value }} {{ t("rev_edit.not_choice") }}</option>{% endif %}
           </select>
           {% elif f.data_type == "number" %}
           <input type="text" name="attr.{{ f.key }}" value="{{ f.value }}" inputmode="decimal">
@@ -58,8 +58,8 @@
     </fieldset>
     {% endif %}
     <div class="actions">
-      <button class="primary" type="submit">Save</button>
-      <a class="button" href="/revisions/{{ rev.id }}">Cancel</a>
+      <button class="primary" type="submit">{{ t("common.save") }}</button>
+      <a class="button" href="/revisions/{{ rev.id }}">{{ t("common.cancel") }}</a>
     </div>
   </form>
 </div>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Vault{% endblock %}
+{% block title %}{{ t("nav.vault") }}{% endblock %}
 {% block nav_vault %}active{% endblock %}
 {% block tc_context %}data-tc-kind="vault"{% for f in folders %}{% if f.id == folder %} data-tc-project="{{ f.code }}"{% endif %}{% endfor %}{% if q %} data-tc-query="{{ q }}"{% endif %} data-tc-view="{{ folder if folder in ["mine", "favorites", "locked", "none", "search"] else "project" }}"{% if selected %} data-tc-item="{{ selected.rev.item_number }}" data-tc-revision="{{ selected.rev.code }}" data-tc-selected="{{ selected.rev.item_number }}"{% endif %}{% endblock %}
 {% block content %}
@@ -7,49 +7,49 @@
 <div class="page-head">
   <div>
     {{ m.vault_views("folders") }}
-    <p class="crumbs"><a href="/vault{% if archived_on %}?archived=include{% endif %}">Vault</a>{% for f in folders %}{% if f.id == folder %}<span>{{ f.code }}</span>{% endif %}{% endfor %}</p>
-    <h1>{% if folder == "mine" %}My check-outs{% elif folder == "favorites" %}Favorites{% elif folder == "locked" %}All check-outs{% elif folder == "none" %}Items without project group{% elif folder == "search" %}Search{% else %}{% for f in folders %}{% if f.id == folder %}{{ f.name }}{% endif %}{% endfor %}{% endif %}</h1>
+    <p class="crumbs"><a href="/vault{% if archived_on %}?archived=include{% endif %}">{{ t("nav.vault") }}</a>{% for f in folders %}{% if f.id == folder %}<span>{{ f.code }}</span>{% endif %}{% endfor %}</p>
+    <h1>{% if folder == "mine" %}{{ t("explorer.mine") }}{% elif folder == "favorites" %}{{ t("explorer.favorites") }}{% elif folder == "locked" %}{{ t("explorer.locked") }}{% elif folder == "none" %}{{ t("explorer.none") }}{% elif folder == "search" %}{{ t("common.search") }}{% else %}{% for f in folders %}{% if f.id == folder %}{{ f.name }}{% endif %}{% endfor %}{% endif %}</h1>
   </div>
 </div>
 
 <div class="explorer">
-  <nav class="card explorer-tree" aria-label="Folders">
-    <a class="{% if folder == 'mine' %}active{% endif %}" href="/vault?folder=mine{{ archived_query }}"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>My check-outs</a>
-    <a class="{% if folder == 'favorites' %}active{% endif %}" href="/vault?folder=favorites{{ archived_query }}">{{ m.star() }}Favorites</a>
-    <a class="{% if folder == 'locked' %}active{% endif %}" href="/vault?folder=locked{{ archived_query }}">All check-outs</a>
-    <p class="tree-head">Project groups</p>
+  <nav class="card explorer-tree" aria-label="{{ t("explorer.folders") }}">
+    <a class="{% if folder == 'mine' %}active{% endif %}" href="/vault?folder=mine{{ archived_query }}"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>{{ t("explorer.mine") }}</a>
+    <a class="{% if folder == 'favorites' %}active{% endif %}" href="/vault?folder=favorites{{ archived_query }}">{{ m.star() }}{{ t("explorer.favorites") }}</a>
+    <a class="{% if folder == 'locked' %}active{% endif %}" href="/vault?folder=locked{{ archived_query }}">{{ t("explorer.locked") }}</a>
+    <p class="tree-head">{{ t("explorer.groups") }}</p>
     {% for f in folders %}
-    <a class="{% if f.id == folder %}active{% endif %}" href="/vault?folder={{ f.id }}{{ archived_query }}" title="{{ f.name }}{% if f.locked %} · {{ f.locked }} checked out{% endif %}">
+    <a class="{% if f.id == folder %}active{% endif %}" href="/vault?folder={{ f.id }}{{ archived_query }}" title="{{ f.name }}{% if f.locked %}{{ t("explorer.n_out", n=f.locked) }}{% endif %}">
       <span class="id">{{ f.code }}</span> <span class="count">{{ f.items }}</span>
-      {%- if f.locked %}<span class="lock-count"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>{{ f.locked }}<span class="visually-hidden"> checked out</span></span>{% endif %}
+      {%- if f.locked %}<span class="lock-count"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>{{ f.locked }}<span class="visually-hidden">{{ t("explorer.checked_out") }}</span></span>{% endif %}
     </a>
     {% else %}
     <p class="empty small">{% if me.can_edit %}{{ t("empty.no_groups.editor") }} <a href="/projects#new-project">{{ t("empty.action.create_group") }}</a>{% else %}{{ t("empty.no_groups.viewer") }}{% endif %}</p>
     {% endfor %}
-    <a class="{% if folder == 'none' %}active{% endif %}" href="/vault?folder=none{{ archived_query }}">Without group</a>
+    <a class="{% if folder == 'none' %}active{% endif %}" href="/vault?folder=none{{ archived_query }}">{{ t("explorer.without") }}</a>
   </nav>
 
-  <section class="card explorer-list" aria-label="Items">
+  <section class="card explorer-list" aria-label="{{ t("items.title") }}">
     <div class="card-head">
-      <h2>Items <span class="count">{{ entries|length }}</span></h2>
+      <h2>{{ t("items.title") }} <span class="count">{{ entries|length }}</span></h2>
       <form class="inline" method="get" action="/vault" role="search">
         {% if folder != "search" %}<input type="hidden" name="folder" value="{{ folder }}">{% endif %}
         {% if archived_on %}<input type="hidden" name="archived" value="include">{% endif %}
-        <input type="search" name="q" value="{{ q }}" placeholder="Filter by number or name" aria-label="Filter" aria-keyshortcuts="/" data-filter>
-        <button class="small" type="submit">Filter</button>
+        <input type="search" name="q" value="{{ q }}" placeholder="{{ t("explorer.filter_ph") }}" aria-label="{{ t("common.filter") }}" aria-keyshortcuts="/" data-filter>
+        <button class="small" type="submit">{{ t("common.filter") }}</button>
         {#- archived items (#652): only for who restores them, off on every new visit -#}
-        {% if archived_may %}<a class="button small" href="{{ archived_switch }}" title="{% if archived_on %}Leave the archived items out again{% else %}Also list the archived items, read-only – for managers of the group and administrators{% endif %}">{% if archived_on %}Hide archived items{% else %}Show archived items{% endif %}</a>{% endif %}
+        {% if archived_may %}<a class="button small" href="{{ archived_switch }}" title="{% if archived_on %}{{ t("explorer.leave_out") }}{% else %}{{ t("explorer.also_archived") }}{% endif %}">{% if archived_on %}{{ t("explorer.hide_archived") }}{% else %}{{ t("explorer.show_archived") }}{% endif %}</a>{% endif %}
       </form>
     </div>
     {% if entries %}
     <div class="table-wrap">
     <table>
-      <thead><tr><th scope="col" class="thumb-col"><span class="visually-hidden">Preview</span></th><th scope="col">Item</th><th scope="col">Rev</th><th scope="col">Name</th><th scope="col">State</th><th scope="col">Lock</th><th scope="col" class="num">Files</th></tr></thead>
+      <thead><tr><th scope="col" class="thumb-col"><span class="visually-hidden">{{ t("common.preview") }}</span></th><th scope="col">{{ t("common.item") }}</th><th scope="col">{{ t("common.rev") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("common.state") }}</th><th scope="col">{{ t("common.lock") }}</th><th scope="col" class="num">{{ t("common.files") }}</th></tr></thead>
       <tbody>
       {% for e in entries %}
         <tr data-tc-row="{{ e.number }}" class="{% if selected and selected.rev.id == e.revision_id %}selected{% endif %}{% if e.archived_at %} archived{% endif %}">
           <td class="thumb-col">{% if e.thumbnail_file_id %}<img class="list-thumb" src="/files/{{ e.thumbnail_file_id }}/thumbnail?v={{ e.thumbnail_sha256 }}" alt="" loading="lazy" decoding="async" width="40" height="40" data-hide-broken>{% endif %}</td>
-          <td class="nowrap"><a class="mono" href="{{ '/vault?folder=' ~ folder ~ ('&q=' ~ q if q else '') ~ (archived_query if archived_on else '') ~ '&rev=' ~ e.revision_id }}"{% if selected and selected.rev.id == e.revision_id %} aria-current="true"{% endif %}>{{ e.number }}</a>{% if e.archived_at %} <span class="badge badge-archived" title="In the archive: read-only until a manager of the group restores it">archived</span>{% endif %}</td>
+          <td class="nowrap"><a class="mono" href="{{ '/vault?folder=' ~ folder ~ ('&q=' ~ q if q else '') ~ (archived_query if archived_on else '') ~ '&rev=' ~ e.revision_id }}"{% if selected and selected.rev.id == e.revision_id %} aria-current="true"{% endif %}>{{ e.number }}</a>{% if e.archived_at %} <span class="badge badge-archived" title="{{ t("explorer.archived_title") }}">{{ t("common.archived") }}</span>{% endif %}</td>
           <td>{{ m.revbox(e.code) }}</td>
           <td class="ellipsis" title="{{ e.name }}">{{ e.name }}{% if folder in ["mine", "locked", "search"] and e.project_code %} <span class="muted small">{{ e.project_code }}</span>{% endif %}</td>
           <td class="nowrap">{{ m.badge(e.state) }}</td>
@@ -60,7 +60,7 @@
       </tbody>
     </table>
     </div>
-    {% if entries|length >= limit %}<p class="hint">Showing the first {{ limit }} items – use the filter to narrow down.</p>{% endif %}
+    {% if entries|length >= limit %}<p class="hint">{{ t("explorer.limit", limit=limit) }}</p>{% endif %}
     {% else %}
     {#- empty states name the next step (#423) -#}
     {% set in_group = folder not in ["mine", "favorites", "locked", "none", "search"] %}
@@ -73,13 +73,13 @@
     </div>
     {% endif %}
     {% else %}
-    <p class="empty">{% if folder == "mine" and not me.can_edit %}{{ t("empty.no_checkouts.viewer") }}{% elif folder == "mine" %}You have nothing checked out.{% elif folder == "favorites" %}No favorites yet – use the star on an item.{% elif q %}No items match “{{ q }}”.{% else %}{{ t("empty.folder_empty") }}{% endif %}
-      {%- if me.can_edit %} Pick a folder, select an item, check it out, work on the files and check them back in.{% endif %}</p>
+    <p class="empty">{% if folder == "mine" and not me.can_edit %}{{ t("empty.no_checkouts.viewer") }}{% elif folder == "mine" %}{{ t("explorer.nothing_out") }}{% elif folder == "favorites" %}{{ t("explorer.no_favorites") }}{% elif q %}{{ t("explorer.no_match", q=q) }}{% else %}{{ t("empty.folder_empty") }}{% endif %}
+      {%- if me.can_edit %} {{ t("explorer.pick") }}{% endif %}</p>
     {% endif %}
     {% endif %}
   </section>
 
-  <aside class="card explorer-detail" aria-label="Selected item">
+  <aside class="card explorer-detail" aria-label="{{ t("explorer.selected") }}">
     {% if selected %}
     {% set rev = selected.rev %}
     {% set can = selected.can %}
@@ -87,72 +87,72 @@
     <p>{{ rev.name }}</p>
     {% if rev.item_archived_at %}
     <div class="notice archived" role="note">
-      <p><span class="badge badge-archived">archived</span> <strong>{{ rev.item_number }} is in the archive</strong> since {{ m.time(rev.item_archived_at) }}. Nothing of it can be changed until it is restored.</p>
+      <p><span class="badge badge-archived">{{ t("common.archived") }}</span> <strong>{{ t("explorer.in_archive", number=rev.item_number) }}</strong> {{ t("explorer.since", at=m.time(rev.item_archived_at)) }}</p>
       {% if can.restore %}
       <form class="archive-decision" method="post" action="/items/{{ rev.item_id }}/restore">
         <input type="hidden" name="back" value="{{ here }}">
-        <button class="small" type="submit" title="Take {{ rev.item_number }} out of the archive: it is listed and copied by Get again">Restore from the archive</button>
+        <button class="small" type="submit" title="{{ t("explorer.restore_title", number=rev.item_number) }}">{{ t("explorer.restore") }}</button>
       </form>
       {% endif %}
     </div>
     {% endif %}
     <dl class="titleblock">
-      <div><dt>Type</dt><dd>{{ rev.item_type|label }}</dd></div>
-      <div><dt>Project</dt><dd>{{ rev.project_code or "—" }}</dd></div>
-      <div><dt>State</dt><dd>{{ m.badge(rev.state) }}</dd></div>
-      <div><dt>Lock</dt><dd>{% if rev.checked_out_by_name %}{{ m.lock(rev.checked_out_by_name, rev.checked_out_by == me.id) }}{% else %}<span class="dim">—</span>{% endif %}</dd></div>
+      <div><dt>{{ t("common.type") }}</dt><dd>{{ rev.item_type|label(lang) }}</dd></div>
+      <div><dt>{{ t("common.project") }}</dt><dd>{{ rev.project_code or "—" }}</dd></div>
+      <div><dt>{{ t("common.state") }}</dt><dd>{{ m.badge(rev.state) }}</dd></div>
+      <div><dt>{{ t("common.lock") }}</dt><dd>{% if rev.checked_out_by_name %}{{ m.lock(rev.checked_out_by_name, rev.checked_out_by == me.id) }}{% else %}<span class="dim">—</span>{% endif %}</dd></div>
     </dl>
-    {% if rev.checked_out_by_name %}<p class="small muted">Checked out since {{ m.time(rev.checked_out_at) }}</p>{% endif %}
+    {% if rev.checked_out_by_name %}<p class="small muted">{{ t("explorer.out_since", at=m.time(rev.checked_out_at)) }}</p>{% endif %}
     <div class="actions">
       {% if can.checkout %}
-      <form method="post" action="/revisions/{{ rev.id }}/checkout?back={{ back }}"><button class="primary" type="submit">Check out</button></form>
-      <a class="button" href="/revisions/{{ rev.id }}">Open</a>
+      <form method="post" action="/revisions/{{ rev.id }}/checkout?back={{ back }}"><button class="primary" type="submit">{{ t("common.checkout") }}</button></form>
+      <a class="button" href="/revisions/{{ rev.id }}">{{ t("common.open") }}</a>
       {% else %}
-      <a class="button{% if not can.checkin %} primary{% endif %}" href="/revisions/{{ rev.id }}">Open</a>
+      <a class="button{% if not can.checkin %} primary{% endif %}" href="/revisions/{{ rev.id }}">{{ t("common.open") }}</a>
       {% endif %}
       {% if can.cancel_checkout %}
       <form method="post" action="/revisions/{{ rev.id }}/cancel-checkout?back={{ back }}"
-            {% if rev.checked_out_by != me.id %}data-confirm="Release the check-out held by {{ rev.checked_out_by_name }}?"{% endif %}>
-        <button class="ghost" type="submit">{% if rev.checked_out_by != me.id %}Force unlock{% else %}Cancel check-out{% endif %}</button>
+            {% if rev.checked_out_by != me.id %}data-confirm="{{ t("explorer.release_confirm", name=rev.checked_out_by_name) }}"{% endif %}>
+        <button class="ghost" type="submit">{% if rev.checked_out_by != me.id %}{{ t("explorer.force_unlock") }}{% else %}{{ t("explorer.cancel_checkout") }}{% endif %}</button>
       </form>
       {% elif can.release_with_reason %}
-      <a class="button ghost" href="/revisions/{{ rev.id }}" title="As a manager of the group you release the lock of {{ rev.checked_out_by_name }} on the revision page, with a reason they are told">Release with reason…</a>
+      <a class="button ghost" href="/revisions/{{ rev.id }}" title="{{ t("explorer.release_title", name=rev.checked_out_by_name) }}">{{ t("explorer.release_reason") }}</a>
       {% endif %}
     </div>
 
-    <h3>Files <span class="count">{{ selected.files|length }}</span></h3>
+    <h3>{{ t("common.files") }} <span class="count">{{ selected.files|length }}</span></h3>
     {% if selected.files %}
     {% for group in selected.file_groups %}
     {% if group.collapsed %}
     <details class="other-formats">
-      <summary>{{ group.count }} file{% if group.count != 1 %}s{% endif %} in other CAD formats ({{ group.families }})</summary>
+      <summary>{{ t("explorer.other_formats", count=group.count, families=group.families) }}</summary>
     {% endif %}
     <ul class="file-list">
       {% for f in group.files %}
       <li>
-        <a href="/files/{{ f.id }}/download" title="Download v{{ f.version }}">{{ f.filename }}</a>
+        <a href="/files/{{ f.id }}/download" title="{{ t("common.download_v", v=f.version) }}">{{ f.filename }}</a>
         <span class="muted small">v{{ f.version }} · {{ f.size_bytes|filesize }}{% if f.format_info %} · {{ f.format_info.label }}{% endif %}</span>
-        {% if f.preview %}<a class="view-3d" href="/files/{{ f.id }}/preview">3D view</a>{% endif %}
+        {% if f.preview %}<a class="view-3d" href="/files/{{ f.id }}/preview">{{ t("common.view_3d") }}</a>{% endif %}
         {% if f.drawing %}<a class="view-3d" href="/files/{{ f.id }}/preview">{{ t("common.view_2d") }}</a>{% endif %}
-        {% if f.solver_line %}<div class="muted small solver-line" title="Read from the first and last 64 KiB of the file by pattern rules – a hint, not a verified result">{{ f.solver_line }}</div>{% endif %}
+        {% if f.solver_line %}<div class="muted small solver-line" title="{{ t("common.solver_title") }}">{{ f.solver_line }}</div>{% endif %}
       </li>
       {% endfor %}
     </ul>
     {% if group.collapsed %}</details>{% endif %}
     {% endfor %}
-    {% else %}<p class="empty small">No files yet.</p>{% endif %}
+    {% else %}<p class="empty small">{{ t("common.no_files") }}</p>{% endif %}
 
     {% if can.checkin %}
-    <h3>Check in</h3>
+    <h3>{{ t("common.checkin") }}</h3>
     <form class="stack" method="post" action="/revisions/{{ rev.id }}/checkin?back={{ back }}" enctype="multipart/form-data" data-chunked="{{ rev.id }}">
-      <input type="file" name="file" multiple aria-label="New files or versions">
-      <input type="text" name="comment" maxlength="2000" placeholder="What changed?" aria-label="Comment">
-      <p class="hint">Same file name = next version. Max. {{ max_upload_mb }} MiB per file. Checking in ends your check-out; the revision stays in work.</p>
-      <div class="actions"><button class="primary" type="submit">Check in</button></div>
+      <input type="file" name="file" multiple aria-label="{{ t("explorer.new_files") }}">
+      <input type="text" name="comment" maxlength="2000" placeholder="{{ t("explorer.what_changed") }}" aria-label="{{ t("common.comment") }}">
+      <p class="hint">{{ t("explorer.checkin_hint", mib=max_upload_mb) }}</p>
+      <div class="actions"><button class="primary" type="submit">{{ t("common.checkin") }}</button></div>
     </form>
     {% endif %}
     {% else %}
-    <p class="empty">Select an item to see its files and to check it out or in.</p>
+    <p class="empty">{{ t("explorer.select_item") }}</p>
     {% endif %}
   </aside>
 </div>

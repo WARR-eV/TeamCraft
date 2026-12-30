@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Mass properties {{ rev.item_number }}/{{ rev.code }}{% endblock %}
+{% block title %}{{ t("mass.title", number=rev.item_number, code=rev.code) }}{% endblock %}
 {% block nav_items %}active{% endblock %}
 {% block tc_context %}data-tc-kind="revision" data-tc-item="{{ rev.item_number }}" data-tc-revision="{{ rev.code }}" data-tc-view="mass" data-tc-rule="{{ rule }}"{% endblock %}
 {% block content %}
@@ -7,82 +7,82 @@
 {% set r = report %}
 <div class="page-head">
   <div>
-    <p class="crumbs"><a href="/items">Items</a><a href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a><span>Mass properties</span></p>
+    <p class="crumbs"><a href="/items">{{ t("items.title") }}</a><a href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a><span>{{ t("bom.mass_link") }}</span></p>
     <div class="title-row">
       <h1><a class="id title-link" href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a> · {{ rev.name }}</h1>
     </div>
     <p class="meta">
-      Mass {{ r.mass_kg|sig }} kg{% if not r.complete %} <span class="marker-impact" title="See the warnings below">△ incomplete</span>{% endif %}
-      {% if r.cg_m %}· CG ({{ r.cg_m[0]|sig }}{{ list_sep() }}{{ r.cg_m[1]|sig }}{{ list_sep() }}{{ r.cg_m[2]|sig }}) m{% endif %}
-      · {{ r.line_count }} line{% if r.line_count != 1 %}s{% endif %}
-      · source of the top level: {{ r.root_source|replace("_", " ") }}
+      {{ t("mass.value", mass=r.mass_kg|sig) }}{% if not r.complete %} <span class="marker-impact" title="{{ t("mass.see_warnings") }}">{{ t("bom.incomplete") }}</span>{% endif %}
+      {% if r.cg_m %}· {{ t("mass.cg_short") }} ({{ r.cg_m[0]|sig }}{{ list_sep() }}{{ r.cg_m[1]|sig }}{{ list_sep() }}{{ r.cg_m[2]|sig }}) m{% endif %}
+      · {{ t("bom.lines", count=r.line_count) }}
+      · {{ t("mass.top_source", source=r.root_source|replace("_", " ")) }}
     </p>
   </div>
   <div class="actions">
     <form class="inline" method="get" action="/revisions/{{ rev.id }}/mass">
-      <label class="check">Revision rule
+      <label class="check">{{ t("bom.rule") }}
         <select name="rule" data-autosubmit>
-          <option value="latest" {% if rule == "latest" %}selected{% endif %}>Latest (any state)</option>
-          <option value="released" {% if rule == "released" %}selected{% endif %}>Latest released</option>
-          <option value="as_released" {% if rule == "as_released" %}selected{% endif %}>As released (exact configuration)</option>
+          <option value="latest" {% if rule == "latest" %}selected{% endif %}>{{ t("bom.rule.latest") }}</option>
+          <option value="released" {% if rule == "released" %}selected{% endif %}>{{ t("bom.rule.released") }}</option>
+          <option value="as_released" {% if rule == "as_released" %}selected{% endif %}>{{ t("bom.rule.as_released") }}</option>
         </select>
       </label>
-      <label class="check" title="The second inertia tensor is taken about this point (x,y,z in metres, frame of the geometry files)">Reference point (m)
+      <label class="check" title="{{ t("mass.ref_title") }}">{{ t("mass.ref") }}
         <input type="text" name="ref" value="{{ reference }}" size="14" class="mono" spellcheck="false" autocomplete="off">
       </label>
-      <button type="submit">Apply</button>
+      <button type="submit">{{ t("common.apply") }}</button>
     </form>
-    <a class="button" href="/revisions/{{ rev.id }}/bom?rule={{ rule }}">BOM</a>
+    <a class="button" href="/revisions/{{ rev.id }}/bom?rule={{ rule }}">{{ t("common.bom") }}</a>
     <details class="menu">
-      <summary class="button">Export <span class="chev" aria-hidden="true"></span></summary>
+      <summary class="button">{{ t("common.export") }} <span class="chev" aria-hidden="true"></span></summary>
       <div class="menu-pop menu-right">
         <a href="/revisions/{{ rev.id }}/mass.csv?rule={{ rule }}&amp;ref={{ reference|urlencode }}">CSV</a>
-        <a href="/revisions/{{ rev.id }}/mass.json?rule={{ rule }}&amp;ref={{ reference|urlencode }}" title="The whole report: totals, tensors and every line">JSON</a>
+        <a href="/revisions/{{ rev.id }}/mass.json?rule={{ rule }}&amp;ref={{ reference|urlencode }}" title="{{ t("mass.json_title") }}">JSON</a>
       </div>
     </details>
   </div>
 </div>
 
-{% if reference_error %}<p class="notice warn-text">{{ reference_error }} The origin is used instead.</p>{% endif %}
+{% if reference_error %}<p class="notice warn-text">{{ reference_error }} {{ t("mass.origin_used") }}</p>{% endif %}
 
 <section class="card">
-  <h2>Totals</h2>
+  <h2>{{ t("mass.totals") }}</h2>
   <div class="table-wrap">
   <table class="dense">
     <tbody>
-      <tr><th scope="row">Mass</th><td class="num">{{ r.mass_kg|sig }} kg</td>
-        <td class="muted">placed {{ r.placed_mass_kg|sig }} kg{% if r.unplaced_mass_kg %}, without position {{ r.unplaced_mass_kg|sig }} kg{% endif %}</td></tr>
+      <tr><th scope="row">{{ t("mass.mass") }}</th><td class="num">{{ r.mass_kg|sig }} kg</td>
+        <td class="muted">{{ t("mass.placed", mass=r.placed_mass_kg|sig) }}{% if r.unplaced_mass_kg %}{{ t("mass.unplaced", mass=r.unplaced_mass_kg|sig) }}{% endif %}</td></tr>
       {% if r.cg_m %}
-      <tr><th scope="row">Centre of gravity</th><td class="num mono">{{ r.cg_m[0]|sig }}{{ list_sep() }}{{ r.cg_m[1]|sig }}{{ list_sep() }}{{ r.cg_m[2]|sig }} m</td>
-        <td class="muted">x, y, z in the frame of the geometry files{% if r.unplaced_mass_kg %} – placed mass only{% endif %}</td></tr>
+      <tr><th scope="row">{{ t("mass.cg") }}</th><td class="num mono">{{ r.cg_m[0]|sig }}{{ list_sep() }}{{ r.cg_m[1]|sig }}{{ list_sep() }}{{ r.cg_m[2]|sig }} m</td>
+        <td class="muted">{{ t("mass.frame") }}{% if r.unplaced_mass_kg %}{{ t("mass.placed_only") }}{% endif %}</td></tr>
       {% endif %}
       {% if r.principal_moments %}
-      <tr><th scope="row">Principal moments</th><td class="num mono">{{ r.principal_moments[0]|sig }}{{ list_sep() }}{{ r.principal_moments[1]|sig }}{{ list_sep() }}{{ r.principal_moments[2]|sig }} kg·m²</td>
-        <td class="muted">about the CG, largest first</td></tr>
+      <tr><th scope="row">{{ t("mass.principal") }}</th><td class="num mono">{{ r.principal_moments[0]|sig }}{{ list_sep() }}{{ r.principal_moments[1]|sig }}{{ list_sep() }}{{ r.principal_moments[2]|sig }} kg·m²</td>
+        <td class="muted">{{ t("mass.principal_hint") }}</td></tr>
       {% endif %}
     </tbody>
   </table>
   </div>
   {% if r.inertia_cg %}
   <div class="form-row">
-    {% for t in [{"title": "Inertia tensor about the CG (kg·m²)", "v": r.inertia_cg},
-                 {"title": "About the reference point (" ~ reference ~ ") m (kg·m²)", "v": r.inertia_ref}] %}
+    {% for tensor in [{"title": t("mass.tensor_cg"), "v": r.inertia_cg},
+                 {"title": t("mass.tensor_ref", ref=reference), "v": r.inertia_ref}] %}
     <div>
-      <h3>{{ t.title }}</h3>
+      <h3>{{ tensor.title }}</h3>
       <table class="dense mass-tensor">
-        <thead><tr><th scope="col"><span class="visually-hidden">Axis</span></th><th scope="col" class="num">x</th><th scope="col" class="num">y</th><th scope="col" class="num">z</th></tr></thead>
+        <thead><tr><th scope="col"><span class="visually-hidden">{{ t("mass.axis") }}</span></th><th scope="col" class="num">x</th><th scope="col" class="num">y</th><th scope="col" class="num">z</th></tr></thead>
         <tbody>
-          <tr><th scope="row">x</th><td class="num mono">{{ t.v[0]|sig }}</td><td class="num mono">{{ t.v[3]|sig }}</td><td class="num mono">{{ t.v[5]|sig }}</td></tr>
-          <tr><th scope="row">y</th><td class="num mono">{{ t.v[3]|sig }}</td><td class="num mono">{{ t.v[1]|sig }}</td><td class="num mono">{{ t.v[4]|sig }}</td></tr>
-          <tr><th scope="row">z</th><td class="num mono">{{ t.v[5]|sig }}</td><td class="num mono">{{ t.v[4]|sig }}</td><td class="num mono">{{ t.v[2]|sig }}</td></tr>
+          <tr><th scope="row">x</th><td class="num mono">{{ tensor.v[0]|sig }}</td><td class="num mono">{{ tensor.v[3]|sig }}</td><td class="num mono">{{ tensor.v[5]|sig }}</td></tr>
+          <tr><th scope="row">y</th><td class="num mono">{{ tensor.v[3]|sig }}</td><td class="num mono">{{ tensor.v[1]|sig }}</td><td class="num mono">{{ tensor.v[4]|sig }}</td></tr>
+          <tr><th scope="row">z</th><td class="num mono">{{ tensor.v[5]|sig }}</td><td class="num mono">{{ tensor.v[4]|sig }}</td><td class="num mono">{{ tensor.v[2]|sig }}</td></tr>
         </tbody>
       </table>
     </div>
     {% endfor %}
   </div>
-  <p class="hint">Tensor form: the off-diagonal entries are the negative products of inertia (I<sub>xy</sub> = −∫ xy dm). Every part is taken as exported in the common assembly frame – no placements are applied.</p>
+  <p class="hint">{{ t("mass.tensor_form", formula='I<sub>xy</sub>'|safe) }}</p>
   {% else %}
-  <p class="empty">No placed mass: add 3D files with a density, or measured masses with a centre of gravity.</p>
+  <p class="empty">{{ t("mass.no_placed") }}</p>
   {% endif %}
   {% if r.warnings %}
   <ul class="plain-list">
@@ -93,14 +93,14 @@
 
 {% if r.lines %}
 <section class="card">
-  <h2>Lines</h2>
+  <h2>{{ t("mass.lines") }}</h2>
   <div class="table-wrap sticky">
   <table class="dense">
     <thead>
       <tr>
-        <th scope="col" class="lvl-col" title="Level in the structure">Lvl</th><th scope="col" class="num">Find no.</th><th scope="col">Item</th><th scope="col">Rev</th><th scope="col">Name</th>
-        <th scope="col" class="num">Qty</th><th scope="col">Source</th><th scope="col" class="num">Unit mass (kg)</th><th scope="col" class="num">Total mass (kg)</th>
-        <th scope="col" class="num" title="Centre of gravity of the line (all units), m">CG x, y, z (m)</th><th scope="col">Detail</th>
+        <th scope="col" class="lvl-col" title="{{ t("bom.level_title") }}">{{ t("bom.lvl") }}</th><th scope="col" class="num">{{ t("common.find_no") }}</th><th scope="col">{{ t("common.item") }}</th><th scope="col">{{ t("common.rev") }}</th><th scope="col">{{ t("common.name") }}</th>
+        <th scope="col" class="num">{{ t("common.qty") }}</th><th scope="col">{{ t("common.source") }}</th><th scope="col" class="num">{{ t("bom.unit_mass") }}</th><th scope="col" class="num">{{ t("bom.total_mass_col") }}</th>
+        <th scope="col" class="num" title="{{ t("mass.cg_line_title") }}">{{ t("mass.cg_col") }}</th><th scope="col">{{ t("common.detail") }}</th>
       </tr>
     </thead>
     <tbody>
@@ -129,45 +129,42 @@
 {% endif %}
 
 <section class="card" id="settings">
-  <h2>Mass settings of {{ rev.item_number }}/{{ rev.code }}</h2>
+  <h2>{{ t("mass.settings", number=rev.item_number, code=rev.code) }}</h2>
   <p class="hint">
-    Source order: a measured mass wins and covers everything below it; an assembly is the sum of its lines; a part is its 3D file × the density
-    (the override below, else the material “{{ rev.material or "—" }}” from the <a href="/materials">material library</a>{% if settings.material %}: {{ settings.material.density_kg_m3|num(3) }} kg/m³{% else %} – not found{% endif %}),
-    else its 3D file with the entered mass, else the entered mass without position.
-    The 3D file is picked automatically only when the revision holds one model (possibly in several formats); files of several different parts need your choice.
+    {% set library %}<a href="/materials">{{ t("mass.library") }}</a>{% endset %}{% set density %}{% if settings.material %}: {{ settings.material.density_kg_m3|num(3) }} kg/m³{% else %}{{ t("mass.not_found") }}{% endif %}{% endset %}
+    {{ t("mass.source_order", material=rev.material or "—", library=library, density=density) }}
   </p>
   {% set s = settings.settings %}
   {% set g = settings.geometry %}
   {% if g and g.choice == "ambiguous" %}
   <div class="notice warn-text" id="geometry-ambiguous">
-    <p><strong>Geometry ambiguous:</strong> {{ g.files }} files of {{ g.models }} different parts – nothing is computed from them until a geometry file is chosen.
-      Choose the geometry file below, or split the parts into BOM lines (one item per part, with quantities): see <em>Mass properties → The workflow</em> in the documentation.</p>
+    <p><strong>{{ t("mass.ambiguous") }}</strong> {{ t("mass.ambiguous_text", n=g.files, m=g.models, doc='<em>Mass properties → The workflow</em>'|safe) }}</p>
     {% if g.likely_file %}
-    <p>Likely the whole assembly: <span class="mono">{{ g.likely_file }}</span>
+    <p>{{ t("mass.likely") }} <span class="mono">{{ g.likely_file }}</span>
       {% if editable %}
       <form class="inline" method="post" action="/revisions/{{ rev.id }}/mass/geometry">
         <input type="hidden" name="geometry_file" value="{{ g.likely_file_id }}">
-        <button type="submit">Use {{ g.likely_file }}</button>
+        <button type="submit">{{ t("mass.use", file=g.likely_file) }}</button>
       </form>
-      {% else %}(check out the revision to choose it){% endif %}
+      {% else %}{{ t("mass.checkout_choose") }}{% endif %}
     </p>
     {% endif %}
   </div>
   {% elif g and g.choice == "automatic" %}
-  <p class="hint">Geometry: <span class="mono">{{ g.file }}</span> (chosen automatically{% if g.other_formats %}; {{ g.other_formats }} other format{% if g.other_formats != 1 %}s{% endif %} of the same model{% endif %})</p>
+  <p class="hint">{{ t("mass.geometry_colon") }} <span class="mono">{{ g.file }}</span> ({{ t("mass.auto_chosen") }}{% if g.other_formats %}{{ t("mass.other_formats", count=g.other_formats) }}{% endif %})</p>
   {% elif g and g.choice == "chosen" %}
-  <p class="hint">Geometry: <span class="mono">{{ g.file }}</span> (chosen by hand{% if editable %}; choose <em>Automatic</em> below to go back{% endif %})</p>
+  <p class="hint">{{ t("mass.geometry_colon") }} <span class="mono">{{ g.file }}</span> ({{ t("mass.by_hand") }}{% if editable %}{{ t("mass.back_auto", auto=('<em>'|safe ~ t("mass.automatic") ~ '</em>'|safe)|safe) }}{% endif %})</p>
   {% endif %}
   {% if editable %}
   <form class="stack" method="post" action="/revisions/{{ rev.id }}/mass">
     <div class="form-row">
-      <label>Geometry file
+      <label>{{ t("mass.geometry_file") }}
         <select name="geometry_file">
-          <option value="auto" {% if not s.geometry_file_id %}selected{% endif %}>Automatic{% if chosen and not s.geometry_file_id %} ({{ chosen.filename }}){% elif g and g.choice == "ambiguous" %} (none: several parts){% endif %}</option>
+          <option value="auto" {% if not s.geometry_file_id %}selected{% endif %}>{{ t("mass.automatic") }}{% if chosen and not s.geometry_file_id %} ({{ chosen.filename }}){% elif g and g.choice == "ambiguous" %}{{ t("mass.none_several") }}{% endif %}</option>
           {% if g and g.candidates %}
           {% for grp in g.candidates %}
           <optgroup label="{{ grp.model }}">
-            {% for c in grp.files %}<option value="{{ c.file_id }}" {% if s.geometry_file_id == c.file_id %}selected{% endif %}>{{ c.filename }} ({{ c.format }}){% if c.likely %} – likely whole assembly{% endif %}{% if c.used %}{% if g.choice == "automatic" %} – automatic{% else %} – chosen{% endif %}{% endif %}</option>{% endfor %}
+            {% for c in grp.files %}<option value="{{ c.file_id }}" {% if s.geometry_file_id == c.file_id %}selected{% endif %}>{{ c.filename }} ({{ c.format }}){% if c.likely %}{{ t("mass.likely_whole") }}{% endif %}{% if c.used %}{% if g.choice == "automatic" %}{{ t("mass.used_auto") }}{% else %}{{ t("mass.used_chosen") }}{% endif %}{% endif %}</option>{% endfor %}
           </optgroup>
           {% endfor %}
           {% else %}
@@ -175,42 +172,42 @@
           {% endif %}
         </select>
       </label>
-      <label>Length unit of the file
+      <label>{{ t("mass.length_unit") }}
         <select name="length_unit">
-          <option value="">Default of the format{% if chosen_unit %} ({{ chosen_unit }}){% endif %}</option>
+          <option value="">{{ t("mass.default_unit") }}{% if chosen_unit %} ({{ chosen_unit }}){% endif %}</option>
           {% for u in units %}<option value="{{ u.value }}" {% if chosen and chosen.length_unit == u.value %}selected{% endif %}>{{ u.value }}</option>{% endfor %}
         </select>
       </label>
-      <label>Units shown in the file <span class="hint">e.g. 4 when all four fins are in one file</span>
+      <label>{{ t("mass.instances") }} <span class="hint">{{ t("mass.instances_hint") }}</span>
         <input type="number" name="instances" min="1" max="100000" step="1" value="{{ chosen.instances if chosen else 1 }}"></label>
-      <label>Density override (kg/m³)
-        <input type="text" inputmode="decimal" name="density" value="{{ s.density_kg_m3 if s.density_kg_m3 is not none else "" }}" placeholder="from the material"></label>
+      <label>{{ t("mass.density") }}
+        <input type="text" inputmode="decimal" name="density" value="{{ s.density_kg_m3 if s.density_kg_m3 is not none else "" }}" placeholder="{{ t("mass.from_material") }}"></label>
     </div>
     <fieldset>
-      <legend>Measured <span class="hint">wins over everything computed; leave empty to compute</span></legend>
+      <legend>{{ t("mass.measured") }} <span class="hint">{{ t("mass.measured_hint") }}</span></legend>
       <div class="form-row">
-        <label>Mass (kg) <input type="text" inputmode="decimal" name="measured_mass" value="{{ s.measured_mass_kg if s.measured_mass_kg is not none else "" }}"></label>
-        <label>CG x (m) <input type="text" inputmode="decimal" name="cg_x" value="{{ measured_cg[0] if measured_cg else "" }}"></label>
-        <label>CG y (m) <input type="text" inputmode="decimal" name="cg_y" value="{{ measured_cg[1] if measured_cg else "" }}"></label>
-        <label>CG z (m) <input type="text" inputmode="decimal" name="cg_z" value="{{ measured_cg[2] if measured_cg else "" }}"></label>
+        <label>{{ t("mass.mass_kg") }} <input type="text" inputmode="decimal" name="measured_mass" value="{{ s.measured_mass_kg if s.measured_mass_kg is not none else "" }}"></label>
+        <label>{{ t("mass.cg_x") }} <input type="text" inputmode="decimal" name="cg_x" value="{{ measured_cg[0] if measured_cg else "" }}"></label>
+        <label>{{ t("mass.cg_y") }} <input type="text" inputmode="decimal" name="cg_y" value="{{ measured_cg[1] if measured_cg else "" }}"></label>
+        <label>{{ t("mass.cg_z") }} <input type="text" inputmode="decimal" name="cg_z" value="{{ measured_cg[2] if measured_cg else "" }}"></label>
       </div>
       <div class="form-row">
         {% for k in ["ixx", "iyy", "izz", "ixy", "iyz", "ixz"] %}
         <label>{{ k|upper }} (kg·m²) <input type="text" inputmode="decimal" name="{{ k }}" value="{{ measured_inertia[loop.index0] if measured_inertia else "" }}"></label>
         {% endfor %}
       </div>
-      <label>Note <span class="hint">scale, data sheet, date</span>
+      <label>{{ t("common.note") }} <span class="hint">{{ t("mass.note_hint") }}</span>
         <input type="text" name="note" maxlength="2000" value="{{ s.measured_note }}"></label>
     </fieldset>
-    <div class="actions"><button class="primary" type="submit">Save mass settings</button></div>
+    <div class="actions"><button class="primary" type="submit">{{ t("mass.save") }}</button></div>
   </form>
   {% else %}
   <dl class="props">
-    <dt>Geometry file</dt><dd>{% if chosen %}{{ chosen.filename }} ({{ chosen_unit }}{% if chosen.instances > 1 %}, {{ chosen.instances }} units{% endif %}){% else %}none{% endif %}</dd>
-    <dt>Density override</dt><dd>{{ s.density_kg_m3|num(3) }}{% if s.density_kg_m3 is not none %} kg/m³{% endif %}</dd>
-    <dt>Measured mass</dt><dd>{{ s.measured_mass_kg|num(6) }}{% if s.measured_mass_kg is not none %} kg{% endif %}{% if measured_cg %} at ({% for v in measured_cg %}{{ v|dec }}{% if not loop.last %}{{ list_sep() }}{% endif %}{% endfor %}) m{% endif %}{% if s.measured_note %} – {{ s.measured_note }}{% endif %}</dd>
+    <dt>{{ t("mass.geometry_file") }}</dt><dd>{% if chosen %}{{ chosen.filename }} ({{ chosen_unit }}{% if chosen.instances > 1 %}, {{ t("mass.units_n", n=chosen.instances) }}{% endif %}){% else %}{{ t("common.none") }}{% endif %}</dd>
+    <dt>{{ t("mass.density_override") }}</dt><dd>{{ s.density_kg_m3|num(3) }}{% if s.density_kg_m3 is not none %} kg/m³{% endif %}</dd>
+    <dt>{{ t("mass.measured_mass") }}</dt><dd>{{ s.measured_mass_kg|num(6) }}{% if s.measured_mass_kg is not none %} kg{% endif %}{% if measured_cg %} {{ t("mass.at") }} ({% for v in measured_cg %}{{ v|dec }}{% if not loop.last %}{{ list_sep() }}{% endif %}{% endfor %}) m{% endif %}{% if s.measured_note %} – {{ s.measured_note }}{% endif %}</dd>
   </dl>
-  <p class="hint">Check out the revision to change its mass settings.</p>
+  <p class="hint">{{ t("mass.checkout_change") }}</p>
   {% endif %}
 </section>
 {% endblock %}

@@ -89,6 +89,17 @@ see the notices in the README.
   the model, no zoom through the model; buttons for *Fit* and the standard
   views. **Built from public descriptions of the devices, not yet tried with a
   real one.** Database migration 0086.
+- **The web pages in German** (#475). They follow the chosen language (English
+  and German), including status, type and role words and the fixed choices of
+  lists. Texts that `static/app.js` and `live.js` put into a page, some
+  sentences written by the server and the views of the desktop app are still
+  English.
+- **Error messages in German** (#476, #477, part of #379): the error messages of
+  the web UI (red messages, form errors, error pages), of TeamCraft Desktop for
+  answers of the server, and of the REST API (`Accept-Language`) follow the
+  chosen language. Status, error codes and field names are unchanged, and so
+  are audit records, MCP answers and the warnings inside import and mass
+  reports. A message without a translation stays English.
 
 ### Changed
 

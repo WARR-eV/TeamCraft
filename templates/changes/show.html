@@ -6,125 +6,125 @@
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <p class="crumbs"><a href="/changes">Changes</a><span>{{ change.number }}</span></p>
+    <p class="crumbs"><a href="/changes">{{ t("nav.changes") }}</a><span>{{ change.number }}</span></p>
     <div class="title-row">
       <h1><span class="id">{{ change.number }}</span> · {{ change.title }}</h1>
       <form method="post" action="/changes/{{ change.id }}/watch">
         <input type="hidden" name="watch" value="{% if watching %}0{% else %}1{% endif %}">
         <input type="hidden" name="back" value="/changes/{{ change.id }}">
-        <button class="ghost small" type="submit" title="{% if watching %}Stop the notifications about {{ change.number }}{% else %}Get notified when {{ change.number }} is submitted, decided or released{% endif %}">{{ m.eye() }}{% if watching %}Unwatch{% else %}Watch{% endif %}</button>
+        <button class="ghost small" type="submit" title="{% if watching %}{{ t("change.stop_title", number=change.number) }}{% else %}{{ t("change.notify_title", number=change.number) }}{% endif %}">{{ m.eye() }}{% if watching %}{{ t("notifications.unwatch") }}{% else %}{{ t("common.watch") }}{% endif %}</button>
       </form>
     </div>
   </div>
   <div class="actions">
     {% if can.submit %}
     <form method="post" action="/changes/{{ change.id }}/submit"
-          data-confirm="Submit {{ change.number }} for review? Its revisions will be frozen.">
-      <button class="primary" type="submit">Submit for review</button>
+          data-confirm="{{ t("change.submit_confirm", number=change.number) }}">
+      <button class="primary" type="submit">{{ t("change.submit") }}</button>
     </form>
     {% endif %}
     {% if can.withdraw %}
     <form method="post" action="/changes/{{ change.id }}/withdraw"
-          data-confirm="Withdraw {{ change.number }} from review? All decisions are reset.{% if change.created_by != me.id %} {{ change.created_by_name }} created it, not you.{% endif %}">
-      <button type="submit">Withdraw</button>
+          data-confirm="{{ t("change.withdraw_confirm", number=change.number) }}{% if change.created_by != me.id %} {{ t("change.not_yours", name=change.created_by_name) }}{% endif %}">
+      <button type="submit">{{ t("archive.withdraw") }}</button>
     </form>
     {% endif %}
     {% if can.reopen %}
-    <form method="post" action="/changes/{{ change.id }}/reopen"><button type="submit">Reopen as draft</button></form>
+    <form method="post" action="/changes/{{ change.id }}/reopen"><button type="submit">{{ t("change.reopen") }}</button></form>
     {% endif %}
     {% if can.take_over %}
     <form method="post" action="/changes/{{ change.id }}/take-over"
-          data-confirm="Become the author of {{ change.number }}? Its author is deactivated; as author you can no longer review it.">
-      <button type="submit" title="The author is deactivated; you manage every affected project group">Take over</button>
+          data-confirm="{{ t("change.takeover_confirm", number=change.number) }}">
+      <button type="submit" title="{{ t("change.takeover_title") }}">{{ t("change.takeover") }}</button>
     </form>
     {% endif %}
     {% if can.cancel %}
     <form method="post" action="/changes/{{ change.id }}/cancel">
-      <button class="danger" type="submit" title="Cancel {{ change.number }} at once (cannot be undone)">Cancel change</button>
+      <button class="danger" type="submit" title="{{ t("change.cancel_title", number=change.number) }}">{{ t("change.cancel") }}</button>
     </form>
     {% endif %}
   </div>
 </div>
 {% set approved = reviews|selectattr("decision", "eq", "approved")|list|length %}
 <dl class="titleblock">
-  <div><dt>Status</dt><dd>{{ m.badge(change.status) }}</dd></div>
-  <div><dt>Priority</dt><dd>{{ m.badge(change.priority) }}</dd></div>
-  <div><dt>Author</dt><dd>{{ change.created_by_name }}</dd></div>
-  <div><dt>Created</dt><dd>{{ m.time(change.created_at) }}</dd></div>
-  <div><dt>Submitted</dt><dd>{{ m.time(change.submitted_at) }}</dd></div>
-  <div><dt>Reviewers</dt><dd>{% if reviews %}{{ approved }}/{{ reviews|length }} approved{% else %}<span class="dim">none yet</span>{% endif %}</dd></div>
+  <div><dt>{{ t("common.status") }}</dt><dd>{{ m.badge(change.status) }}</dd></div>
+  <div><dt>{{ t("common.priority") }}</dt><dd>{{ m.badge(change.priority) }}</dd></div>
+  <div><dt>{{ t("common.author") }}</dt><dd>{{ change.created_by_name }}</dd></div>
+  <div><dt>{{ t("common.created") }}</dt><dd>{{ m.time(change.created_at) }}</dd></div>
+  <div><dt>{{ t("change.submitted") }}</dt><dd>{{ m.time(change.submitted_at) }}</dd></div>
+  <div><dt>{{ t("change.reviewers") }}</dt><dd>{% if reviews %}{{ t("change.approved_of", n=approved, total=reviews|length) }}{% else %}<span class="dim">{{ t("common.none_yet") }}</span>{% endif %}</dd></div>
 </dl>
 
 {% if implements %}
-<div class="notice">Implements {% for r in implements %}<a href="/requests/{{ r.id }}">{{ r.number }}</a> {{ r.title }} ({{ r.status|label }}){% if not loop.last %} · {% endif %}{% endfor %}{% if change.status != "released" %} – when this change is released, the accepted request{% if implements|length > 1 %}s become{% else %} becomes{% endif %} implemented{% endif %}.</div>
+<div class="notice">{{ t("change.implements") }} {% for r in implements %}<a href="/requests/{{ r.id }}">{{ r.number }}</a> {{ r.title }} ({{ r.status|label(lang) }}){% if not loop.last %} · {% endif %}{% endfor %}{% if change.status != "released" %} {% if implements|length > 1 %}{{ t("change.implemented_many") }}{% else %}{{ t("change.implemented_one") }}{% endif %}{% endif %}.</div>
 {% endif %}
 {% if change.status == "draft" %}
-<div class="notice">Draft: add the revisions to release and at least one reviewer, then submit.{% if not can.submit and can.modify %} Submitting needs at least one revision, one reviewer and released dependencies (see <a href="#readiness">Release readiness</a>).{% endif %}</div>
+<div class="notice">{{ t("change.draft_notice") }}{% if not can.submit and can.modify %} {{ t("change.submit_needs", link=('<a href="#readiness">'|safe ~ t("change.readiness") ~ '</a>'|safe)|safe) }}{% endif %}</div>
 {% elif change.status == "in_review" %}
-<div class="notice">In review since {{ m.time(change.submitted_at) }}. All reviewers must approve; a single rejection sends the revisions back to WIP.</div>
+<div class="notice">{{ t("change.in_review", at=m.time(change.submitted_at)) }}</div>
 {% elif change.status == "rejected" %}
-<div class="notice">Rejected. Fix the revisions, then reopen and resubmit the change – or cancel it.</div>
+<div class="notice">{{ t("change.rejected") }}</div>
 {% elif change.status == "released" %}
-<div class="notice">Released {{ m.time(change.closed_at) }}. All revisions of this change are released.</div>
+<div class="notice">{{ t("change.released", at=m.time(change.closed_at)) }}</div>
 {% endif %}
 
 {% if can.review %}
 {#- the evidence comes before the signature (#513 T3): the decision card is
     after the impact analysis; this notice says it is waiting -#}
-<div class="notice review-pending" role="note"><strong>Your review is pending.</strong> Read the details, the affected revisions and the impact below, then <a href="#decision">decide</a>.</div>
+<div class="notice review-pending" role="note"><strong>{{ t("change.pending") }}</strong> {{ t("change.pending_text", decide=('<a href="#decision">'|safe ~ t("change.decide") ~ '</a>'|safe)|safe) }}</div>
 {% endif %}
 
 <div class="grid grid-2">
   <section class="card">
     <div class="card-head">
-      <h2>Details</h2>
-      {% if can.edit_text %}<button class="small" type="button" data-toggle="edit-change">Edit</button>{% endif %}
+      <h2>{{ t("common.details") }}</h2>
+      {% if can.edit_text %}<button class="small" type="button" data-toggle="edit-change">{{ t("common.edit") }}</button>{% endif %}
     </div>
     <dl class="props">
-      <dt>Description</dt><dd class="pre">{{ change.description or "—" }}</dd>
-      <dt>Closed</dt><dd>{{ m.time(change.closed_at) }}</dd>
-      <dt>Last update</dt><dd>{{ m.time(change.updated_at) }}</dd>
+      <dt>{{ t("common.description") }}</dt><dd class="pre">{{ change.description or "—" }}</dd>
+      <dt>{{ t("common.closed") }}</dt><dd>{{ m.time(change.closed_at) }}</dd>
+      <dt>{{ t("change.updated") }}</dt><dd>{{ m.time(change.updated_at) }}</dd>
     </dl>
     {% if can.edit_text %}
     <form id="edit-change" class="stack hidden" method="post" action="/changes/{{ change.id }}">
-      <label>Title <input type="text" name="title" value="{{ change.title }}" maxlength="200" required></label>
-      <label>Description <textarea name="description" maxlength="20000">{{ change.description }}</textarea></label>
-      <label>Priority
+      <label>{{ t("common.title") }} <input type="text" name="title" value="{{ change.title }}" maxlength="200" required></label>
+      <label>{{ t("common.description") }} <textarea name="description" maxlength="20000">{{ change.description }}</textarea></label>
+      <label>{{ t("common.priority") }}
         <select name="priority">
-          {% for p in priorities %}<option value="{{ p }}" {% if change.priority == p %}selected{% endif %}>{{ p|label }}</option>{% endfor %}
+          {% for p in priorities %}<option value="{{ p }}" {% if change.priority == p %}selected{% endif %}>{{ p|label(lang) }}</option>{% endfor %}
         </select>
       </label>
-      <div class="actions"><button class="primary" type="submit">Save</button></div>
+      <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
     </form>
     {% endif %}
   </section>
 
   <section class="card">
-    <h2>Reviewers{% if review_round and review_round > 1 %} <span class="small muted">(round {{ review_round }})</span>{% endif %}</h2>
+    <h2>{{ t("change.reviewers") }}{% if review_round and review_round > 1 %} <span class="small muted">{{ t("change.round", n=review_round) }}</span>{% endif %}</h2>
     {% if reviews %}
     <table>
-      <thead><tr><th scope="col">Reviewer</th><th scope="col">Decision</th><th scope="col">Comment</th>{% if can.modify or can.replace_reviewer %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}</tr></thead>
+      <thead><tr><th scope="col">{{ t("change.reviewer") }}</th><th scope="col">{{ t("change.decision") }}</th><th scope="col">{{ t("common.comment") }}</th>{% if can.modify or can.replace_reviewer %}<th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th>{% endif %}</tr></thead>
       <tbody>
       {% for r in reviews %}
         <tr>
           <td class="nowrap" title="{{ r.reviewer_username }}">{{ r.reviewer_name }}
-            {% if r.absent %}<span class="small block absent-reviewer">Cannot decide: {% if r.absent == "deactivated" %}deactivated{% elif r.absent == "not_editor" %}no longer an editor{% else %}cannot see every item{% endif %}</span>{% endif %}</td>
+            {% if r.absent %}<span class="small block absent-reviewer">{{ t("change.cannot_decide") }} {% if r.absent == "deactivated" %}{{ t("change.deactivated") }}{% elif r.absent == "not_editor" %}{{ t("change.not_editor") }}{% else %}{{ t("change.cannot_see") }}{% endif %}</span>{% endif %}</td>
           <td class="nowrap">{{ m.badge(r.decision) }}{% if r.decided_at %}<span class="small muted block decided-at">{{ m.time(r.decided_at) }}</span>{% endif %}{{ m.sign_off(r) }}</td>
           <td class="pre">{{ r.comment }}</td>
           {% if can.modify %}
           <td class="right">
             <form class="inline" method="post" action="/changes/{{ change.id }}/reviewers/{{ r.reviewer_id }}/remove">
-              <button class="small danger" type="submit">Remove</button>
+              <button class="small danger" type="submit">{{ t("common.remove") }}</button>
             </form>
           </td>
           {% elif can.replace_reviewer %}
           <td class="right">
             {% if r.decision == "pending" and replacements %}
             <form class="inline" method="post" action="/changes/{{ change.id }}/reviewers/{{ r.reviewer_id }}/replace">
-              <select name="username" required aria-label="Substitute for {{ r.reviewer_name }}">
+              <select name="username" required aria-label="{{ t("change.substitute", name=r.reviewer_name) }}">
                 {% for u in replacements %}<option value="{{ u.username }}">{{ u.display_name }} ({{ u.username }})</option>{% endfor %}
               </select>
-              <button class="small" type="submit">Replace</button>
+              <button class="small" type="submit">{{ t("change.replace") }}</button>
             </form>
             {% endif %}
           </td>
@@ -133,11 +133,11 @@
       {% endfor %}
       </tbody>
     </table>
-    {% else %}<p class="empty">No reviewers assigned.</p>{% endif %}
+    {% else %}<p class="empty">{{ t("change.no_reviewers") }}</p>{% endif %}
     {% if earlier_rounds %}
-    <h3>Earlier rounds</h3>
+    <h3>{{ t("change.earlier") }}</h3>
     <table>
-      <thead><tr><th scope="col">Round</th><th scope="col">Reviewer</th><th scope="col">Decision</th><th scope="col">Comment</th></tr></thead>
+      <thead><tr><th scope="col">{{ t("change.round_col") }}</th><th scope="col">{{ t("change.reviewer") }}</th><th scope="col">{{ t("change.decision") }}</th><th scope="col">{{ t("common.comment") }}</th></tr></thead>
       <tbody>
       {% for r in earlier_rounds %}
         <tr>
@@ -153,16 +153,16 @@
     {% if can.modify %}
       {% if candidates %}
       {% if suggested %}
-      <h3 id="suggested-reviewers">Suggested reviewers</h3>
+      <h3 id="suggested-reviewers">{{ t("change.suggested") }}</h3>
       <ul class="suggestions" aria-labelledby="suggested-reviewers">
         {% for s in suggested %}
         <li class="suggestion">
           {% if s.cannot_review %}
-          <p><strong>{{ s.display_name }}</strong> <span class="badge">knows the item, cannot review</span></p>
+          <p><strong>{{ s.display_name }}</strong> <span class="badge">{{ t("change.knows") }}</span></p>
           {% else %}
           <form method="post" action="/changes/{{ change.id }}/reviewers">
             <input type="hidden" name="username" value="{{ s.username }}">
-            <button class="small" type="submit" aria-describedby="suggested-why-{{ loop.index }}">Add {{ s.display_name }}</button>
+            <button class="small" type="submit" aria-describedby="suggested-why-{{ loop.index }}">{{ t("change.add_name", name=s.display_name) }}</button>
           </form>
           {% endif %}
           <p class="small muted" id="suggested-why-{{ loop.index }}">{{ s.reasons | join("; ") }}</p>
@@ -171,35 +171,35 @@
       </ul>
       {% endif %}
       <form class="inline" method="post" action="/changes/{{ change.id }}/reviewers">
-        <select name="username" required aria-label="Reviewer">
+        <select name="username" required aria-label="{{ t("change.reviewer") }}">
           {% for u in candidates %}<option value="{{ u.username }}">{{ u.display_name }} ({{ u.username }})</option>{% endfor %}
         </select>
-        <button type="submit">Add reviewer</button>
+        <button type="submit">{{ t("change.add_reviewer") }}</button>
       </form>
       {% else %}
-      <p class="hint">No further CAD editors or admins available. Users appear here after their first login.</p>
+      <p class="hint">{{ t("change.no_candidates") }}</p>
       {% endif %}
     {% endif %}
   </section>
 </div>
 
 <section class="card">
-  <h2>Affected revisions</h2>
+  <h2>{{ t("change.affected") }}</h2>
   {% if items %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Revision</th><th scope="col">Name</th><th scope="col">State</th><th scope="col">On release</th>{% if can.modify %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}</tr></thead>
+    <thead><tr><th scope="col">{{ t("common.revision") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("common.state") }}</th><th scope="col">{{ t("change.on_release") }}</th>{% if can.modify %}<th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th>{% endif %}</tr></thead>
     <tbody>
     {% for i in items %}
       <tr{% if not i.restricted %} data-live-item="{{ i.item_number }}"{% endif %}>
         <td class="mono nowrap">{% if i.restricted %}{{ m.restricted() }}{% else %}<a href="/revisions/{{ i.revision_id }}">{{ i.item_number }}/{{ i.code }}</a>{% endif %}</td>
         <td>{{ i.name }}</td>
         <td>{% if not i.restricted %}{{ m.badge(i.state) }}{% endif %}{% if i.checked_out_by_name %} {{ m.lock(i.checked_out_by_name) }}{% endif %}</td>
-        <td>{% if i.restricted %}{% elif i.action == "obsolete" %}Mark obsolete{% elif i.action == "supersede" %}Mark obsolete, superseded by {{ i.successor_number }}{% else %}Release{% endif %}</td>
+        <td>{% if i.restricted %}{% elif i.action == "obsolete" %}{{ t("change.mark_obsolete") }}{% elif i.action == "supersede" %}{{ t("change.superseded_by", number=i.successor_number) }}{% else %}{{ t("common.release") }}{% endif %}</td>
         {% if can.modify %}
         <td class="right">
           {% if not i.restricted %}<form class="inline" method="post" action="/changes/{{ change.id }}/items/{{ i.revision_id }}/remove">
-            <button class="small danger" type="submit">Remove</button>
+            <button class="small danger" type="submit">{{ t("common.remove") }}</button>
           </form>{% endif %}
         </td>
         {% endif %}
@@ -208,71 +208,69 @@
     </tbody>
   </table>
   </div>
-  {% else %}<p class="empty">No revisions yet.</p>{% endif %}
+  {% else %}<p class="empty">{{ t("change.no_revisions") }}</p>{% endif %}
   {% if can.modify %}
   <form class="inline fields" method="post" action="/changes/{{ change.id }}/items">
-    <label>Item <input class="item-no" type="text" name="item_number" placeholder="e.g. PRT-000012" required></label>
-    <button type="submit">Add its in-work revision</button>
+    <label>{{ t("common.item") }} <input class="item-no" type="text" name="item_number" placeholder="{{ t("change.item_ph") }}" required></label>
+    <button type="submit">{{ t("change.add_rev") }}</button>
   </form>
   <form class="inline fields" method="post" action="/changes/{{ change.id }}/actions">
-    <label>Item <input class="item-no" type="text" name="item_number" placeholder="e.g. PRT-000012" required></label>
-    <label>On release
+    <label>{{ t("common.item") }} <input class="item-no" type="text" name="item_number" placeholder="{{ t("change.item_ph") }}" required></label>
+    <label>{{ t("change.on_release") }}
       <select name="action">
-        <option value="obsolete">mark its latest revision obsolete</option>
-        <option value="supersede">mark obsolete and supersede by …</option>
+        <option value="obsolete">{{ t("change.action_obsolete") }}</option>
+        <option value="supersede">{{ t("change.action_supersede") }}</option>
       </select>
     </label>
-    <label>Successor <input class="item-no" type="text" name="successor" placeholder="supersede only"></label>
-    <button type="submit">Add obsolete line</button>
+    <label>{{ t("change.successor") }} <input class="item-no" type="text" name="successor" placeholder="{{ t("change.supersede_only") }}"></label>
+    <button type="submit">{{ t("change.add_obsolete") }}</button>
   </form>
-  <p class="hint">An obsolete or supersede line is applied when the change is released, together with the other revisions. Groups can require this for obsoleting (project group page, review policy).</p>
+  <p class="hint">{{ t("change.obsolete_hint") }}</p>
   {% endif %}
 </section>
 
 {% if readiness and items %}
 <section class="card" id="readiness">
   <div class="card-head">
-    <h2>Release readiness</h2>
+    <h2>{{ t("change.readiness") }}</h2>
     {% if can.add_dependencies %}
     <form class="inline" method="post" action="/changes/{{ change.id }}/dependencies">
-      <button class="small primary" type="submit" title="Add the in-work revisions of all unreleased dependencies – level by level – to {{ change.number }}">Add all to this change</button>
+      <button class="small primary" type="submit" title="{{ t("change.add_all_title", number=change.number) }}">{{ t("change.add_all") }}</button>
     </form>
     {% endif %}
   </div>
   {% if readiness.blockers %}
   <p class="readiness readiness-blocked">
-    {{ readiness.blockers|length }} {% if readiness.blockers|length == 1 %}dependency is{% else %}dependencies are{% endif %}
-    not released. A change releases a whole product at once: add {% if readiness.blockers|length == 1 %}it{% else %}them{% endif %}
-    to this change or release {% if readiness.blockers|length == 1 %}it{% else %}them{% endif %} first, then submit.
+    {{ t("change.blocked", count=readiness.blockers|length) }}
   </p>
   {% else %}
   <p class="readiness readiness-ok">
     <img src="/static/media/icons/Green_tick.svg?v={{ assets }}" alt="">
-    Ready: every BOM line and reference is released or part of this change.
+    {{ t("change.ready") }}
   </p>
   {% endif %}
   {% if readiness_rows %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Dependency</th><th scope="col">Name</th><th scope="col">Needed by</th><th scope="col">State</th>{% if can.modify %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}</tr></thead>
+    <thead><tr><th scope="col">{{ t("change.dependency") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("change.needed_by") }}</th><th scope="col">{{ t("common.state") }}</th>{% if can.modify %}<th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th>{% endif %}</tr></thead>
     <tbody>
     {% for d in readiness_rows %}
       <tr>
         <td class="mono nowrap">{% if d.restricted %}{{ m.restricted() }}{% else %}<a href="/revisions/{{ d.latest_revision_id }}">{{ d.item_number }}/{{ d.latest_code }}</a>{% endif %}</td>
-        <td>{% if d.restricted %}<span class="small muted">restricted dependency not released – ask a member of its group or an admin</span>{% else %}{{ d.item_name }}{% endif %}</td>
+        <td>{% if d.restricted %}<span class="small muted">{{ t("change.restricted_dep") }}</span>{% else %}{{ d.item_name }}{% endif %}</td>
         <td class="small"><span class="mono">{{ d.revision_label }}</span> {{ m.relation(d.relation) }}</td>
         <td class="nowrap">
           {% if not d.restricted %}{{ m.badge(d.latest_state) }}{% endif %}
-          {% if d.other_change %}<span class="small muted">in {{ d.other_change }}</span>{% endif %}
-          {% if d.problem == "obsolete" %}<span class="small muted">warning: obsolete, replace it</span>
-          {% elif not d.blocking %}<span class="small muted">warning: found by the CAD file scan</span>{% endif %}
+          {% if d.other_change %}<span class="small muted">{{ t("change.in", change=d.other_change) }}</span>{% endif %}
+          {% if d.problem == "obsolete" %}<span class="small muted">{{ t("change.warn_obsolete") }}</span>
+          {% elif not d.blocking %}<span class="small muted">{{ t("change.warn_scan") }}</span>{% endif %}
         </td>
         {% if can.modify %}
         <td class="right">
           {% if d.addable and change.status == "draft" %}
           <form class="inline" method="post" action="/changes/{{ change.id }}/items">
             <input type="hidden" name="item_number" value="{{ d.item_number }}">
-            <button class="small" type="submit">Add</button>
+            <button class="small" type="submit">{{ t("common.add") }}</button>
           </form>
           {% endif %}
         </td>
@@ -287,14 +285,12 @@
 {% endif %}
 
 <section class="card" id="impact">
-  <h2>Impact analysis</h2>
+  <h2>{{ t("change.impact") }}</h2>
   {% if impact %}
-  <p class="hint">{% if change.status == "released" %}These items outside the change depended on the released revisions and were
-    flagged for a check.{% else %}These items outside the change depend on its revisions – each on the
-    nearest level it is reached on. When the change is approved, they are flagged for a check (dashboard, worklist).{% endif %}</p>
+  <p class="hint">{% if change.status == "released" %}{{ t("change.impact_released") }}{% else %}{{ t("change.impact_open") }}{% endif %}</p>
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col" class="num">Level</th><th scope="col">Item</th><th scope="col">Name</th><th scope="col">Depends on</th><th scope="col">State</th></tr></thead>
+    <thead><tr><th scope="col" class="num">{{ t("where_used.level") }}</th><th scope="col">{{ t("common.item") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("change.depends_on") }}</th><th scope="col">{{ t("common.state") }}</th></tr></thead>
     <tbody>
     {% for d in impact %}
       <tr>
@@ -302,51 +298,51 @@
         <td class="mono nowrap"><a href="/revisions/{{ d.revision_id }}">{{ d.item_number }}/{{ d.revision_code }}</a></td>
         <td>{{ d.item_name }}</td>
         <td class="small">{% for p in d.paths %}{% if loop.index <= 3 %}{% if not loop.first %}<br>{% endif %}{{ m.relation(p.relation, p.via_number) }}{% endif %}{% endfor %}
-          {%- if d.paths|length > 3 %}<br><span class="muted">and {{ d.paths|length - 3 }} more</span>{% endif %}</td>
+          {%- if d.paths|length > 3 %}<br><span class="muted">{{ t("change.and_more", n=d.paths|length - 3) }}</span>{% endif %}</td>
         <td>{{ m.badge(d.revision_state) }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
-  {% if impact_total is defined and impact_total > impact|length %}<p class="hint">Showing the {{ impact|length }} nearest of {{ impact_total }} dependents. The impact analysis of the REST API lists all of them.</p>{% endif %}
-  {% elif not hidden_dependents %}<p class="empty">No other item uses or references the revisions of this change.</p>{% endif %}
-  {{ m.hidden_count(hidden_dependents, "dependents") }}
+  {% if impact_total is defined and impact_total > impact|length %}<p class="hint">{{ t("change.impact_more", n=impact|length, total=impact_total) }}</p>{% endif %}
+  {% elif not hidden_dependents %}<p class="empty">{{ t("change.no_impact") }}</p>{% endif %}
+  {{ m.hidden_count(hidden_dependents, t("change.dependents_word")) }}
 </section>
 
 {% if can.review %}
 <section class="card" id="decision">
-  <h2>Your review</h2>
+  <h2>{{ t("change.your_review") }}</h2>
   <form class="stack" method="post" action="/changes/{{ change.id }}/review">
-    <label>Comment
+    <label>{{ t("common.comment") }}
       <textarea name="comment" maxlength="4000" aria-describedby="decision-hint"></textarea>
-      <span class="hint" id="decision-hint">A rejection needs a comment: what has to change.</span>
+      <span class="hint" id="decision-hint">{{ t("change.reject_hint") }}</span>
     </label>
-    <label>Meaning of your sign-off <span class="hint">optional, e.g. approved as design owner</span>
+    <label>{{ t("change.meaning") }} <span class="hint">{{ t("change.meaning_hint") }}</span>
       <input type="text" name="meaning" maxlength="200">
     </label>
     {% if sign_off is defined and sign_off.reauth != "off" %}
       {% if sign_off.reauthenticated %}
-      <p class="hint">You signed in again – your decision is confirmed with single sign-on (for {{ sign_off.window_minutes }} minutes).</p>
+      <p class="hint">{{ t("change.reauthed", n=sign_off.window_minutes) }}</p>
       {% elif sign_off.sso %}
-      <p class="notice">This server asks for a fresh sign-in to {% if sign_off.rejections_too %}decide{% else %}approve{% endif %}.
-        <a class="button" href="/auth/oidc/reauth?next=/changes/{{ change.id }}%23decision">Sign in again</a></p>
+      <p class="notice">{% if sign_off.rejections_too %}{{ t("change.fresh_decide") }}{% else %}{{ t("change.fresh_approve") }}{% endif %}
+        <a class="button" href="/auth/oidc/reauth?next=/changes/{{ change.id }}%23decision">{{ t("change.sign_in_again") }}</a></p>
       {% else %}
-      <label>Your password <span class="hint">this server asks for it to {% if sign_off.rejections_too %}approve or reject{% else %}approve{% endif %}</span>
+      <label>{{ t("change.your_password") }} <span class="hint">{% if sign_off.rejections_too %}{{ t("change.pw_approve_reject") }}{% else %}{{ t("change.pw_approve") }}{% endif %}</span>
         <input type="password" name="password" autocomplete="current-password">
       </label>
       {% endif %}
     {% endif %}
     <div class="actions">
-      <button class="primary" type="submit" name="decision" value="approve">Approve change</button>
-      <button class="danger" type="submit" name="decision" value="reject">Reject</button>
+      <button class="primary" type="submit" name="decision" value="approve">{{ t("change.approve") }}</button>
+      <button class="danger" type="submit" name="decision" value="reject">{{ t("change.reject") }}</button>
     </div>
   </form>
 </section>
 {% endif %}
 
 <section class="card">
-  <h2>History</h2>
+  <h2>{{ t("common.history") }}</h2>
   {{ m.history(history) }}
 </section>
 {% endblock %}

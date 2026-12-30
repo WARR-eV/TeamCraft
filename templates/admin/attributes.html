@@ -1,13 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Attributes{% endblock %}
+{% block title %}{{ t("common.attributes") }}{% endblock %}
 {% block nav_attributes %}active{% endblock %}
 {% block content %}
+{% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <h1>Attributes</h1>
+    <h1>{{ t("common.attributes") }}</h1>
     <p class="subtitle">
-      Custom attributes of items – vendor, supplier part number, surface, RoHS … – shown and edited next to name and material,
-      versioned with each revision and searchable in <a href="/items">Items</a>.
+      {{ t("adm.attr_subtitle", link=('<a href="/items">'|safe ~ t("adm.attr_subtitle_1") ~ '</a>'|safe)|safe) }}
     </p>
   </div>
 </div>
@@ -16,55 +16,55 @@
   {% if rows %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Label</th><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Unit</th><th scope="col">Item types</th><th scope="col" class="right">Position</th><th scope="col">Status</th></tr></thead>
+    <thead><tr><th scope="col">{{ t("adm.label") }}</th><th scope="col">{{ t("adm.key") }}</th><th scope="col">{{ t("common.type") }}</th><th scope="col">{{ t("common.unit") }}</th><th scope="col">{{ t("adm.item_types") }}</th><th scope="col" class="right">{{ t("adm.pos") }}</th><th scope="col">{{ t("common.status") }}</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
         <td class="nowrap"><a href="/admin/attributes/{{ r.def.id }}">{{ r.def.label }}</a></td>
         <td class="mono small">{{ r.def.key }}</td>
-        <td class="small">{{ r.type_label }}{% if r.def.choices %} <span class="muted">({{ r.def.choices|length }} choices)</span>{% endif %}</td>
+        <td class="small">{{ m.choice(r.def.data_type, r.type_label, lang, "attr_type") }}{% if r.def.choices %} <span class="muted">{{ t("adm.n_choices", choices=r.def.choices|length) }}</span>{% endif %}</td>
         <td class="small">{{ r.def.unit or "—" }}</td>
-        <td class="small">{% if r.def.item_types %}{% for t in r.def.item_types %}{{ t|label }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}all{% endif %}</td>
+        <td class="small">{% if r.def.item_types %}{% for it in r.def.item_types %}{{ it|label }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}{{ t("adm.all_word") }}{% endif %}</td>
         <td class="right">{{ r.def.position }}</td>
-        <td>{% if r.def.active %}<span class="badge badge-released">active</span>{% else %}<span class="badge badge-obsolete">inactive</span>{% endif %}</td>
+        <td>{% if r.def.active %}<span class="badge badge-released">{{ t("proj.active_word") }}</span>{% else %}<span class="badge badge-obsolete">{{ t("adm.inactive") }}</span>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
   {% else %}
-  <p class="empty">No custom attributes yet. Add the first one below, e.g. <em>Vendor</em> (text) for purchased parts.</p>
+  <p class="empty">{{ t("adm.no_attrs", em=('<em>'|safe ~ t("adm.no_attrs_1") ~ '</em>'|safe)|safe) }}</p>
   {% endif %}
 </div>
 
 <div class="card">
-  <h2>New attribute</h2>
+  <h2>{{ t("adm.new_attr") }}</h2>
   <form class="stack" method="post" action="/admin/attributes">
     <div class="form-row">
-      <label>Label <input type="text" name="label" maxlength="100" required placeholder="Vendor"></label>
-      <label>Key <span class="hint">used by the API and imports; fixed once created</span>
+      <label>{{ t("adm.label") }} <input type="text" name="label" maxlength="100" required placeholder="{{ t("adm.vendor_ph") }}"></label>
+      <label>{{ t("adm.key") }} <span class="hint">{{ t("adm.key_use_hint") }}</span>
         <input class="mono" type="text" name="key" maxlength="40" required placeholder="vendor" pattern="[A-Za-z][A-Za-z0-9_ .\-]*" spellcheck="false" autocomplete="off"></label>
     </div>
     <div class="form-row">
-      <label>Type <span class="hint">fixed once created</span>
+      <label>{{ t("common.type") }} <span class="hint">{{ t("adm.fixed_hint") }}</span>
         <select name="data_type">
-          {% for t in data_types %}<option value="{{ t.value }}">{{ t.label }}</option>{% endfor %}
+          {% for it in data_types %}<option value="{{ it.value }}">{{ m.choice(it.value, it.label, lang, "attr_type") }}</option>{% endfor %}
         </select>
       </label>
-      <label>Unit <span class="hint">optional, e.g. mm</span>
+      <label>{{ t("common.unit") }} <span class="hint">{{ t("adm.unit_hint") }}</span>
         <input type="text" name="unit" maxlength="16"></label>
-      <label>Position in forms <span class="hint">lower numbers appear first</span>
+      <label>{{ t("adm.position") }} <span class="hint">{{ t("adm.position_hint") }}</span>
         <input type="number" name="position" value="{{ next_position }}" step="1"></label>
     </div>
-    <label>Choices <span class="hint">choice lists only – one per line</span>
+    <label>{{ t("adm.choices") }} <span class="hint">{{ t("adm.choice_only") }}</span>
       <textarea name="choices" rows="3" placeholder="S235&#10;S355"></textarea></label>
     <fieldset class="event-choices">
-      <legend>Applies to <span class="hint">none ticked = all item types</span></legend>
-      {% for t in item_types %}
-      <label class="check"><input type="checkbox" name="item_type" value="{{ t.value }}"> {{ t.label }}</label>
+      <legend>{{ t("adm.applies") }} <span class="hint">{{ t("adm.applies_hint") }}</span></legend>
+      {% for it in item_types %}
+      <label class="check"><input type="checkbox" name="item_type" value="{{ it.value }}"> {{ m.choice(it.value, it.label, lang) }}</label>
       {% endfor %}
     </fieldset>
-    <div class="actions"><button class="primary" type="submit">Create attribute</button></div>
+    <div class="actions"><button class="primary" type="submit">{{ t("adm.create_attr") }}</button></div>
   </form>
 </div>
 {% endblock %}

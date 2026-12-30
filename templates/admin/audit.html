@@ -1,38 +1,38 @@
 {% extends "base.html" %}
-{% block title %}Audit log{% endblock %}
+{% block title %}{{ t("adm.audit") }}{% endblock %}
 {% block nav_audit %}active{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <h1>Audit log</h1>
-    <p class="subtitle">Every change to product data, changes, projects and users.</p>
+    <h1>{{ t("adm.audit") }}</h1>
+    <p class="subtitle">{{ t("adm.audit_sub") }}</p>
   </div>
   <div class="actions">
-    <a class="button" href="/admin/audit/export?format=csv{% if base_query %}&amp;{{ base_query }}{% endif %}" title="The entries of the current filter as CSV (at most 100 000; the export is itself recorded)">Export CSV</a>
-    <a class="button" href="/admin/audit/export?format=json{% if base_query %}&amp;{{ base_query }}{% endif %}" title="The entries of the current filter as JSON">Export JSON</a>
+    <a class="button" href="/admin/audit/export?format=csv{% if base_query %}&amp;{{ base_query }}{% endif %}" title="{{ t("adm.csv_title") }}">{{ t("adm.export_csv") }}</a>
+    <a class="button" href="/admin/audit/export?format=json{% if base_query %}&amp;{{ base_query }}{% endif %}" title="{{ t("adm.json_title") }}">{{ t("adm.export_json") }}</a>
   </div>
 </div>
 
 <form class="card form-row" method="get" action="/admin/audit">
-  <label>Entity type
+  <label>{{ t("adm.entity_type") }}
     <select name="entity_type">
-      <option value="">All</option>
-      {% for t in ["item", "revision", "change", "project", "user"] %}
-      <option value="{{ t }}" {% if filter.entity_type == t %}selected{% endif %}>{{ t }}</option>
+      <option value="">{{ t("common.all") }}</option>
+      {% for it in ["item", "revision", "change", "project", "user"] %}
+      <option value="{{ it }}" {% if filter.entity_type == it %}selected{% endif %}>{{ it }}</option>
       {% endfor %}
     </select>
   </label>
-  <label>Username <input type="text" name="username" value="{{ filter.username or '' }}"></label>
-  <label>Action <input type="text" name="action" value="{{ filter.action or '' }}" placeholder="e.g. change.released"></label>
-  <div class="actions"><button class="primary" type="submit">Filter</button><a class="button" href="/admin/audit">Reset</a></div>
+  <label>{{ t("common.username") }} <input type="text" name="username" value="{{ filter.username or '' }}"></label>
+  <label>{{ t("adm.action") }} <input type="text" name="action" value="{{ filter.action or '' }}" placeholder="{{ t("adm.action_ph") }}"></label>
+  <div class="actions"><button class="primary" type="submit">{{ t("common.filter") }}</button><a class="button" href="/admin/audit">{{ t("common.reset") }}</a></div>
 </form>
 
 <div class="card">
   {% if entries %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">What</th></tr></thead>
+    <thead><tr><th scope="col">{{ t("alog.when") }}</th><th scope="col">{{ t("common.who") }}</th><th scope="col">{{ t("adm.action") }}</th><th scope="col">{{ t("common.what") }}</th></tr></thead>
     <tbody>
     {% for e in entries %}
       <tr>
@@ -46,6 +46,6 @@
   </table>
   </div>
   {{ m.pager(pagination, base_query) }}
-  {% else %}<p class="empty">No entries.</p>{% endif %}
+  {% else %}<p class="empty">{{ t("adm.no_entries") }}</p>{% endif %}
 </div>
 {% endblock %}

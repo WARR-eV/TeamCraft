@@ -1,13 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Save {{ rev.item_number }}/{{ rev.code }} as{% endblock %}
+{% block title %}{{ t("saveas.title", number=rev.item_number, code=rev.code) }}{% endblock %}
 {% block nav_items %}active{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <p class="crumbs"><a href="/items">Items</a><a href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a><span>Save as</span></p>
-    <h1>New item from <a class="mono" href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a> · {{ rev.name }}</h1>
-    <p class="subtitle">The new item gets the attributes of this revision – and, if you want, its current files and its BOM.
-      It starts with revision A, in work and checked out to you. {{ rev.item_number }} itself does not change.</p>
+    <p class="crumbs"><a href="/items">{{ t("items.title") }}</a><a href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a><span>{{ t("saveas.crumb") }}</span></p>
+    <h1>{{ t("saveas.heading", code=('<a class="mono" href="/revisions/'|safe ~ (rev.id|e) ~ '">'|safe ~ (rev.item_number|e) ~ '/'|safe ~ (rev.code|e) ~ '</a>'|safe)|safe) }} · {{ rev.name }}</h1>
+    <p class="subtitle">{{ t("saveas.subtitle", item_number=rev.item_number) }}</p>
   </div>
 </div>
 
@@ -15,27 +14,26 @@
   {% if projects %}
   <form class="stack" method="post" action="/revisions/{{ rev.id }}/save-as">
     <div class="form-row">
-      <label>Number <span class="hint">empty = next free number</span>
-        <input type="text" name="number" maxlength="64" placeholder="generated">
+      <label>{{ t("common.number") }} <span class="hint">{{ t("saveas.number_hint") }}</span>
+        <input type="text" name="number" maxlength="64" placeholder="{{ t("saveas.generated") }}">
       </label>
-      <label>Name <input type="text" name="name" maxlength="200" value="{{ rev.name }}" required></label>
-      <label>Project group
+      <label>{{ t("common.name") }} <input type="text" name="name" maxlength="200" value="{{ rev.name }}" required></label>
+      <label>{{ t("items.new.group") }}
         <select name="project_id">
           {% for p in projects %}<option value="{{ p.id }}" {% if p.id == rev.project_id %}selected{% endif %}>{{ p.code }} – {{ p.name }}</option>{% endfor %}
         </select>
       </label>
     </div>
-    <label class="check"><input type="checkbox" name="files" value="1" checked> Copy the current files ({{ file_count }})</label>
-    <p class="hint">In the project group of {{ rev.item_number }} the copied files go into a sub-folder named after the new item number,
-      so that both items have their own place in the desktop working folder. The file names stay. In another group the files keep their folders.</p>
-    <label class="check"><input type="checkbox" name="bom" value="1" checked> Copy the BOM ({{ line_count }} lines)</label>
+    <label class="check"><input type="checkbox" name="files" value="1" checked> {{ t("saveas.copy_files", file_count=file_count) }}</label>
+    <p class="hint">{{ t("saveas.folder_hint", item_number=rev.item_number) }}</p>
+    <label class="check"><input type="checkbox" name="bom" value="1" checked> {{ t("saveas.copy_bom", lines=line_count) }}</label>
     <div class="actions">
-      <button class="primary" type="submit">Create the new item</button>
-      <a class="button" href="/revisions/{{ rev.id }}">Cancel</a>
+      <button class="primary" type="submit">{{ t("saveas.create") }}</button>
+      <a class="button" href="/revisions/{{ rev.id }}">{{ t("common.cancel") }}</a>
     </div>
   </form>
   {% else %}
-  <p class="empty">You are not a CAD editor of any project group, so you cannot create items. <a href="/revisions/{{ rev.id }}">Back</a></p>
+  <p class="empty">{{ t("saveas.no_editor") }} <a href="/revisions/{{ rev.id }}">{{ t("common.back") }}</a></p>
   {% endif %}
 </div>
 {% endblock %}

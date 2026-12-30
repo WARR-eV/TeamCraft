@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Project groups{% endblock %}
+{% block title %}{{ t("proj.list_title") }}{% endblock %}
 {% block nav_projects %}active{% endblock %}
 {% block tc_context %}data-tc-kind="projects"{% endblock %}
 {% block content %}
@@ -7,19 +7,19 @@
 <div class="page-head">
   <div>
 
-    <h1>Project groups</h1>
-    <p class="subtitle">Every item belongs to a project group. Everybody reads internal groups; a restricted group is visible only to its members and administrators. CAD editors change the items of the groups they are members of – and can start their own group.</p>
+    <h1>{{ t("proj.list_title") }}</h1>
+    <p class="subtitle">{{ t("proj.list_subtitle") }}</p>
   </div>
 </div>
 
 {% if manager_gaps %}
 <section class="card" id="manager-gaps">
-  <h2>Groups without an active manager</h2>
-  <p class="hint">Until somebody is made a manager, only administrators can add members, release the check-outs of people who left or confirm the access review. Administrators are notified once when a group gets here.</p>
+  <h2>{{ t("proj.gaps_h") }}</h2>
+  <p class="hint">{{ t("proj.gaps_hint") }}</p>
   <ul>
     {% for g in manager_gaps %}
     <li><a class="mono" href="/projects/{{ g.project_id }}">{{ g.code }}</a> {{ g.name }} –
-      {% if g.kind == "none" %}no active manager{% else %}{{ g.active_managers }} active manager{% if g.active_managers != 1 %}s{% endif %}, none seen for {{ stale_days }} days (last {{ m.time(g.last_active_at) }}){% endif %}</li>
+      {% if g.kind == "none" %}{{ t("proj.no_manager") }}{% else %}{{ t("proj.gap_stale", count=g.active_managers, days=stale_days, at=m.time(g.last_active_at)) }}{% endif %}</li>
     {% endfor %}
   </ul>
 </section>
@@ -27,9 +27,9 @@
 
 {% if ungrouped_items %}
 <section class="card" id="ungrouped-items">
-  <h2>Items without a project group</h2>
-  <p class="hint">{{ ungrouped_items }} item{% if ungrouped_items != 1 %}s have{% else %} has{% endif %} no project group: everyone can read {% if ungrouped_items != 1 %}them{% else %}it{% endif %} and every CAD editor can change {% if ungrouped_items != 1 %}them{% else %}it{% endif %}. New items always get a group; these are older ones. Move them into a group on the item page (<em>Edit</em> → project group).</p>
-  <p><a href="/vault?folder=none">Show the items without a group</a></p>
+  <h2>{{ t("proj.ungrouped_h") }}</h2>
+  <p class="hint">{{ t("proj.ungrouped", count=ungrouped_items, edit=('<em>'|safe ~ t("common.edit") ~ '</em>'|safe)|safe) }}</p>
+  <p><a href="/vault?folder=none">{{ t("proj.show_ungrouped") }}</a></p>
 </section>
 {% endif %}
 
@@ -37,16 +37,16 @@
   {% if projects %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Area</th><th scope="col" class="num">Members</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">{{ t("proj.col_code") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("proj.col_area") }}</th><th scope="col" class="num">{{ t("arev.col_members") }}</th><th scope="col">{{ t("common.status") }}</th><th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th></tr></thead>
     <tbody>
     {% for p in projects %}
       <tr>
         <td class="mono nowrap"><a href="/projects/{{ p.id }}">{{ p.code }}</a></td>
-        <td>{{ p.name }}{% if p.visibility == "restricted" %} {{ m.restricted("Restricted") }}{% endif %}{% if p.id in my_projects %} <span class="badge badge-member">member</span>{% endif %}{% if p.id in review_due %} <a class="badge badge-in_review" href="/projects/{{ p.id }}/access-review">access review due</a>{% endif %}{% if p.id in manager_gap_ids %} <a class="badge badge-rejected" href="#manager-gaps">no active manager</a>{% endif %}</td>
+        <td>{{ p.name }}{% if p.visibility == "restricted" %} {{ m.restricted(t("proj.restricted_word")) }}{% endif %}{% if p.id in my_projects %} <span class="badge badge-member">{{ t("proj.member_badge") }}</span>{% endif %}{% if p.id in review_due %} <a class="badge badge-in_review" href="/projects/{{ p.id }}/access-review">{{ t("proj.review_due") }}</a>{% endif %}{% if p.id in manager_gap_ids %} <a class="badge badge-rejected" href="#manager-gaps">{{ t("proj.no_manager") }}</a>{% endif %}</td>
         <td class="small muted">{{ p.description }}</td>
         <td class="num">{{ p.member_count }}</td>
-        <td>{% if p.active %}<span class="badge badge-released">active</span>{% else %}<span class="badge badge-obsolete">archived</span>{% endif %}</td>
-        <td class="right nowrap"><a class="button small" href="/items?project={{ p.id }}">Items</a></td>
+        <td>{% if p.active %}<span class="badge badge-released">{{ t("proj.active_word") }}</span>{% else %}<span class="badge badge-obsolete">{{ t("common.archived") }}</span>{% endif %}</td>
+        <td class="right nowrap"><a class="button small" href="/items?project={{ p.id }}">{{ t("items.title") }}</a></td>
       </tr>
     {% endfor %}
     </tbody>
@@ -57,23 +57,23 @@
 
 {% if me.role != "viewer" %}
 <div class="card" id="new-project">
-  <h2>New project group</h2>
-  {% if not me.is_admin %}<p class="hint">You become the manager of the new group and can add your team members.</p>{% endif %}
+  <h2>{{ t("proj.new_h") }}</h2>
+  {% if not me.is_admin %}<p class="hint">{{ t("proj.become_manager") }}</p>{% endif %}
   <form class="stack" method="post" action="/projects">
     <div class="form-row">
-      <label>Code <span class="hint">short and unique, e.g. PUMP, GEARBOX or ROVER</span>
+      <label>{{ t("proj.col_code") }} <span class="hint">{{ t("proj.code_hint") }}</span>
         <input type="text" name="code" maxlength="32" required pattern="[A-Za-z0-9_\-]+">
       </label>
-      <label>Name <input type="text" name="name" maxlength="200" required placeholder="Centrifugal pump P-200"></label>
+      <label>{{ t("common.name") }} <input type="text" name="name" maxlength="200" required placeholder="{{ t("proj.name_ph") }}"></label>
       {% if me.is_admin %}
-      <label>IdP group <span class="hint">optional, members are synced at SSO login</span>
+      <label>{{ t("proj.idp") }} <span class="hint">{{ t("proj.idp_hint") }}</span>
         <input type="text" name="oidc_group" maxlength="200" placeholder="teamcraft-…">
       </label>
       {% endif %}
     </div>
-    <label>Area / description <textarea name="description" maxlength="4000"></textarea></label>
-    <label class="check"><input type="checkbox" name="restricted" value="1"> Restricted – only members and administrators can see the group and its items</label>
-    <div class="actions"><button class="primary" type="submit">Create project group</button></div>
+    <label>{{ t("proj.area") }} <textarea name="description" maxlength="4000"></textarea></label>
+    <label class="check"><input type="checkbox" name="restricted" value="1"> {{ t("proj.restricted_check") }}</label>
+    <div class="actions"><button class="primary" type="submit">{{ t("proj.create") }}</button></div>
   </form>
 </div>
 {% endif %}

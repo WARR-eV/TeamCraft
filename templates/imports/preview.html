@@ -1,37 +1,37 @@
 {% extends "base.html" %}
-{% block title %}Import preview · {{ plan.filename }}{% endblock %}
+{% block title %}{{ t("imp.preview_title", filename=plan.filename) }}{% endblock %}
 {% block nav_items %}active{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <h1>Import preview · {{ plan.filename }}</h1>
+    <h1>{{ t("imp.preview_title", filename=plan.filename) }}</h1>
     <p class="subtitle">
-      {% if plan.target %}Into <a class="mono" href="/revisions/{{ plan.target }}#bom">{{ plan.root_label }}</a>
-      {% else %}New assembly <strong>{{ plan.root_name }}</strong> ({% if plan.root_number %}<span class="mono">{{ plan.root_number }}</span>{% else %}number generated{% endif %}){% endif %}
-      · project group {{ plan.project_code }} · nothing is created before you click <em>Import</em>.
+      {% if plan.target %}{{ t("imp.into", link=('<a class="mono" href="/revisions/'|safe ~ (plan.target|e) ~ '#bom">'|safe ~ (plan.root_label|e) ~ '</a>'|safe)|safe) }}
+      {% else %}{% set number %}{% if plan.root_number %}<span class="mono">{{ plan.root_number }}</span>{% else %}{{ t("imp.number_generated") }}{% endif %}{% endset %}{{ t("imp.new_assembly", name=('<strong>'|safe ~ (plan.root_name|e) ~ '</strong>'|safe)|safe, number=number) }}{% endif %}
+      · {{ t("imp.group_note", code=plan.project_code) }} · {{ t("imp.nothing_yet", import=('<em>'|safe ~ t("imp.import_word") ~ '</em>'|safe)|safe) }}
     </p>
   </div>
   <div class="actions">
     <form class="inline" method="post" action="/import/{{ id }}/run">
-      <button class="primary" type="submit">Import</button>
+      <button class="primary" type="submit">{{ t("imp.run") }}</button>
     </form>
     <form class="inline" method="post" action="/import/{{ id }}/discard">
-      <button type="submit">Discard</button>
+      <button type="submit">{{ t("imp.discard") }}</button>
     </form>
   </div>
 </div>
 
 <div class="grid grid-stats">
-  <div class="card stat"><div class="value">{{ plan.new_items }}</div><div class="label">New items</div></div>
-  <div class="card stat"><div class="value">{{ plan.existing_items }}</div><div class="label">Existing items used</div></div>
-  <div class="card stat"><div class="value">{{ plan.lines|length }}</div><div class="label">BOM lines</div></div>
-  <div class="card stat"><div class="value">{{ plan.warnings|length }}</div><div class="label">Notes</div></div>
+  <div class="card stat"><div class="value">{{ plan.new_items }}</div><div class="label">{{ t("imp.new_items") }}</div></div>
+  <div class="card stat"><div class="value">{{ plan.existing_items }}</div><div class="label">{{ t("imp.existing_used") }}</div></div>
+  <div class="card stat"><div class="value">{{ plan.lines|length }}</div><div class="label">{{ t("imp.bom_lines") }}</div></div>
+  <div class="card stat"><div class="value">{{ plan.warnings|length }}</div><div class="label">{{ t("imp.notes") }}</div></div>
 </div>
 
 {% if plan.warnings %}
 <section class="card" id="notes">
-  <h2>Notes</h2>
+  <h2>{{ t("imp.notes") }}</h2>
   <ul class="plain-list">
     {% for w in plan.warnings %}<li>{{ w }}</li>{% endfor %}
   </ul>
@@ -39,10 +39,10 @@
 {% endif %}
 
 <section class="card" id="structure">
-  <h2>Structure</h2>
+  <h2>{{ t("imp.structure") }}</h2>
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Level</th><th scope="col" class="num">Find no.</th><th scope="col">Part number (file)</th><th scope="col">Item in TeamCraft</th><th scope="col">Name</th><th scope="col" class="num">Qty</th><th scope="col">Material</th><th scope="col" class="num">Mass [kg]</th><th scope="col" class="num">Row</th></tr></thead>
+    <thead><tr><th scope="col">{{ t("imp.level") }}</th><th scope="col" class="num">{{ t("imp.find") }}</th><th scope="col">{{ t("imp.part_file") }}</th><th scope="col">{{ t("imp.item_tc") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col" class="num">{{ t("common.qty") }}</th><th scope="col">{{ t("common.material") }}</th><th scope="col" class="num">{{ t("imp.mass") }}</th><th scope="col" class="num">{{ t("imp.row") }}</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
@@ -50,9 +50,9 @@
         <td class="num">{{ r.find_number }}</td>
         <td class="mono nowrap {{ r.indent }}">{% if r.file_number %}{{ r.file_number }}{% else %}<span class="muted">—</span>{% endif %}</td>
         <td class="nowrap">
-          {% if r.existing %}<span class="mono">{{ r.existing }}</span> <span class="badge badge-released">existing</span>
-          {% elif r.number %}<span class="mono">{{ r.number }}</span> <span class="badge badge-in_work">new {{ r.type|lower }}</span>
-          {% else %}<span class="muted">generated</span> <span class="badge badge-in_work">new {{ r.type|lower }}</span>{% endif %}
+          {% if r.existing %}<span class="mono">{{ r.existing }}</span> <span class="badge badge-released">{{ t("imp.existing") }}</span>
+          {% elif r.number %}<span class="mono">{{ r.number }}</span> <span class="badge badge-in_work">{{ t("imp.new_type", type=r.type|lower) }}</span>
+          {% else %}<span class="muted">{{ t("imp.generated") }}</span> <span class="badge badge-in_work">{{ t("imp.new_type", type=r.type|lower) }}</span>{% endif %}
         </td>
         <td>{{ r.name }}{% if r.classification %} <span class="badge badge-member">{{ r.classification|lower }}</span>{% endif %}
           {% if r.attributes %}<br><span class="small muted">{% for a in r.attributes %}{{ a.label }}: {{ a.value }}{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}</td>
@@ -68,21 +68,20 @@
 </section>
 
 <section class="card" id="columns">
-  <h2>Columns used</h2>
+  <h2>{{ t("imp.columns") }}</h2>
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Column in the file</th><th scope="col">Used as</th></tr></thead>
+    <thead><tr><th scope="col">{{ t("imp.col_file") }}</th><th scope="col">{{ t("imp.col_used") }}</th></tr></thead>
     <tbody>
     {% for c in plan.columns %}<tr><td>{{ c.header }}</td><td>{{ c.label }}</td></tr>{% endfor %}
-    {% for c in plan.attribute_columns %}<tr><td>{{ c.header }}</td><td>Attribute “{{ c.label }}” <span class="mono small muted">{{ c.key }}</span></td></tr>{% endfor %}
+    {% for c in plan.attribute_columns %}<tr><td>{{ c.header }}</td><td>{{ t("imp.attribute", label=c.label) }} <span class="mono small muted">{{ c.key }}</span></td></tr>{% endfor %}
     </tbody>
   </table>
   </div>
   {% if plan.unused_columns %}
-  <p class="hint">Not imported: {% for c in plan.unused_columns %}<span class="mono">{{ c }}</span>{% if not loop.last %}, {% endif %}{% endfor %}.
-    {% if me.is_admin %}<a href="/admin/attributes">Define an attribute</a> with the column name as label or key to import such a column.{% else %}An administrator can define an attribute with the column name to import such a column.{% endif %}</p>
+  <p class="hint">{% set columns %}{% for c in plan.unused_columns %}<span class="mono">{{ c }}</span>{% if not loop.last %}, {% endif %}{% endfor %}{% endset %}{{ t("imp.not_imported", columns=columns) }}
+    {% if me.is_admin %}{{ t("imp.define_admin", link=('<a href="/admin/attributes">'|safe ~ t("imp.define_link") ~ '</a>'|safe)|safe) }}{% else %}{{ t("imp.define_other") }}{% endif %}</p>
   {% endif %}
-  <p class="hint">Column recognition is a heuristic – rename a column in the spreadsheet if it was not recognised and upload the file again.
-    New items take their classification (purchased, standard part) from a <em>BOM structure</em> or procurement column; existing items are not changed.</p>
+  <p class="hint">{{ t("imp.heuristic", em=('<em>'|safe ~ t("imp.heuristic_1") ~ '</em>'|safe)|safe) }}</p>
 </section>
 {% endblock %}

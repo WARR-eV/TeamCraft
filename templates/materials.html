@@ -1,13 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Materials{% endblock %}
+{% block title %}{{ t("base.materials") }}{% endblock %}
 {% block nav_materials %}active{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Materials</h1>
+    <h1>{{ t("base.materials") }}</h1>
     <p class="subtitle">
-      Densities for the mass properties: the material of a revision (e.g. “Aluminium 7075-T6”) is looked up here by name, ignoring case.
-      A density override on the revision wins; a measured mass wins over both.
+      {{ t("materials.intro") }}
     </p>
   </div>
 </div>
@@ -16,22 +15,22 @@
   {% if materials %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Name</th><th scope="col" class="num">Density (kg/m³)</th><th scope="col">Notes</th>{% if is_admin %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}</tr></thead>
+    <thead><tr><th scope="col">{{ t("common.name") }}</th><th scope="col" class="num">{{ t("materials.density") }}</th><th scope="col">{{ t("common.notes") }}</th>{% if is_admin %}<th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th>{% endif %}</tr></thead>
     <tbody>
     {% for mat in materials %}
       <tr>
         {% if is_admin %}
         <td colspan="3">
           <form class="inline" method="post" action="/materials/{{ mat.id }}">
-            <input type="text" name="name" value="{{ mat.name }}" maxlength="200" required aria-label="Name">
-            <input type="text" inputmode="decimal" name="density" value="{{ mat.density_kg_m3|raw_num(6) }}" required size="10" aria-label="Density in kg/m³">
-            <input type="text" name="notes" value="{{ mat.notes }}" maxlength="2000" aria-label="Notes">
-            <button type="submit" class="small">Save</button>
+            <input type="text" name="name" value="{{ mat.name }}" maxlength="200" required aria-label="{{ t("common.name") }}">
+            <input type="text" inputmode="decimal" name="density" value="{{ mat.density_kg_m3|raw_num(6) }}" required size="10" aria-label="{{ t("materials.density_label") }}">
+            <input type="text" name="notes" value="{{ mat.notes }}" maxlength="2000" aria-label="{{ t("common.notes") }}">
+            <button type="submit" class="small">{{ t("common.save") }}</button>
           </form>
         </td>
         <td>
           <form class="inline" method="post" action="/materials/{{ mat.id }}/delete">
-            <button type="submit" class="small danger" data-confirm="Remove {{ mat.name }} from the library?">Remove</button>
+            <button type="submit" class="small danger" data-confirm="{{ t("materials.confirm_remove", name=mat.name) }}">{{ t("common.remove") }}</button>
           </form>
         </td>
         {% else %}
@@ -45,21 +44,21 @@
   </table>
   </div>
   {% else %}
-  <p class="empty">The library is empty.{% if is_admin %} Add the first material below, e.g. <em>Aluminium 7075-T6</em> with 2810 kg/m³.{% else %} An administrator adds materials.{% endif %}</p>
+  <p class="empty">{{ t("materials.empty") }}{% if is_admin %} {{ t("materials.add_first", example='<em>Aluminium 7075-T6</em>'|safe) }}{% else %} {{ t("materials.admin_adds") }}{% endif %}</p>
   {% endif %}
 </div>
 
 {% if is_admin %}
 <div class="card">
-  <h2>New material</h2>
+  <h2>{{ t("materials.new") }}</h2>
   <form class="stack" method="post" action="/materials">
     <div class="form-row">
-      <label>Name <input type="text" name="name" maxlength="200" required placeholder="Aluminium 7075-T6"></label>
-      <label>Density (kg/m³) <input type="text" inputmode="decimal" name="density" required placeholder="2810"></label>
-      <label>Notes <span class="hint">optional: source, infill, tolerance</span>
+      <label>{{ t("common.name") }} <input type="text" name="name" maxlength="200" required placeholder="Aluminium 7075-T6"></label>
+      <label>{{ t("materials.density") }} <input type="text" inputmode="decimal" name="density" required placeholder="2810"></label>
+      <label>{{ t("common.notes") }} <span class="hint">{{ t("materials.notes_hint") }}</span>
         <input type="text" name="notes" maxlength="2000"></label>
     </div>
-    <div class="actions"><button class="primary" type="submit">Add material</button></div>
+    <div class="actions"><button class="primary" type="submit">{{ t("materials.add") }}</button></div>
   </form>
 </div>
 {% endif %}

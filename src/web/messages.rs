@@ -2,11 +2,12 @@
 //! #476): the catalog IDs `flash.*` of `shared/i18n/`. The services build
 //! their one-line summaries in English for the API and the command line; the
 //! web UI words the same reports here (the tests keep both English texts
-//! equal). Error messages of the services are still English.
+//! equal). The reasons inside them are error messages of the services,
+//! translated by `i18n::error_message`.
 
 use std::fmt::Display;
 
-use axum::http::{header, HeaderMap};
+use axum::http::HeaderMap;
 
 use crate::{
     auth::Actor,
@@ -31,12 +32,7 @@ pub(super) fn tr(lang: &str, id: &str, params: &[(&str, &dyn Display)]) -> Strin
 }
 
 /// The language of the request's `Accept-Language`, English without one.
-pub(super) fn accept_language(headers: &HeaderMap) -> &'static str {
-    headers
-        .get(header::ACCEPT_LANGUAGE)
-        .and_then(|v| v.to_str().ok())
-        .map_or("en", i18n::negotiate)
-}
+pub(super) use crate::i18n::accept_language;
 
 /// The language of a signed-in user's pages: the one saved on the account,
 /// else (`system`) the browser's.
@@ -53,7 +49,7 @@ pub(super) fn release_summary(lang: &str, outcomes: &[CheckInOutcome]) -> String
         .take(5)
         .map(|o| {
             let why = match &o.error {
-                Some(e) => e.clone(),
+                Some(e) => i18n::error_message(lang, e),
                 None => tr(lang, "flash.refused_word", &[]),
             };
             format!("{}/{} ({why})", o.item_number, o.code)
@@ -85,7 +81,7 @@ pub(super) fn checkin_summary(lang: &str, outcomes: &[CheckInOutcome]) -> String
         .filter(|o| !o.ok)
         .map(|o| {
             let why = match &o.error {
-                Some(e) => e.clone(),
+                Some(e) => i18n::error_message(lang, e),
                 None => tr(lang, "flash.failed_word", &[]),
             };
             format!("{}/{} ({why})", o.item_number, o.code)
@@ -186,7 +182,8 @@ pub(super) fn handover_summary(lang: &str, report: &HandoverReport) -> String {
         text.push_str(&tr(lang, "flash.handover.not_moved", &[("count", &count)]));
         for e in report.skipped.iter().take(4) {
             let kind = tr(lang, &format!("flash.handover.kind.{}", e.kind), &[]);
-            text.push_str(&format!(" {kind} {} ({});", e.number, e.reason));
+            let reason = i18n::error_message(lang, &e.reason);
+            text.push_str(&format!(" {kind} {} ({reason});", e.number));
         }
     }
     if report.truncated {
@@ -210,7 +207,7 @@ pub(super) fn season_summary(lang: &str, report: &SeasonReport) -> String {
             tr(lang, "flash.season.manager", &[("username", &l.username)])
         } else {
             let error = match &l.error {
-                Some(e) => e.clone(),
+                Some(e) => i18n::error_message(lang, e),
                 None => tr(lang, "flash.refused_word", &[]),
             };
             tr(
@@ -306,7 +303,7 @@ pub(super) fn checkin_bom_summary(lang: &str, bom: &CheckinBom) -> Option<String
 
 #[cfg(test)]
 mod tests {
-    use axum::http::HeaderValue;
+    use axum::http::{header, HeaderValue};
     use uuid::Uuid;
 
     use super::*;

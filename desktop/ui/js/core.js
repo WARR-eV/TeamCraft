@@ -6,6 +6,7 @@ import { showConnect } from "./connect.js";
 import { agent } from "./agent.js";
 import { projectItems } from "./group-sync.js";
 import { label } from "/static/shared/js/format.js";
+import { errorMessage } from "/static/shared/js/i18n.js";
 import { failureOf, recentErrorsAfter } from "./report-inputs.js";
 import { isAbort } from "./task-rules.js";
 import { oneAtATime } from "./submit-rules.js";
@@ -343,7 +344,9 @@ export function lockBadge(name, mine) {
 export function errorText(err) {
   if (!err) return "Unknown error";
   if (typeof err === "string") return err;
-  return err.message || JSON.stringify(err);
+  var text = err.message || JSON.stringify(err);
+  // an answer of the server (it has a status) in the chosen language
+  return err.status ? errorMessage(text) : text;
 }
 
 export function setStatus(text) { $("status-msg").textContent = text || ""; }

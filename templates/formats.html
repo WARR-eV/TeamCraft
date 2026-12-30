@@ -1,32 +1,25 @@
 {% extends "base.html" %}
-{% block title %}File formats{% endblock %}
+{% block title %}{{ t("formats.title") }}{% endblock %}
 {% block nav_items %}active{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <p class="crumbs"><span>Help</span></p>
-    <h1>File formats</h1>
-    <p class="subtitle">TeamCraft stores files of any type. It recognises the native formats of these CAD programs and the
-      neutral exchange formats: the file list shows what a file is, the item search filters by CAD program
-      (or finds “SolidWorks”, “NX”, “CATIA product”, …), and every save of a Creo file (<span class="mono">bracket.prt.7</span>)
-      becomes a new version of <span class="mono">bracket.prt</span>.</p>
+    <p class="crumbs"><span>{{ t("formats.help") }}</span></p>
+    <h1>{{ t("formats.title") }}</h1>
+    <p class="subtitle">{{ t("formats.intro", file='<span class="mono">bracket.prt.7</span>'|safe, base='<span class="mono">bracket.prt</span>'|safe) }}</p>
   </div>
-  <div class="actions"><a class="button" href="/items">Items</a></div>
+  <div class="actions"><a class="button" href="/items">{{ t("items.title") }}</a></div>
 </div>
 
 <div class="card">
-  <h2>Good to know</h2>
+  <h2>{{ t("formats.good_to_know") }}</h2>
   <ul class="plain-list">
-    <li><strong>3D preview in the browser</strong> for {% for p in previews %}<span class="mono">{{ p }}</span>{% if not loop.last %}, {% endif %}{% endfor %}.
-      Native files (SolidWorks, NX, Creo, CATIA, Inventor, …) need the CAD program’s own kernel – attach a STEP export next to them
-      (e.g. <em>Save as → STEP AP242</em>), then the revision shows it in 3D.</li>
-    <li><strong>Same extension, two programs:</strong> <span class="mono">.prt</span> is NX or Creo and <span class="mono">.asm</span> Creo or
-      Solid Edge – TeamCraft tells them apart by the file content (<strong>heuristic</strong>: Creo files start with a <span class="mono">#UGC:</span> header,
-      Solid Edge files are OLE compound documents).</li>
-    <li><strong>Upper and lower case</strong> do not matter (<span class="mono">.CATPart</span>, <span class="mono">.SLDPRT</span>).</li>
-    <li><strong>Searched inside the file:</strong> the names in STEP/IGES files and the text of text based formats (marked below).</li>
-    <li><strong>JT</strong> (<span class="mono">.jt</span>, ISO 14306) is a lightweight visualisation format and PLM XML an exchange
-      format for product structures; PLM systems and many CAD programs write them.</li>
+    <li><strong>{{ t("formats.preview") }}</strong> {{ t("formats.for") }} {% for p in previews %}<span class="mono">{{ p }}</span>{% if not loop.last %}, {% endif %}{% endfor %}.
+      {{ t("formats.native", save='<em>Save as → STEP AP242</em>'|safe) }}</li>
+    <li><strong>{{ t("formats.same_ext") }}</strong> {{ t("formats.content_wins", prt='<span class="mono">.prt</span>'|safe, asm='<span class="mono">.asm</span>'|safe, heuristic=('<strong>'|safe ~ t("formats.heuristic") ~ '</strong>'|safe)|safe, ugc='<span class="mono">#UGC:</span>'|safe) }}</li>
+    <li><strong>{{ t("formats.case") }}</strong> {{ t("formats.case_text", a='<span class="mono">.CATPart</span>'|safe, b='<span class="mono">.SLDPRT</span>'|safe) }}</li>
+    <li><strong>{{ t("formats.searched") }}</strong> {{ t("formats.searched_text") }}</li>
+    <li><strong>JT</strong> ({{ t("formats.jt", jt='<span class="mono">.jt</span>'|safe) }}</li>
   </ul>
 </div>
 
@@ -35,12 +28,12 @@
   <section class="card" id="{{ s.id }}">
     <div class="card-head">
       <h2>{{ s.name }}</h2>
-      <a class="button small" href="/items?system={{ s.id }}" title="Items whose latest revision has {{ s.short }} files">Items</a>
+      <a class="button small" href="/items?system={{ s.id }}" title="{{ t("formats.items_title", short=s.short) }}">{{ t("items.title") }}</a>
     </div>
     <p class="small muted">{{ s.vendor }}</p>
     <div class="table-wrap">
     <table>
-      <thead><tr><th scope="col">Format · extensions</th><th scope="col" class="right">Kind</th></tr></thead>
+      <thead><tr><th scope="col">{{ t("formats.column") }}</th><th scope="col" class="right">{{ t("formats.kind") }}</th></tr></thead>
       <tbody>
       {% for f in s.formats %}
         <tr>
@@ -48,10 +41,10 @@
             <div class="mono small muted">{% for e in f.extensions %}.{{ e }}{% if not loop.last %} {% endif %}{% endfor %}{% if f.creo_iterations %} (.1, .2, …){% endif %}</div></td>
           <td class="right"><div class="format-kind">
             <span class="fmt fmt-{{ f.kind }}">{{ f.kind_label }}</span>
-            {% if f.preview %}<span class="badge badge-released" title="3D preview in the browser">3D</span>{% endif %}
+            {% if f.preview %}<span class="badge badge-released" title="{{ t("formats.preview_title") }}">3D</span>{% endif %}
             {% if f.drawing %}<span class="badge badge-released" title="{{ t("formats.drawing_title") }}">2D</span>{% endif %}
-            {% if f.searchable_text %}<span class="badge" title="The content is searched">text</span>{% endif %}
-            {% if f.ambiguous %}<span class="badge" title="The extension is shared with another program; the content decides">by content</span>{% endif %}
+            {% if f.searchable_text %}<span class="badge" title="{{ t("formats.searched_title") }}">{{ t("formats.text_badge") }}</span>{% endif %}
+            {% if f.ambiguous %}<span class="badge" title="{{ t("formats.ambiguous_title") }}">{{ t("formats.by_content") }}</span>{% endif %}
           </div></td>
         </tr>
       {% endfor %}

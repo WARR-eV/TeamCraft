@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Items{% endblock %}
+{% block title %}{{ t("items.title") }}{% endblock %}
 {% block nav_items %}active{% endblock %}
 {% block tc_context %}data-tc-kind="{% if filter.q %}search{% else %}items{% endif %}" data-tc-query="{{ filter.q }}"{% if filter.type %} data-tc-filter-type="{{ filter.type }}"{% endif %}{% if filter.state %} data-tc-filter-state="{{ filter.state }}"{% endif %}{% if filter.system %} data-tc-filter-system="{{ filter.system }}"{% endif %}{% if filter.class %} data-tc-filter-class="{{ filter.class }}"{% endif %}{% endblock %}
 {% block content %}
@@ -7,89 +7,89 @@
 <div class="page-head">
   <div>
     {{ m.vault_views("list") }}
-    <h1>Items</h1>
+    <h1>{{ t("items.title") }}</h1>
   </div>
   <div class="actions">
-    <a class="button" href="/archive" title="Archived items and the trash requests waiting for a decision">{{ m.trash() }} Archive</a>
-    {% if me.can_edit %}<a class="button" href="/import" title="New assembly with items and BOM from a CAD export (CSV, Excel)">Import BOM</a>{{ m.new_button("/items/new", "New item") }}{% endif %}
+    <a class="button" href="/archive" title="{{ t("items.archive.title") }}">{{ m.trash() }} {{ t("items.archive") }}</a>
+    {% if me.can_edit %}<a class="button" href="/import" title="{{ t("items.import.title") }}">{{ t("items.import") }}</a>{{ m.new_button("/items/new", t("items.new")) }}{% endif %}
   </div>
 </div>
 
 <form class="card form-row" method="get" action="/items">
-  <label>Search
-    <input type="search" name="q" value="{{ filter.q }}" placeholder="Number, name, material, attribute, file name or content">
+  <label>{{ t("common.search") }}
+    <input type="search" name="q" value="{{ filter.q }}" placeholder="{{ t("items.search.placeholder") }}">
   </label>
-  <label>Type
+  <label>{{ t("common.type") }}
     <select name="type">
-      <option value="">All types</option>
-      {% for t in types %}<option value="{{ t.value }}" {% if filter.type == t.value %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
+      <option value="">{{ t("items.all_types") }}</option>
+      {% for t in types %}<option value="{{ t.value }}" {% if filter.type == t.value %}selected{% endif %}>{{ m.choice(t.value, t.label, lang) }}</option>{% endfor %}
     </select>
   </label>
-  <label>Project
+  <label>{{ t("common.project") }}
     <select name="project">
-      <option value="">All projects</option>
+      <option value="">{{ t("items.all_projects") }}</option>
       {% for p in projects %}<option value="{{ p.id }}" {% if filter.project == p.id|string %}selected{% endif %}>{{ p.code }} – {{ p.name }}</option>{% endfor %}
     </select>
   </label>
-  <label>Latest state
+  <label>{{ t("items.latest_state") }}
     <select name="state">
-      <option value="">Any state</option>
-      {% for s in states %}<option value="{{ s.value }}" {% if filter.state == s.value %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
+      <option value="">{{ t("items.any_state") }}</option>
+      {% for s in states %}<option value="{{ s.value }}" {% if filter.state == s.value %}selected{% endif %}>{{ m.choice(s.value, s.label, lang) }}</option>{% endfor %}
     </select>
   </label>
-  <label>Result values <span class="hint" title="Simulations: the latest revision has a result value in this state against its limits">?</span>
+  <label>{{ t("items.result_values") }} <span class="hint" title="{{ t("items.result_values.hint") }}">?</span>
     <select name="result">
-      <option value="">Any</option>
-      {% for f in result_filters %}<option value="{{ f.value }}" {% if filter.result == f.value %}selected{% endif %}>{{ f.label }}</option>{% endfor %}
+      <option value="">{{ t("common.any") }}</option>
+      {% for f in result_filters %}<option value="{{ f.value }}" {% if filter.result == f.value %}selected{% endif %}>{{ m.choice(f.value, f.label, lang, "result_filter") }}</option>{% endfor %}
     </select>
   </label>
-  <label>Result name
-    <input type="text" name="result_name" value="{{ filter.result_name }}" placeholder="e.g. stress">
+  <label>{{ t("items.result_name") }}
+    <input type="text" name="result_name" value="{{ filter.result_name }}" placeholder="{{ t("items.result_name.placeholder") }}">
   </label>
-  <label>CAD program <a class="hint" href="/formats">formats</a>
+  <label>{{ t("items.cad_program") }} <a class="hint" href="/formats">{{ t("items.formats") }}</a>
     <select name="system">
-      <option value="">Any files</option>
+      <option value="">{{ t("items.any_files") }}</option>
       {% for s in systems %}<option value="{{ s.id }}" {% if filter.system == s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
     </select>
   </label>
-  <label>Classification
+  <label>{{ t("common.classification") }}
     <select name="class">
-      <option value="">Any</option>
-      {% for c in classifications %}<option value="{{ c.value }}" {% if filter.class == c.value %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+      <option value="">{{ t("common.any") }}</option>
+      {% for c in classifications %}<option value="{{ c.value }}" {% if filter.class == c.value %}selected{% endif %}>{{ m.choice(c.value, c.label, lang) }}</option>{% endfor %}
     </select>
   </label>
-  <label>Archive <span class="hint" title="Archived items are left out of lists, search and Get until a manager restores them">?</span>
+  <label>{{ t("items.archive_label") }} <span class="hint" title="{{ t("items.archive_hint") }}">?</span>
     <select name="archived">
-      <option value="exclude" {% if filter.archived == "exclude" %}selected{% endif %}>Leave archived items out</option>
-      <option value="only" {% if filter.archived == "only" %}selected{% endif %}>Only archived items</option>
-      <option value="include" {% if filter.archived == "include" %}selected{% endif %}>Also archived items</option>
+      <option value="exclude" {% if filter.archived == "exclude" %}selected{% endif %}>{{ t("items.archived.exclude") }}</option>
+      <option value="only" {% if filter.archived == "only" %}selected{% endif %}>{{ t("items.archived.only") }}</option>
+      <option value="include" {% if filter.archived == "include" %}selected{% endif %}>{{ t("items.archived.include") }}</option>
     </select>
   </label>
   {% if attribute_defs %}
-  <label>Attribute
+  <label>{{ t("common.attribute") }}
     <select name="attr">
       <option value="">—</option>
-      {% for a in attribute_defs %}<option value="{{ a.key }}" {% if filter.attr == a.key %}selected{% endif %}>{{ a.label }}{% if a.unit %} [{{ a.unit }}]{% endif %}{% if not a.active %} (inactive){% endif %}</option>{% endfor %}
+      {% for a in attribute_defs %}<option value="{{ a.key }}" {% if filter.attr == a.key %}selected{% endif %}>{{ a.label }}{% if a.unit %} [{{ a.unit }}]{% endif %}{% if not a.active %} {{ t("items.inactive") }}{% endif %}</option>{% endfor %}
     </select>
   </label>
-  <label>Value <span class="hint" title="Text contains · yes/no · numbers: 12, >=10, <=20, 10..20 · empty: has a value">?</span>
-    <input type="text" name="value" value="{{ filter.value }}" placeholder="e.g. Bosch, yes, 10..20">
+  <label>{{ t("common.value") }} <span class="hint" title="{{ t("items.value.hint") }}">?</span>
+    <input type="text" name="value" value="{{ filter.value }}" placeholder="{{ t("items.value.placeholder") }}">
   </label>
   {% endif %}
-  <div class="actions"><button class="primary" type="submit">Filter</button><a class="button" href="/items">Reset</a></div>
+  <div class="actions"><button class="primary" type="submit">{{ t("common.filter") }}</button><a class="button" href="/items">{{ t("common.reset") }}</a></div>
 </form>
 
 <div class="card saved-searches">
-  <span class="small muted">Saved searches:</span>
+  <span class="small muted">{{ t("items.saved") }}</span>
   {% for s in saved_searches %}
   <span class="saved-search">
     <a class="button small" href="/items?{{ s.query }}">{{ s.name }}</a>
     <form class="inline" method="post" action="/searches/{{ s.id }}/delete">
-      <button class="small link" type="submit" title="Delete the saved search {{ s.name }}" aria-label="Delete {{ s.name }}">×</button>
+      <button class="small link" type="submit" title="{{ t("items.saved.delete_title", name=s.name) }}" aria-label="{{ t("items.saved.delete_label", name=s.name) }}">×</button>
     </form>
   </span>
   {% else %}
-  <span class="small muted">none yet</span>
+  <span class="small muted">{{ t("items.saved.none") }}</span>
   {% endfor %}
   {% if filter.q or filter.type or filter.project or filter.state or filter.system or filter.class or filter.attr or filter.result or filter.result_name or filter.archived != "exclude" %}
   <form class="inline" method="post" action="/searches">
@@ -104,8 +104,8 @@
     <input type="hidden" name="result" value="{{ filter.result }}">
     <input type="hidden" name="result_name" value="{{ filter.result_name }}">
     <input type="hidden" name="archived" value="{{ filter.archived }}">
-    <input type="text" name="name" maxlength="100" required placeholder="Name of this search" aria-label="Name of this search">
-    <button class="small" type="submit">Save this search</button>
+    <input type="text" name="name" maxlength="100" required placeholder="{{ t("items.saved.name") }}" aria-label="{{ t("items.saved.name") }}">
+    <button class="small" type="submit">{{ t("items.saved.save") }}</button>
   </form>
   {% endif %}
 </div>
@@ -116,16 +116,16 @@
   <div class="table-wrap">
   <table>
     <thead>
-      <tr><th scope="col" class="thumb-col"><span class="visually-hidden">Preview</span></th><th scope="col">Number</th><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Rev</th><th scope="col">State</th><th scope="col">Project</th><th scope="col">Created</th></tr>
+      <tr><th scope="col" class="thumb-col"><span class="visually-hidden">{{ t("common.preview") }}</span></th><th scope="col">{{ t("common.number") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("common.type") }}</th><th scope="col">{{ t("common.rev") }}</th><th scope="col">{{ t("common.state") }}</th><th scope="col">{{ t("common.project") }}</th><th scope="col">{{ t("common.created") }}</th></tr>
     </thead>
     <tbody>
     {% for i in items %}
       <tr data-tc-row="{{ i.number }}">
         <td class="thumb-col">{% if i.thumbnail_file_id %}<a class="thumb-link" href="/revisions/{{ i.latest_revision_id }}" tabindex="-1" aria-hidden="true" aria-label="{{ i.number }}"><img class="list-thumb" src="/files/{{ i.thumbnail_file_id }}/thumbnail?v={{ i.thumbnail_sha256 }}" alt="" loading="lazy" decoding="async" width="40" height="40" data-hide-broken></a>{% endif %}</td>
-        <td class="nowrap mono"><a href="/revisions/{{ i.latest_revision_id }}">{{ i.number }}</a>{% if i.archived_at %} <span class="badge badge-archived" title="In the archive: left out of lists, search and Get, read-only until a manager restores it">archived</span>{% endif %}
-          <button type="button" class="small copy-number" data-copy-text="{{ i.number }}" title="Copy {{ i.number }}" aria-label="Copy the item number {{ i.number }}">⧉</button></td>
-        <td>{{ i.name }}{% if i.matched_file %} <span class="small muted" title="The search term was found in this file">· found in {{ i.matched_file }}</span>{% endif %}</td>
-        <td>{{ i.item_type|label }}{% if i.classification != "make" %} <span class="badge badge-member" title="Classification">{% for c in classifications %}{% if c.value == i.classification %}{{ c.label|lower }}{% endif %}{% endfor %}</span>{% endif %}</td>
+        <td class="nowrap mono"><a href="/revisions/{{ i.latest_revision_id }}">{{ i.number }}</a>{% if i.archived_at %} <span class="badge badge-archived" title="{{ t("items.archived_badge.title") }}">{{ t("common.archived") }}</span>{% endif %}
+          <button type="button" class="small copy-number" data-copy-text="{{ i.number }}" title="{{ t("common.copy_title", number=i.number) }}" aria-label="{{ t("items.copy_label", number=i.number) }}">⧉</button></td>
+        <td>{{ i.name }}{% if i.matched_file %} <span class="small muted" title="{{ t("items.matched.title") }}">{{ t("items.matched", file=i.matched_file) }}</span>{% endif %}</td>
+        <td>{{ i.item_type|label(lang) }}{% if i.classification != "make" %} <span class="badge badge-member" title="{{ t("common.classification") }}">{% for c in classifications %}{% if c.value == i.classification %}{% if (lang or "en") == "en" %}{{ c.label|lower }}{% else %}{{ m.choice(c.value, c.label, lang) }}{% endif %}{% endif %}{% endfor %}</span>{% endif %}</td>
         <td class="mono">{{ i.latest_code }}</td>
         <td>{{ m.badge(i.latest_state) }}</td>
         <td>{{ i.project_code or "" }}</td>
@@ -138,8 +138,8 @@
   {{ m.pager(pagination, base_query) }}
   {% else %}
   {% if similar %}
-  <p class="empty">No item matches “{{ filter.q }}”. Did you mean one of these?</p>
-  <ul class="close-matches" aria-label="Items with a similar number or name">
+  <p class="empty">{{ t("items.similar.intro", query=filter.q) }}</p>
+  <ul class="close-matches" aria-label="{{ t("items.similar.label") }}">
     {% for s in similar %}
     <li>
       {% if s.thumbnail_file_id %}<img class="list-thumb" src="/files/{{ s.thumbnail_file_id }}/thumbnail?v={{ s.thumbnail_sha256 }}" alt="" loading="lazy" decoding="async" width="40" height="40" data-hide-broken>{% else %}<span class="list-thumb close-matches-none" aria-hidden="true"></span>{% endif %}
@@ -151,7 +151,7 @@
     {% endfor %}
   </ul>
   {% else %}
-  <p class="empty">No items match the filter.{% if me.can_edit %} <a href="/items/new">Create the first one.</a>{% else %} {{ t("empty.items.viewer") }}{% endif %}</p>
+  <p class="empty">{{ t("items.none") }}{% if me.can_edit %} <a href="/items/new">{{ t("items.create_first") }}</a>{% else %} {{ t("empty.items.viewer") }}{% endif %}</p>
   {% endif %}
   {% endif %}
 </div>

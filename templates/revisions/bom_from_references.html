@@ -1,81 +1,81 @@
 {% extends "base.html" %}
-{% block title %}BOM from CAD references {{ rev.item_number }}/{{ rev.code }}{% endblock %}
+{% block title %}{{ t("bom_refs.title", number=rev.item_number, code=rev.code) }}{% endblock %}
 {% block nav_items %}active{% endblock %}
 {% block tc_context %}data-tc-kind="revision" data-tc-item="{{ rev.item_number }}" data-tc-revision="{{ rev.code }}" data-tc-view="bom-from-references"{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <p class="crumbs"><a href="/items">Items</a><a href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a><span>BOM from CAD references</span></p>
-    <h1>Create BOM from CAD references</h1>
-    <p class="subtitle">The parts the CAD files of <span class="mono">{{ rev.item_number }}/{{ rev.code }}</span> use and TeamCraft has. Quantities are the instances counted in the CAD file where it tells them.</p>
+    <p class="crumbs"><a href="/items">{{ t("items.title") }}</a><a href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a><span>{{ t("bom_refs.crumb") }}</span></p>
+    <h1>{{ t("bom_refs.heading") }}</h1>
+    <p class="subtitle">{{ t("bom_refs.subtitle", rev=('<span class="mono">'|safe ~ (rev.item_number|e) ~ '/'|safe ~ (rev.code|e) ~ '</span>'|safe)|safe) }}</p>
   </div>
 </div>
 {% if not editable and not can_checkout %}
-<p class="notice">Check out the revision to create the BOM from the CAD references.</p>
+<p class="notice">{{ t("bom_refs.need_checkout") }}</p>
 {% elif not editable %}
-<p class="notice">The revision is not checked out by you: check out to create the BOM.</p>
+<p class="notice">{{ t("bom_refs.not_yours") }}</p>
 {% endif %}
 {% if plan.being_read %}
-<p class="notice">CAD files of this revision are still being read. Until then the quantities may be out of date, and no line is changed or removed.</p>
+<p class="notice">{{ t("bom_refs.being_read") }}</p>
 {% endif %}
 <section class="card">
   {% if plan.children or plan.to_remove %}
   <form method="post" action="/revisions/{{ rev.id }}/bom/from-references">
     <div class="table-wrap">
     <table>
-      <thead><tr><th scope="col">Add</th><th scope="col">Item</th><th scope="col">Name</th><th scope="col" class="num">Qty</th><th scope="col">Quantity from</th><th scope="col">Referenced by</th><th scope="col">Status</th></tr></thead>
+      <thead><tr><th scope="col">{{ t("common.add") }}</th><th scope="col">{{ t("common.item") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col" class="num">{{ t("common.qty") }}</th><th scope="col">{{ t("bom_refs.qty_from") }}</th><th scope="col">{{ t("bom_refs.referenced_by") }}</th><th scope="col">{{ t("common.status") }}</th></tr></thead>
       <tbody>
       {% for c in plan.children %}
         <tr>
-          <td>{% if c.status == "new" or c.status == "differs" %}<input type="checkbox" name="child" value="{{ c.item_number }}" {% if c.selected %}checked{% endif %} aria-label="Add {{ c.item_number }}">{% endif %}</td>
+          <td>{% if c.status == "new" or c.status == "differs" %}<input type="checkbox" name="child" value="{{ c.item_number }}" {% if c.selected %}checked{% endif %} aria-label="{{ t("bom_refs.add_label", number=c.item_number) }}">{% endif %}</td>
           <td class="mono nowrap">{{ c.item_number }}</td>
           <td>{{ c.item_name }}</td>
           <td class="num">{{ c.quantity_text|dec }}</td>
           <td>{{ c.quantity_label }}</td>
           <td class="small muted">{{ c.via }}</td>
-          <td>{{ c.status_label }}{% if c.status == "differs" %}: BOM {{ c.bom_quantity_text|dec }}{{ list_sep() }}CAD {{ c.quantity_text|dec }}{% if c.bom_lines > 1 %} ({{ c.bom_lines }} lines{% if c.by_hand %}: change by hand{% endif %}){% endif %}{% endif %}</td>
+          <td>{{ c.status_label }}{% if c.status == "differs" %}{{ t("bom_refs.by_bom", qty=c.bom_quantity_text|dec) }}{{ list_sep() }}{{ t("bom_refs.by_cad", qty=c.quantity_text|dec) }}{% if c.bom_lines > 1 %} ({{ t("bom_refs.lines", count=c.bom_lines) }}{% if c.by_hand %}{{ t("bom_refs.by_hand") }}{% endif %}){% endif %}{% endif %}</td>
         </tr>
       {% endfor %}
       {% for l in plan.to_remove %}
         <tr>
-          <td><label class="check"><input type="checkbox" name="remove" value="{{ l.line_id }}:{{ l.state }}" aria-label="Remove line {{ l.find_number }}, {{ l.item_number }}"> remove line {{ l.find_number }}</label></td>
+          <td><label class="check"><input type="checkbox" name="remove" value="{{ l.line_id }}:{{ l.state }}" aria-label="{{ t("bom_refs.remove_label", n=l.find_number, number=l.item_number) }}"> {{ t("bom_refs.remove_line", n=l.find_number) }}</label></td>
           <td class="mono nowrap">{{ l.item_number }}</td>
           <td>{{ l.item_name }}</td>
           <td class="num">0</td>
           <td>CAD 0</td>
           <td class="small muted">–</td>
-          <td>differs: BOM {{ l.bom_quantity_text|dec }}{{ list_sep() }}CAD 0{% if l.model_states %}<div class="small muted">{{ l.model_states }}</div>{% endif %}</td>
+          <td>{{ t("bom_refs.differs_bom", qty=l.bom_quantity_text|dec) }}{{ list_sep() }}CAD 0{% if l.model_states %}<div class="small muted">{{ l.model_states }}</div>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
     </div>
     {% if differs and not plan.being_read %}
-    <label class="check"><input type="checkbox" name="update_quantities" value="1"> Also change the quantity of the ticked lines that differ</label>
+    <label class="check"><input type="checkbox" name="update_quantities" value="1"> {{ t("bom_refs.update") }}</label>
     {% endif %}
     <div class="actions">
       {% if editable %}
-      <button type="submit">{% if plan.to_remove %}Apply the ticked lines{% else %}Add the ticked lines{% endif %}</button>
+      <button type="submit">{% if plan.to_remove %}{{ t("bom_refs.apply") }}{% else %}{{ t("bom_refs.add") }}{% endif %}</button>
       {% elif can_checkout %}
-      <button type="submit" name="checkout" value="1">Check out and create</button>
+      <button type="submit" name="checkout" value="1">{{ t("bom_refs.checkout_create") }}</button>
       {% endif %}
-      <a class="button small" href="/revisions/{{ rev.id }}">Cancel</a>
+      <a class="button small" href="/revisions/{{ rev.id }}">{{ t("common.cancel") }}</a>
     </div>
   </form>
   {% else %}
-  <p class="empty">The CAD files of this revision lead to no further items.</p>
+  <p class="empty">{{ t("bom_refs.none") }}</p>
   {% endif %}
-  {% if plan.hidden %}<p class="small muted">{{ plan.hidden }} hidden item(s) are used as well.</p>{% endif %}
+  {% if plan.hidden %}<p class="small muted">{{ t("bom_refs.hidden", n=plan.hidden) }}</p>{% endif %}
 </section>
 {% if plan.not_in_teamcraft %}
 <section class="card">
-  <h2>Not in TeamCraft</h2>
+  <h2>{{ t("bom_refs.not_in") }}</h2>
   <ul class="plain-list">
     {% for u in plan.not_in_teamcraft %}<li><span class="mono">{{ u.name }}</span> <span class="small muted">· {{ u.via }}</span></li>{% endfor %}
   </ul>
 </section>
 {% endif %}
 {% if plan.excluded %}
-<p class="small muted">Left out (not placed, suppressed or excluded from the BOM in the CAD file): {% for n in plan.excluded %}{{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+<p class="small muted">{{ t("bom_refs.left_out") }} {% for n in plan.excluded %}{{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
 {% endblock %}

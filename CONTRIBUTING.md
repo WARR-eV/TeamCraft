@@ -37,6 +37,11 @@ How to build, run and test TeamCraft from source is in the README under
    A pull request that tries to sneak a vulnerability into TeamCraft is
    closed without discussion.
 
+**Texts people read** go through the message catalogs in `shared/i18n/`
+(English and German). [Adding a message or a
+language](docs/src/dev/shared-ui.md#translated-ui-adding-a-message-or-a-language)
+says how, also for error messages.
+
 **Never commit secrets:** no passwords, tokens, private keys, `.env` files,
 database dumps or vault data. If it happens anyway, tell the maintainers
 right away so the secret can be rotated. Deleting it in a later commit is

@@ -1,20 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Notifications{% endblock %}
+{% block title %}{{ t("nav.notifications") }}{% endblock %}
 {% block tc_context %}data-tc-kind="notifications"{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <h1>Notifications</h1>
+    <h1>{{ t("nav.notifications") }}</h1>
   </div>
   <div class="actions">
     {% if unread_notifications %}
     <form method="post" action="/notifications/read-all">
       <input type="hidden" name="back" value="/notifications">
-      <button type="submit">Mark all as read</button>
+      <button type="submit">{{ t("notifications.read_all") }}</button>
     </form>
     {% endif %}
-    <a class="button" href="/account#notifications">Settings</a>
+    <a class="button" href="/account#notifications">{{ t("common.settings") }}</a>
   </div>
 </div>
 
@@ -26,27 +26,27 @@
     {% if loop.changed(n.created_at[:10]) %}<li class="n-day">{{ m.day(n.created_at[:10]) }}</li>{% endif %}
     <li class="{% if not n.read_at %}unread{% endif %}">
       <a href="/notifications/{{ n.id }}/open">
-        <span class="n-title">{% if not n.read_at %}<span class="visually-hidden">Unread: </span>{% endif %}{{ n.title }}</span>
+        <span class="n-title">{% if not n.read_at %}<span class="visually-hidden">{{ t("notifications.unread_prefix") }} </span>{% endif %}{{ n.title }}</span>
         {% if n.body %}<span class="n-body">{{ n.body }}</span>{% endif %}
       </a>
       {% if not n.read_at %}
       <form class="n-read" method="post" action="/notifications/{{ n.id }}/read">
         <input type="hidden" name="back" value="/notifications">
-        <button class="small ghost" type="submit" title="Mark as read without opening it" aria-label="Mark as read: {{ n.title }}">Mark as read</button>
+        <button class="small ghost" type="submit" title="{{ t("notifications.mark_title") }}" aria-label="{{ t("notifications.mark_label", title=n.title) }}">{{ t("notifications.mark") }}</button>
       </form>
       {% endif %}
       <span class="n-meta small muted">{{ n.actor_name }} · {{ m.time(n.created_at) }}
-        {% if n.email_state == "sent" %} · e-mailed{% elif n.email_state == "failed" %} · <span class="badge badge-rejected">e-mail failed</span>{% endif %}
-        {% if n.chat_state == "sent" %} · sent to Mattermost{% elif n.chat_state == "failed" %} · <span class="badge badge-rejected">Mattermost failed</span>{% if n.chat_error %} <span class="chat-error">{{ n.chat_error }}</span>{% endif %}{% endif %}
+        {% if n.email_state == "sent" %} {{ t("notifications.emailed") }}{% elif n.email_state == "failed" %} · <span class="badge badge-rejected">{{ t("notifications.email_failed") }}</span>{% endif %}
+        {% if n.chat_state == "sent" %} {{ t("notifications.chat_sent") }}{% elif n.chat_state == "failed" %} · <span class="badge badge-rejected">{{ t("notifications.chat_failed") }}</span>{% if n.chat_error %} <span class="chat-error">{{ n.chat_error }}</span>{% endif %}{% endif %}
       </span>
     </li>
     {% endfor %}
   </ul>
-  {% else %}<p class="empty">No notifications yet. You get them when you are asked to review, when changes you take part in move on, when your items need a check and about items and changes you watch.</p>{% endif %}
+  {% else %}<p class="empty">{{ t("notifications.empty") }}</p>{% endif %}
 </section>
 
 <section class="card" id="watched">
-  <h2>I watch</h2>
+  <h2>{{ t("notifications.watch_title") }}</h2>
   {% if watched %}
   <div class="table-wrap">
   <table>
@@ -60,7 +60,7 @@
           <form class="inline" method="post" action="/{% if w.entity_type == 'item' %}items{% elif w.entity_type == 'change_request' %}requests{% else %}changes{% endif %}/{{ w.entity_id }}/watch">
             <input type="hidden" name="watch" value="0">
             <input type="hidden" name="back" value="/notifications#watched">
-            <button class="small" type="submit">Unwatch</button>
+            <button class="small" type="submit">{{ t("notifications.unwatch") }}</button>
           </form>
         </td>
       </tr>
@@ -68,6 +68,6 @@
     </tbody>
   </table>
   </div>
-  {% else %}<p class="empty">Nothing yet – use <strong>Watch</strong> on an item or a change. Items you create are watched automatically.</p>{% endif %}
+  {% else %}<p class="empty">{{ t("notifications.watch_empty", watch=('<strong>'|safe ~ t("common.watch") ~ '</strong>'|safe)|safe) }}</p>{% endif %}
 </section>
 {% endblock %}

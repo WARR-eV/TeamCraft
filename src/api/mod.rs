@@ -32,6 +32,7 @@ mod surfaces_api;
 use axum::{
     extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
     http::StatusCode,
+    middleware::Next,
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post, put},
     Json, Router,
@@ -530,6 +531,18 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/webhooks/{id}/deliveries", get(webhooks::deliveries))
         .route("/webhook-deliveries/{id}/retry", post(webhooks::retry))
         .fallback(not_found)
+        .layer(axum::middleware::from_fn(localized_errors))
+}
+
+/// Error messages of the REST API in the language of `Accept-Language` (#477);
+/// codes and field names never change, and the MCP endpoint stays English.
+async fn localized_errors(req: Request, next: Next) -> Response {
+    let lang = if req.uri().path().ends_with("/mcp") {
+        "en"
+    } else {
+        crate::i18n::accept_language(req.headers())
+    };
+    crate::error::localized(next.run(req).await, lang).await
 }
 
 /// `Json` extractor whose rejections use the API error format.

@@ -1,16 +1,16 @@
 {% extends "base.html" %}
-{% block title %}Users{% endblock %}
+{% block title %}{{ t("adm.users") }}{% endblock %}
 {% block nav_users %}active{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <h1>Users</h1>
+    <h1>{{ t("adm.users") }}</h1>
     <p class="subtitle">
-      {% if oidc %}Single sign-on users are created at their first login; their role follows the IdP groups
-      <span class="mono">{{ oidc.admin_group }}</span> (admin) and <span class="mono">{{ oidc.editor_group }}</span> (CAD editor){% if oidc.viewer_group %}, access requires <span class="mono">{{ oidc.viewer_group }}</span>{% else %}; <strong>every account of the identity provider can sign in as a viewer</strong> – set <span class="mono">TEAMCRAFT_OIDC_VIEWER_GROUP</span> to admit only its members{% endif %}.
-      {% else %}Local accounts with username and password.{% endif %}
-      What CAD editors may change is limited to their <a href="/projects">project groups</a>.
+      {% if oidc %}{{ t("adm.sso_users") }}
+      {{ t("adm.sso_groups", admin=('<span class="mono">'|safe ~ (oidc.admin_group|e) ~ '</span>'|safe)|safe, editor=('<span class="mono">'|safe ~ (oidc.editor_group|e) ~ '</span>'|safe)|safe) }}{% if oidc.viewer_group %}{{ t("adm.sso_viewer", viewer=('<span class="mono">'|safe ~ (oidc.viewer_group|e) ~ '</span>'|safe)|safe) }}{% else %}{{ t("adm.sso_everyone", strong=('<strong>'|safe ~ t("adm.sso_every_account") ~ '</strong>'|safe)|safe, variable='<span class="mono">TEAMCRAFT_OIDC_VIEWER_GROUP</span>'|safe) }}{% endif %}.
+      {% else %}{{ t("adm.local_accounts") }}{% endif %}
+      {{ t("adm.editors_limit", link=('<a href="/projects">'|safe ~ t("adm.editors_limit_1") ~ '</a>'|safe)|safe) }}
     </p>
   </div>
 </div>
@@ -18,16 +18,16 @@
 <div class="card">
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">E-mail</th><th scope="col">Role</th><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Last login</th></tr></thead>
+    <thead><tr><th scope="col">{{ t("common.username") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("adm.email") }}</th><th scope="col">{{ t("arev.col_role") }}</th><th scope="col">{{ t("common.source") }}</th><th scope="col">{{ t("common.status") }}</th><th scope="col">{{ t("adm.last_login") }}</th></tr></thead>
     <tbody>
     {% for u in users %}
       <tr>
         <td class="mono nowrap"><a href="/admin/users/{{ u.id }}">{{ u.username }}</a></td>
         <td>{{ u.display_name }}</td>
         <td class="small">{{ u.email or "" }}</td>
-        <td><span class="badge badge-{{ u.role }}">{{ u.role|label }}</span></td>
-        <td class="small">{% if u.auth_source == "oidc" %}SSO{% else %}local{% endif %}</td>
-        <td>{% if u.active %}<span class="badge badge-released">active</span>{% else %}<span class="badge badge-obsolete">deactivated</span>{% endif %}</td>
+        <td><span class="badge badge-{{ u.role }}">{{ u.role|label(lang) }}</span></td>
+        <td class="small">{% if u.auth_source == "oidc" %}SSO{% else %}{{ t("adm.local_word") }}{% endif %}</td>
+        <td>{% if u.active %}<span class="badge badge-released">{{ t("proj.active_word") }}</span>{% else %}<span class="badge badge-obsolete">{{ t("common.deactivated_word") }}</span>{% endif %}</td>
         <td class="small nowrap">{{ m.time(u.last_login_at) }}</td>
       </tr>
     {% endfor %}
@@ -38,26 +38,23 @@
 
 {% if idle_sso %}
 <div class="card" id="idle-sso">
-  <h2>SSO users without sign-in</h2>
-  <p class="hint">Active single sign-on users without a sign-in or token use for {{ idle_sso_days }} days who still
-    hold memberships, tokens or check-outs – often removed at the identity provider but never offboarded here.
-    Removing someone at the provider does not deactivate them in TeamCraft: open the user and use
-    <em>Offboard and deactivate</em>.</p>
+  <h2>{{ t("adm.idle_h") }}</h2>
+  <p class="hint">{{ t("adm.idle_hint", idle_sso_days=idle_sso_days, em=('<em>'|safe ~ t("adm.idle_hint_1") ~ '</em>'|safe)|safe) }}</p>
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Last sign-in</th><th scope="col">Last activity</th><th scope="col">Logged out by the IdP</th><th scope="col" class="num">Memberships</th><th scope="col" class="num">Tokens</th><th scope="col" class="num">Check-outs</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">{{ t("common.username") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("arev.col_last") }}</th><th scope="col">{{ t("adm.last_activity") }}</th><th scope="col">{{ t("adm.idp_logout") }}</th><th scope="col" class="num">{{ t("arev.col_members_t") }}</th><th scope="col" class="num">{{ t("adm.tokens_col") }}</th><th scope="col" class="num">{{ t("season.col_checkouts") }}</th><th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th></tr></thead>
     <tbody>
     {% for u in idle_sso %}
       <tr>
         <td class="mono nowrap"><a href="/admin/users/{{ u.user_id }}">{{ u.username }}</a></td>
         <td>{{ u.display_name }}</td>
-        <td class="small nowrap">{% if u.last_login_at %}{{ m.time(u.last_login_at) }}{% else %}never{% endif %}</td>
+        <td class="small nowrap">{% if u.last_login_at %}{{ m.time(u.last_login_at) }}{% else %}{{ t("arev.never") }}{% endif %}</td>
         <td class="small nowrap">{{ m.time(u.last_active_at) }}</td>
         <td class="small nowrap">{% if u.idp_logout_at %}{{ m.time(u.idp_logout_at) }}{% else %}–{% endif %}</td>
         <td class="num">{{ u.memberships }}</td>
         <td class="num">{{ u.tokens }}</td>
         <td class="num">{{ u.checkouts }}</td>
-        <td class="nowrap"><a href="/users/{{ u.user_id }}/holdings">What they hold</a></td>
+        <td class="nowrap"><a href="/users/{{ u.user_id }}/holdings">{{ t("adm.what_hold") }}</a></td>
       </tr>
     {% endfor %}
     </tbody>
@@ -68,22 +65,22 @@
 
 {% if local_login %}
 <div class="card">
-  <h2>New local account</h2>
+  <h2>{{ t("adm.new_local") }}</h2>
   <form class="stack" method="post" action="/admin/users">
     <div class="form-row">
-      <label>Username <input type="text" name="username" maxlength="64" required pattern="[A-Za-z0-9._\-]{2,64}" autocomplete="off"></label>
-      <label>Display name <input type="text" name="display_name" maxlength="128"></label>
-      <label>E-mail <input type="email" name="email" maxlength="254"></label>
+      <label>{{ t("common.username") }} <input type="text" name="username" maxlength="64" required pattern="[A-Za-z0-9._\-]{2,64}" autocomplete="off"></label>
+      <label>{{ t("adm.display_name") }} <input type="text" name="display_name" maxlength="128"></label>
+      <label>{{ t("adm.email") }} <input type="email" name="email" maxlength="254"></label>
     </div>
     <div class="form-row">
-      <label>Role
-        <select name="role">{% for r in roles %}<option value="{{ r.value }}" {% if r.value == "editor" %}selected{% endif %}>{{ r.label }}</option>{% endfor %}</select>
+      <label>{{ t("arev.col_role") }}
+        <select name="role">{% for r in roles %}<option value="{{ r.value }}" {% if r.value == "editor" %}selected{% endif %}>{{ m.choice(r.value, r.label, lang) }}</option>{% endfor %}</select>
       </label>
-      <label>Initial password <span class="hint">at least 10 characters</span>
+      <label>{{ t("adm.initial_pw") }} <span class="hint">{{ t("adm.pw_hint") }}</span>
         <input type="password" name="password" minlength="10" required autocomplete="new-password">
       </label>
     </div>
-    <div class="actions"><button class="primary" type="submit">Create account</button></div>
+    <div class="actions"><button class="primary" type="submit">{{ t("adm.create_account") }}</button></div>
   </form>
 </div>
 {% endif %}

@@ -54,11 +54,24 @@ flash message with `tr(ctx.lang, "flash.area.what", &[("name", &value)])`:
   plural forms as `{ "one": "…", "other": "…" }`, chosen by `count`. In a
   template: `{{ t("area.what", count=n) }}`; in desktop JavaScript:
   `t("area.what", { count: n })` from `/static/shared/js/i18n.js`.
+  Markup inside a sentence is a value, and every fixed piece of it has its own
+  `|safe` (values stay escaped; a test checks it):
+  `link=('<a href="/items">'|safe ~ t("area.link") ~ '</a>'|safe)`.
 * **A language:** copy `en.json` to `<code>.json` and translate the values
   (keep IDs and placeholders); add the code to `LANGUAGES` in `src/i18n.rs`
   and `shared/js/i18n.js`, its CLDR plural rule to `plural_category`, the
   file to the `CATALOGS` table and `language.<code>` (its own name) to every
   catalog.
+* **An error message** of a service or handler stays an English `AppError`:
+  logs, the audit log, the command line and MCP read it that way. Add an ID
+  `msg.area.what` to `en.json` whose text is the message with `{name}` for
+  each value, and the German sentence to `de.json`. The pages, the API (by
+  `Accept-Language`) and the desktop app match the English sentence against
+  these templates (`i18n::error_message`, `errorMessage` in
+  `shared/js/i18n.js`). A value named `{t_…}` is a word looked up in the IDs
+  `term.*` (a state, a field name), `{r_…}` is a message of its own (a
+  reason). A sentence without a template stays English; the tests fail when
+  a template no longer is a message of `src/`.
 * User data (item names, comments, file names), audit records, API field
   names and error codes are never translated.
 

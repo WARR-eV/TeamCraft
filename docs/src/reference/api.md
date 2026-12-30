@@ -20,6 +20,19 @@ Every answer of the server (API, web pages, health checks) carries an
 request's log line (`request_id`) and shown on the web UI's error pages, so a
 bug report can be matched to the server log. JSON error bodies are unchanged.
 
+The **message** of an error answer follows the request's `Accept-Language`
+(`en` or `de`; English without one, and for a sentence no translation knows):
+
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Accept-Language: de" \
+  http://localhost:8080/api/v1/items/NOPE-1
+# 404 {"error": {"code": "not_found", "message": "Artikel 'NOPE-1' nicht gefunden."}}
+```
+
+Status, `code` and field names never change – branch on `code`, never on the
+text. The MCP endpoint, audit records and reports inside successful answers
+(warnings, reasons of skipped rows) stay English.
+
 ## Token scopes
 
 A token has a scope that narrows what its user may do with it; it never

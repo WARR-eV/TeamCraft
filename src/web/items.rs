@@ -610,7 +610,7 @@ pub async fn create(State(st): State<AppState>, ctx: WebCtx, req: Request) -> Ap
             ))
         }
         Err(e) if is_user_error(&e) => {
-            let mut message = e.public_message();
+            let mut message = crate::i18n::error_message(ctx.lang, &e.public_message());
             if !received.uploads.is_empty() {
                 message.push_str(&tr(ctx.lang, "flash.item.choose_files_again", &[]));
             }

@@ -69,23 +69,38 @@ pub const TEMPLATES: &[(&str, &str)] = embed![
 ];
 
 /// `t(id, name=value, …)` in the templates (#379): the message in the
-/// page's language (`lang` of the context, English without one).
+/// page's language (`lang` of the context, English without one; a macro
+/// passes `lang=lang` because it only sees the variables it names).
+///
+/// The result is marked safe: the catalog's text keeps `'` and `/` as they
+/// are (the pages read as before), and every value is escaped here unless it
+/// is safe markup already – a `{% set %}` block with a link in a sentence.
 fn template_t(
     state: &minijinja::State,
     id: String,
     kwargs: minijinja::value::Kwargs,
-) -> Result<String, minijinja::Error> {
-    let lang = state
+) -> Result<minijinja::Value, minijinja::Error> {
+    let mut lang = state
         .lookup("lang")
-        .and_then(|v| v.as_str().map(str::to_string))
-        .unwrap_or_else(|| "en".to_string());
+        .and_then(|v| v.as_str().map(str::to_string));
     let mut params = Vec::new();
     for key in kwargs.args() {
         let value: minijinja::Value = kwargs.get(key)?;
-        params.push((key.to_string(), value.to_string()));
+        if key == "lang" {
+            lang = value.as_str().map(str::to_string);
+        } else if value.is_safe() {
+            params.push((key.to_string(), value.to_string()));
+        } else {
+            let text = value.to_string();
+            params.push((key.to_string(), minijinja::HtmlEscape(&text).to_string()));
+        }
     }
     kwargs.assert_all_used()?;
-    Ok(crate::i18n::t(&lang, &id, &params))
+    let lang = lang.unwrap_or_else(|| "en".to_string());
+    // Escaped before the values go in; `{name}` has nothing to escape.
+    Ok(minijinja::Value::from_safe_string(crate::i18n::t_escaped(
+        &lang, &id, &params,
+    )))
 }
 
 /// The page's language: `lang` of the context, English without one.
@@ -132,6 +147,21 @@ fn page_day(state: &minijinja::State, value: Option<String>, lang: Option<String
     filter_day(&lang.unwrap_or_else(|| page_lang(state)), value)
 }
 
+/// `label`: a stored value (state, type, role) as words. German takes the
+/// catalog's `label.<value>`; English and unknown values keep [`filter_label`].
+/// A macro passes `lang`, as with `dt`.
+fn page_label(state: &minijinja::State, value: Option<String>, lang: Option<String>) -> String {
+    let lang = lang.unwrap_or_else(|| page_lang(state));
+    if let Some(value) = value.as_deref().filter(|_| lang != "en") {
+        let id = format!("label.{value}");
+        let text = crate::i18n::t(&lang, &id, &[]);
+        if text != id {
+            return text;
+        }
+    }
+    filter_label(value)
+}
+
 fn page_list_sep(state: &minijinja::State) -> String {
     crate::i18n::list_separator(&page_lang(state)).to_string()
 }
@@ -152,7 +182,7 @@ pub fn environment(instance_name: &str) -> Result<Environment<'static>, minijinj
     env.add_filter("dec", page_dec);
     env.add_filter("filesize", page_filesize);
     env.add_function("list_sep", page_list_sep);
-    env.add_filter("label", filter_label);
+    env.add_filter("label", page_label);
     env.add_filter("glyph", |value: Option<String>| {
         crate::domain::state_glyph(value.as_deref().unwrap_or_default())
     });
@@ -517,6 +547,97 @@ mod tests {
             "{} accessibility problems:\n{}",
             problems.len(),
             problems.join("\n")
+        );
+    }
+
+    /// The first tag of `html` whose quoted attribute swallows the next tag
+    /// or that never ends.
+    fn unclosed_tag(html: &str) -> Option<String> {
+        let mut rest = html;
+        while let Some(start) = rest.find('<') {
+            rest = &rest[start..];
+            if let Some(comment) = rest.strip_prefix("<!--") {
+                rest = comment.split_once("-->").map_or("", |(_, tail)| tail);
+                continue;
+            }
+            let mut quote = None;
+            let mut end = None;
+            for (i, c) in rest.char_indices().skip(1) {
+                match (quote, c) {
+                    (_, '<') => break,
+                    (Some(open), c) if c == open => quote = None,
+                    (Some(_), _) => {}
+                    (None, '"' | '\'') => quote = Some(c),
+                    (None, '>') => {
+                        end = Some(i);
+                        break;
+                    }
+                    (None, _) => {}
+                }
+            }
+            let Some(end) = end else {
+                return Some(rest.chars().take(120).collect());
+            };
+            rest = &rest[end + 1..];
+        }
+        None
+    }
+
+    /// A lost quote (`title="{{ t("x") }}><svg`) keeps the template valid
+    /// and breaks the page.
+    #[test]
+    fn every_rendered_tag_closes_its_attributes() {
+        assert!(unclosed_tag("<a title=\"x><svg></svg></a>").is_some());
+        assert!(unclosed_tag("<!-- a < b --><a title=\"x > y\">z</a>").is_none());
+        RENDERED.with(|r| r.borrow_mut().clear());
+        every_template_renders();
+        for (name, html) in RENDERED.with(|r| r.take()) {
+            if let Some(tag) = unclosed_tag(&html) {
+                panic!("{name}: unclosed attribute in {tag}");
+            }
+        }
+    }
+
+    /// `~` escapes a plain text that is joined with safe markup, as in Jinja:
+    /// without its own `|safe` a tag in a literal is shown as text.
+    #[test]
+    fn markup_in_a_literal_is_marked_safe() {
+        for (name, source) in TEMPLATES {
+            let mut rest = *source;
+            while let Some(at) = rest.find("{{").into_iter().chain(rest.find("{%")).min() {
+                let block = &rest[at + 2..];
+                let ends = block.find("}}").into_iter().chain(block.find("%}"));
+                let (mut code, tail) = block.split_at(ends.min().unwrap_or(block.len()));
+                while let Some(open) = code.find(['\'', '"']) {
+                    let Some((literal, after)) = code[open + 1..].split_once(&code[open..=open])
+                    else {
+                        panic!("{name}: a quote stays open in {code}");
+                    };
+                    assert!(
+                        !literal.contains(['<', '>']) || after.starts_with("|safe"),
+                        "{name}: {literal:?} needs |safe"
+                    );
+                    code = after;
+                }
+                rest = tail;
+            }
+        }
+    }
+
+    /// `t()` escapes the values put into a message; markup that is safe
+    /// already goes in as it is, once.
+    #[test]
+    fn t_escapes_values_and_passes_safe_markup_through() {
+        let env = environment("TeamCraft").expect("templates compile");
+        let html = env
+            .render_str(
+                r#"{{ t("rev.checked_out_by", checked_out_by_name=name) }}|{{ t("rev.checked_out_by", checked_out_by_name=markup|safe) }}"#,
+                minijinja::value::Serde(&json!({ "name": "<a & \"b\">", "markup": "<em>x</em>" })),
+            )
+            .expect("renders");
+        assert_eq!(
+            html,
+            "Checked out by &lt;a &amp; &quot;b&quot;&gt;|Checked out by <em>x</em>"
         );
     }
 
