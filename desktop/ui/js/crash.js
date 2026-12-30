@@ -102,11 +102,6 @@ function crashDialog(r) {
           finish(d);
         }, function (e) { d.fail(e); });
     } }
-  ], { wide: true });
   // closing with Esc or a click beside the dialog keeps the reports: asked again next start
-  var root = document.getElementById("dialog-root");
-  var watch = new MutationObserver(function () {
-    if (!root.contains(area)) { open = false; watch.disconnect(); }
-  });
-  watch.observe(root, { childList: true, subtree: true });
+  ], { wide: true, onClose: function () { open = false; } });
 }

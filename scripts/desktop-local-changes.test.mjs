@@ -162,6 +162,16 @@ test("an own check-out keeps the plain ↶ and a full Check in button", () => {
   assert.equal(localRowButtons(outdated, localRowActions(rev({}), outdated), true).undoIcon, false, "nothing to discard");
 });
 
+test("a file deleted on the server: never a check-in of its own; a file in use only opens its folder", () => {
+  const deleted = file({ state: "deleted", without_checkout: false });
+  assert.deepEqual(localRowActions(rev({ checked_out: true }), deleted), ["addagain", "delete", "folder"]);
+  assert.deepEqual(localRowActions(rev({ checked_out: false }), deleted), ["checkout", "delete", "folder"]);
+  assert.deepEqual(localRowButtons(deleted, ["addagain", "delete", "folder"], false).buttons, ["delete", "folder"]);
+  assert.equal(revisionCheckin(rev({ checked_out: true, rows: [] }), [Object.assign({ actions: localRowActions(rev({ checked_out: true }), deleted) }, deleted)]), null);
+  assert.deepEqual(localRowActions(rev({ checked_out: true }), file({ state: "in_use", without_checkout: false })), ["folder"]);
+  assert.match(localStateMark(deleted).title, /add it again/);
+});
+
 test("an inaccessible revision only opens its folder", () => {
   assert.deepEqual(localRowActions(rev({ inaccessible: true }), file({ without_checkout: false })), ["folder"]);
 });
@@ -173,7 +183,7 @@ test("keys ignore case and an empty scan plans nothing", () => {
   assert.equal(plan.count, 0);
   assert.deepEqual(plan.items, []);
   assert.equal(localSummaryText(plan), "");
-  assert.deepEqual(LOCAL_STATES, ["conflict", "modified", "new", "moved_locally", "outdated", "moved", "missing"]);
+  assert.deepEqual(LOCAL_STATES, ["conflict", "in_use", "modified", "new", "moved_locally", "outdated", "moved", "deleted", "missing"]);
 });
 
 test("a modified file shows a wrench; without a check-out a warning triangle explains it", () => {

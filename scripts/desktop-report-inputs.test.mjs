@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const file = path.resolve(here, "../desktop/ui/js/report-inputs.js");
 const src = fs.readFileSync(file, "utf8");
-const { changeInputs, checkInAllFailure, reportInputs, recentErrorsAfter, requestInputs, revisionInputs, failureOf, settingInputs, tabInputs, MAX_RECENT_ERRORS, MAX_REPORT_INPUTS, MAX_REPORT_INPUT } = await import(
+const { affectedFileIndex, attachableFiles, changeInputs, checkInAllFailure, reportInputs, recentErrorsAfter, requestInputs, revisionInputs, failureOf, settingInputs, tabInputs, MAX_RECENT_ERRORS, MAX_REPORT_INPUTS, MAX_REPORT_INPUT } = await import(
   "data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
@@ -132,6 +132,21 @@ test("Check in all: no failures, no report; the count matches the list (#471)", 
     error: "PRT-1 A: locked; PRT-2 B: gone",
     inputs: [["failed", "2"]]
   });
+});
+
+test("the affected file: only files of current check-outs, preselected by the failure (#470)", () => {
+  const files = [
+    { path: "R/a.ipt", name: "a.ipt", item: "PRT-000001", revision: "A", size: 1 },
+    { path: "R/b.ipt", name: "b.ipt", item: "PRT-000002", revision: "B", size: 2 }
+  ];
+  assert.deepEqual(attachableFiles(files, null), files);
+  assert.deepEqual(attachableFiles(files, []), []);
+  assert.deepEqual(attachableFiles(files, [{ item_number: "PRT-000002", code: "B" }]), [files[1]]);
+  assert.deepEqual(attachableFiles(null, null), []);
+  assert.equal(affectedFileIndex(files, [["file", "B.ipt"]]), 1);
+  assert.equal(affectedFileIndex(files, [["item", "PRT-000002"], ["revision", "B"], ["file", "b.ipt"]]), 1);
+  assert.equal(affectedFileIndex(files, [["item", "PRT-000001"], ["file", "b.ipt"]]), -1);
+  assert.equal(affectedFileIndex(files, []), -1);
 });
 
 console.log(`${n} tests passed`);

@@ -26,6 +26,8 @@
       </label>
     </div>
     <label class="check"><input type="checkbox" name="files" value="1" checked> Copy the current files ({{ file_count }})</label>
+    <p class="hint">In the project group of {{ rev.item_number }} the copied files go into a sub-folder named after the new item number,
+      so that both items have their own place in the desktop working folder. The file names stay. In another group the files keep their folders.</p>
     <label class="check"><input type="checkbox" name="bom" value="1" checked> Copy the BOM ({{ line_count }} lines)</label>
     <div class="actions">
       <button class="primary" type="submit">Create the new item</button>

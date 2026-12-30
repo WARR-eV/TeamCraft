@@ -52,6 +52,10 @@ pub(super) async fn link(
 /// revisions of the affected items, all in one transaction. Items without a
 /// revision in work (or whose revision is in another open change, or in a
 /// project group of which the actor is no member) are skipped and reported.
+///
+/// When nothing could be taken over and an open change order is linked
+/// already, no further one is made (409 naming it): a repeated call leaves no
+/// empty drafts. The lock on the request makes this hold for calls at once.
 pub async fn create_change(
     pool: &PgPool,
     actor: &Actor,
@@ -129,6 +133,10 @@ pub async fn create_change(
             Err(e) => return Err(e),
         }
     }
+    if added.is_empty() {
+        // returning drops the transaction: the new draft is not kept
+        refuse_another_empty(&mut tx, actor, &request, change_id).await?;
+    }
     let change_number = sqlx::query_scalar::<_, String>("SELECT number FROM changes WHERE id = $1")
         .bind(change_id)
         .fetch_one(&mut *tx)
@@ -174,6 +182,44 @@ pub async fn create_change(
         added,
         skipped,
     })
+}
+
+/// 409 if an open change order other than `new_change` is linked to the
+/// request. It is named only if the actor may see it.
+async fn refuse_another_empty(
+    conn: &mut PgConnection,
+    actor: &Actor,
+    request: &ChangeRequest,
+    new_change: Uuid,
+) -> AppResult<()> {
+    let linked = sqlx::query_as::<_, (Uuid, String, String)>(
+        "SELECT c.id, c.number, c.status
+         FROM change_request_changes x JOIN changes c ON c.id = x.change_id
+         WHERE x.request_id = $1 AND c.id <> $2 ORDER BY c.number",
+    )
+    .bind(request.id)
+    .bind(new_change)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut name = None;
+    for (id, number, status) in linked {
+        if !domain::ChangeStatus::parse(&status).is_some_and(|s| s.is_open()) {
+            continue;
+        }
+        if changes::is_visible(conn, actor, id).await? {
+            name = Some(number);
+            break;
+        }
+        name.get_or_insert_with(|| "that you cannot see".into());
+    }
+    match name {
+        Some(name) => Err(AppError::Conflict(format!(
+            "{} already has a change order {name}, and no affected item could be added to \
+             another one. Use that one, or link one.",
+            request.number
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// Links an existing open change order to an accepted request.

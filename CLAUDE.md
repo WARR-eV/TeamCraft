@@ -123,7 +123,9 @@ src/services/      business logic – the only code that writes to the database
                     offboarding (#173): offboarding.rs = holdings report per user + idle SSO users, checkouts.rs =
                     check in all / release_held, deactivation.rs = *Offboard and deactivate* (hand-over, token
                     revocation, releases), ownership.rs = item owner + hand_over, manager_gaps.rs = groups without an
-                    active manager, season.rs = season handover per group)
+                    active manager, season.rs = season handover per group;
+                    save_as.rs: a new item from a revision – files one folder down in the same group, mass settings without
+                    the measured values)
 src/web/           HTML handlers (cookie sessions, flash messages, CSRF origin check, error pages,
                    explorer.rs = /vault, auth_pages.rs incl. first-start /setup, imports.rs = BOM import,
                    live_updates.rs = /live/feed + /live/stream + /live/matches of the live pages; WebCtx takes the page's feed cursor
@@ -268,10 +270,13 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    feed and sends `live`; lock marks, tabs, worklist, bell and the CAD add-ins follow (fallback: the feed every 10 s),
                    move-dialog.js + move-rules.js + desktop/src/follow.rs = *Move to…* (files to another folder, preview, Undo; own copies follow, copies moved elsewhere at the next Get – #593),
                    desktop/src/localmove.rs = files of the own check-out moved by hand in the working folder (state moved_locally; the check-in moves them on the server – Move to… refuses checked-out files),
+                   desktop/src/update.rs = the update window: release check, checksum-verified download, in-place swap, signature of
+                   SHA256SUMS.txt against desktop/release-key.pub (empty = unsigned, #467),
                    crash.js = crash reports; desktop/src/commands.rs `blocking` = command work that can wait (keychain,
                    working folder, browser/opener, crash store, settings readers) on the blocking pool – only the instant,
                    click-ordered commands of tests::MAIN_THREAD_COMMANDS run on the main thread (guard test);
                    desktop/src/workspace.rs + layout.rs = working folder, park, local changes;
+                   desktop/src/deleted.rs + deleted.js = files deleted on the server (#716): listed, *Delete locally*, *Add again*;
                    folder-import.js + folder-import-rules.js = *Import a CAD folder* (what it creates:
                    scripts/desktop-folder-import-rules.test.mjs),
                    new-files.js + desktop/src/newfiles.rs = new items from local files, worklist *New on this computer* (#359);
@@ -289,6 +294,9 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    late-rules.js = answers that arrive late: only the newest load of a view or tab shows (scripts/desktop-late-rules.test.mjs),
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);
                    submit-rules.js = a dialog's action that returns its promise is sent once (core.js dialog; scripts/desktop-submit-rules.test.mjs),
+                   dialog-rules.js = a dialog with changed fields is not closed by a click beside it, Esc asks first (#689,
+                   scripts/desktop-dialog-rules.test.mjs); core.js also puts open dialogs aside while an expired sign-in is
+                   renewed (#687),
                    desktop/src/cadlink.rs + cad-addin.js = the link to the CAD add-ins (per-user named pipe / Unix socket,
                    protocol teamcraft.cad, states and untrusted intents; plugins/cad-addins/protocol/vectors.json; the app's own
                    request `open` = an Inventor assembly in a model state and design view, `open_chosen`, #656);

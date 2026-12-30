@@ -986,8 +986,10 @@ impl Builder<'_> {
                 total_mass_kg: unit_mass * l.quantity,
                 unit_cost_total: unit_cost,
                 total_cost: unit_cost * l.quantity,
-                mass_complete: mass_ok && !cycle,
-                cost_complete: cost_ok && !cycle,
+                // the line total can be too large for a number when the unit
+                // value is not (values stored before the upper limit)
+                mass_complete: mass_ok && !cycle && (unit_mass * l.quantity).is_finite(),
+                cost_complete: cost_ok && !cycle && (unit_cost * l.quantity).is_finite(),
                 cycle,
                 restricted: l.restricted,
                 project_id: if l.restricted {
@@ -1569,6 +1571,18 @@ mod tests {
         assert!((tree.total_cost - (10.0 + 2.0 * 2.3 + 0.4)).abs() < 1e-9);
         assert_eq!(tree.children[0].children[0].level, 2);
         assert_eq!(flatten(&tree.children).len(), 3);
+    }
+
+    #[test]
+    fn a_line_total_beyond_every_number_is_incomplete() {
+        let root = rev("A", None, None);
+        // stored before mass and cost had an upper limit
+        let heavy = rev("A", Some(1e308), Some(1e308));
+        let map = structure(vec![sline(root.id, "PRT-000001", 10, 50.0, Some(&heavy))]);
+        let tree = assemble(RevisionRule::Latest, root, "ASM-000001".into(), &map).unwrap();
+        assert!(!tree.children[0].total_mass_kg.is_finite());
+        assert!(!tree.children[0].mass_complete && !tree.children[0].cost_complete);
+        assert!(!tree.mass_complete && !tree.cost_complete);
     }
 
     #[test]
