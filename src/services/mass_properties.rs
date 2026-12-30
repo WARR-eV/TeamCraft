@@ -730,6 +730,44 @@ pub(crate) async fn copy_to_revision(
     .execute(&mut *conn)
     .await?
     .rows_affected();
+    copy_file_settings(conn, from, to).await?;
+    Ok(copied > 0)
+}
+
+/// Copies the mass settings of `from` to the first revision `to` of a new
+/// item (*Save as*): the density override and, for the files `to` has under
+/// the same name, the geometry file and the file settings. Measured values
+/// and their note stay behind – they were measured on a part of the source
+/// item. Returns whether a density override or geometry file was copied.
+pub(crate) async fn copy_to_new_item(
+    conn: &mut PgConnection,
+    from: Uuid,
+    to: Uuid,
+    by: Uuid,
+) -> AppResult<bool> {
+    let copied = sqlx::query(
+        "INSERT INTO revision_mass (revision_id, density_kg_m3, geometry_file_id, updated_by)
+         SELECT $2, m.density_kg_m3, nf.id, $3
+         FROM revision_mass m
+         LEFT JOIN files ofl ON ofl.id = m.geometry_file_id
+         LEFT JOIN LATERAL (
+             SELECT f.id FROM files f WHERE f.revision_id = $2 AND f.filename = ofl.filename
+             ORDER BY f.id LIMIT 1
+         ) nf ON true
+         WHERE m.revision_id = $1 AND (m.density_kg_m3 IS NOT NULL OR nf.id IS NOT NULL)",
+    )
+    .bind(from)
+    .bind(to)
+    .bind(by)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    copy_file_settings(conn, from, to).await?;
+    Ok(copied > 0)
+}
+
+/// The length unit and units shown per file, matched by file name.
+async fn copy_file_settings(conn: &mut PgConnection, from: Uuid, to: Uuid) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO file_mass_settings (file_id, length_unit, instances)
          SELECT nf.id, s.length_unit, s.instances
@@ -742,7 +780,7 @@ pub(crate) async fn copy_to_revision(
     .bind(to)
     .execute(&mut *conn)
     .await?;
-    Ok(copied > 0)
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

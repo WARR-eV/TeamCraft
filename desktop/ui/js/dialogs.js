@@ -2,7 +2,7 @@
 // TeamCraft Desktop – Dialogs: new item, settings, about.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, ITEM_TYPES, TAURI, api, call, dialog, enc, errorNotice, errorText, field, h, materialField, setStatus, state, toast, transfer } from "./core.js";
+import { $, ITEM_TYPES, TAURI, api, call, dialog, enc, errorNotice, errorText, field, h, markTyped, materialField, setStatus, state, toast, transfer } from "./core.js";
 import { label } from "/static/shared/js/format.js";
 import { canEdit, canEditProject, freshProjects, refreshWorklistCount, rescanNewFiles } from "./shell.js";
 import { activeProject, selectView } from "./navigator.js";
@@ -197,7 +197,7 @@ export function openNewItemDialog(opts) {
   }
   var pick = TAURI.dialog ? h("button", { type: "button", on: { click: function () {
     TAURI.dialog.open({ multiple: true, title: "Files of the new item" }).then(function (chosen) {
-      if (chosen) addPaths(chosen);
+      if (chosen) { addPaths(chosen); markTyped(pick); }
     });
   } } }, "Choose files…") : null;
   // where the item goes: from the files when they are in the working folder

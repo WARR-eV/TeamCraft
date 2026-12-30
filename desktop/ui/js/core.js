@@ -11,6 +11,8 @@ import { isAbort } from "./task-rules.js";
 import { oneAtATime } from "./submit-rules.js";
 import { GUARDED, keyGuard } from "./key-guard-rules.js";
 import { mountDialog } from "./cad-queue-rules.js";
+import { countsAsTyped, dismissStep } from "./dialog-rules.js";
+import { sameSignIn } from "./connect-rules.js";
 
 export var TAURI = window.__TAURI__;
 export var invoke = TAURI.core.invoke;
@@ -446,6 +448,7 @@ export function call(cmd, args) {
   return invoke(cmd, args || {}).catch(function (err) {
     if (err && err.status === 401 && cmd !== "sign_in_token" && state.session.signed_in) {
       state.session.signed_in = false;
+      putDialogsAside();
       showConnect("signin", "Your sign-in has expired or was revoked – please sign in again.");
     }
     throw err;
@@ -547,6 +550,50 @@ function onHeldKey(e) {
   }
 }
 
+/** The dialogs that were open when the sign-in expired, and whose they are. */
+var aside = null;
+
+function signInNow() {
+  return { server: state.session.server_url, user: state.me.id };
+}
+
+/** The sign-in expired: the open dialogs move out of the way of the sign-in
+ *  screen, with everything typed into them (#687). */
+function putDialogsAside() {
+  var root = $("dialog-root"), holder = $("dialog-aside");
+  if (!state.me || !root.firstElementChild) return;
+  var focus = root.contains(document.activeElement) ? document.activeElement : null;
+  aside = { who: signInNow(), focus: aside ? aside.focus : focus };
+  while (root.firstElementChild) holder.appendChild(root.firstElementChild);
+  holdBackground();
+}
+
+/** Signed in again (shell.js enterShell): the same user of the same server
+ *  gets the dialogs back; for anyone else they close. */
+export function bringDialogsBack() {
+  if (!aside) return;
+  var kept = aside, root = $("dialog-root");
+  var waiting = Array.prototype.slice.call($("dialog-aside").children).reverse(); // top first
+  aside = null;
+  if (!sameSignIn(kept.who, signInNow())) {
+    waiting.forEach(function (backdrop) { backdrop.dismissDialog(); });
+    return;
+  }
+  // beneath whatever opened meanwhile
+  waiting.forEach(function (backdrop) { root.insertBefore(backdrop, root.firstChild); });
+  holdBackground();
+  var top = root.lastElementChild;
+  if (top && top.surface) top.surface();
+  else if (top && kept.focus && top.contains(kept.focus)) kept.focus.focus();
+}
+
+/** For a change of a dialog's content that fires no event of its own (a file
+ *  or folder chosen with a button, a row added): it counts as typed. */
+export function markTyped(el) { el.dispatchEvent(new Event("tc-typed", { bubbles: true })); }
+
+/** What was typed into `el` is saved: closing the dialog loses nothing. */
+export function markSaved(el) { el.dispatchEvent(new Event("tc-saved", { bubbles: true })); }
+
 export function dialog(title, body, actions, opts) {
   opts = opts || {};
   var root = $("dialog-root");
@@ -579,6 +626,15 @@ export function dialog(title, body, actions, opts) {
       }
     }
   }, [h("h2", { text: title }), body, errorEl, h("div.dialog-actions", null, buttons)]);
+  // the fields the user changed: while there are some, a click beside the
+  // dialog does nothing and Escape asks first (dialog-rules.js, #689). Only
+  // events of the user count – a value set by the code fires none
+  var changed = new Set(), question = null;
+  function onTyped(e) { if (countsAsTyped(e.target)) changed.add(e.target); }
+  form.addEventListener("input", onTyped);
+  form.addEventListener("change", onTyped);
+  form.addEventListener("tc-typed", function (e) { changed.add(e.target); });
+  form.addEventListener("tc-saved", function (e) { changed.delete(e.target); });
   // opts.guardKeys: another program asked for this dialog. It is the ticket of
   // the request (cad-queue-rules.js): such a dialog never covers another one,
   // and takes no stray key when it shows
@@ -586,7 +642,7 @@ export function dialog(title, body, actions, opts) {
   var backdrop = h("div.dialog-backdrop", { on: { mousedown: function (e) {
     if (e.target !== backdrop || opts.modal || early()) return;
     e.preventDefault(); // the click would take the focus away again
-    dismiss();
+    if (dismissStep("backdrop", changed.size > 0) === "close") dismiss();
   } } }, form);
   var closed = false;
   // opts.onClose: runs once however the dialog closes (an action, Escape,
@@ -601,8 +657,10 @@ export function dialog(title, body, actions, opts) {
     window.removeEventListener("keyup", onGuarded, true);
     if (closed) return;
     closed = true;
+    if (question) question.close(); // this dialog closed by itself meanwhile
     holdBackground();
-    if (!waits) giveFocusBack(opener, dismissed);
+    // opts.keepFocus: back into the field one was in, not only to its place
+    if (!waits) giveFocusBack(opener, dismissed || (!!opts.keepFocus && !!opener && opener.tagName !== "BUTTON"));
     if (detach) detach();
     if (opts.onClose) opts.onClose();
     // a dialog of a request that waited under this one shows now – unless a
@@ -616,7 +674,15 @@ export function dialog(title, body, actions, opts) {
   function onKey(e) {
     if (e.key !== "Escape" || e.closedDialog || waits || opts.modal || root.lastElementChild !== backdrop) return;
     e.closedDialog = true; // one dialog per press
-    dismiss();
+    if (dismissStep("escape", changed.size > 0) === "close") dismiss();
+    else if (!e.repeat) askDiscard(); // a held key asks once
+  }
+  /** On top of this dialog; Escape there closes the question: keep editing. */
+  function askDiscard() {
+    question = dialog("Discard what you typed?", h("p", { text: "The dialog closes and what you entered in it is lost." }), [
+      { label: "Keep editing", primary: true, submit: true, onClick: function (d) { d.close(); } },
+      { label: "Discard", danger: true, onClick: function (d) { d.close(); dismiss(); } }
+    ], { keepFocus: true, onClose: function () { question = null; } });
   }
   // the second click of a double click that closed the dialog above
   function early() { return ticket && performance.now() - shownAt < 500; }
@@ -649,6 +715,7 @@ export function dialog(title, body, actions, opts) {
   }
   var handle = { close: close, fail: fail, clear: clearError, form: form };
   document.addEventListener("keydown", onKey);
+  backdrop.dismissDialog = dismiss;
   function start() {
     // a dialog another program asked for starts on a field or on Cancel, never
     // on the button that confirms

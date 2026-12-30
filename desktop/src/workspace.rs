@@ -529,14 +529,35 @@ pub async fn fetch(
     let before = state.clone();
     let mut local = HashMap::new();
     let mut infos = HashMap::new();
+    let mut busy = HashSet::new();
     for f in files {
         let rel = f.rel();
         adopt_into_state(&mut state, root, &rel);
-        if let Some(info) = local_info(&layout::join_rel(root, &rel), state.get(&rel)).await? {
-            local.insert(layout::key_of(&rel), info.0.clone());
-            infos.insert(layout::key_of(&rel), info);
+        match local_info(&layout::join_rel(root, &rel), state.get(&rel)).await {
+            Ok(Some(info)) => {
+                local.insert(layout::key_of(&rel), info.0.clone());
+                infos.insert(layout::key_of(&rel), info);
+            }
+            Ok(None) => {}
+            // #683: held by another program – the other files still come
+            Err(e) => {
+                busy.insert(layout::key_of(&rel));
+                report.failed.push(e.to_string());
+            }
         }
     }
+    // never planned: a file whose content is unknown is not overwritten
+    let readable: Vec<ServerFile>;
+    let files = if busy.is_empty() {
+        files
+    } else {
+        readable = files
+            .iter()
+            .filter(|f| !busy.contains(&layout::key_of(&f.rel())))
+            .cloned()
+            .collect();
+        &readable[..]
+    };
     let gone = gone_from_place(api, &state, &layout::foreign_copies(files, &state, &local)).await;
     let steps = layout::plan_get(files, &state, &local, &gone);
     let mut p = Progress {
@@ -1091,6 +1112,13 @@ pub struct LocalFile {
     /// State `moved_locally`: the place the file left (relative).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moved_locally_from: Option<String>,
+    /// State `deleted`: the copy differs from the version it was copied from
+    /// (or cannot be compared with it).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub changed_locally: bool,
+    /// State `in_use`: why the file cannot be read, with its name (#683).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1240,6 +1268,8 @@ pub fn inaccessible_status(root: &Path, project: Option<&str>, item: &str, code:
                 open_in: None,
                 moved_from: None,
                 moved_locally_from: None,
+                changed_locally: false,
+                problem: None,
             }
         })
         .collect();
@@ -1357,6 +1387,8 @@ pub async fn status_with(
     // The local content of every file, reported to the server.
     let mut client = Vec::new();
     let mut local: HashMap<String, (String, u64)> = HashMap::new();
+    // #683: files that cannot be read now: name → why
+    let mut busy: HashMap<String, String> = HashMap::new();
     for f in &found {
         let Some(path) = &f.path else { continue };
         if f.clash_with.is_some() {
@@ -1365,13 +1397,20 @@ pub async fn status_with(
         let exact = layout::rel_of(root, path)
             .is_some_and(|r| layout::key_of(&r) == layout::key_of(&f.rel));
         let cached = f.entry.as_ref().filter(|_| exact);
-        if let Some((sha, size, _)) = local_info(path, cached).await? {
-            let mut c = json!({ "filename": f.name, "sha256": sha });
-            if let Some(e) = &f.entry {
-                c["base_sha256"] = json!(e.sha256);
+        match local_info(path, cached).await {
+            Ok(Some((sha, size, _))) => {
+                let mut c = json!({ "filename": f.name, "sha256": sha });
+                if let Some(e) = &f.entry {
+                    c["base_sha256"] = json!(e.sha256);
+                }
+                client.push(c);
+                local.insert(f.name.to_lowercase(), (sha, size));
             }
-            client.push(c);
-            local.insert(f.name.to_lowercase(), (sha, size));
+            Ok(None) => {}
+            // the other files stay usable; this one says why
+            Err(e) => {
+                busy.insert(f.name.to_lowercase(), e.to_string());
+            }
         }
     }
     let server = if client.is_empty() {
@@ -1399,8 +1438,14 @@ pub async fn status_with(
         let server_state = s
             .and_then(|s| s["state"].as_str())
             .unwrap_or(if f.path.is_some() { "new" } else { "missing" });
+        let problem = busy
+            .get(&f.name.to_lowercase())
+            .filter(|_| f.path.is_some() && f.clash_with.is_none())
+            .cloned();
         let state_name = if f.clash_with.is_some() {
             "clash"
+        } else if problem.is_some() {
+            "in_use"
         } else if f.local_move.is_some() {
             "moved_locally"
         } else if f.path.is_none() && f.moved_from.is_some() {
@@ -1438,7 +1483,16 @@ pub async fn status_with(
         }
         out.push(LocalFile {
             read_only: f.path.as_deref().is_some_and(is_read_only),
-            size: local.get(&f.name.to_lowercase()).map(|l| l.1).unwrap_or(0),
+            size: local
+                .get(&f.name.to_lowercase())
+                .map(|l| l.1)
+                .unwrap_or_else(|| {
+                    f.path
+                        .as_deref()
+                        .filter(|_| problem.is_some())
+                        .and_then(|p| std::fs::metadata(p).ok())
+                        .map_or(0, |m| m.len())
+                }),
             server_version: s.and_then(|s| s["version"].as_i64()),
             base_version: f.entry.as_ref().map(|e| e.version).or_else(|| {
                 // a moved copy: the version it was fetched as
@@ -1459,6 +1513,60 @@ pub async fn status_with(
             clash_with: f.clash_with,
             moved_from: f.moved_from,
             moved_locally_from: f.local_move.map(|m| m.from),
+            changed_locally: false,
+            problem,
+        });
+    }
+    // #716: tracked files the server has no more – their copies stay listed
+    let deleted: Vec<Entry> = crate::deleted::entries(&state, item, code, &rev.files)
+        .into_iter()
+        .cloned()
+        .collect();
+    for e in deleted {
+        let at = layout::join_rel(root, &e.path);
+        let dir = at.parent().unwrap_or(root);
+        let Some(path) = newest_local(dir, crate::deleted::disk_name(&e)).await? else {
+            continue;
+        };
+        let exact = layout::rel_of(root, &path)
+            .is_some_and(|r| layout::key_of(&r) == layout::key_of(&e.path));
+        let changed_locally = match local_info(&path, exact.then_some(&e)).await {
+            Ok(Some((sha, ..))) => e.sha256.is_empty() || !sha.eq_ignore_ascii_case(&e.sha256),
+            Ok(None) => continue,
+            Err(_) => true,
+        };
+        if apply {
+            if !changed_locally
+                && set_read_only(&path, layout::read_only_wanted(rev.locked_by_me)).unwrap_or(false)
+            {
+                state_changed = true;
+            }
+            // only the flag: size and time stay those of the base content
+            if e.checked_out != rev.locked_by_me {
+                let mut entry = e.clone();
+                entry.checked_out = rev.locked_by_me;
+                state.insert(entry);
+                state_changed = true;
+            }
+        }
+        out.push(LocalFile {
+            local_name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .filter(|n| !n.eq_ignore_ascii_case(&e.filename)),
+            size: std::fs::metadata(&path).map_or(0, |m| m.len()),
+            server_version: None,
+            base_version: Some(e.version),
+            read_only: is_read_only(&path),
+            clash_with: None,
+            open_in: crate::cadlock::open_in(&path),
+            state: "deleted".to_string(),
+            moved_from: None,
+            moved_locally_from: None,
+            changed_locally,
+            problem: None,
+            name: e.filename,
+            path: e.path,
         });
     }
     if state_changed || renamed {
@@ -1705,6 +1813,11 @@ async fn send_local(
     let mut state = State::load(root);
     let before = state.clone();
     let news = new_local_files(root, project, item, code, &rev.files, &state).await?;
+    // files deleted on the server (#716): sent only when chosen (*Add again*)
+    let deleted: Vec<Entry> = crate::deleted::entries(&state, item, code, &rev.files)
+        .into_iter()
+        .cloned()
+        .collect();
     let mut files = Vec::new();
     let mut bases = serde_json::Map::new();
     let mut folders = serde_json::Map::new();
@@ -1769,6 +1882,18 @@ async fn send_local(
         {
             folders.insert(logical.to_string(), Value::String(folder.clone()));
             Some(path.clone())
+        } else if let Some(e) = deleted
+            .iter()
+            .find(|e| e.filename.eq_ignore_ascii_case(logical))
+        {
+            // back into the folder its copy sits in
+            let dirs = revision_dirs(project, &rev.files, &rev.item_folder);
+            folders.insert(
+                logical.to_string(),
+                Value::String(crate::deleted::server_folder(project, &e.path, &dirs)),
+            );
+            let at = layout::join_rel(root, &e.path);
+            newest_local(at.parent().unwrap_or(root), crate::deleted::disk_name(e)).await?
         } else {
             // a new file at the top of the revision's first folder
             let (dir_rel, folder) = revision_dirs(project, &rev.files, &rev.item_folder)
@@ -1790,6 +1915,20 @@ async fn send_local(
             continue;
         }
         files.push((logical.to_string(), path));
+    }
+    // #683: nothing is sent or released while a file cannot be read – a
+    // check-in ends the check-out, and that file may hold changes
+    for (_, path) in &files {
+        sha256_of(path).await?;
+    }
+    if matches!(send, SendMode::CheckIn { .. }) {
+        for f in &rev.files {
+            let rel = f.rel();
+            let dir = layout::join_rel(root, &layout::local_dir_rel(project, &f.folder));
+            if let Some(path) = newest_local(&dir, &safe_name(&f.filename)).await? {
+                local_info(&path, state.get(&rel)).await?;
+            }
+        }
     }
     // a file moved by hand gets its new folder first – inside the check-out
     // (`PATCH /files/{id}`, `files::set_folder` on the server) – and its
@@ -2589,19 +2728,20 @@ mod tests {
                     let text = String::from_utf8_lossy(&head).to_string();
                     let path = text.split_whitespace().nth(1).unwrap_or("").to_string();
                     requests.lock().unwrap().push(path.clone());
-                    let (kind, body) = if path.contains("/workset") {
-                        ("application/json", workset.to_string().into_bytes())
-                    } else {
-                        let id = path
-                            .split("/files/")
-                            .nth(1)
-                            .and_then(|r| r.split('/').next())
-                            .unwrap_or("");
-                        (
-                            "application/octet-stream",
-                            bodies.get(id).cloned().unwrap_or_default(),
-                        )
-                    };
+                    let (kind, body) =
+                        if path.contains("/workset") || path.ends_with("/file-status") {
+                            ("application/json", workset.to_string().into_bytes())
+                        } else {
+                            let id = path
+                                .split("/files/")
+                                .nth(1)
+                                .and_then(|r| r.split('/').next())
+                                .unwrap_or("");
+                            (
+                                "application/octet-stream",
+                                bodies.get(id).cloned().unwrap_or_default(),
+                            )
+                        };
                     let mut reply = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         body.len()
@@ -2687,6 +2827,43 @@ mod tests {
             size: p.content.len() as u64,
             locked_by_me: p.locked,
         }
+    }
+
+    /// #716: a tracked file the server has no more is listed, as changed or
+    /// not, and an unchanged copy becomes read-only without the check-out.
+    #[tokio::test]
+    async fn a_file_deleted_on_the_server_stays_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("ROVER")).unwrap();
+        std::fs::write(root.join("ROVER").join(SAME.file), SAME.content).unwrap();
+        std::fs::write(root.join("ROVER").join(EDITED.file), b"my own cover edits").unwrap();
+        let tracked = |p: &Part| {
+            let mut e = server_file(p, 1).entry(&sha(p.content), p.content.len() as u64, 0);
+            e.item = "PRT-000001".into();
+            e
+        };
+        State::store(root, [tracked(&SAME), tracked(&EDITED), tracked(&NEW)]).unwrap();
+        let status_json = json!({ "files": [], "locked_by_me": false });
+        let api = fake_server(status_json, HashMap::new(), Requests::default()).await;
+        let status = status_with(&api, root, Some("ROVER"), "PRT-000001", "A", true)
+            .await
+            .unwrap();
+        let rows: Vec<(&str, &str, bool)> = status
+            .files
+            .iter()
+            .map(|f| (f.name.as_str(), f.state.as_str(), f.changed_locally))
+            .collect();
+        // NEW has no copy here: nothing to show
+        assert_eq!(
+            rows,
+            [
+                (EDITED.file, "deleted", true),
+                (SAME.file, "deleted", false)
+            ]
+        );
+        assert!(is_read_only(&root.join("ROVER").join(SAME.file)));
+        assert!(!is_read_only(&root.join("ROVER").join(EDITED.file)));
     }
 
     /// *Get all N outdated files*: `only` keeps just the files at

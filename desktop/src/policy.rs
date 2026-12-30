@@ -14,6 +14,7 @@
 //! | `ReportUrl`          | where *Report a problem* sends reports: the organisation's tracker (`https://…`) |
 //! | `ShowDonateTag`      | 0: the *Support us on Ko-fi* tag is never shown; 1: shown once per start, cannot be turned off (#403) |
 //! | `CadAddins`          | 0: no link to the add-ins in CAD programs (Inventor) – no pipe or socket; 1: on (the default) |
+//! | `CadAddinsRequired`  | 1: the app installs and updates the Inventor add-in it carries, and does not remove it |
 //!
 //! Where they come from:
 //!
@@ -74,6 +75,7 @@ pub struct Policies {
     pub report_url: Option<String>,
     pub show_donate_tag: Option<bool>,
     pub cad_addins: Option<bool>,
+    pub cad_addins_required: Option<bool>,
 }
 
 /// One raw value as a source stores it.
@@ -144,6 +146,7 @@ impl Policies {
             report_url: report_url(get("ReportUrl").as_ref()),
             show_donate_tag: switch(get("ShowDonateTag").as_ref()),
             cad_addins: switch(get("CadAddins").as_ref()),
+            cad_addins_required: switch(get("CadAddinsRequired").as_ref()),
         }
     }
 
@@ -171,6 +174,7 @@ impl Policies {
             report_url: self.report_url.or(other.report_url),
             show_donate_tag: self.show_donate_tag.or(other.show_donate_tag),
             cad_addins: self.cad_addins.or(other.cad_addins),
+            cad_addins_required: self.cad_addins_required.or(other.cad_addins_required),
         }
     }
 
@@ -229,6 +233,12 @@ impl Policies {
         self.cad_addins != Some(false)
     }
 
+    /// The add-in must be on this computer (src/cadaddin.rs): the policy
+    /// `CadAddinsRequired`, unless `CadAddins` turned the add-ins off.
+    pub fn cad_addins_required(&self) -> bool {
+        self.cad_addins_required == Some(true) && self.cad_link()
+    }
+
     /// What the UI shows: the organisation and which settings are fixed.
     pub fn view(&self) -> PolicyView {
         let mut managed = Vec::new();
@@ -252,6 +262,9 @@ impl Policies {
         }
         if self.cad_addins.is_some() {
             managed.push("cad_addins");
+        }
+        if self.cad_addins_required.is_some() {
+            managed.push("cad_addins_required");
         }
         PolicyView {
             managed: self.any(),
@@ -627,6 +640,7 @@ mod tests {
             p.usage_statistics,
             p.show_donate_tag,
             p.cad_addins,
+            p.cad_addins_required,
         ] {
             assert!(switch.is_some(), "{p:?}");
         }
@@ -773,6 +787,18 @@ mod tests {
         let machine = Policies::from_json(r#"{"CadAddins": 0}"#);
         let user = Policies::from_json(r#"{"CadAddins": 1}"#);
         assert!(!machine.or(user).cad_link());
+    }
+
+    #[test]
+    fn the_cad_addin_is_required_only_while_the_add_ins_are_on() {
+        assert!(!Policies::default().cad_addins_required());
+        let required = Policies::from_json(r#"{"CadAddinsRequired": 1}"#);
+        assert!(required.cad_addins_required());
+        assert_eq!(required.view().fixed, vec!["cad_addins_required"]);
+        let off = Policies::from_json(r#"{"CadAddins": 0, "CadAddinsRequired": 1}"#);
+        assert!(!off.cad_addins_required());
+        let not = Policies::from_json(r#"{"CadAddinsRequired": 0}"#);
+        assert!(!not.cad_addins_required());
     }
 
     #[test]

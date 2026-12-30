@@ -165,23 +165,19 @@ list (#650).
 assemblies with 68 records without and 2 with a title, and with 65 and 2. By
 the public description 71 % of the records have none, in all releases.
 
-### The BOM today
+### The BOM before the table was read
 
-The occurrence counts TeamCraft reads leave out the occurrences suppressed
-**in the model state that was active when the file was saved** – the flag
-`07` of the occurrence records follows the active model state. When a user
-saves an assembly with another model state active, the BOM TeamCraft reads
-changes with it, without any notice. That is a gap in its own right: the
-BOM shown should say which model state it is for. With several model states
-even that is not certain: in the file of #650 the flag was not set for any
-occurrence.
+Until the table was read, the occurrence counts left out only the occurrences
+with the flag `07` of the occurrence records, which follows the model state
+active at the last save. With several model states even that was not certain:
+in the file of #650 the flag was set for no occurrence. See *Decision*.
 
 ## Is it possible?
 
 | What                                                             | Possible?                                                       | Basis                                                                  |
 |------------------------------------------------------------------|-----------------------------------------------------------------|------------------------------------------------------------------------|
 | Names of the model states of a file                              | **done** (2026-12-24)                                           | the table in `UFRxDoc`; content compared with Inventor (#650)          |
-| Suppressed components per model state → BOM per model state      | **done** (preview and instance counts of the saved state)        | the list of each state; equal to Inventor in four states (#650)        |
+| Suppressed components per model state → BOM per model state      | **done** (BOM from CAD: saved state; other states: shown, not stored) | the list of each state; equal to Inventor in four states (#650)        |
 | Which model state each occurrence places (BOM row = file + state)| **done**                                                        | the pairs of the table; equal to Inventor, one level down too (#650)   |
 | Part number / iProperties per model state                        | open                                                            | stored somewhere else than the shared iProperty streams; not looked at |
 | Suppressed features of a part per model state (3D preview)       | hard                                                            | the display tessellation is stored for the active state only (likely) |
@@ -304,13 +300,29 @@ active.
 
 ## Decision
 
-**Model states: not read yet.** Without the bytes above it would be guessing,
-and TeamCraft never guesses a BOM. `GET …/design-views` already has the fields
-`model_states` (empty) and `active_model_state` (null), so that programs can
-use them once the reader is there. Then: the BOM from CAD per model state with
-a switch (default: the state saved as active), named in the BOM; 0 instead of
-no quantity for a part that is placed but suppressed; rows by file **and**
-model state.
+**Model states: read** (`src/invstates.rs`, `src/invplace.rs`,
+`services/assemblies.rs`; 2026-12-24, #650, #654):
+
+* The preview, the file references and the BOM from CAD follow the state that
+  was active at the last save. Suppressed occurrences are left out; a part that
+  is placed but suppressed counts 0.
+* `?model_state=` shows another state: a list in the 3D viewer, the lists of
+  the desktop app's *Graph* tab, and *Components per model state* below the BOM
+  in its *Structure* tab. A sub-assembly is followed in the state its parent
+  places it in.
+* The stored BOM stays one per revision; choosing a state never changes it.
+* A table that does not add up is not used.
+
+**What the tests prove.** No file with two or more model states may be
+published, so the tests build small files to the layout written above
+(`src/invstates.rs`, `src/invplace.rs`, `tests/api_flow.rs`). They show that
+the reader matches this description, not that the description matches
+Inventor. That was compared by hand, with the files and versions named under
+*Test data* and *The bytes of the table*.
+
+**Left for model states:** part numbers and iProperties per state, features
+suppressed in a part without a member document, and a model state switch for
+the BOM in the web UI.
 
 **Design views: done** (`src/invplace.rs`, `services/assemblies.rs`;
 2026-12-19, completed 2026-12-24):

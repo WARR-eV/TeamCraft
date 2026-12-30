@@ -10,6 +10,8 @@ import { openTab, reloadActive, renderActive, renderTabs, table } from "./tabs.j
 import { agentButton } from "./agent.js";
 import { groupImpacts, impactGroup, revChanges, revHistory, revReferences } from "./references.js";
 import { graphBackControl, revGraph } from "./graph.js";
+import { graphAssemblies } from "./graph-rules.js";
+import { stateBomSection } from "./state-bom.js";
 import { addFilesDialog, checkinDialog, checkoutPartsDialog, doCancelCheckout, doCheckout, doObsolete, doRevise, editDialog, filesHint, getStructureDialog, openFile, openWorkspaceFolder, releaseDialog, revDrawing, revViewer, revWorkspace } from "./workspace.js";
 import { openChange } from "./change.js";
 import { openRequest, requestChangeDialog } from "./requests.js";
@@ -175,7 +177,7 @@ function nextStepOf(d, can, cadFile) {
  * (null when the workspace cannot be read in time). */
 export function localChanges(rev) {
   var status = call("workspace_status", { project: rev.project_code, item: rev.item_number, code: rev.code }).then(function (ws) {
-    return ws.files.some(function (f) { return f.state === "modified" || f.state === "new" || f.state === "moved_locally" || f.state === "conflict"; });
+    return ws.files.some(function (f) { return f.state === "modified" || f.state === "new" || f.state === "moved_locally" || f.state === "conflict" || f.state === "in_use"; });
   }, function () { return null; });
   var timeout = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 1500); });
   return Promise.race([status, timeout]);
@@ -742,6 +744,7 @@ export function revStructure(tab, el) {
   var loading = h("p.loading", { text: "Loading structure" });
   var panel = h("section.panel", null, [head, loading]);
   el.appendChild(panel);
+  if (graphAssemblies(d.files).length) el.appendChild(stateBomSection(tab));
   return api("GET", "/items/" + enc(rev.item_number) + "/revisions/" + enc(rev.code) + "/bom?expand=true&rule=" + rule).then(function (tree) {
     loading.remove();
     tab.bomCollapsed = tab.bomCollapsed || {};

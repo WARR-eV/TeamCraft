@@ -39,7 +39,7 @@ export function hasOpenChoice(file) {
  * What a file offers, from the answer of `GET /files/{id}/design-views`:
  * `states` and `views` (names in the file's order), `state` and `view` (the
  * ones it was saved with, null when not known). An older server names no
- * model states, a file may have none.
+ * model states, a file with only one has none.
  */
 export function openOptions(answer) {
   var a = answer || {};

@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 // TeamCraft Desktop – which screen follows a failed start of the main
 // window. No imports and no DOM: scripts/desktop-connect-rules.test.mjs tests
-// it with plain Node.js. Used by shell.js (enterShell) and connect.js.
+// it with plain Node.js. Used by shell.js (enterShell), connect.js
+// and core.js.
 
 /** So long after a failed attempt the app asks the server again by itself. */
 export var RETRY_MS = 5000;
+
+/** Is `now` the sign-in ({server, user id}) of `before`? Only then the
+ * dialogs that were open when it expired come back (core.js). */
+export function sameSignIn(before, now) {
+  return !!before && !!now && before.server === now.server && before.user === now.user;
+}
 
 /**
  * The step of the connect screen after `err` ({status, message}, status 0 =

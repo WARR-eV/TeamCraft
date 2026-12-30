@@ -5698,6 +5698,12 @@ async fn favorites_searches_save_as_and_bom_compare() {
         .get_page(&format!("/revisions/{asm_rev}/save-as"), Some(&cookie))
         .await;
     assert_eq!(r.status, StatusCode::OK);
+    assert!(
+        r.text()
+            .contains("sub-folder named after the new item number"),
+        "{}",
+        r.text()
+    );
     let r = app
         .post_form(
             "/searches",
