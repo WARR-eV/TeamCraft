@@ -123,7 +123,9 @@ src/services/      business logic – the only code that writes to the database
                     offboarding (#173): offboarding.rs = holdings report per user + idle SSO users, checkouts.rs =
                     check in all / release_held, deactivation.rs = *Offboard and deactivate* (hand-over, token
                     revocation, releases), ownership.rs = item owner + hand_over, manager_gaps.rs = groups without an
-                    active manager, season.rs = season handover per group)
+                    active manager, season.rs = season handover per group;
+                    save_as.rs: a new item from a revision – files one folder down in the same group, mass settings without
+                    the measured values)
 src/web/           HTML handlers (cookie sessions, flash messages, CSRF origin check, error pages,
                    explorer.rs = /vault, auth_pages.rs incl. first-start /setup, imports.rs = BOM import,
                    live_updates.rs = /live/feed + /live/stream + /live/matches of the live pages; WebCtx takes the page's feed cursor

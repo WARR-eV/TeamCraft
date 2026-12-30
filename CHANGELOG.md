@@ -13,6 +13,22 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Change requests: repeating *Create change order* leaves no empty drafts**
+  (#679). When nothing could be taken over and an open change order is linked
+  already, the call answers 409 and names it, also for calls at the same time.
+- **Expanded BOM:** a line whose total mass or cost is too large for a number
+  is marked incomplete (values stored before the upper limit) (#678).
+- ***Save as…* no longer puts two items on one place in the working folder**
+  (#713). With files, and in the source's project group, the copy goes into a
+  sub-folder named after the new item number; the file names stay. The desktop
+  *Get* reports a copy of another item's file as a name clash also when the
+  content is the same, as the *Workspace* tab does.
+- ***Save as…* keeps the mass settings** (#725): the density override, and with
+  the files the length unit, the units shown and the geometry file. Measured
+  mass, centre of gravity and inertia are not copied.
+
 ### Documentation
 
 - **Live demo runbook: moving a demo to the next release.** The installer
