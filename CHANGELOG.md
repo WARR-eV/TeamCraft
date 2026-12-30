@@ -13,8 +13,42 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Added
+
+- **Need-to-know groups, first part** (#438). When somebody else resets a
+  member's password or changes a member's e-mail address, or a manager or
+  member is added, removed, demoted or gets another end date, the managers of
+  a group with a need-to-know policy get an access alert; the old e-mail
+  address is told about its replacement. Database migration 0085.
+- `TEAMCRAFT_LOG_ROUTE_TEMPLATES=true`: the request log names the route, not
+  item numbers or file ids (#438).
+- `TEAMCRAFT_WEBHOOK_SECRET_KEY`: webhook secrets created or rotated with it are
+  stored encrypted; secrets stored before keep working (#659).
+
+### Changed
+
+- **The server process no longer parses uploaded files itself** (#659). The
+  search text, the name of a STEP export, the properties of SolidCraft designs,
+  embedded thumbnails, BOM imports from STEP, SolidCraft and CSV files and
+  assembly structures are read in the confined `parse-file` child, with memory
+  and time limits.
+- A download of a part of a file (`Range`) checks the stored content once
+  before it answers, and again when the stored file changed; changed content is
+  refused and audited (#659).
+- The error webhook (`MATTERMOST_ERROR_WEBHOOK`) sends only the kind of error
+  and the request id, no longer the error text (#438).
+
+### Fixed
+
+- Files, thumbnails, previews and exports of restricted project groups are sent
+  with `Cache-Control: private, no-store` (#438).
+- Desktop app: *Open in CAD* refuses files the system would run (scripts,
+  programs), as *Open* did (#659).
+
 ### Documentation
 
+- *Permissions*: setting up a need-to-know group and the accepted limits; threat
+  model: the adversaries of need-to-know groups (#438).
 - **Live demo runbook: moving a demo to the next release.** The installer
   writes the newest release into `.env` when no `--version` is given, and the
   nightly `demo.sh update` only pulls that version again, so such a demo never

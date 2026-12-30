@@ -38,6 +38,7 @@ read by `src/config.rs` in sync.
 | `TEAMCRAFT_DESKTOP_DOWNLOAD_URL` | the project's release page | where the web UI's *Get TeamCraft Desktop* links point (dashboard, revision page) – your own download page for installers you host; `off` hides the links; must start with `http://` or `https://` |
 | `TEAMCRAFT_INSTANCE_NAME` | `TeamCraft`                      | default header name, page titles, e-mails; administrators override it under *Admin → Branding*                       |
 | `TEAMCRAFT_LOG_FORMAT`    | `text`                           | `text` or `json`                                                                                                     |
+| `TEAMCRAFT_LOG_ROUTE_TEMPLATES` | `false`                    | `true`: the request log names the route (`/api/v1/items/{number}`) instead of the path, so item numbers, revisions and file ids are not in it; paths no route matches are logged as `(unmatched)`. Error messages in the log can still name them |
 | `RUST_LOG`                | `info,tower_http=info,sqlx=warn` | log filter                                                                                                           |
 
 The server (`teamcraft serve`) logs to standard output; the other commands (`migrate`, `user`, `vault`, `backup`, …) log
@@ -321,6 +322,7 @@ they may send to:
 | `TEAMCRAFT_WEBHOOK_ALLOWED_HOSTS`  | –       | comma separated host names, IP addresses or `*.domain`; when set, webhooks can only target these hosts, and these may be internal |
 | `TEAMCRAFT_WEBHOOK_ALLOW_PRIVATE`  | `false` | `true`: every host may resolve to private, loopback or link-local addresses (single-network installations, development)           |
 | `TEAMCRAFT_WEBHOOK_RETENTION_DAYS` | `30`    | sent and failed deliveries are removed after this many days (1–3650)                                                              |
+| `TEAMCRAFT_WEBHOOK_SECRET_KEY`     | –       | 64 hex digits (`openssl rand -hex 32`): webhook secrets are stored encrypted with it ([Secrets at rest](webhooks.md#how-the-secret-is-stored)); also `_FILE` |
 
 By default webhooks reach public addresses only. An on-premises ERP or CI
 server is internal, so list it: `TEAMCRAFT_WEBHOOK_ALLOWED_HOSTS=erp.corp.example,ci.corp.example`.

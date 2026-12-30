@@ -75,6 +75,7 @@ use crate::{
     error::{AppError, AppResult},
     invplace::{self, Overrides, ViewRules},
     invstates::{self, ModelStates, PartStates},
+    isolated::{self, Failure, Job},
     mesh::{
         part_key as mesh_key, Instance, Instanced, LeftOut, Mesh, PartKey, MAX_DRAWN_TRIANGLES,
         MAX_TRIANGLES,
@@ -354,10 +355,8 @@ async fn resolve_catia(
             continue;
         }
         let path = st.vault.object_path(&file.sha256)?;
-        let document = tokio::task::spawn_blocking(move || crate::catprod::document_of(&path))
-            .await
-            .map_err(|e| AppError::Other(anyhow::anyhow!("reading the product failed: {e}")))?;
-        if let Ok(Some(document)) = document {
+        let document = isolated::read_file::<Option<String>>(Job::CatiaDocument, &path).await;
+        if let Some(Some(document)) = from_reader(document, "product")? {
             documents.entry(document).or_insert(file);
         }
     }
@@ -379,28 +378,45 @@ async fn resolve_catia(
 /// Largest component tree read from a SOLIDWORKS assembly.
 const MAX_TREE: u64 = 64 * 1024 * 1024;
 
-/// What the file of a blob is (read with seeks, off the async runtime), for
-/// every format but Inventor assemblies ([`read_file`]). A SOLIDWORKS or
-/// Inventor part has no components; a SOLIDWORKS assembly lists its parts,
-/// sub-assemblies resolved.
+/// What the file of a blob is (read with seeks, in the `parse-file` child of
+/// [`crate::isolated`]), for every format but Inventor assemblies
+/// ([`read_file`]). A SOLIDWORKS or Inventor part has no components; a
+/// SOLIDWORKS assembly lists its parts, sub-assemblies resolved.
 async fn kind_in_view(st: &AppState, sha256: &str, format: &str) -> AppResult<(Kind, bool)> {
     let path = st.vault.object_path(sha256)?;
-    let format = format.to_string();
-    tokio::task::spawn_blocking(move || {
-        let kind = match format.as_str() {
-            "solidworks-part" => Kind::Part(Vec::new()),
-            "solidworks-assembly" => solidworks_assembly(&path).unwrap_or(Kind::Other),
-            "inventor-part" => Kind::Part(Vec::new()),
-            "catia-part" => Kind::Part(Vec::new()),
-            "catia-product" => crate::catprod::kind_of(&path).unwrap_or(Kind::Other),
-            "creo-part" => Kind::Part(Vec::new()),
-            "creo-assembly" => crate::mesh::creo::asm::kind_of(&path).unwrap_or(Kind::Other),
-            _ => nxasm::kind_of(&path).unwrap_or(Kind::Other),
-        };
-        (kind, true)
-    })
-    .await
-    .map_err(|e| AppError::Other(anyhow::anyhow!("reading the assembly failed: {e}")))
+    if matches!(
+        format,
+        "solidworks-part" | "inventor-part" | "catia-part" | "creo-part"
+    ) {
+        return Ok((Kind::Part(Vec::new()), true));
+    }
+    let job = Job::ComponentKind {
+        format: format.to_string(),
+    };
+    let kind = from_reader(isolated::read_file::<Kind>(job, &path).await, "assembly")?;
+    Ok((kind.unwrap_or(Kind::Other), true))
+}
+
+/// The answer of the parser child: `None` for a file that cannot be read, an
+/// error when the server could not run the reader at all.
+pub(crate) fn from_reader<T>(answer: Result<T, Failure>, what: &str) -> AppResult<Option<T>> {
+    match answer {
+        Ok(value) => Ok(Some(value)),
+        Err(Failure::Unreadable(_)) => Ok(None),
+        Err(Failure::Unavailable(e)) => Err(AppError::Other(anyhow::anyhow!(
+            "reading the {what} failed: {e}"
+        ))),
+    }
+}
+
+/// The work of the [`Job::ComponentKind`] job.
+pub(crate) fn component_kind(path: &std::path::Path, format: &str) -> std::io::Result<Kind> {
+    match format {
+        "solidworks-assembly" => solidworks_assembly(path),
+        "catia-product" => crate::catprod::kind_of(path),
+        "creo-assembly" => crate::mesh::creo::asm::kind_of(path),
+        _ => nxasm::kind_of(path),
+    }
 }
 
 fn solidworks_assembly(path: &std::path::Path) -> std::io::Result<Kind> {
@@ -505,12 +521,11 @@ async fn read_file(
             return Ok(FileRead::TooLarge);
         }
         let path = st.vault.object_path(sha256)?;
-        let read = tokio::task::spawn_blocking(move || invplace::Stored::open(&path))
-            .await
-            .map_err(|e| AppError::Other(anyhow::anyhow!("reading the assembly failed: {e}")))?;
-        let read = match read {
-            Ok(Some(file)) if file.too_large() || !kept.take(file.weight()) => Opened::TooLarge,
-            Ok(Some(file)) => Opened::Read(Box::new(file)),
+        let read =
+            isolated::read_file::<Option<invplace::Stored>>(Job::InventorAssembly, &path).await;
+        let read = match from_reader(read, "assembly")?.flatten() {
+            Some(file) if file.too_large() || !kept.take(file.weight()) => Opened::TooLarge,
+            Some(file) => Opened::Read(Box::new(file)),
             _ => Opened::Unknown,
         };
         opened.insert(sha256.to_string(), read);
@@ -548,9 +563,9 @@ pub async fn design_views(
         return Ok(None);
     }
     let path = st.vault.object_path(sha256)?;
-    tokio::task::spawn_blocking(move || crate::invplace::design_views(&path).ok().flatten())
-        .await
-        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the design views failed: {e}")))
+    let views =
+        isolated::read_file::<Option<crate::invplace::DesignViews>>(Job::DesignViews, &path).await;
+    Ok(from_reader(views, "design views")?.flatten())
 }
 
 /// The design view `view` asked for, checked against the file: `None` for
@@ -600,9 +615,8 @@ pub async fn model_states(
         return Ok(None);
     }
     let path = st.vault.object_path(sha256)?;
-    tokio::task::spawn_blocking(move || crate::invplace::model_states(&path).ok().flatten())
-        .await
-        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the model states failed: {e}")))
+    let states = isolated::read_file::<Option<ModelStates>>(Job::ModelStates, &path).await;
+    Ok(from_reader(states, "model states")?.flatten())
 }
 
 /// The model state asked for, checked like [`checked_view`]: `None` for no
@@ -647,10 +661,8 @@ pub(crate) async fn part_states(st: &AppState, sha256: &str) -> AppResult<Arc<Pa
         return Ok(known);
     }
     let path = st.vault.object_path(sha256)?;
-    let found = tokio::task::spawn_blocking(move || invstates::part_states(&path))
-        .await
-        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the part failed: {e}")))?;
-    let Ok(found) = found else {
+    let found = isolated::read_file::<PartStates>(Job::PartStates, &path).await;
+    let Some(found) = from_reader(found, "part")? else {
         return Ok(Arc::new(PartStates {
             primary_unsure: true,
             ..PartStates::default()
@@ -1283,8 +1295,10 @@ pub async fn components(
         return Ok(Components::default());
     }
     let path = st.vault.object_path(sha256)?;
-    let read = tokio::task::spawn_blocking(move || {
-        let stored = invplace::Stored::open(&path).ok().flatten()?;
+    let stored =
+        isolated::read_file::<Option<invplace::Stored>>(Job::InventorAssembly, &path).await;
+    let stored = from_reader(stored, "assembly")?.flatten();
+    let read = stored.and_then(|stored| {
         if stored.too_large() || stored.weight() > MAX_KEPT {
             return None;
         }
@@ -1294,9 +1308,7 @@ pub async fn components(
         };
         let names: Vec<String> = stored.file_names().map(str::to_lowercase).collect();
         Some((placed, exact, names))
-    })
-    .await
-    .map_err(|e| AppError::Other(anyhow::anyhow!("reading the assembly failed: {e}")))?;
+    });
     let Some((placed, exact, names)) = read else {
         return Ok(Components::default());
     };

@@ -121,10 +121,15 @@ says so in its notes, and nothing moves to the next stage with an open blocker.
       (`/auth/oidc/backchannel-logout`, #173 step 9). Left: shorter SSO sessions for providers without back-channel
       logout (`TEAMCRAFT_OIDC_SESSION_HOURS`, unpublished `ga/oidc-hardening` work)
     - [x] #659 follow-ups: a logout token is accepted once (`jti`, migration 0082); triage and decision of a change
-      request need the view on every affected item. Left in #659: parsers in the server process (F27), webhook
-      secrets at rest, `secure_endpoint`, `Range` answers, `workspace_open_cad`
+      request need the view on every affected item. Parsers moved to the `parse-file` child (F27),
+      webhook secrets encrypted with `TEAMCRAFT_WEBHOOK_SECRET_KEY` (opt-in), `Range` answers check the blob,
+      *Open in CAD* refuses programs. Left in #659: the discovery endpoints of the identity provider are not checked
+      for origin or internal addresses (needs a decision on the default, self-hosted providers are internal)
+    - [ ] Need-to-know groups (#438): Phase 0 done (leak fixes, notices, `no-store`, log route templates). Left: Phases 1
+      to 4 and the open questions of the issue's section 8
     - [x] F8: a download hashes the blob while it streams and ends short on a mismatch (`vault::VerifiedBlob`, audit
-      record `vault.checksum_mismatch`, `tests/download_integrity.rs`). Left: `Range` answers are not hash-checked
+      record `vault.checksum_mismatch`, `tests/download_integrity.rs`). `Range` answers check the blob once per size and
+      modification time (`Vault::verify_once`, #659)
     - [x] F9: disk quota per user and in total for uploads (`services::quotas`, `teamcraft user quota` /
       `teamcraft vault quota`, `tests/quotas.rs`)
     - [x] F10: downloads are served with a Content-Type of the format or a passive document type, else `application/octet-stream` (`cadformat::served_content_type`; pinned in

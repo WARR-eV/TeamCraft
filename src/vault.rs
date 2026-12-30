@@ -17,7 +17,9 @@
 //! unreferenced blobs (`services::retention`).
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, SystemTime},
 };
 
@@ -26,6 +28,15 @@ use tokio::{fs, io::AsyncWriteExt};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
+
+/// Size and modification time a blob had when its content matched its name.
+type Stamp = (u64, SystemTime);
+
+/// Blobs checked for range answers ([`Vault::verify_once`]), by their path;
+/// the lock of a blob lets one request hash it while the others wait.
+type Checked = HashMap<PathBuf, Arc<tokio::sync::Mutex<Option<Stamp>>>>;
+
+static CHECKED: LazyLock<Mutex<Checked>> = LazyLock::new(Default::default);
 
 #[derive(Clone, Debug)]
 pub struct Vault {
@@ -232,6 +243,39 @@ impl Vault {
             hasher.update(&buf[..n]);
         }
         Ok(hex::encode(hasher.finalize()) == sha256.to_ascii_lowercase())
+    }
+
+    /// [`Vault::verify`] for an answer that sends only a part of a blob: the
+    /// whole blob is hashed the first time, and again when its size or
+    /// modification time changed since. A change that keeps both is found by
+    /// `vault check --verify-hashes` and by whole downloads, not here.
+    ///
+    /// The hashing runs in a task of its own: a client that gives up while a
+    /// large blob is hashed finds the result on its next try.
+    pub async fn verify_once(&self, sha256: &str) -> AppResult<bool> {
+        let path = self.object_path(sha256)?;
+        let slot = {
+            let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+            if checked.len() >= 100_000 {
+                checked.clear();
+            }
+            checked.entry(path).or_default().clone()
+        };
+        let vault = self.clone();
+        let sha256 = sha256.to_string();
+        let task = tokio::spawn(async move {
+            let mut known = slot.lock().await;
+            let meta = vault.open_blob(&sha256).await?.metadata().await?;
+            let stamp = meta.modified().ok().map(|time| (meta.len(), time));
+            if stamp.is_some() && *known == stamp {
+                return Ok(true);
+            }
+            let good = vault.verify(&sha256).await?;
+            *known = if good { stamp } else { None };
+            Ok::<bool, AppError>(good)
+        });
+        task.await
+            .map_err(|e| AppError::Other(anyhow::anyhow!("checking the content failed: {e}")))?
     }
 
     /// Checks that the vault directory is writable (used by `/readyz`).

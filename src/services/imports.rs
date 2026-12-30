@@ -41,6 +41,7 @@ use crate::{
     bomtable::{self, BomRow, BomTable, Column},
     domain::{self, AttributeType, Classification, ItemType, Role},
     error::{AppError, AppResult},
+    isolated::{self, Failure, Job},
     services::{
         access, attributes, audit, bom,
         files::{self, Upload},
@@ -252,9 +253,9 @@ pub struct ImportResult {
 /// Reads an uploaded BOM table or STEP assembly (format and size checks
 /// included).
 /// Reads an uploaded BOM: a table, a STEP assembly or a SolidCraft design.
-/// Never parses in the async task (GHSA-54vc-vgp2-8whr, F13): spreadsheets in
-/// the isolated `text-extract` child with memory and time limits, CSV, STEP
-/// and designs on a blocking thread.
+/// Never parses the file in the server process (GHSA-54vc-vgp2-8whr, F13):
+/// spreadsheets in the isolated `text-extract` child, CSV, STEP and designs in
+/// the `parse-file` child, each with memory and time limits.
 pub async fn read_table(filename: &str, bytes: &[u8]) -> AppResult<BomTable> {
     let step = stepbom::is_step(filename);
     let design = crate::scbom::is_design(filename);
@@ -268,17 +269,16 @@ pub async fn read_table(filename: &str, bytes: &[u8]) -> AppResult<BomTable> {
         return Err(too_large(filename));
     }
     if step || design {
-        let data = bytes.to_vec();
-        let read = tokio::task::spawn_blocking(move || {
-            if step {
-                stepbom::read(&data)
-            } else {
-                crate::scbom::read(&data)
+        let job = if step { Job::BomStep } else { Job::BomDesign };
+        match isolated::read_bytes::<Result<BomTable, String>>(job, bytes.to_vec()).await {
+            Ok(read) => read.map_err(AppError::BadRequest),
+            Err(Failure::Unreadable(e)) => Err(AppError::BadRequest(format!(
+                "{filename} could not be read: {e}"
+            ))),
+            Err(Failure::Unavailable(e)) => {
+                Err(AppError::Other(anyhow::anyhow!("BOM reader stopped: {e}")))
             }
-        });
-        read.await
-            .map_err(|e| AppError::Other(anyhow::anyhow!("BOM reader stopped: {e}")))?
-            .map_err(AppError::BadRequest)
+        }
     } else {
         bomtable::read_isolated(filename, bytes)
             .await

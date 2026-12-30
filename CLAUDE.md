@@ -87,7 +87,7 @@ committed and pushed right away – before the implementation starts.
 ## Architecture
 
 ```text
-src/main.rs        CLI (clap): serve (default), local (test installation, src/localserver.rs), migrate, user, vault check, assistant check, rescan-references, healthcheck, mcp (stdio bridge), preview-mesh and text-extract (hidden)
+src/main.rs        CLI (clap): serve (default), local (test installation, src/localserver.rs), migrate, user, vault check, assistant check, rescan-references, healthcheck, mcp (stdio bridge), preview-mesh, text-extract, scan-refs and parse-file (hidden)
 src/localserver.rs `teamcraft local`: private PostgreSQL cluster (bundled postgresql/bin, --pg-bin or installed; initdb with a random
                    scram password, 127.0.0.1 + free port, no socket) + the server on 127.0.0.1 via a config overlay; stops PostgreSQL
                    after the server, port file against a second instance, --exit-with-stdin for the desktop app
@@ -123,7 +123,9 @@ src/services/      business logic – the only code that writes to the database
                     offboarding (#173): offboarding.rs = holdings report per user + idle SSO users, checkouts.rs =
                     check in all / release_held, deactivation.rs = *Offboard and deactivate* (hand-over, token
                     revocation, releases), ownership.rs = item owner + hand_over, manager_gaps.rs = groups without an
-                    active manager, season.rs = season handover per group)
+                    active manager, season.rs = season handover per group;
+                    restricted_content.rs = is a file, version, revision or attachment in a restricted group; account_alerts.rs =
+                    notices on password reset and e-mail change of members of need-to-know groups)
 src/web/           HTML handlers (cookie sessions, flash messages, CSRF origin check, error pages,
                    explorer.rs = /vault, auth_pages.rs incl. first-start /setup, imports.rs = BOM import,
                    live_updates.rs = /live/feed + /live/stream + /live/matches of the live pages; WebCtx takes the page's feed cursor
@@ -150,6 +152,7 @@ src/assistant.rs   built-in assistant ("Ask TeamCraft"): tool loop over src/llm 
 src/pagecontext.rs the page the user is on (kind, ids, view, rule, query, rows shown): parsing and caps only – ids are hints
 src/vault.rs       content-addressed file storage (objects/ab/cd/<sha256>)
 src/httprange.rs   Range / If-Range of file downloads (ETag = SHA-256, 206 / 416): resumable downloads
+src/filecache.rs   no-store for files, previews and exports of restricted groups (route table, a test checks it against the routers; #438)
 src/mesh.rs        pure-Rust 3D readers (STL, OBJ, PLY, OFF, 3MF, AMF, glTF, 3DS, PTS/XYZ/LAS, E57 scans placed by their pose with page CRCs checked: mesh/e57.rs, STEP via truck, NX parts via their JT stream: mesh/jt.rs, SOLIDWORKS parts via their display lists: mesh/sw.rs, Inventor parts via their graphics segment: mesh/inventor.rs (exact solid beside it, compared face by face: mesh/inventor/exact.rs), CATIA V5 parts via their CGR data: mesh/catia.rs, Creo parts tessellated from their B-rep: mesh/creo/ (assemblies: mesh/creo/asm.rs, NeuAsmSld), Fusion designs via their display scene: mesh/f3d.rs, all + PN refinement mesh/pn.rs,
                    Rhino .3dm: stored meshes, SubD subdivided, blocks placed: mesh/rhino.rs,
                    SketchUp .skp: faces triangulated (mesh/earcut.rs), components placed: mesh/sketchup.rs, 3–2020 files via vendor/openskp,
@@ -168,6 +171,9 @@ src/preview.rs     preview cache (vault/previews/), isolated conversion in a chi
                    per content hash, deviation and unit, newest four kept)
 src/sandbox.rs     sandbox of the parser children on Linux: `confine` (Landlock: only input and outputs; seccomp: no programs, sockets,
                    other processes), called in main.rs / preview::confine_job before the file is read; the server's `protect_secrets`
+src/isolated.rs    the hidden `teamcraft parse-file` child: every parser of uploads the server needs an answer from at once (search
+                   text, export name, design properties, thumbnails, BOM files, assembly structures), JSON answer; a new parser of
+                   uploaded content goes here as a `Job`, never into `spawn_blocking`
 src/massprops.rs   pure mass properties of closed meshes (Eberly), edge check, inverted-mesh fix, parallel axis
 src/textindex.rs   text extraction from uploads for the full-text search (plain text with its numbers, STEP/IGES strings;
                    PDF via pdftext, HTML via htmltext – both in the isolated `text-extract` child)

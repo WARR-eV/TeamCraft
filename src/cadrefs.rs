@@ -398,21 +398,25 @@ pub fn step_export_name(content: &[u8], own_name: &str) -> Option<String> {
 }
 
 /// [`step_export_name`] of a stored file (its first [`EXPORT_NAME_SCAN`]
-/// bytes); `None` if it cannot be read.
+/// bytes), read in the `parse-file` child ([`crate::isolated`]); `None` if it
+/// cannot be read.
 pub async fn scan_export_name(path: &Path, own_name: &str) -> Option<String> {
-    let path = path.to_path_buf();
-    let own = own_name.to_string();
-    tokio::task::spawn_blocking(move || -> std::io::Result<Option<String>> {
-        let mut head = Vec::new();
-        std::fs::File::open(&path)?
-            .take(EXPORT_NAME_SCAN)
-            .read_to_end(&mut head)?;
-        Ok(step_export_name(&head, &own))
-    })
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .flatten()
+    let job = crate::isolated::Job::ExportName {
+        own_name: own_name.to_string(),
+    };
+    crate::isolated::read_file::<Option<String>>(job, path)
+        .await
+        .ok()
+        .flatten()
+}
+
+/// The work of [`scan_export_name`], in this process.
+pub(crate) fn export_name_in(path: &Path, own_name: &str) -> std::io::Result<Option<String>> {
+    let mut head = Vec::new();
+    std::fs::File::open(path)?
+        .take(EXPORT_NAME_SCAN)
+        .read_to_end(&mut head)?;
+    Ok(step_export_name(&head, own_name))
 }
 
 /// The CAD file names referenced in `content`, without `own_name`; each name

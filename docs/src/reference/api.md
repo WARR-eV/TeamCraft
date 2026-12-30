@@ -489,7 +489,10 @@ whole file (`200`) when the content changed meanwhile, `416` with
 range per request (a list of ranges gets the whole file) and suffix ranges (`bytes=-500`) are supported; a date in
 `If-Range` never matches. The
 desktop Get resumes a file this way and checks the SHA-256 of the whole file
-before it renames it into the working folder.
+before it renames it into the working folder. Before it sends a part, the
+server checks the whole stored content once (again when the stored file
+changed), so the first such request for a large file answers later; content
+that does not match its checksum is refused with `500`.
 
 ### Working folder: folders and the working set
 
