@@ -269,6 +269,8 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    feed and sends `live`; lock marks, tabs, worklist, bell and the CAD add-ins follow (fallback: the feed every 10 s),
                    move-dialog.js + move-rules.js + desktop/src/follow.rs = *Move to…* (files to another folder, preview, Undo; own copies follow, copies moved elsewhere at the next Get – #593),
                    desktop/src/localmove.rs = files of the own check-out moved by hand in the working folder (state moved_locally; the check-in moves them on the server – Move to… refuses checked-out files),
+                   desktop/src/update.rs = the update window: release check, checksum-verified download, in-place swap, signature of
+                   SHA256SUMS.txt against desktop/release-key.pub (empty = unsigned, #467),
                    crash.js = crash reports; desktop/src/commands.rs `blocking` = command work that can wait (keychain,
                    working folder, browser/opener, crash store, settings readers) on the blocking pool – only the instant,
                    click-ordered commands of tests::MAIN_THREAD_COMMANDS run on the main thread (guard test);

@@ -344,6 +344,8 @@ fn main() {
             commands::problem_report,
             commands::problem_report_open,
             commands::problem_report_save,
+            commands::problem_report_files,
+            commands::usage_reset_id,
             commands::set_report_url,
             commands::check_update,
             commands::dismiss_update,

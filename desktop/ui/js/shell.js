@@ -11,7 +11,7 @@ import { t } from "/static/shared/js/i18n.js";
 import { checkServerVersion, showConnect, showServerVersion } from "./connect.js";
 import { failedStart } from "./connect-rules.js";
 import { drawWorklist, homeView, localGetOutdated, navHead, redrawWorklist, refreshHome, selectView } from "./navigator.js";
-import { activeTab, closeTab, reloadActive, renderActive, renderTabs, tabShortcut } from "./tabs.js";
+import { activeTab, closeTab, homeOpen, reloadActive, renderActive, renderTabs, tabShortcut, updateHome } from "./tabs.js";
 import { agent, agentProfiles, applyAiPolicy, localAgentsAllowed, openAgent, schedulePaint, updateAgentControls } from "./agent.js";
 import { openRevision } from "./revision.js";
 import { impactGroups } from "./references.js";
@@ -37,7 +37,7 @@ import { initQuickSearch } from "./quick-search.js";
 import { archiveCounts } from "./archive-rules.js";
 import { startArchivedPrompt } from "./archive.js";
 import { POLL_MS, changedTabs, focusDue, frontAction, shouldCheck, stampIds } from "./live-tabs.js";
-import { GATHER_MS, freshlyLoaded, gatherLists, gatherTabs, listDelay, listTouched, planLive, staleTabs } from "./live-rules.js";
+import { GATHER_MS, LISTS_GAP_MS, freshlyLoaded, gatherLists, gatherTabs, listDelay, listTouched, planLive, staleTabs } from "./live-rules.js";
 
 // ======================================================================
 // Shell
@@ -362,7 +362,11 @@ export function openUpdateWindow(version) {
     } } }, action.label);
     actions.appendChild(btn);
   }, function (e) {
-    notes.textContent = "The release notes could not be loaded: " + errorText(e);
+    var failed = "The release notes could not be loaded: " + errorText(e);
+    rememberError(failed);
+    notes.textContent = failed;
+    var link = reportLink("Loading the release notes", errorText(e));
+    if (link) notes.append(" ", link);
   });
 }
 
@@ -1174,6 +1178,11 @@ export function onLive(event) {
   if (plan.worklist) gather("worklist", function () {
     if (session === scanSession && state.me) refreshWorklistCount().catch(function () {});
   });
+  // the Home page shows the product counts and the recent activity: any
+  // change moves them; loads at least LISTS_GAP_MS apart
+  else if (plan.bell && homeOpen()) gather("home", function () {
+    if (session === scanSession && state.me) fetchWorklist().catch(function () {});
+  }, LISTS_GAP_MS);
   if (plan.bell) gather("bell", function () {
     if (session === scanSession && state.me) pollNotifications(false);
   });
@@ -1189,6 +1198,8 @@ export function fetchWorklist() {
     var before = state.worklist;
     state.worklist = w;
     showWorklistCount();
+    // the Home page in front shows the same counts (#603)
+    updateHome(w);
     // the own check-outs changed (#451): Home's rows and the Check-outs
     // tabs show it at once, whichever action took or released the lock
     var marks = lockMarks(before, w, state.me);

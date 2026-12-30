@@ -21,7 +21,7 @@
 // themselves (onboarding-rules.js startCard). It stores only `done` – when
 // every step is ticked, or on *Hide*.
 
-import { TAURI, api, call, dialog, errorText, h, invoke, state, toast } from "./core.js";
+import { TAURI, api, call, dialog, errorNotice, errorText, h, invoke, state, toast } from "./core.js";
 import { t } from "/static/shared/js/i18n.js";
 import { CARD_STATUS, ONBOARDING_DISMISSED, ONBOARDING_DONE, ONBOARDING_STEPS, STEP_NAMES, cadLine, chosenGroup, finishLabel, groupCadText, groupList, isFinal, nextStep, noAssemblyMessage, onDisk, openLine, pickAssemblies, roleMessage, shouldShow, showTitle, skipReason, startCard, stepPosition, stepSummary } from "./onboarding-rules.js";
 import { gotGroups } from "./group-sync.js";
@@ -251,7 +251,8 @@ function openExtras(facts) {
     })));
   }, function (err) {
     if (wizard !== w) return;
-    list.replaceChildren(h("p.notice.error", { text: t("onboarding.open.failed", { group: group.code, error: errorText(err) }) }));
+    list.replaceChildren(errorNotice("p.notice.error", t("onboarding.open.failed", { group: group.code, error: errorText(err) }),
+      "Loading the items of " + group.code, [["group", group.code]]));
   });
   // the program: the same Rust rule as the chip next to *Check out and
   // open* (cad_open_plan); the line is filled in once it answered

@@ -656,6 +656,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    # step *Sign the checksum list* runs only when the maintainers have added
+    # the release key as a secret (#467)
+    env:
+      SIGN_RELEASE: ${{ secrets.RELEASE_SIGNING_KEY != '' }}
     steps:
       - uses: actions/checkout@v7
       # Only the binaries and installers – not the image-digest-* artifacts.
@@ -675,6 +679,28 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      # Detached Ed25519 signature of the list, naming the release; the desktop
+      # app checks it against desktop/release-key.pub (desktop/src/update.rs
+      # `signed_message`; docs/src/dev/release-checklist.md, "Release signing key")
+      - name: Sign the checksum list
+        if: env.SIGN_RELEASE == 'true'
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          (umask 077; printf '%s\n' "$RELEASE_SIGNING_KEY" > "$tmp/key.pem")
+          { printf 'TeamCraft release v%s\n' "$VERSION"; cat dist/SHA256SUMS.txt; } > "$tmp/message"
+          openssl pkeyutl -sign -rawin -inkey "$tmp/key.pem" -in "$tmp/message" -out dist/SHA256SUMS.txt.sig
+          # a key the app does not know would make it refuse the release
+          public=$(openssl pkey -in "$tmp/key.pem" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')
+          pinned=$(grep -v '^[[:space:]]*#' desktop/release-key.pub | tr -d ' \t\r' | tr 'A-F' 'a-f' | grep . || true)
+          if [ -n "$pinned" ] && ! grep -qxF "$public" <<< "$pinned"; then
+            echo "::error::RELEASE_SIGNING_KEY belongs to no key in desktop/release-key.pub"
+            exit 1
+          fi
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

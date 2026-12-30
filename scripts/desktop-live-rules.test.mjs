@@ -84,6 +84,13 @@ test("an item: the revision tabs ask for their stamps", () => {
   assert.deepEqual(p.locks, []);
 });
 
+test("trash requests and acknowledged dependents: the worklist follows", () => {
+  ["item.archive_request", "item.archive_withdraw", "item.restore", "impact.acknowledge", "impact.flag"].forEach((a) => {
+    const p = L.planLive({ subjects: [{ kind: "item", id: "i1", actions: [a], item_number: "P-9" }] }, me, worklist);
+    assert.equal(p.worklist, true, a);
+  });
+});
+
 test("other kinds only ring the bell", () => {
   const p = L.planLive({ subjects: [{ kind: "project", id: "g1", actions: ["project.update"] }, { bogus: true }, null] }, me, worklist);
   assert.equal(p.bell, true);

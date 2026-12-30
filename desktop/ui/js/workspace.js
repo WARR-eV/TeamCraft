@@ -180,7 +180,7 @@ export function revViewer(tab, el) {
     }, function (e) {
       otherAsked = false; // closing and opening tries again
       clear(otherBody);
-      otherBody.appendChild(h("p.hint", { text: errorText(e) }));
+      otherBody.appendChild(errorNotice("p.hint", errorText(e), "Asking which model states may show other components"));
     });
   } } }, [h("summary", { text: "Which components may be shown in another model state?" }), otherBody]);
   if (tab.viewerViewOf !== current.id + "/" + (tab.viewerVersion || "")) tab.viewerView = tab.viewerState = null;
@@ -597,7 +597,8 @@ export function reportDownload(r, quiet) {
     list("Moved to their new place (moved on the server)", r.moved || []),
     list("Failed", r.failed),
     list("No revision for the rule", r.unresolved),
-    list("Referenced in CAD files, not in TeamCraft", r.missing_references)
+    list("Referenced in CAD files, not in TeamCraft", r.missing_references),
+    r.failed.length ? reportLink("Getting files", r.failed.join("; "), [["failed", String(r.failed.length)]]) : null
   ]), [{ label: "Close", primary: true, submit: true, onClick: function (d) { d.close(); } }], { wide: true });
 }
 
@@ -1583,7 +1584,7 @@ export function addFilesDialog(tab, presetPaths) {
               p.exists_locally ? h("span.small", null, [" ", badge("clash", "exists"), " – replaces the file that is there"]) : null])]));
         });
         if (ticks.length) listing.appendChild(h("p.small.muted", { text: "Tick the files that may replace what is there; unticked ones are not added." }));
-      }, function (e) { clear(listing); listing.appendChild(h("p.error-text", { text: errorText(e) })); });
+      }, function (e) { clear(listing); listing.appendChild(errorNotice("p.error-text", errorText(e), "Listing the files to add", revisionInputs(rev))); });
     }
     subfolder.addEventListener("change", refresh);
     refresh();

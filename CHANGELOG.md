@@ -13,6 +13,21 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Added
+
+- **Problem report: attach the affected file** (#470). *Report a problem* can
+  take one file of your own check-outs along: off until ticked, shown with name,
+  size and a warning that it leaves the organisation; *Save report…* copies it
+  into a new folder beside the report. The app takes no screenshot.
+- *Settings → Privacy → Show what is sent* has **Reset id**, a new random
+  installation id (#383).
+- **Desktop app: the update download can check a signature of the release's
+  checksum list** (#467). With a public key in `desktop/release-key.pub` the app
+  installs only a release whose `SHA256SUMS.txt` carries a valid Ed25519
+  signature naming that release (`SHA256SUMS.txt.sig`); the release workflow
+  signs when the secret `RELEASE_SIGNING_KEY` exists. **No key is set yet:**
+  releases are unsigned and the app behaves as before.
+
 ### Fixed
 
 - **Change requests: repeating *Create change order* leaves no empty drafts**
@@ -28,6 +43,22 @@ see the notices in the README.
 - ***Save as…* keeps the mass settings** (#725): the density override, and with
   the files the length unit, the units shown and the geometry file. Measured
   mass, centre of gravity and inertia are not copied.
+- The desktop app obeys `DO_NOT_TRACK` and `TEAMCRAFT_NO_TELEMETRY`: the usage
+  report is then off (#383).
+- *Report…* is now also offered on the errors of the connect screen, the *Agent*
+  view, the settings, the results of a *Get*, of *Get project groups* and of a
+  CAD folder import, and on a few more that are shown in place (#381).
+- *Report a problem* shows its text at once, without waiting for the server
+  (#381).
+- **Live updates: a step of a change order** (submit, withdraw, rejection,
+  reopen, cancel, release) reaches open revision pages and tabs and the CAD
+  add-in panel at once (#603). The live feed names the revisions of the change
+  too, not only the change order.
+- Desktop app: the *Home* tab fills its counts and recent activity again while it
+  is shown, and the worklist follows trash requests and acknowledged dependents
+  of others (#603).
+- Desktop *Settings → Updates* no longer says that the app never downloads or
+  installs anything (the update window does, after a click).
 
 ### Documentation
 
@@ -40,6 +71,17 @@ see the notices in the README.
   runs the image of its first day (its cron line runs `reset`, which never
   pulls), needs the new `demo.sh` and the cron line switched to `update`, and
   gets `TEAMCRAFT_TRUSTED_PROXIES` from the installer.
+- The table of what is sent on the *Privacy* page is whole again (a row had
+  slipped above the title).
+
+### Security
+
+- Desktop app on Linux: `zbus` 5.19.2 and `zvariant` 5.15.2 fix
+  RUSTSEC-2026-0724, RUSTSEC-2026-0740 and RUSTSEC-2026-0741 (a message on the
+  D-Bus session bus cuts the app off from the bus, fills its memory or ends it)
+  for *Show in folder*. The keychain access still needs `zbus` 4, which gets no
+  fix: `deny.toml` ignores the three advisories for it with the reason, and the
+  threat model accepts them – only the user's own programs reach that bus.
 
 ## [0.4.0] - 2026-12-27
 

@@ -1,0 +1,9 @@
+# The public key TeamCraft releases are signed with (#467), built into the
+# desktop app by desktop/src/update.rs.
+#
+# NOT SET: with no key line below, the app checks downloads against
+# SHA256SUMS.txt only. To set it, add a line with the 32-byte Ed25519 public
+# key as 64 hex digits (docs/src/dev/release-checklist.md, "Release signing
+# key"; a second line only while keys change). From then on the app refuses a
+# release without a valid signature.
+# Never put a private key into this or any other file of the repository.

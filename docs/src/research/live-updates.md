@@ -135,6 +135,12 @@ summary or the details:
 * for revisions, the current check-out holder, so lists can update their
   lock marks in place without a request per row.
 
+The audit entry of a change order step names the change order only. For the
+steps that give revisions another state (submit, withdraw, rejection,
+reopen, cancel, release) the feed adds one `revision` subject per revision of
+the change whose item the reader may see, so open revision pages and tabs and
+the CAD add-ins follow without a rule of their own.
+
 Entries of deleted items are not delivered to readers other than
 administrators, because their visibility can no longer be checked. A tab
 showing a deleted revision still learns it from its stamp: the revision is
