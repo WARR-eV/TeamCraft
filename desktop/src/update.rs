@@ -3,7 +3,9 @@
 //! At most once an hour (and only while the user leaves it switched on in the
 //! settings) the app asks the GitHub releases API for the latest release and
 //! compares its version with its own. A newer one shows a notice with a link
-//! to the release page – nothing is downloaded or installed by the app.
+//! to the release page; nothing is downloaded or installed without a click.
+//! *Update now* checks the download against the release's checksum list and,
+//! once `release-key.pub` holds a key, that list against its signature (#467).
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -413,6 +415,72 @@ pub fn checksum_of(sums: &str, name: &str) -> Option<String> {
     found
 }
 
+// ------------------------------------------- release signature (#467)
+
+/// **The release keys.** `desktop/release-key.pub`, built into the app:
+/// comments only until the maintainers set a key – downloads are then checked
+/// against [`SUMS_FILE`] only. Once it holds one, a release is installed only
+/// with a valid [`SIGNATURE_FILE`]. A second line is for a change of keys.
+const RELEASE_KEY_FILE: &str = include_str!("../release-key.pub");
+/// The detached Ed25519 signature (64 raw bytes) of [`signed_message`].
+pub const SIGNATURE_FILE: &str = "SHA256SUMS.txt.sig";
+
+/// The keys in the text of `release-key.pub`: its lines that are no comments,
+/// each 64 hex digits; none = releases are not signed yet. Any other line is
+/// an error – a mistyped key never counts as "not signed".
+pub fn pinned_keys(file: &str) -> Result<Vec<[u8; 32]>, String> {
+    file.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|line| {
+            let mut key = [0u8; 32];
+            let decoded = hex::decode_to_slice(line, &mut key);
+            decoded.map(|()| key).map_err(|_| {
+                "The release key built into TeamCraft is not readable – nothing was downloaded."
+                    .to_string()
+            })
+        })
+        .collect()
+}
+
+/// What a release signature covers: a line naming the release, then the bytes
+/// of its [`SUMS_FILE`] – the signed list of one release never passes for
+/// another. `release.yml` (step *Sign the checksum list*) builds the same.
+pub fn signed_message(version: &str, sums: &[u8]) -> Vec<u8> {
+    let mut message = format!("TeamCraft release v{version}\n").into_bytes();
+    message.extend_from_slice(sums);
+    message
+}
+
+/// Is `sums` the checksum list of release `version`, as far as `keys` can tell?
+/// Without a key every list passes; with one, a `signature` that is missing or
+/// fits none of them is refused.
+pub fn check_signature(
+    keys: &[[u8; 32]],
+    version: &str,
+    sums: &[u8],
+    signature: Option<&[u8]>,
+) -> Result<(), String> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let signature = signature
+        .ok_or_else(|| format!("The release has no {SIGNATURE_FILE} – nothing was downloaded."))?;
+    let message = signed_message(version, sums);
+    let valid = keys.iter().any(|key| {
+        ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
+            .verify(&message, signature)
+            .is_ok()
+    });
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "The signature of {SUMS_FILE} is not valid for TeamCraft {version} – nothing was downloaded."
+        ))
+    }
+}
+
 /// A release as the update window shows it.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Release {
@@ -494,7 +562,8 @@ pub async fn release(version: &str) -> Result<Release, String> {
 }
 
 /// Downloads `name` of `release` into `dir` and checks it against the
-/// release's [`SUMS_FILE`]: a file that does not match, or has no line
+/// release's [`SUMS_FILE`] (and that list against its [`SIGNATURE_FILE`] once
+/// there is a release key): a file that does not match, or has no line
 /// there, is deleted and nothing changes. Returns the verified file.
 pub async fn download_verified(
     release: &Release,
@@ -514,17 +583,30 @@ pub async fn download_verified(
         url_of(SUMS_FILE).ok_or("The release has no SHA256SUMS.txt – nothing was downloaded.")?;
     let url = url_of(name).ok_or_else(|| format!("The release has no {name}."))?;
     let http = client(true)?;
-    let sums = http
-        .get(&sums_url)
-        .timeout(TIMEOUT)
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(|e| format!("SHA256SUMS.txt could not be loaded: {e}"))?
-        .text()
-        .await
-        .map_err(|e| e.to_string())?;
-    let expected = checksum_of(&sums, name).ok_or_else(|| {
+    // a small file of the release (the checksum list and its signature)
+    let small = |url: String, what: &'static str| {
+        let request = http.get(url).timeout(TIMEOUT);
+        async move {
+            request
+                .send()
+                .await
+                .and_then(|r| r.error_for_status())
+                .map_err(|e| format!("{what} could not be loaded: {e}"))?
+                .bytes()
+                .await
+                .map_err(|e| e.to_string())
+        }
+    };
+    let sums = small(sums_url, SUMS_FILE).await?;
+    // with a release key (#467) the list must be signed for this release
+    // before anything of it is trusted
+    let keys = pinned_keys(RELEASE_KEY_FILE)?;
+    let signature = match url_of(SIGNATURE_FILE).filter(|_| !keys.is_empty()) {
+        Some(url) => Some(small(url, SIGNATURE_FILE).await?),
+        None => None,
+    };
+    check_signature(&keys, &release.version, &sums, signature.as_deref())?;
+    let expected = checksum_of(&String::from_utf8_lossy(&sums), name).ok_or_else(|| {
         format!("SHA256SUMS.txt has no checksum for {name} – nothing was downloaded.")
     })?;
     tokio::fs::create_dir_all(dir)
@@ -1892,5 +1974,49 @@ mod tests {
         assert_eq!(r.assets.len(), 1);
         assert_eq!(r.assets[0].0, "SHA256SUMS.txt");
         assert!(release_of(&serde_json::json!({ "tag_name": "nightly" })).is_none());
+    }
+
+    #[test]
+    fn a_release_key_is_a_line_of_hex_or_nothing() {
+        // the file in the repository must always be readable
+        assert!(pinned_keys(RELEASE_KEY_FILE).is_ok());
+        assert_eq!(pinned_keys(""), Ok(vec![]));
+        assert_eq!(pinned_keys("# comment\r\n\r\n"), Ok(vec![]));
+        let (a, b) = ("ab".repeat(32), "CD".repeat(32));
+        assert_eq!(
+            pinned_keys(&format!("# the keys\r\n{a}\r\n{b}\n")),
+            Ok(vec![[0xab; 32], [0xcd; 32]])
+        );
+        // mistyped is never "not signed"
+        assert!(pinned_keys("abcd").is_err());
+        assert!(pinned_keys(&"zz".repeat(32)).is_err());
+        assert!(pinned_keys(&format!("{a}\nnot a key\n")).is_err());
+    }
+
+    #[test]
+    fn a_signed_release_needs_a_valid_signature() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        // a throw-away key, made here and gone with the test
+        let rng = ring::rand::SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let mut key = [0u8; 32];
+        key.copy_from_slice(pair.public_key().as_ref());
+        let sums: &[u8] = b"0000  TeamCraft_0.3.0_x64-setup.exe\n";
+        let signature = pair.sign(&signed_message("0.3.0", sums));
+        let good = Some(signature.as_ref());
+
+        // without a key nothing changes: no signature is asked for
+        assert!(check_signature(&[], "0.3.0", sums, None).is_ok());
+        assert!(check_signature(&[key], "0.3.0", sums, good).is_ok());
+        assert!(check_signature(&[[1u8; 32], key], "0.3.0", sums, good).is_ok());
+        let missing = check_signature(&[key], "0.3.0", sums, None).unwrap_err();
+        assert!(missing.contains(SIGNATURE_FILE), "{missing}");
+        // another release, a changed list, a broken signature, another key
+        assert!(check_signature(&[key], "0.3.1", sums, good).is_err());
+        assert!(check_signature(&[key], "0.3.0", b"1111  x\n", good).is_err());
+        let broken: &[u8] = &[0u8; 64];
+        assert!(check_signature(&[key], "0.3.0", sums, Some(broken)).is_err());
+        assert!(check_signature(&[[1u8; 32]], "0.3.0", sums, good).is_err());
     }
 }

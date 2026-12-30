@@ -639,6 +639,7 @@ without *Refresh*:
   scrolled it;
 * open revision, change order and change request tabs;
 * *My Worklist* and its count, and the bell;
+* the counts and *Recent activity* of the *Home* tab while it is in front;
 * the Inventor add-in's panel;
 * when your own check-out was cancelled elsewhere (on another computer or by
   an administrator), the files of it in your working folder become read-only
@@ -1645,7 +1646,8 @@ the **update window** with the release notes and:
 * **Update now** (Windows installers and portable zip, macOS, AppImage):
   downloads the file for your installation into your Downloads
   folder and checks it against the release's published checksums
-  (`SHA256SUMS.txt`). A file that does not match is deleted and nothing
+  (`SHA256SUMS.txt`); once the project signs its releases, the list must also
+  carry a valid signature for that release. A file that does not match is deleted and nothing
   changes. A Windows installer then starts after you confirm – TeamCraft
   closes, your working folder, sign-in and settings stay; on macOS the disk
   image opens and you drag TeamCraft to *Applications*. The Windows portable
@@ -1712,7 +1714,9 @@ Every error message has a **Report…** link – the messages at the bottom,
 the errors in a dialog, and the errors shown in place: a list or tab that
 could not be loaded, the new-item file check, *No BOM lines found* in the BOM
 import preview, the error on the 3D view (also when the model cannot be read
-or the graphics memory runs out) and the problems of *Check in all*. These
+or the graphics memory runs out), the problems of *Check in all*, of a Get, of
+*Get project groups* and of a CAD folder import, errors of the *Agent* view and
+of the settings, and the connect screen. These
 errors are also among the session's error messages a later report can add –
 each once, even when the list showing it is drawn again. Where a view, a
 list or a tab could not be loaded, **Try again** next to the error loads it once
@@ -1731,6 +1735,22 @@ removed. Edit the text as you like, then:
   long report is cut in the link and copied to the clipboard in full;
 * *Copy report* puts it on the clipboard;
 * *Save report…* writes it to a file (both work without a network).
+
+### Attaching the affected file
+
+*Attach the affected file* is off until you tick it. It offers only files of
+your own check-outs that are in the working folder (when the report comes from
+an error that names one of them, that one is preselected). Ticked, the dialog
+shows the file's name, size, item, revision and place, and warns that the file
+leaves your organisation once it is attached: its content is sent as it is,
+nothing is removed from it. The report then names the file and its size.
+*Save report…* copies the file into a new folder beside the report
+(`<report name>-files`); GitHub's issue form takes no attachment from a link, so
+you add that file to the issue yourself. *Open issue form* and *Copy report*
+never send or copy the file.
+
+The app takes no screenshot: attach one made with your system's own tool if it
+helps, after checking what it shows.
 
 The key inputs are what the action worked on, for example the project group,
 item number and revision of a check-out or check-in, the names of the ticked
@@ -1759,7 +1779,10 @@ numbers, paths, search terms or anything you type, and not who you are.
 *Settings → Privacy → Show what is sent* shows the exact report, and *Send an
 anonymous usage report* switches it off: nothing is then counted, kept or
 sent, the counts not sent yet are deleted, and *Show what is sent* says that
-the report is switched off (#473). If your organisation
+the report is switched off (#473). *Reset id* under *Show
+what is sent* makes a new random installation id. With `DO_NOT_TRACK` or
+`TEAMCRAFT_NO_TELEMETRY` set (to anything but `0`, `false`, `no`, `off`) in the
+computer's environment the report is always off. If your organisation
 set the `UsageStatistics` policy, the switch shows *Set by your organization*.
 The report stays with your organisation; your administrator decides whether the server
 shares a summary with the TeamCraft developers (off unless they turn it on) –

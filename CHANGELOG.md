@@ -13,8 +13,44 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Added
+
+- **Problem report: attach the affected file** (#470). *Report a problem* can
+  take one file of your own check-outs along: off until ticked, shown with name,
+  size and a warning that it leaves the organisation; *Save report…* copies it
+  into a new folder beside the report. The app takes no screenshot.
+- *Settings → Privacy → Show what is sent* has **Reset id**, a new random
+  installation id (#383).
+- **Desktop app: the update download can check a signature of the release's
+  checksum list** (#467). With a public key in `desktop/release-key.pub` the app
+  installs only a release whose `SHA256SUMS.txt` carries a valid Ed25519
+  signature naming that release (`SHA256SUMS.txt.sig`); the release workflow
+  signs when the secret `RELEASE_SIGNING_KEY` exists. **No key is set yet:**
+  releases are unsigned and the app behaves as before.
+
+### Fixed
+
+- The desktop app obeys `DO_NOT_TRACK` and `TEAMCRAFT_NO_TELEMETRY`: the usage
+  report is then off (#383).
+- *Report…* is now also offered on the errors of the connect screen, the *Agent*
+  view, the settings, the results of a *Get*, of *Get project groups* and of a
+  CAD folder import, and on a few more that are shown in place (#381).
+- *Report a problem* shows its text at once, without waiting for the server
+  (#381).
+- **Live updates: a step of a change order** (submit, withdraw, rejection,
+  reopen, cancel, release) reaches open revision pages and tabs and the CAD
+  add-in panel at once (#603). The live feed names the revisions of the change
+  too, not only the change order.
+- Desktop app: the *Home* tab fills its counts and recent activity again while it
+  is shown, and the worklist follows trash requests and acknowledged dependents
+  of others (#603).
+- Desktop *Settings → Updates* no longer says that the app never downloads or
+  installs anything (the update window does, after a click).
+
 ### Documentation
 
+- The table of what is sent on the *Privacy* page is whole again (a row had
+  slipped above the title).
 - **Live demo runbook: moving a demo to the next release.** The installer
   writes the newest release into `.env` when no `--version` is given, and the
   nightly `demo.sh update` only pulls that version again, so such a demo never

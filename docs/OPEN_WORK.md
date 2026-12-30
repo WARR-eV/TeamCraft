@@ -184,21 +184,25 @@ says so in its notes, and nothing moves to the next stage with an open blocker.
   sent*), *Admin → Usage statistics*, sharing an aggregate with the developers off by default
   (`TEAMCRAFT_USAGE_STATISTICS[_URL]`, `DO_NOT_TRACK`, `TEAMCRAFT_NO_TELEMETRY`); the desktop counts every
   listed action (guard test in `desktop/src/usage.rs`); a user switch *Send an anonymous usage report*, fixed by
-  the desktop policy `UsageStatistics` (0 off, 1 on, #473). Left: a collection service run by the project (where,
+  the desktop policy `UsageStatistics` (0 off, 1 on, #473), *Reset id*, `DO_NOT_TRACK` / `TEAMCRAFT_NO_TELEMETRY` also in
+  the desktop app. Left: a collection service run by the project (where,
   who operates it, retention) and its published results (#472)
 - [ ] Desktop: report a problem from any error (#381). Done: *Report…* on every toast and dialog error, *Help → Report a
   Problem…*, redacted prefilled report (`desktop/src/report.rs`), *Open issue form* / *Copy* / *Save*, own tracker
   setting, *Copy details* on web error pages, the server version in the report, the tracker as a desktop policy
   (`ReportUrl`), a request id on every answer and web error page (`x-request-id`, in the log line), the key inputs
   of the main actions (check-out/in, park, get, open, 3D preview, STEP/STL export, new item, add files, BOM and
-  folder import, request attachments). Left: screenshot and affected-file attachments (pending a decision: what a
-  screenshot may show, and the warning for a file that leaves the organisation, #470). Done since (#471): key inputs
+  folder import, request attachments). The affected file of an own check-out can go with the
+  report (*Save report…* copies it beside it, #470). Left: a screenshot of the window (#470) – the maintainers decide
+  what it may show; the webview offers no window capture without a new dependency. Done since (#471): key inputs
   of change orders, requests and settings; *Report…* on the errors shown in place (lists and tabs that failed to load,
   the new-item file check, the BOM preview, the 3D viewer's overlay, *Check in all* problems)
 - [ ] Desktop: one-click update (#377). Done: update window (release notes, *Skip this version*, *Remind me later*),
   *Help → Check for Updates…*, download of this installation's file verified against `SHA256SUMS.txt`, Windows
-  installers started, `.dmg` opened, a portable zip or AppImage swapped in place with *Restart now* (#466). Left: a
-  signature on the checksum list (release key built into the app). Done since: the update window and the connect
+  installers started, `.dmg` opened, a portable zip or AppImage swapped in place with *Restart now* (#466). Left:
+  signing is built and inactive (#467) – the maintainers decide signing method and key custody, create the key, set the
+  secret `RELEASE_SIGNING_KEY` and add the public key to `desktop/release-key.pub` (release checklist, *Release signing
+  key*). Done since: the update window and the connect
   notice name the desktop version the connected server needs (#468); the manual test script per install type for each
   RC (docs/src/dev/release-checklist.md, *Desktop update test*, #469)
 - [x] Desktop: managed deployment policies (#378) – Windows registry with ADMX/ADML templates, macOS configuration
@@ -571,9 +575,11 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   (`Hub::item_changed`); a checked-out row loses *Move to…*. Tests: `tests/live_updates.rs`, the unit tests of
   `src/live.rs`, `src/services/feed.rs`, `desktop/src/live.rs`, `scripts/desktop-live-rules.test.mjs`. The list of the
   *Files* view follows too (new, moved, renamed, archived files and items, new revisions and states; `followLists` in
-  `shell.js`, `refreshHome` in `navigator.js`). **Left:** search results load again only on *Refresh*; the swap of the
+  `shell.js`, `refreshHome` in `navigator.js`). A step of a change order names its revisions in the feed, so tabs, web
+  pages and the CAD panel follow it; the *Home* tab follows too. **Left:** search results load again only on *Refresh*; the swap of the
   list tried in the real app (`scripts/desktop-home-check.mjs` has a step for it); the latency measured on a real
-  installation behind nginx
+  installation behind nginx or Caddy ("under 2 s" is not measured yet, desktop and Inventor panel); a load measurement
+  with many idle streams (`tests/scale.rs`)
 - [x] Desktop: people in the title bar's search, the page of a person (latest check-ins, current check-outs) and the STL
   export of their part files (#608; `services::people`, `services::stl_export`, `GET /api/v1/files/{id}/stl`,
   `person.js`, `stl-export.js`). Tests: `tests/people.rs`, `scripts/desktop-person-rules.test.mjs`. **Left:** a ZIP of
@@ -644,7 +650,8 @@ half a state behind. Prefer tests that fail on a real regression over tests that
   nav entry with *Folders* / *List*; T15 desktop sub-tabs in the web order; T17 quiet secondary links; T21 labelled
   connection, bell dot, worklist badge tooltip; T23 scope-named edit buttons; T24 *Revise …* button, per-row
   acknowledge in a row menu; T25 display names and number-only links in history, review requests read once answered,
-  per-row *Mark as read*, notifications by day. **Left:** T19, T26, T27, T28, T29 (no decision yet), T22 (kept as it
+  per-row *Mark as read*, notifications by day. **Left:** T19, T26, T27, T28, T29 (no decision yet), T16's
+  second *Agents…* button and agent controls in the navigator (no decision recorded), T22 (kept as it
   is); from the decided themes – T7 hiding *Get TeamCraft Desktop* by "used the app" (it is in the account menu
   now), T9 a getting-started block on desktop Home, T13 the explorer's number link that opens (not chosen), T17 the
   amber of priority and impact (not chosen), T21 the Ko-fi pill (not chosen); screenshots of the new layouts

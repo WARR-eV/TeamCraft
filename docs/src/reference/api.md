@@ -347,7 +347,9 @@ first changed: `kind` is the audit log's entity type (`revision`, `item`,
 `webhook` and the like), `actions` what happened (at most 10, each once),
 `number` the change order's or request's number, for an item or revision
 the code of its item's group (`project_code`, `null` outside a group), and
-for a revision its item, code and the **current** lock holder. The feed never carries an
+for a revision its item, code and the **current** lock holder. A step of a change order
+that gives its revisions another state (submit, withdraw, rejection, reopen, cancel, release) names those
+revisions too, each with the change's action, as far as the caller may see their items. The feed never carries an
 entry's summary or details, and it follows the audit log's read rules: a
 subject of a need-to-know group the caller is not in, a change order or
 request the caller may not see, another user's account entries are left

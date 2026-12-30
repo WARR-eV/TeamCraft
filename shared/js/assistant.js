@@ -23,6 +23,8 @@
 //     privacy      string: where the data goes ("Anthropic", "your organisation's model server" …)
 //     onToggle(open)
 //     onBusy(busy) a question started or ended
+//     errorAction(text) → Node | null: what follows an error message (the
+//                  desktop's *Report…*)
 //     inline       true: a panel filling the host (the desktop's Agent tab) –
 //                  always open, no resize handle, no close button, nothing stored
 //     title        the heading (default "Ask TeamCraft")
@@ -297,7 +299,9 @@ export function mount(host, o) {
   function showError(text) {
     var old = log.querySelector(".tc-a-error");
     if (old) old.remove();
-    log.appendChild(el("p", { class: "tc-a-error", role: "alert", text: text }));
+    var line = log.appendChild(el("p", { class: "tc-a-error", role: "alert", text: text }));
+    var action = o.errorAction ? o.errorAction(text) : null;
+    if (action) line.append(" ", action);
     scrollDown();
   }
 

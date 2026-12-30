@@ -2,7 +2,7 @@
 // TeamCraft Desktop – Whole project groups locally.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { api, call, dialog, enc, errorText, field, h, state, toast } from "./core.js";
+import { api, call, dialog, enc, errorText, field, h, reportLink, state, toast } from "./core.js";
 import { fmtSize, label } from "/static/shared/js/format.js";
 import { addDownload, allPages, getSizeText, groupsGetResult, mergeGotGroups, rememberGroups } from "./get-rules.js";
 import { freshProjects, rescanLocalChanges } from "./shell.js";
@@ -221,7 +221,8 @@ function showResult(d, content, r) {
     ]),
     r.problems.length ? h("div.stack", null, [
       h("p.small", { text: r.problems.length === 1 ? "1 problem:" : r.problems.length + " problems:" }),
-      h("ul.small.get-problems", null, r.problems.map(function (p) { return h("li.mono", { text: p }); }))
+      h("ul.small.get-problems", null, r.problems.map(function (p) { return h("li.mono", { text: p }); })),
+      reportLink("Getting project groups", r.problems.join("; "))
     ]) : null,
     r.outcome === "stopped" ? h("p.small.muted", { text: "Get the groups again to copy the rest – files already copied are skipped." }) : null
   ].filter(Boolean));

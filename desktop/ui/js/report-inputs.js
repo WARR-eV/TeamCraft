@@ -122,3 +122,35 @@ export function checkInAllFailure(list) {
   if (!Array.isArray(list) || !list.length) return null;
   return failureOf("Checking in all my check-outs", list.join("; "), [["failed", String(list.length)]]);
 }
+
+/**
+ * The files offered as a report's *affected file* (#470): those of `files`
+ * (problem_report_files: the files marked checked out in the working folder)
+ * whose revision is in `checkouts`, the worklist's check-outs of the server –
+ * a lock released meanwhile offers nothing. Without a worklist (never loaded,
+ * e.g. no network) the marks of the working folder alone count.
+ */
+export function attachableFiles(files, checkouts) {
+  files = Array.isArray(files) ? files : [];
+  if (!Array.isArray(checkouts)) return files;
+  var mine = checkouts.map(function (r) { return String(r.item_number + "/" + r.code).toLowerCase(); });
+  return files.filter(function (f) { return mine.indexOf(String(f.item + "/" + f.revision).toLowerCase()) !== -1; });
+}
+
+/**
+ * The index in `files` of the file the failure's `inputs` name (its "file",
+ * of its "item" and "revision" when given), or -1.
+ */
+export function affectedFileIndex(files, inputs) {
+  var by = {};
+  reportInputs(inputs).forEach(function (kv) { by[kv[0].toLowerCase()] = kv[1].toLowerCase(); });
+  if (!by.file) return -1;
+  for (var i = 0; i < files.length; i++) {
+    var f = files[i];
+    if (String(f.name).toLowerCase() !== by.file) continue;
+    if (by.item && String(f.item).toLowerCase() !== by.item) continue;
+    if (by.revision && String(f.revision).toLowerCase() !== by.revision) continue;
+    return i;
+  }
+  return -1;
+}

@@ -11,7 +11,7 @@
 //
 // Modules: core.js, skins.js, connect.js, shell.js, navigator.js, tabs.js, tasks.js, task-rules.js, assistant.js, agent.js, revision.js, references.js, workspace.js, change.js, requests.js, dialogs.js, bom-import.js, bom-lines.js, group-sync.js, folder-import.js, settings.js, onboarding-rules.js, onboarding.js, crash.js, drop.js, key-rules.js, submit-rules.js, picture-rules.js, main.js.
 
-import { $, TAURI, call, errorText, h, invoke, setStatus, state, toast, withBuild } from "./core.js";
+import { $, TAURI, call, errorNotice, errorText, h, invoke, setStatus, state, toast, withBuild } from "./core.js";
 import { applySkin } from "./skins.js";
 import { checkServerVersion, initConnect, showConnect, startLocalServer, tryLocalServer } from "./connect.js";
 import { checkUpdateNow, enterShell, initShell, onLive, onPackageProgress, refreshWorklistCount, uploadLine } from "./shell.js";
@@ -227,7 +227,7 @@ export function boot() {
     // what an earlier session left behind: the user decides whether to share it
     checkCrashReports();
   }, function (err) {
-    document.body.appendChild(h("p.notice.error", { text: "TeamCraft could not start: " + errorText(err) }));
+    document.body.appendChild(errorNotice("p.notice.error", "TeamCraft could not start: " + errorText(err), "Starting TeamCraft"));
   });
 }
 
