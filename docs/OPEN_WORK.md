@@ -400,9 +400,11 @@ half a state behind. Prefer tests that fail on a real regression over tests that
 - [x] `cargo deny` for `desktop/Cargo.lock`: the first run found three "unmaintained" notices (zvariant,
   zbus_names, zvariant_derive – merged into zbus 6, pulled in by keyring and Tauri through zbus 4/5), ignored with a
   reason in `deny.toml`; the job blocks like the server one
-- [ ] Desktop: the vulnerability RUSTSEC-2026-0724 (zbus 4/5 stop reading a D-Bus connection at an unknown header
-  field or flag) is ignored in `deny.toml` and accepted in the threat model (*Desktop app ↔ server*) – no fixed
-  zbus 4/5 release. Drop the ignore, and the three zbus "unmaintained" ones, when keyring and Tauri move to zbus 6
+- [ ] Desktop: the vulnerabilities RUSTSEC-2026-0724, -0740 and -0741 (a message on the session bus cuts the app off
+  from D-Bus or makes it panic) are fixed in zbus 5 (5.19.2, 2026-12-30) and ignored for zbus 4 / zvariant 4 in
+  `deny.toml`, accepted in the threat model (*Desktop app ↔ server*) – these get no fixed release. Drop the ignores
+  when `keyring` (3.6 needs zbus 4) is replaced by a version without it, and the three zbus "unmaintained" ones when
+  Tauri moves to zbus 6 as well
 - [ ] Flaky desktop test on macOS: `resume::tests::a_wrong_part_is_started_over_and_a_complete_one_only_renamed`
   (`desktop/src/resume.rs`, the assertion on the recorded `Range` headers) fails in about 2 of 15 runs – record the
   header before the test server answers, or compare the set of ranges instead of their order
