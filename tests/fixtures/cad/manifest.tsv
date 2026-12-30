@@ -76,3 +76,28 @@ cf36e0ee568da7a2b04467e97482bb24edf23501cf6ac53b6f56651f8e14eb3c	9478	openskp/sd
 8a4619b39eaaa41725ef5dde415c61c116369fff4c190e88b8d63176b097e5a4	5858	openskp/single_material_v17.skp	sketchup	openskp@e7b4674:packages/cpp/tests/fixtures/single_material_v17.skp
 470d540432636acb5a35184393f9bed1c5e246037532da701209340d847bc728	15636	openskp/style_watermark.skp	sketchup	openskp@e7b4674:packages/cpp/tests/fixtures/style_watermark.skp
 48c85a5b02bd03767f0bc7ef1c2fee907d355698b0d5bb572ff4e41cb3926585	8475	openskp/zero_material_custom_layer_v18.skp	sketchup	openskp@e7b4674:packages/cpp/tests/fixtures/zero_material_custom_layer_v18.skp
+463a458e4500c1b6dbbace8f69a976d19957adb473d9dab61ac0b1dad26dd129	9558	iges/box-solid-inch.igs	iges	written by hand for TeamCraft (MPL-2.0), synthetic – no CAD program
+5f70842e2bbbb20ca17dd95e4d0fbc0beb69a477809d1e8be267742c5b180fb4	5265	iges/cylinder-solid.igs	iges	written by hand for TeamCraft (MPL-2.0), synthetic – no CAD program
+7a53f7ebd3e323631d38b6c75a1d981c097431dff97c9785497b7c78e68b5845	1458	iges/plate-surface.igs	iges	written by hand for TeamCraft (MPL-2.0), synthetic – no CAD program
+c0333a3cbbdef4bb57e63bc99d5b5b0c8b968d50fe7c4393d50b262a0e17ddec	6425	kicad/board.kicad_pcb	kicad-pcb	written for TeamCraft (MPL-2.0), synthetic test board
+93e56ed29c404b881612ecf764eaf009d9725d64b53f29f6815fa3a182fce4df	9947	kicad/models/b1.step	step	written for TeamCraft (MPL-2.0), synthetic test board
+f1e08a0794153d94d73e212a0d09095a954c741b319954d268c7e6c4411a7d9a	9981	kicad/models/b2.step	step	written for TeamCraft (MPL-2.0), synthetic test board
+52c702c9f4986391f8846cd1d236ec5bd1661d32a7adc4faf241016391a2a6b5	9998	kicad/models/b3.step	step	written for TeamCraft (MPL-2.0), synthetic test board
+5e443b4c294b07f0978f0a7882727952740afd827cd9ad3569fe388a9104168e	9957	kicad/models/f1.step	step	written for TeamCraft (MPL-2.0), synthetic test board
+a525d2f5fc8b0bdfc081b870d033ad3758c1895c6acc705fd540b161a90a9e0d	9967	kicad/models/f2.step	step	written for TeamCraft (MPL-2.0), synthetic test board
+0f3f0f814a521f992a02ae9bd51e4123838e667392c0f8f70a4062f041792b80	9984	kicad/models/f3.step	step	written for TeamCraft (MPL-2.0), synthetic test board
+4df7fb956f99ebda63be8d932983e0edd5195caa847c24ec2c2194ef6448f782	9980	kicad/models/f4.step	step	written for TeamCraft (MPL-2.0), synthetic test board
+ba48e57805b163bd9a46dc4658200d82e5e908ba3558752366038686ced544f6	9998	kicad/models/f5.step	step	written for TeamCraft (MPL-2.0), synthetic test board
+62767e2f71dea608238059cdde44a6a8d48686444598c65189d8526e2f5df48d	9969	kicad/models/f6.step	step	written for TeamCraft (MPL-2.0), synthetic test board
+cd20429985e2484ce97e00a04bea046146f6c6ff3b65658940f7133533d71753	9958	kicad/models/w1.step	step	written for TeamCraft (MPL-2.0), synthetic test board
+575963c7536d72278a774113cf5c068f53a4acfaf322314b1576ab456970e9f1	324	kicad/models/w1.wrl	vrml	written for TeamCraft (MPL-2.0), synthetic test board
+55d311d3d36d4bf62815cadc6a9783638bcc52db98c72ebc53effe6dacfdfa7f	13365	iges/occt-box-inch.igs	iges	made for TeamCraft with OpenCASCADE 7.6 (DRAW, brepiges in B-rep mode), MPL-2.0
+d9f62ac0bad624ff0f0a4092a1afa365d05a10ab13cdbe64b1d4966f18192cfd	17901	iges/occt-plate-hole.igs	iges	made for TeamCraft with OpenCASCADE 7.6 (DRAW, brepiges in B-rep mode), MPL-2.0
+05b09c49d9b794af912b3361d7aded17b6cee3a9c79b0b853dab92d22f977124	7857	iges/occt-cone.igs	iges	made for TeamCraft with OpenCASCADE 7.6 (DRAW, brepiges in B-rep mode), MPL-2.0
+fb32aaf9f5543596d137f131a23608679c458a1af0be1ac6ed47294c244ea75b	4617	iges/occt-sphere.igs	iges	made for TeamCraft with OpenCASCADE 7.6 (DRAW, brepiges in B-rep mode), MPL-2.0
+8d995c3c31575d1ff997e5512df8d1903a776b5b51a39024bf4c995fccd1b9ba	4779	iges/occt-torus.igs	iges	made for TeamCraft with OpenCASCADE 7.6 (DRAW, brepiges in B-rep mode), MPL-2.0
+6d9c0776e31bef4495433e836c515276b5f5ad21db35618aa80799038f83fa4a	4033498	iges/solidworks-impeller.igs	iges	pyiges 0.4.0 (MIT, The PyVista Developers), src/pyiges/examples/impeller.igs; SolidWorks 2010 export, user and folder names overwritten
+ae03d31a61af13841427e227223d45d8f2bcac413ee7c117c2fee842e6f7fc2a	186200	kicad-demos/ecc83-pp-7.kicad_pcb	kicad-pcb	demos/ecc83/ecc83-pp.kicad_pcb of KiCad's branch 7.0 (CC BY-SA 4.0)
+87eb417dbeb4910b17b0278297fb52668fd30eed4e6896968ed3d595d982fff5	160775	kicad-demos/ecc83-pp-8.kicad_pcb	kicad-pcb	demos/ecc83/ecc83-pp.kicad_pcb of KiCad's branch 8.0 (CC BY-SA 4.0)
+0ab45f4f8c90ac877e3313a1888d875107f2be3fc2b2f40cfb7927873b35260c	158878	kicad-demos/ecc83-pp-9.kicad_pcb	kicad-pcb	demos/ecc83/ecc83-pp.kicad_pcb of KiCad's branch 9.0 (CC BY-SA 4.0)
+b1ef620e6fe03b40ff938f26244612d1cad279fcdba414b5f763adbfba696c96	246698	kicad-demos/ecc83.wrl	vrml	demos/ecc83/3d_shapes/ecc83.wrl of KiCad's branch 9.0 (CC BY-SA 4.0)

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/connect-rules.js");
 const src = fs.readFileSync(file, "utf8");
-const { failedStart } = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+const { failedStart, sameSignIn } = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
 function test(name, fn) { fn(); n++; console.log("ok - " + name); }
@@ -42,6 +42,14 @@ test("an error of the app itself is no server that does not answer", () => {
   assert.equal(failedStart(new TypeError("x"), true), "signin");
   assert.equal(failedStart("x", true), "signin");
   assert.equal(failedStart(undefined, true), "signin");
+});
+
+test("dialogs come back for the same user of the same server only", () => {
+  const before = { server: "https://a.example", user: "u1" };
+  assert.equal(sameSignIn(before, { server: "https://a.example", user: "u1" }), true);
+  assert.equal(sameSignIn(before, { server: "https://a.example", user: "u2" }), false);
+  assert.equal(sameSignIn(before, { server: "https://b.example", user: "u1" }), false);
+  assert.equal(sameSignIn(null, before), false);
 });
 
 console.log(n + " tests passed");

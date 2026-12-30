@@ -310,8 +310,8 @@ that says what the choice needs. The message (`open`, `open_ack`,
 - When Inventor refuses the model state or the design view, the add-in opens the
   file without them: a file in *[Primary]* is better than none.
 - The names come from the server, which reads them from the file
-  (`GET /api/v1/files/{id}/design-views`: the design views; `model_states`
-  stays empty until they are read, see
+  (`GET /api/v1/files/{id}/design-views`: the design views and, for an
+  assembly with several, the model states, see
   [Model states and design views](inventor-model-states.md)); neither the
   desktop app nor the add-in reads the file for it.
 
@@ -389,8 +389,10 @@ wrong `DesignViewRepresentation` is an error or ignored.
   *Remove*. Documented in `deploy/desktop-policies/` with the MVP.
   **Built (December 2026) as a switch:** `0` = off (no pipe or socket;
   `cad-link.json` says `cad_addins: false`, so the add-in can say why),
-  `1` or not set = allowed. `required` comes with *Settings → CAD
-  add-ins* as the value `2`, which today's apps read as not set.
+  `1` or not set = allowed. `required` is built as a switch of its own,
+  `CadAddinsRequired` (not as a third value: a Group Policy setting that is
+  enabled or disabled keeps its meaning, and no two settings write one
+  registry value).
 
 ## Decision
 
@@ -427,8 +429,8 @@ wrong `DesignViewRepresentation` is an error or ignored.
 4. ~~*Settings → CAD add-ins*~~ – built (December 2026, `desktop/src/cadaddin.rs`)
    for installers that carry the add-in files; the released ones do not yet,
    because CI has no Inventor API assembly (`desktop/README.md`). Left from the
-   Inventor MVP: the add-in in the released installer, `CadAddins` = 2
-   (*required*; 0 and 1 are built), the FreeCAD reference add-in in CI.
+   Inventor MVP: the add-in in the released installer and the FreeCAD
+   reference add-in in CI.
 
 ## Verified on Inventor
 

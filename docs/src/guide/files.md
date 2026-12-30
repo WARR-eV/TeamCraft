@@ -58,7 +58,7 @@ group below the list, e.g. *2 files in other CAD formats (SolidWorks, Inventor)*
 
 ## 3D preview
 
-Meshes, point clouds and STEP models open in a WebGL viewer in the browser
+Meshes, point clouds, STEP and IGES models open in a WebGL viewer in the browser
 and in the desktop app. Drag to rotate, wheel or pinch to zoom, arrow keys to
 turn, double-click to reset; the *Z up* toggle switches the convention
 (pressed: Z up, not pressed: Y up). A model opens fitted to the view; *Reset
@@ -158,7 +158,7 @@ has the same notes under `/api/v1/file-versions/{id}/annotations`.
 
 | Previewed           | Formats                                                                                                                                                |
 |---------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
-| B-rep (tessellated) | STEP (`.step`, `.stp`, `.p21`)                                                                                                                         |
+| B-rep (tessellated) | STEP (`.step`, `.stp`, `.p21`), IGES (`.igs`, `.iges`; solids and surfaces)                                                                                          |
 | Native CAD          | NX parts (`.prt`), SOLIDWORKS parts (`.sldprt`, 2015+), Inventor parts (`.ipt`) – the tessellation stored in the file; their assemblies from the parts |
 | Native CAD          | CATIA V5 parts (`.CATPart`) – the visualisation data stored in the file; products (`.CATProduct`) from the parts                                       |
 | Native CAD          | Rhino models (`.3dm`) – the meshes stored in the file, SubD objects refined from their control net                                                     |
@@ -192,6 +192,9 @@ silently empty canvas.
 When a STEP preview shows only part of the model, the line below the viewer
 says **partial preview: N of M faces** – the missing faces use geometry the
 kernel cannot tessellate. Details: [STEP in the 3D preview](../reference/formats.md#step-in-the-3d-preview).
+IGES files say the same for entities the preview does not read ([IGES in the
+3D preview](../reference/formats.md#iges-in-the-3d-preview)); their names are
+not shown.
 
 The preview of an assembly takes every part once and draws it wherever it is
 used. The different parts together may have 8 million triangles, and all
@@ -330,6 +333,35 @@ file. Cylinders stay cylinders and radii stay exact, unlike in an STL file.
 Like an STL file it is made in the isolated preview process, kept in the
 cache, and recorded as a download in the read log of a restricted group. REST
 API: [`GET /api/v1/files/{id}/step`](../reference/api.md#an-inventor-part-as-a-step-file).
+
+## 2D preview of DXF drawings
+
+A DXF file has a *2D view* on the revision page, in the vault explorer and, in
+the desktop app, in the *2D viewer* tab (and *2D* in the *Files* tab). Drag to
+pan, wheel to zoom at the pointer, double-click or *Fit to view* to see the
+whole drawing, and switch layers on and off with their boxes (the keyboard works
+too: arrows, + and -, 0).
+
+Above the drawing you see what TeamCraft could measure: the unit of the file,
+the size and, for a flat part with closed contours, the area inside the outer
+contour (holes are not subtracted), the total cut length and the number of
+contours. A value that is not certain is not shown, and a line of text says why
+(no unit in the file, entities that are not shown, an open or crossing contour,
+dimensions in the drawing). Check the numbers against your CAD program before
+you order from them; details in
+[Supported file formats](../reference/formats.md#dxf-in-the-2d-preview).
+
+## Board files (Gerber and drill files)
+
+Gerber layers and Excellon drill files have the same *2D view*. A revision that
+holds some also has **Board view** at the head of its *Files* list: all layers
+on top of each other in fixed colours, each switched on and off with its box,
+with the board size, the number of copper layers, holes and slots. It says when
+no outline or drill file is among them, or when a layer is not recognised by its
+attributes or name. Upload the Gerber and drill files of one fabrication data
+set to one revision. Check sizes and holes in your CAD program before you
+order; see
+[Supported file formats](../reference/formats.md#gerber-and-drill-files-in-the-2d-preview).
 
 ## Previews of native CAD files
 

@@ -129,6 +129,7 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
       assemblies (from their parts);
     - Rhino models (`.3dm`, SubD included), SketchUp models (`.skp`, SketchUp
       3 to today), JT files with their whole assembly, Fusion designs (`.f3d`);
+    - IGES solids and surfaces, and KiCad boards with their component models;
     - STL, OBJ, PLY, 3MF, glTF, point clouds (PTS, XYZ, LAS and laser-scanner
       E57 with every scan placed by its pose) and more;
     - a 3D mouse (6-axis controller) moves the view: browsers with WebHID and
@@ -136,6 +137,9 @@ the web UI with headless Chrome, TeamCraft Desktop on a virtual X display.
 - **CAD thumbnails** – the preview images stored in Inventor drawings and Solid
   Edge files, and a sharper thumbnail rendered from the 3D preview for NX,
   SOLIDWORKS, Inventor, CATIA, Creo, Rhino, SketchUp, JT and Fusion files.
+- **2D previews** – DXF drawings, Gerber and drill files with a stacked board
+  view, in the browser and the desktop app, with thumbnails; sizes only when
+  they are certain.
 - **Thumbnails in every list** – the picture of the main model heads the
   revision page and every row of the item list, the search results, the vault
   explorer and the desktop app's *Files* views (lazy-loaded, cached by content hash).

@@ -214,8 +214,7 @@ in the one you chose with *Open in…* there – see
 [Check out and open](desktop.md#check-out-and-open). By itself Inventor opens
 the design view *[Primary]*, which is locked: what you show or hide in it is
 not saved. The add-in opens a chosen **model state** the same way; the desktop
-app offers them once the server reads their names from the file, which it does
-not do yet.
+app offers the model states of an assembly that has several.
 
 For that Inventor has to be running, with the panel saying *Connected*,
 and work with the project file of your working folder. If Inventor cannot open
@@ -400,7 +399,8 @@ Details for administrators and reviewers:
 
 - the add-in in the official downloads of the desktop app;
 - an add-in for Siemens NX, SOLIDWORKS or Solid Edge;
-- machine-wide installation for all users of a computer;
+- an installer for all users of a computer (IT can copy the add-in by hand,
+  see [Deploying the desktop app](../admin/desktop-deployment.md#the-inventor-add-in-for-all-users-of-a-computer));
 - *Check out* of parts of an assembly that are not open in Inventor – use the
   desktop app;
 - another design view in an assembly that is open already – switch it in

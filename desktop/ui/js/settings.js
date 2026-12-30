@@ -3,7 +3,7 @@
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
 import { previewParts } from "./preview-parts.js";
-import { SKINS, TAURI, api, call, confirmDialog, dialog, errorText, field, h, run, state, toast, withBuild } from "./core.js";
+import { SKINS, TAURI, api, call, confirmDialog, dialog, errorNotice, errorText, field, h, markSaved, markTyped, run, state, toast, withBuild } from "./core.js";
 import { label } from "/static/shared/js/format.js";
 import { LANGUAGES, negotiate, t } from "/static/shared/js/i18n.js";
 import { applySkin } from "./skins.js";
@@ -73,17 +73,17 @@ export function openSettings() {
   var languageSelect = languageSelector();
   var current = document.documentElement.getAttribute("data-skin");
   var ws = h("input", { type: "text", value: state.session.workspace_dir, spellcheck: "false" });
-  var withParts = h("input", { type: "checkbox", checked: state.session.checkout_parts !== false, on: { change: function () {
+  var withParts = h("input", { type: "checkbox", "data-applied": true, checked: state.session.checkout_parts !== false, on: { change: function () {
     var on = withParts.checked;
     call("set_checkout_parts", { enabled: on }).then(function () { state.session.checkout_parts = on; },
       function (e) { withParts.checked = !on; toast(errorText(e), "error", "Saving a setting", settingInputs("check out with parts", on)); });
   } } });
-  var watchFolder = h("input", { type: "checkbox", checked: state.session.watch_folder !== false, on: { change: function () {
+  var watchFolder = h("input", { type: "checkbox", "data-applied": true, checked: state.session.watch_folder !== false, on: { change: function () {
     var on = watchFolder.checked;
     call("set_watch_folder", { enabled: on }).then(function () { state.session.watch_folder = on; },
       function (e) { watchFolder.checked = !on; toast(errorText(e), "error", "Saving a setting", settingInputs("watch the working folder", on)); });
   } } });
-  var getAtStart = h("input", { type: "checkbox", checked: state.session.get_at_start !== false, on: { change: function () {
+  var getAtStart = h("input", { type: "checkbox", "data-applied": true, checked: state.session.get_at_start !== false, on: { change: function () {
     var on = getAtStart.checked;
     call("set_get_at_start", { enabled: on }).then(function () { state.session.get_at_start = on; },
       function (e) { getAtStart.checked = !on; toast(errorText(e), "error", "Saving a setting", settingInputs("get outdated files at start", on)); });
@@ -91,20 +91,20 @@ export function openSettings() {
   var notifyBox = h("div.stack");
   var notify = notificationSettings(notifyBox);
   var addinBox = h("div.stack.cad-addins");
-  var updateCheck = h("input", { type: "checkbox", checked: !!state.session.update_check, disabled: fixedByPolicy("update_check"), on: { change: function () {
+  var updateCheck = h("input", { type: "checkbox", "data-applied": true, checked: !!state.session.update_check, disabled: fixedByPolicy("update_check"), on: { change: function () {
     var on = updateCheck.checked;
     call("set_update_check", { enabled: on }).then(function () {
       state.session.update_check = on;
       checkUpdate();
     }, function (e) { updateCheck.checked = !on; toast(errorText(e), "error", "Saving a setting", settingInputs("update check", on)); });
   } } });
-  var crashPrompt = h("input", { type: "checkbox", checked: state.session.crash_prompt !== false, disabled: fixedByPolicy("crash_prompt"), on: { change: function () {
+  var crashPrompt = h("input", { type: "checkbox", "data-applied": true, checked: state.session.crash_prompt !== false, disabled: fixedByPolicy("crash_prompt"), on: { change: function () {
     var on = crashPrompt.checked;
     call("set_crash_prompt", { enabled: on }).then(function () { state.session.crash_prompt = on; },
       function (e) { crashPrompt.checked = !on; toast(errorText(e), "error", "Saving a setting", settingInputs("crash report prompt", on)); });
   } } });
   // the Ko-fi tag at start (#403); switched off, a tag shown now goes too
-  var donateTag = h("input", { type: "checkbox", checked: state.session.donate_tag !== false, disabled: fixedByPolicy("donate_tag"), on: { change: function () {
+  var donateTag = h("input", { type: "checkbox", "data-applied": true, checked: state.session.donate_tag !== false, disabled: fixedByPolicy("donate_tag"), on: { change: function () {
     var on = donateTag.checked;
     call("set_donate_tag", { enabled: on }).then(function () {
       state.session.donate_tag = on;
@@ -113,7 +113,7 @@ export function openSettings() {
   } } });
   // the daily usage report to the own server (#383, #473); the policy
   // UsageStatistics fixes it either way
-  var usageReport = h("input", { type: "checkbox", checked: state.session.usage_report !== false, disabled: fixedByPolicy("usage_statistics"), on: { change: function () {
+  var usageReport = h("input", { type: "checkbox", "data-applied": true, checked: state.session.usage_report !== false, disabled: fixedByPolicy("usage_statistics") || state.session.usage_opted_out, on: { change: function () {
     var on = usageReport.checked;
     call("set_usage_report", { enabled: on }).then(function () { state.session.usage_report = on; },
       function (e) { usageReport.checked = !on; toast(errorText(e), "error", "Saving a setting", settingInputs("usage report", on)); });
@@ -121,7 +121,7 @@ export function openSettings() {
   // *Report a problem* (#381): the operator's own tracker instead of GitHub
   var reportUrl = h("input", { type: "url", value: state.session.report_url || "", spellcheck: "false", disabled: fixedByPolicy("report_url"), placeholder: "https://github.com/WARR-eV/TeamCraft/issues/new", on: { change: function () {
     var url = reportUrl.value.trim();
-    call("set_report_url", { url: url }).then(function () { state.session.report_url = url || null; toast("Problem reports go to " + (url || "GitHub")); },
+    call("set_report_url", { url: url }).then(function () { state.session.report_url = url || null; markSaved(reportUrl); toast("Problem reports go to " + (url || "GitHub")); },
       function (e) { toast(errorText(e), "error", "Saving a setting", settingInputs("report address", url ? "custom" : "GitHub")); });
   } } });
   var serverInsecure = h("p.notice.warn.small.hidden", { text: "This server is reached over plain http:// – the token and all data cross the network unencrypted. Ask your administrator for the https:// address." });
@@ -149,7 +149,7 @@ export function openSettings() {
     h("h3", { text: t("settings.workspace") }),
     field("Folder for checked-out files", h("div.row", null, [ws,
       TAURI.dialog ? h("button", { type: "button", on: { click: function () {
-        TAURI.dialog.open({ directory: true, defaultPath: ws.value }).then(function (dir) { if (dir) ws.value = dir; });
+        TAURI.dialog.open({ directory: true, defaultPath: ws.value }).then(function (dir) { if (dir) { ws.value = dir; markTyped(ws); } });
       } } }, "Choose…") : null])),
     h("label.check", null, [withParts, "When checking out an assembly, also get its parts"]),
     h("label.check", null, [watchFolder, "Watch the working folder in the background – the worklist follows your changes, " +
@@ -173,10 +173,11 @@ export function openSettings() {
     h("h3", { text: t("settings.updates") }),
     h("label.check", null, [updateCheck, "Tell me when a new version is out"]),
     managedNote("update_check"),
-    h("p.hint", { text: "Asks GitHub for the latest TeamCraft release at most once an hour and shows a link in the status bar. Nothing is downloaded or installed by the app." }),
+    h("p.hint", { text: "Asks GitHub for the latest TeamCraft release at most once an hour and shows a link in the status bar. Nothing is downloaded or installed until you choose it in the update window." }),
     h("h3", { text: "Privacy" }),
     h("label.check", null, [usageReport, "Send an anonymous usage report to my TeamCraft server"]),
     managedNote("usage_statistics"),
+    state.session.usage_opted_out ? h("p.hint", { text: "Switched off by DO_NOT_TRACK or TEAMCRAFT_NO_TELEMETRY in this computer's environment." }) : null,
     h("p.hint", { text: "One report per day of use: a random id of this installation, the app version, operating system, package type, active minutes and counts of fixed actions (check-outs, check-ins, 3D previews …) – never names, numbers, paths, search terms or anything you type. Switched off, nothing is counted, kept or sent, and the counts not sent yet are deleted. Your administrator decides whether the server shares a summary with the TeamCraft developers (off unless they turn it on)." }),
     h("div.row", null, [h("button", { type: "button", on: { click: function () { showUsage(); } } }, "Show what is sent")]),
     h("h3", { text: t("settings.crash_reports") }),
@@ -299,7 +300,7 @@ function connectionsBox(closeSettings) {
   }
   function load() {
     call("connections").then(draw, function (e) {
-      box.replaceChildren(h("p.hint", { text: "Not available: " + errorText(e) }));
+      box.replaceChildren(errorNotice("p.hint", "Not available: " + errorText(e), "Loading the connections"));
     });
   }
   load();
@@ -344,7 +345,7 @@ export function notificationSettings(box) {
     load: function () {
       box.replaceChildren(h("p.hint", { text: "Loading …" }));
       api("GET", "/notifications/settings").then(function (m) { model = m; draw(); }, function (e) {
-        box.replaceChildren(h("p.hint", { text: "Not available: " + errorText(e) }));
+        box.replaceChildren(errorNotice("p.hint", "Not available: " + errorText(e), "Loading the notification settings"));
       });
     },
     save: function () {
@@ -505,10 +506,16 @@ function showUsage() {
       return value ? [h("strong", { text: title }), h("pre.usage-json", { text: JSON.stringify(value, null, 2) })] : [];
     }
     var body = r.enabled === false
-      ? [h("p.hint", { text: "The usage report is switched off (by you or by your organization's policy) – nothing is counted, kept or sent." })]
+      ? [h("p.hint", { text: "The usage report is switched off (by you, by your organization's policy or by DO_NOT_TRACK) – nothing is counted, kept or sent." })]
       : [h("p.hint", { text: "Sent to " + (state.session.server_url || "your TeamCraft server") + " once a day, for the day before." })]
         .concat(block("Today, so far", r.today), block("Waiting to be sent", r.pending), block("Sent last", r.last_sent));
-    dialog("What is sent", h("div.stack", null, body),
-    [{ label: "Close", primary: true, onClick: function (d) { d.close(); } }], { wide: true });
+    var actions = [{ label: "Close", primary: true, onClick: function (d) { d.close(); } }];
+    // *Reset id* (#383): a new random installation id
+    if (r.enabled !== false) {
+      actions.unshift({ label: "Reset id", onClick: function (d) {
+        call("usage_reset_id").then(function () { d.close(); toast("New random installation id"); showUsage(); }, function (e) { d.fail(e); });
+      } });
+    }
+    dialog("What is sent", h("div.stack", null, body), actions, { wide: true });
   }, function (e) { toast(errorText(e), "error", "Showing the usage statistics"); });
 }

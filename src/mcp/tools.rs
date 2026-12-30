@@ -511,7 +511,7 @@ pub fn failure(message: impl Into<String>) -> Value {
 fn from_error(tool: &str, e: AppError) -> Value {
     if e.status().is_server_error() {
         tracing::error!(tool, error = %e, "MCP tool failed");
-        crate::notify::report_error(&format!("MCP tool {tool}: {e}"));
+        crate::notify::report_error("MCP tool failed");
     }
     failure(e.public_message())
 }

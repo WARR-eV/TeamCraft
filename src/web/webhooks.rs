@@ -164,7 +164,17 @@ pub async fn create(
     Form(pairs): Form<Vec<(String, String)>>,
 ) -> AppResult<Response> {
     let result = match input_from(pairs) {
-        Ok(input) => webhooks::create(&st.db, &ctx.me, st.webhooks.policy(), input).await,
+        Ok(input) => {
+            webhooks::create(
+                &st.db,
+                &ctx.me,
+                st.webhooks.policy(),
+                st.webhooks.secret_key(),
+                input,
+            )
+            .await
+        }
+
         Err(e) => Err(e),
     };
     match result {
@@ -213,7 +223,7 @@ pub async fn rotate_secret(
     ctx: WebCtx,
     Path(id): Path<Uuid>,
 ) -> AppResult<Response> {
-    match webhooks::rotate_secret(&st.db, &ctx.me, id).await {
+    match webhooks::rotate_secret(&st.db, &ctx.me, st.webhooks.secret_key(), id).await {
         Ok((webhook, secret)) => render_webhook(&st, &ctx, webhook, Some(secret)).await,
         Err(e) => user_error(&st, &format!("/admin/webhooks/{id}"), e),
     }

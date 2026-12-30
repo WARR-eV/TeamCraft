@@ -403,6 +403,35 @@ pub(crate) async fn notify(
     Ok(created)
 }
 
+/// A security notice to one user whose e-mail goes to `address` instead of
+/// the account's one (#438: the address before a change), whatever the
+/// user's e-mail setting says.
+pub(crate) async fn notify_address(
+    conn: &mut PgConnection,
+    actor: &Actor,
+    user_id: Uuid,
+    address: &str,
+    notice: &Notice,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO notifications (id, user_id, kind, title, body, link, subject_type, subject_ref,
+                                    actor_name, email_state, chat_state, confidential, email_to)
+         SELECT gen_random_uuid(), u.id, $2, $3, $4, $5, '', '', $6, 'pending',
+                CASE WHEN u.notify_mattermost THEN 'pending' ELSE 'none' END, false, $7
+         FROM users u WHERE u.id = $1 AND u.active",
+    )
+    .bind(user_id)
+    .bind(notice.kind.as_str())
+    .bind(domain::truncate_chars(&notice.title, 300))
+    .bind(domain::truncate_chars(&notice.body, 4000))
+    .bind(&notice.link)
+    .bind(&actor.display_name)
+    .bind(address)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Users who watch any of the given entities.
 pub(crate) async fn watchers(
     conn: &mut PgConnection,

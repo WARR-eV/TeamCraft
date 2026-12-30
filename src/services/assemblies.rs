@@ -56,7 +56,7 @@
 //!   is not entered again.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     io::Read,
     path::PathBuf,
     sync::{
@@ -75,9 +75,10 @@ use crate::{
     error::{AppError, AppResult},
     invplace::{self, Overrides, ViewRules},
     invstates::{self, ModelStates, PartStates},
+    isolated::{self, Failure, Job},
     mesh::{
-        part_key as mesh_key, Instance, Instanced, LeftOut, Mesh, PartKey, MAX_DRAWN_TRIANGLES,
-        MAX_TRIANGLES,
+        part_key as mesh_key, BoardPlacements, Instance, Instanced, LeftOut, Mesh, PartKey,
+        MAX_DRAWN_TRIANGLES, MAX_TRIANGLES,
     },
     nxasm::{self, Kind},
     preview::{PreviewFormat, MAX_PARALLEL},
@@ -354,10 +355,8 @@ async fn resolve_catia(
             continue;
         }
         let path = st.vault.object_path(&file.sha256)?;
-        let document = tokio::task::spawn_blocking(move || crate::catprod::document_of(&path))
-            .await
-            .map_err(|e| AppError::Other(anyhow::anyhow!("reading the product failed: {e}")))?;
-        if let Ok(Some(document)) = document {
+        let document = isolated::read_file::<Option<String>>(Job::CatiaDocument, &path).await;
+        if let Some(Some(document)) = from_reader(document, "product")? {
             documents.entry(document).or_insert(file);
         }
     }
@@ -379,28 +378,45 @@ async fn resolve_catia(
 /// Largest component tree read from a SOLIDWORKS assembly.
 const MAX_TREE: u64 = 64 * 1024 * 1024;
 
-/// What the file of a blob is (read with seeks, off the async runtime), for
-/// every format but Inventor assemblies ([`read_file`]). A SOLIDWORKS or
-/// Inventor part has no components; a SOLIDWORKS assembly lists its parts,
-/// sub-assemblies resolved.
+/// What the file of a blob is (read with seeks, in the `parse-file` child of
+/// [`crate::isolated`]), for every format but Inventor assemblies
+/// ([`read_file`]). A SOLIDWORKS or Inventor part has no components; a
+/// SOLIDWORKS assembly lists its parts, sub-assemblies resolved.
 async fn kind_in_view(st: &AppState, sha256: &str, format: &str) -> AppResult<(Kind, bool)> {
     let path = st.vault.object_path(sha256)?;
-    let format = format.to_string();
-    tokio::task::spawn_blocking(move || {
-        let kind = match format.as_str() {
-            "solidworks-part" => Kind::Part(Vec::new()),
-            "solidworks-assembly" => solidworks_assembly(&path).unwrap_or(Kind::Other),
-            "inventor-part" => Kind::Part(Vec::new()),
-            "catia-part" => Kind::Part(Vec::new()),
-            "catia-product" => crate::catprod::kind_of(&path).unwrap_or(Kind::Other),
-            "creo-part" => Kind::Part(Vec::new()),
-            "creo-assembly" => crate::mesh::creo::asm::kind_of(&path).unwrap_or(Kind::Other),
-            _ => nxasm::kind_of(&path).unwrap_or(Kind::Other),
-        };
-        (kind, true)
-    })
-    .await
-    .map_err(|e| AppError::Other(anyhow::anyhow!("reading the assembly failed: {e}")))
+    if matches!(
+        format,
+        "solidworks-part" | "inventor-part" | "catia-part" | "creo-part"
+    ) {
+        return Ok((Kind::Part(Vec::new()), true));
+    }
+    let job = Job::ComponentKind {
+        format: format.to_string(),
+    };
+    let kind = from_reader(isolated::read_file::<Kind>(job, &path).await, "assembly")?;
+    Ok((kind.unwrap_or(Kind::Other), true))
+}
+
+/// The answer of the parser child: `None` for a file that cannot be read, an
+/// error when the server could not run the reader at all.
+pub(crate) fn from_reader<T>(answer: Result<T, Failure>, what: &str) -> AppResult<Option<T>> {
+    match answer {
+        Ok(value) => Ok(Some(value)),
+        Err(Failure::Unreadable(_)) => Ok(None),
+        Err(Failure::Unavailable(e)) => Err(AppError::Other(anyhow::anyhow!(
+            "reading the {what} failed: {e}"
+        ))),
+    }
+}
+
+/// The work of the [`Job::ComponentKind`] job.
+pub(crate) fn component_kind(path: &std::path::Path, format: &str) -> std::io::Result<Kind> {
+    match format {
+        "solidworks-assembly" => solidworks_assembly(path),
+        "catia-product" => crate::catprod::kind_of(path),
+        "creo-assembly" => crate::mesh::creo::asm::kind_of(path),
+        _ => nxasm::kind_of(path),
+    }
 }
 
 fn solidworks_assembly(path: &std::path::Path) -> std::io::Result<Kind> {
@@ -505,12 +521,11 @@ async fn read_file(
             return Ok(FileRead::TooLarge);
         }
         let path = st.vault.object_path(sha256)?;
-        let read = tokio::task::spawn_blocking(move || invplace::Stored::open(&path))
-            .await
-            .map_err(|e| AppError::Other(anyhow::anyhow!("reading the assembly failed: {e}")))?;
-        let read = match read {
-            Ok(Some(file)) if file.too_large() || !kept.take(file.weight()) => Opened::TooLarge,
-            Ok(Some(file)) => Opened::Read(Box::new(file)),
+        let read =
+            isolated::read_file::<Option<invplace::Stored>>(Job::InventorAssembly, &path).await;
+        let read = match from_reader(read, "assembly")?.flatten() {
+            Some(file) if file.too_large() || !kept.take(file.weight()) => Opened::TooLarge,
+            Some(file) => Opened::Read(Box::new(file)),
             _ => Opened::Unknown,
         };
         opened.insert(sha256.to_string(), read);
@@ -548,9 +563,9 @@ pub async fn design_views(
         return Ok(None);
     }
     let path = st.vault.object_path(sha256)?;
-    tokio::task::spawn_blocking(move || crate::invplace::design_views(&path).ok().flatten())
-        .await
-        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the design views failed: {e}")))
+    let views =
+        isolated::read_file::<Option<crate::invplace::DesignViews>>(Job::DesignViews, &path).await;
+    Ok(from_reader(views, "design views")?.flatten())
 }
 
 /// The design view `view` asked for, checked against the file: `None` for
@@ -600,9 +615,8 @@ pub async fn model_states(
         return Ok(None);
     }
     let path = st.vault.object_path(sha256)?;
-    tokio::task::spawn_blocking(move || crate::invplace::model_states(&path).ok().flatten())
-        .await
-        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the model states failed: {e}")))
+    let states = isolated::read_file::<Option<ModelStates>>(Job::ModelStates, &path).await;
+    Ok(from_reader(states, "model states")?.flatten())
 }
 
 /// The model state asked for, checked like [`checked_view`]: `None` for no
@@ -647,10 +661,8 @@ pub(crate) async fn part_states(st: &AppState, sha256: &str) -> AppResult<Arc<Pa
         return Ok(known);
     }
     let path = st.vault.object_path(sha256)?;
-    let found = tokio::task::spawn_blocking(move || invstates::part_states(&path))
-        .await
-        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the part failed: {e}")))?;
-    let Ok(found) = found else {
+    let found = isolated::read_file::<PartStates>(Job::PartStates, &path).await;
+    let Some(found) = from_reader(found, "part")? else {
         return Ok(Arc::new(PartStates {
             primary_unsure: true,
             ..PartStates::default()
@@ -744,6 +756,11 @@ pub async fn plan(
     state: Option<&str>,
     background: bool,
 ) -> AppResult<Option<Plan>> {
+    if format == "kicad-pcb" {
+        return board_plan(st, actor, revision_id, sha256, background)
+            .await
+            .map(Some);
+    }
     let Some(family) = Family::of(format) else {
         return Ok(None);
     };
@@ -1153,6 +1170,129 @@ fn tally(plan: &Plan, as_saved: &HashSet<String>) -> (usize, Vec<(u32, usize)>) 
     (total, counts)
 }
 
+/// Other rules of composing a KiCad board: another number, another cache key.
+const BOARD_RULES: &[u8] = b"board-rules:1";
+
+/// A KiCad board with the 3D models of its footprints as it was read for the
+/// actor: the plan and what is not shown.
+struct BoardRead {
+    plan: Plan,
+    notes: Vec<String>,
+    /// File names of models found nowhere.
+    missing: BTreeSet<String>,
+}
+
+/// The substrate of the board and every model found by its file name, in the
+/// board's revision first. A `.wrl` model that is nowhere is replaced by a
+/// STEP file of the same name.
+async fn read_board(
+    st: &AppState,
+    actor: &Actor,
+    revision_id: Uuid,
+    sha256: &str,
+) -> AppResult<BoardRead> {
+    let path = st.vault.object_path(sha256)?;
+    let read = isolated::read_file::<BoardPlacements>(Job::KicadBoard, &path).await;
+    let board = from_reader(read, "board")?.unwrap_or_default();
+    // the names a model can be found by, the best first
+    let names = |name: &str| -> Vec<String> {
+        let name = name.to_lowercase();
+        match name.strip_suffix(".wrl") {
+            Some(stem) => vec![name.clone(), format!("{stem}.step"), format!("{stem}.stp")],
+            None => vec![name],
+        }
+    };
+    let keys: Vec<String> = board.models.iter().flat_map(|m| names(&m.name)).collect();
+    let mut found = resolve(&st.db, actor, revision_id, &keys).await?;
+    found.retain(|_, file| matches!(file.format.as_str(), "step" | "vrml"));
+
+    let mut plan = Plan {
+        parts: vec![(sha256.to_string(), nxasm::identity())],
+        other_state: 0,
+        empty_unsure: 0,
+        listed: Listed::default(),
+        over_limit: 0,
+        key: String::new(),
+        part_format: PreviewFormat::KicadPcb,
+    };
+    let mut hasher = Sha256::new();
+    hasher.update(sha256.as_bytes());
+    hasher.update(BOARD_RULES);
+    let mut missing = BTreeSet::new();
+    for model in &board.models {
+        let Some(file) = names(&model.name).iter().find_map(|k| found.get(k)) else {
+            hasher.update(b"\0missing:");
+            hasher.update(model.name.as_bytes());
+            missing.insert(model.name.clone());
+            continue;
+        };
+        hasher.update(b"\0");
+        hasher.update(file.sha256.as_bytes());
+        if plan.parts.len() > MAX_PLACED {
+            plan.over_limit += 1;
+            continue;
+        }
+        // one VRML unit is 0.1 inch in KiCad
+        let unit = if file.format == "vrml" { 2.54 } else { 1.0 };
+        let mut placement = nxasm::identity();
+        placement.rotation = model.rows.map(|row| row.map(|v| v * unit));
+        placement.translation = model.translation;
+        plan.parts
+            .push((format!("{}#{}", file.sha256, file.format), placement));
+    }
+    let digest = hasher.finalize();
+    plan.key = digest.iter().take(12).map(|b| format!("{b:02x}")).collect();
+    Ok(BoardRead {
+        plan,
+        notes: board.notes,
+        missing,
+    })
+}
+
+/// [`plan`] of a KiCad board.
+async fn board_plan(
+    st: &AppState,
+    actor: &Actor,
+    revision_id: Uuid,
+    sha256: &str,
+    background: bool,
+) -> AppResult<Plan> {
+    let _slot = st.previews.plan_slot(background).await?;
+    Ok(read_board(st, actor, revision_id, sha256).await?.plan)
+}
+
+/// What the preview of a KiCad board does not show: the reader's notes and the
+/// models found nowhere, with what the actor may see.
+pub async fn board_notes(
+    st: &AppState,
+    actor: &Actor,
+    revision_id: Uuid,
+    sha256: &str,
+) -> AppResult<Vec<String>> {
+    let _slot = st.previews.plan_slot(false).await?;
+    let read = read_board(st, actor, revision_id, sha256).await?;
+    let mut notes = read.notes;
+    if !read.missing.is_empty() {
+        let shown: Vec<&str> = read
+            .missing
+            .iter()
+            .take(MAX_LISTED)
+            .map(String::as_str)
+            .collect();
+        let more = read.missing.len() - shown.len();
+        let more = if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        };
+        notes.push(format!(
+            "3D models not found, not shown: {}{more}.",
+            shown.join(", ")
+        ));
+    }
+    Ok(notes)
+}
+
 /// The components of an assembly preview ([`mesh`]) that may be shown in
 /// another model state. It plans the preview anew, in a plan slot and within
 /// its time limit, with what the actor may see; nothing of it is cached.
@@ -1283,8 +1423,10 @@ pub async fn components(
         return Ok(Components::default());
     }
     let path = st.vault.object_path(sha256)?;
-    let read = tokio::task::spawn_blocking(move || {
-        let stored = invplace::Stored::open(&path).ok().flatten()?;
+    let stored =
+        isolated::read_file::<Option<invplace::Stored>>(Job::InventorAssembly, &path).await;
+    let stored = from_reader(stored, "assembly")?.flatten();
+    let read = stored.and_then(|stored| {
         if stored.too_large() || stored.weight() > MAX_KEPT {
             return None;
         }
@@ -1294,9 +1436,7 @@ pub async fn components(
         };
         let names: Vec<String> = stored.file_names().map(str::to_lowercase).collect();
         Some((placed, exact, names))
-    })
-    .await
-    .map_err(|e| AppError::Other(anyhow::anyhow!("reading the assembly failed: {e}")))?;
+    });
     let Some((placed, exact, names)) = read else {
         return Ok(Components::default());
     };
@@ -1464,6 +1604,8 @@ async fn part_meshes(
                         continue;
                     }
                 }
+                // `<hash>#<format>`: a model placed on a KiCad board
+                let (sha, format) = of_format(sha, format);
                 if let Ok(path) = previews.mesh(&vault, sha, format).await {
                     let as_saved = document.is_some();
                     found.push((part, path, as_saved));
@@ -1610,11 +1752,21 @@ pub struct PartContent {
     pub format: PreviewFormat,
 }
 
+/// The content hash and preview format of a mesh key without a model state:
+/// `format`, or the one named after `#`.
+fn of_format(part: &str, format: PreviewFormat) -> (&str, PreviewFormat) {
+    match part.split_once('#') {
+        Some((sha, id)) => (sha, PreviewFormat::of_format(id).unwrap_or(format)),
+        None => (part, format),
+    }
+}
+
 /// What a mesh key ([`Plan::parts`]) stands for. A model state whose shape
 /// turned out unreadable (`as_saved`, [`part_meshes`]) is shown as last
 /// saved, so that is what is measured.
 fn content_of(part: &str, as_saved: &HashSet<String>, format: PreviewFormat) -> PartContent {
     let (sha256, document) = part.split_once('@').unwrap_or((part, ""));
+    let (sha256, format) = of_format(sha256, format);
     let document = if as_saved.contains(part) {
         ""
     } else {

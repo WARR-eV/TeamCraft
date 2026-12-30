@@ -69,9 +69,12 @@ use crate::{
     auth::Actor,
     cadformat::FormatKind,
     error::{AppError, AppResult},
+    isolated::{self, Job},
     models::Revision,
     services::{
-        access, audit, bom,
+        access,
+        assemblies::from_reader,
+        audit, bom,
         references::{self, FileWithReferences},
         revisions,
     },
@@ -635,11 +638,9 @@ async fn uses_of(st: &AppState, sha256: &str) -> AppResult<Option<crate::invplac
         return Ok(uses.clone());
     }
     let path = st.vault.object_path(sha256)?;
-    let uses = tokio::task::spawn_blocking(move || crate::invplace::file_uses(&path))
-        .await
-        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the model states failed: {e}")))?;
+    let uses = isolated::read_file::<Option<crate::invplace::FileUses>>(Job::FileUses, &path).await;
     // a file that cannot be read just now is asked again
-    let Ok(uses) = uses else {
+    let Some(uses) = from_reader(uses, "model states")? else {
         return Ok(None);
     };
     let mut known = known();
@@ -1375,11 +1376,10 @@ async fn saved_state(st: &AppState, sha256: &str) -> AppResult<Option<String>> {
         return Ok(said.clone());
     }
     let path = st.vault.object_path(sha256)?;
-    let states = tokio::task::spawn_blocking(move || crate::invplace::model_states(&path))
-        .await
-        .map_err(|e| AppError::Other(anyhow::anyhow!("reading the model states failed: {e}")))?;
+    let states =
+        isolated::read_file::<Option<crate::invstates::ModelStates>>(Job::ModelStates, &path).await;
     // a file that cannot be read just now is asked again
-    let Ok(states) = states else {
+    let Some(states) = from_reader(states, "model states")? else {
         return Ok(None);
     };
     let said = states.map(|states| match states.active() {

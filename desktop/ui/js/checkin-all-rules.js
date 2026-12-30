@@ -24,7 +24,10 @@ function baseName(p) {
 
 /** "a.ipt", "a.ipt and b.ipt", "a.ipt, b.ipt and c.ipt", "a.ipt and 3 more files". */
 export function nameList(list) {
-  var names = (list || []).map(baseName).filter(function (n) { return n; });
+  return joinNames((list || []).map(baseName).filter(function (n) { return n; }));
+}
+
+function joinNames(names) {
   if (names.length <= 2) return names.join(" and ");
   if (names.length === 3) return names[0] + ", " + names[1] + " and " + names[2];
   return names[0] + " and " + (names.length - 1) + " more files";
@@ -68,7 +71,9 @@ export function commentFor(typed, suggestion) {
  *
  * Each row: `{id, number, code, name, title, entry}` – `entry` the worklist
  * row (its picture), `title` the tooltip with the full name, `gone` the files
- * that are not in the working folder any more (`report.gone`).
+ * that are not in the working folder any more (`report.gone`: `{name, path}`),
+ * `deleted` the changed files that were deleted on the server
+ * (`report.deleted`, #716).
  */
 export function checkinAllRows(checkouts, report) {
   var byId = {};
@@ -76,6 +81,8 @@ export function checkinAllRows(checkouts, report) {
   var r = report || {};
   var gone = {};
   (r.gone || []).forEach(function (g) { gone[g[0]] = g[1]; });
+  var deleted = {};
+  (r.deleted || []).forEach(function (d) { deleted[d[0]] = d[1]; });
   function row(ref, extra) {
     var entry = byId[ref.id] || null;
     var number = ref.item || (entry && entry.item_number) || "";
@@ -84,7 +91,8 @@ export function checkinAllRows(checkouts, report) {
     var out = {
       id: ref.id, number: number, code: code, name: name, entry: entry,
       title: number + (code ? "/" + code : "") + (name && name !== number ? " – " + name : ""),
-      gone: gone[ref.id] || []
+      gone: gone[ref.id] || [],
+      deleted: deleted[ref.id] || []
     };
     Object.keys(extra || {}).forEach(function (k) { out[k] = extra[k]; });
     return out;
@@ -130,14 +138,33 @@ export function checkinAllIntro(rows) {
 }
 
 /** The notice about files that were deleted or renamed by hand in a check-out
- *  that is checked in: "Not in the working folder: a.stp (PRT-3/A)."; "" for none. */
-export function goneNotice(rows) {
+ *  that is checked in: "Not in the working folder: a.stp (PRT-3/A)."; "" for none. `newNames(path)`
+ *  names the new files one may have been renamed to (checkin-new-rules.js
+ *  possibleNewNames). */
+export function goneNotice(rows, newNames) {
   var list = [];
   rows.changed.concat(rows.clean).forEach(function (r) {
-    if (r.gone && r.gone.length) list.push(nameList(r.gone) + " (" + r.number + (r.code ? "/" + r.code : "") + ")");
+    if (!r.gone || !r.gone.length) return;
+    var names = r.gone.map(function (g) {
+      if (typeof g === "string") return g;
+      var maybe = newNames ? newNames(g.path) : [];
+      return baseName(g.name) + (maybe.length ? " (renamed to " + maybe.join(" or ") + "?)" : "");
+    });
+    list.push(joinNames(names) + " (" + r.number + (r.code ? "/" + r.code : "") + ")");
   });
   return list.length ? "Not in the working folder: " + list.join(", ") + ". The server keeps its version. Changes in a renamed file are " +
     "not checked in – give the file its old name back first." : "";
+}
+
+/** The notice about changed files that were deleted on the server (#716):
+ *  the check-in does not bring them back; "" for none. */
+export function deletedNotice(rows) {
+  var list = [];
+  rows.changed.concat(rows.clean).forEach(function (r) {
+    if (r.deleted && r.deleted.length) list.push(nameList(r.deleted) + " (" + r.number + (r.code ? "/" + r.code : "") + ")");
+  });
+  return list.length ? "Deleted on the server, your changes stay on this computer: " + list.join(", ") +
+    ". A check-in does not bring them back – tick Add again in Check in… of that item." : "";
 }
 
 /**

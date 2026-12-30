@@ -15,7 +15,7 @@ use crate::{
     models::{ApiToken, User, TOKEN_COLUMNS, USER_COLUMNS},
     oidc::LogoutToken,
     services::{
-        access, audit,
+        access, account_alerts, audit,
         project_policy::{self, Interface},
     },
 };
@@ -1025,6 +1025,9 @@ pub async fn update(pool: &PgPool, actor: &Actor, id: Uuid, upd: UserUpdate) -> 
         json!({ "role": user.role, "active": user.active }),
     )
     .await?;
+    if current.email != user.email {
+        account_alerts::email_changed(&mut tx, actor, &user, current.email.as_deref()).await?;
+    }
     tx.commit().await?;
     Ok(user)
 }
@@ -1078,6 +1081,7 @@ pub async fn set_password(
         json!({}),
     )
     .await?;
+    account_alerts::password_reset(&mut tx, actor, &user).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -1440,25 +1444,46 @@ async fn sync_oidc_memberships(
     groups: &[String],
 ) -> AppResult<()> {
     let groups: Vec<String> = groups.iter().map(|g| g.to_ascii_lowercase()).collect();
-    sqlx::query(
+    let added = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO project_members (project_id, user_id, source)
          SELECT p.id, $1, 'oidc' FROM projects p
          WHERE p.oidc_group IS NOT NULL AND lower(p.oidc_group) = ANY($2)
-         ON CONFLICT (project_id, user_id) DO NOTHING",
+         ON CONFLICT (project_id, user_id) DO NOTHING
+         RETURNING project_id",
     )
     .bind(user_id)
     .bind(&groups)
-    .execute(&mut *conn)
+    .fetch_all(&mut *conn)
     .await?;
-    sqlx::query(
+    let removed = sqlx::query_scalar::<_, Uuid>(
         "DELETE FROM project_members pm USING projects p
          WHERE pm.project_id = p.id AND pm.user_id = $1 AND pm.source = 'oidc'
-           AND (p.oidc_group IS NULL OR NOT (lower(p.oidc_group) = ANY($2)))",
+           AND (p.oidc_group IS NULL OR NOT (lower(p.oidc_group) = ANY($2)))
+         RETURNING pm.project_id",
     )
     .bind(user_id)
     .bind(&groups)
-    .execute(&mut *conn)
+    .fetch_all(&mut *conn)
     .await?;
+    if added.is_empty() && removed.is_empty() {
+        return Ok(());
+    }
+    // the managers of need-to-know groups learn what the identity provider changed
+    let username = sqlx::query_scalar::<_, String>("SELECT username FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&mut *conn)
+        .await?;
+    for (projects, what) in [(added, "added"), (removed, "removed")] {
+        for project_id in projects {
+            crate::services::project_policy::note_membership_change(
+                conn,
+                None,
+                project_id,
+                format!("single sign-on {what} {username} (identity-provider group)"),
+            )
+            .await?;
+        }
+    }
     Ok(())
 }
 

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ rev.item_number }}/{{ rev.code }} · {{ t("files.board") }}{% endblock %}
+{% block nav_items %}active{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <div>
+    <p class="crumbs"><a href="/items">{{ t("items.title") }}</a><a href="/revisions/{{ rev.id }}#files">{{ rev.item_number }}/{{ rev.code }}</a><span>{{ t("files.board") }}</span></p>
+    <h1>{{ rev.item_number }}/{{ rev.code }}</h1>
+    <p class="meta">{{ rev.name }} · {{ m.badge(rev.state) }}</p>
+  </div>
+</div>
+
+<section class="card">
+  <div id="drawing-view" data-src="/revisions/{{ rev.id }}/board/data" data-name="{{ rev.item_number }}/{{ rev.code }}"></div>
+  <noscript><p>{{ t("files.needs_js") }}</p></noscript>
+</section>
+<script src="/static/shared/v/{{ assets }}/js/drawing.js" defer></script>
+{% endblock %}

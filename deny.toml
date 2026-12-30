@@ -19,10 +19,14 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant is merged into zbus 6; pulled in by zbus 4/5 through keyring (Secret Service) and Tauri, which have no zbus-6 release yet. Not a vulnerability." },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names is merged into zbus 6; same path as zvariant (keyring, Tauri). Not a vulnerability." },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is merged into zbus 6; same path as zvariant (keyring, Tauri). Not a vulnerability." },
-    # A vulnerability without a fix we can take: accepted in the threat model
-    # (docs/src/dev/threat-model.md, "Desktop app ↔ server"); drop it with the
-    # three above when keyring and Tauri move to zbus 6.
-    { id = "RUSTSEC-2026-0724", reason = "zbus 4/5 stop reading a D-Bus connection at a header with an unknown field or flag (denial of service). Desktop app on Linux only, a session-bus client through keyring (Secret Service, zbus 4) and tauri-plugin-opener (Show in folder, zbus 5); no fixed zbus 4/5 release, keyring and Tauri have no zbus-6 release yet. Only the user's own processes reach the session bus." },
+    # Vulnerabilities (denial of service) of zbus 4 and zvariant 4, which get no
+    # fixed release: accepted in the threat model (docs/src/dev/threat-model.md,
+    # "Desktop app ↔ server"). zbus 5 (tauri-plugin-opener) is at the fixed
+    # 5.19.2 / zvariant 5.15.2: never lock older ones, these ignores would hide
+    # it. Drop them with the three above when keyring leaves zbus 4.
+    { id = "RUSTSEC-2026-0724", reason = "zbus 4 stops reading a D-Bus connection at a header with an unknown field or flag. Desktop app on Linux only, a session-bus client through keyring 3 (Secret Service); no fixed zbus 4 release. Only the user's own processes reach the session bus." },
+    { id = "RUSTSEC-2026-0740", reason = "zbus 4 closes a D-Bus connection at an invalid message and can panic on one. Same path as RUSTSEC-2026-0724: keyring 3 on Linux, session bus only, no fixed zbus 4 release." },
+    { id = "RUSTSEC-2026-0741", reason = "zvariant 4 can panic when a received structure has fewer fields than expected. Same path as RUSTSEC-2026-0724: keyring 3 on Linux, session bus only, no fixed zvariant 4 release." },
 ]
 
 [licenses]

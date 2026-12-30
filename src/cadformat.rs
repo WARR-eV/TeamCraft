@@ -367,7 +367,7 @@ pub const FORMATS: &[CadFormat] = &[
     cad_format!("eagle-library", "Eagle library", "eagle", Electronics, ["lbr"], OCTET),
     cad_format!("see-electrical-project", "SEE Electrical workspace (project)", "see-electrical", Electronics, ["sep"], OCTET),
     cad_format!("see-electrical-symbols", "SEE Electrical symbol database", "see-electrical", Electronics, ["ses"], OCTET),
-    cad_format!("gerber", "Gerber (PCB manufacturing)", "pcb-fab", Electronics, ["gbr", "gerber", "ger"], OCTET),
+    cad_format!("gerber", "Gerber (PCB manufacturing)", "pcb-fab", Electronics, ["gbr", "gerber", "ger", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gtp", "gbp", "gko", "gm1", "g2", "g3"], OCTET),
     cad_format!("excellon", "Excellon drill file", "pcb-fab", Electronics, ["drl", "xln"], OCTET),
     // Rocketry
     cad_format!("openrocket", "OpenRocket design", "rocketry", Simulation, ["ork"], OCTET),
@@ -942,6 +942,8 @@ pub struct FormatInfo {
     pub kind_label: &'static str,
     /// Format of the browser 3D preview (`stl`, `step`, `iges`, `brep`).
     pub preview: Option<&'static str>,
+    /// Format with a 2D drawing preview (see `drawing`).
+    pub drawing: bool,
     /// Files of this format carry a preview image (see `thumbnail`).
     pub thumbnail: bool,
     /// Native format family (the authoring program's system id, see
@@ -961,6 +963,7 @@ impl CadFormat {
             kind: self.kind,
             kind_label: self.kind.label(),
             preview: crate::preview::PreviewFormat::of_format(self.id).map(|p| p.as_str()),
+            drawing: crate::drawing::supports(self.id),
             thumbnail: crate::thumbnail::supports(self.id),
             family: family(self.id).map(|s| s.id),
         }
@@ -1174,6 +1177,7 @@ pub fn catalogue() -> Vec<serde_json::Value> {
                         "kind_label": f.kind.label(),
                         "extensions": f.extensions,
                         "preview": info.preview,
+                        "drawing": info.drawing,
                         "searchable_text": f.extensions.first().is_some_and(|e| crate::textindex::indexes(&format!("x.{e}"))),
                         "family": info.family,
                         "ambiguous": f.extensions.iter().any(|e| AMBIGUOUS.contains(e)),
@@ -2095,7 +2099,7 @@ mod tests {
             None,
             "no pure-Rust BREP reader"
         );
-        assert_eq!(info("iges").unwrap().preview, None);
+        assert_eq!(info("iges").unwrap().preview, Some("iges"));
         assert_eq!(ids_named_by("revit").len(), 3);
         assert!(ids_named_by("point clouds").contains(&"e57".to_string()));
         assert_eq!(

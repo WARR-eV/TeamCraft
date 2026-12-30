@@ -347,7 +347,9 @@ first changed: `kind` is the audit log's entity type (`revision`, `item`,
 `webhook` and the like), `actions` what happened (at most 10, each once),
 `number` the change order's or request's number, for an item or revision
 the code of its item's group (`project_code`, `null` outside a group), and
-for a revision its item, code and the **current** lock holder. The feed never carries an
+for a revision its item, code and the **current** lock holder. A step of a change order
+that gives its revisions another state (submit, withdraw, rejection, reopen, cancel, release) names those
+revisions too, each with the change's action, as far as the caller may see their items. The feed never carries an
 entry's summary or details, and it follows the audit log's read rules: a
 subject of a need-to-know group the caller is not in, a change order or
 request the caller may not see, another user's account entries are left
@@ -489,7 +491,10 @@ whole file (`200`) when the content changed meanwhile, `416` with
 range per request (a list of ranges gets the whole file) and suffix ranges (`bytes=-500`) are supported; a date in
 `If-Range` never matches. The
 desktop Get resumes a file this way and checks the SHA-256 of the whole file
-before it renames it into the working folder.
+before it renames it into the working folder. Before it sends a part, the
+server checks the whole stored content once (again when the stored file
+changed), so the first such request for a large file answers later; content
+that does not match its checksum is refused with `500`.
 
 ### Working folder: folders and the working set
 
@@ -822,7 +827,7 @@ decided_at, decision_note, checked_out ("B by Jane Doe" or null), used_in}`.
 | Worklist                | `GET /worklist` (check-outs, reviews, impacts and `impact_groups`, statistics, `archive_requests_to_decide`, `my_archive_requests`), `POST /worklist/checkin-all`; `GET /activity?limit=&exclude_self=&include=&exclude=` – the recent activity the caller may see (audit entries, newest first, 1–50, default 15, redacted like the web dashboard's *Recent activity*; the desktop Home tab, #513); `exclude_self=true` leaves out the caller's own entries, `include=` / `exclude=` take comma-separated user ids (only / never these people, at most 50 each, `400` for a malformed id) – without them everyone, also for administrators and managers (only the web dashboard hides their own entries by default); the web UI has the same rows as an HTML fragment at `/dashboard/activity` (without `exclude_self` the reader's default) and its people picker at `/users/suggest?q=` (`{"people": [{id, username, display_name, active}]}`, at most 10; deactivated users only for administrators)                                                                                                                                                                                                                                 |
 | Live feed               | `GET /feed?since=` (what changed since a cursor, with the caller's rights), `GET /feed/stream` (server-sent events: `ready`, `change`) – see above                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Users                   | `GET /users/suggest?q=` (active people by username or display name) and `GET /users/{id}/overview` (their latest check-ins and current check-outs, as far as the caller may see them), #608, see [People](#people); `GET /users/{id}/holdings` – what a user still holds (check-outs, open change orders, pending reviews, change requests, owned items, memberships, tokens), as the caller may see it: administrators, and group managers for the groups they manage; `POST /users/{id}/offboard` `{hand_over_to?: username, release_checkouts?, revoke_tokens?, confirm_no_manager?}` – administrators deactivate a leaver in one step (see [When someone leaves](../admin/users.md#when-someone-leaves))                                                     |
-| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574; `?view=<name>`: a design view of an Inventor assembly, see below), `/stl` (a part as binary STL, #608, see [below](#a-part-as-an-stl-file)), `/step` (an Inventor part as STEP, see [below](#an-inventor-part-as-a-step-file)), `/surfaces` (its exact dimensions, see [below](#the-exact-surfaces-of-an-inventor-part)), `/design-views`, `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                           |
+| Files                   | `POST …/files` (multipart, `folder`/`folders`, duplicate guard `refuse_clash`/`refuse_same_name`), `GET/PATCH /files/{id}` (metadata, folder), `POST /files/current` (current version of many files, see above), `/content`, `/versions`, `/restore`, `/mesh` (gzip-compressed for `Accept-Encoding: gzip`, `Vary: Accept-Encoding`, #574; `?view=<name>`: a design view of an Inventor assembly, see below), `/drawing` (the 2D preview of a DXF file as JSON, also `/file-versions/{id}/drawing`, see [below](#the-2d-preview-of-a-drawing)), `/stl` (a part as binary STL, #608, see [below](#a-part-as-an-stl-file)), `/step` (an Inventor part as STEP, see [below](#an-inventor-part-as-a-step-file)), `/surfaces` (its exact dimensions, see [below](#the-exact-surfaces-of-an-inventor-part)), `/design-views`, `/thumbnail`, `…/workset`, `GET/POST /file-versions/{id}/annotations` + `DELETE /annotations/{id}` (3D notes)                                                                                                                                                                                                                                                                                           |
 | Uploads                 | `POST /uploads`, `PATCH/HEAD/GET/DELETE /uploads/{id}`, `POST /uploads/{id}/finish` – chunked, resumable uploads of large files                                                                                                                                                                                                                                                                                                                                                                                                              |
 | BOM                     | `GET/POST …/bom` (`rule=latest\|released\|as_released`, `expand=true`), `PATCH/DELETE /bom-lines/{id}`, `…/package` (Pack and Go ZIP); the expanded tree has `project_id` per line (`null` for restricted placeholders)                                                                                                                                                                                                                                                                                                                      |
 | BOM import              | `POST /bom-imports` (new assembly), `POST …/bom/import` (into a checked-out revision); multipart `file` = CSV/Excel table or STEP assembly, `dry_run=true` returns the plan (with `attribute_columns`, `unused_columns`, per item `classification` and `attributes`)                                                                                                                                                                                                                                                                         |
@@ -836,7 +841,7 @@ decided_at, decision_note, checked_out ("B by Jane Doe" or null), used_in}`.
 | Notifications           | `GET /notifications`, `POST /notifications/read`, settings, watches; a review request is marked read by itself once the reviewer has decided or the change has left review (#513)                                                                                                                                                                                                                                                                                                                                                            |
 | Personal                | `GET /favorites`, `POST/DELETE /items/{number}/favorite`, `GET/POST /searches`, `DELETE /searches/{id}`                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Audit log               | `GET /audit?entity_type=&username=&action=&format=json\|csv` – administrators; the filtered log as a download (at most 100 000 entries, `x-truncated`), recorded as `audit.export`; every entry has `username` (the login name when it was written) and `user_display_name` (the current display name, `null` for a deleted user); see [Operations](../admin/operations.md)                                                                                                                                                                                                            |
-| Save As, compare        | `POST …/revisions/{code}/save-as` `{number?, name?, project?, files?, bom?}`, `GET …/revisions/{code}/bom/compare?with={code}`                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Save As, compare        | `POST …/revisions/{code}/save-as` `{number?, name?, project?, files?, bom?}` (files in the same group go into a sub-folder named after the new item; mass settings without the measured values), `GET …/revisions/{code}/bom/compare?with={code}`                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Similar parts           | `GET …/revisions/{code}/similar` (`limit`, `ignore_scale`, `file`, `wait`) – parts of similar 3D shape, see below                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Mass properties         | `GET …/revisions/{code}/mass-properties?rule=&ref=x,y,z` – mass, CG, inertia about the CG and the reference point (m), source per line (`geometry_ambiguous` when a revision has 3D files of several parts and none is chosen; `geometry` lists the candidates); `GET /materials` – the material library. See [Mass properties](../guide/mass-properties.md)                                                                                                                                                                                 |
 | Formats                 | `GET /formats` – the recognised CAD programs and formats                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -984,6 +989,39 @@ longer than 512 bytes, a view the file does not have or a file that is no
 Inventor assembly answer `400` – a preview is composed and cached only for
 the file's own views. Without `view`, or with the active view, the answer
 is the usual preview (`active: null`: the primary view).
+
+### The 2D preview of a drawing
+
+`GET /files/{id}/drawing` (and `/file-versions/{id}/drawing`) answers the 2D
+preview of a DXF, Gerber or Excellon file; other formats are refused with 400.
+The rights are those of reading the file.
+
+`GET /revisions/{id}/board` answers the Gerber and drill files of a revision in
+the same form, stacked from the bottom up: one layer per file, named like the
+file, with `role` (`copper-top`, `copper-inner`, `copper-bottom`, `mask-*`,
+`silk-*`, `paste-*`, `outline`, `drill`, `drill-npth`, or absent). `size_mm` is
+the size of the outline layer, `holes` and `slots` count the drilled ones; at
+most 64 files. 404 when the revision has no such file. Shapes of board files
+may carry `w` (line width with round ends), `f` (filled area), `e` (erases
+within its layer) and `g` (an object composed of parts).
+
+```json
+{ "unit": "mm", "bounds": [0, 0, 100, 50], "size_mm": [100, 50],
+  "cut": { "outer_area_mm2": 5000, "length_mm": 331.4, "contours": 2 },
+  "layers": [ { "name": "OUTLINE", "color": -1, "visible": true,
+                "shapes": [ { "p": [0, 0, 100, 0] } ],
+                "texts": [] } ],
+  "skipped": 0, "notes": [] }
+```
+
+Coordinates are millimetres when `unit` is set, else those of the file
+(`unit` empty). `p` is a polyline as flat x, y pairs (one pair = a point);
+`color` is `0xRRGGBB` or -1 for the text colour (a shape or text may carry its
+own `c`); a text has `x`, `y`, `h` (height), `a` (degrees), `ax` (0 left, 1
+centre, 2 right), `ay` (0 baseline, 1 bottom, 2 middle, 3 top) and `s`.
+`size_mm` and `cut` are `null` unless certain, `outer_area_mm2` also when there
+are several outer contours ([how](../research/dxf-preview.md#when-numbers-are-shown)).
+The answer has the ETag `"<sha256>-2d<N>"`.
 
 ### A part as an STL file
 
@@ -1244,7 +1282,10 @@ curl -s -X POST -H "$H" $API/change-requests/ECR-000001/create-change           
 `create-change` answers with the new `change`, the revisions it `added` and
 the affected items it `skipped` (no revision in work, already in another
 open change, no access). `link-change` (`{"change": "CHG-000004"}`) links an
-existing open change order instead. When a linked change order is released,
+existing open change order instead. A repeated `create-change` makes no empty
+drafts: when no affected item could be added and an open change order is linked
+already, it answers 409 naming that one (this holds for a request without items
+too, and for calls at the same time). When a linked change order is released,
 the request becomes `implemented`. Lists filter with
 `?status=open|all|new|in_triage|accepted|rejected|deferred|implemented|withdrawn`,
 `scope=mine|assigned` and `item={number}`; `GET /worklist` contains

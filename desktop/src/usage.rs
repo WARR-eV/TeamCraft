@@ -80,6 +80,26 @@ pub fn new_install_id() -> String {
     )
 }
 
+/// `DO_NOT_TRACK` or `TEAMCRAFT_NO_TELEMETRY` turns the report off, whatever
+/// else is set (#383). Any value but a "no" counts, as on the server.
+fn opted_out(var: impl Fn(&str) -> Option<String>) -> bool {
+    ["DO_NOT_TRACK", "TEAMCRAFT_NO_TELEMETRY"]
+        .iter()
+        .any(|name| {
+            var(name).is_some_and(|v| {
+                !matches!(
+                    v.trim().to_ascii_lowercase().as_str(),
+                    "" | "0" | "false" | "no" | "off"
+                )
+            })
+        })
+}
+
+/// [`opted_out`] of this process's environment.
+pub fn environment_opted_out() -> bool {
+    opted_out(|name| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()))
+}
+
 /// The package type of this installation, as the report names it:
 /// `appimage`, `flatpak`, `msi`, `setup`, `portable`, `app`, `package`
 /// (`.deb`/`.rpm`) or `other` (built from source).
@@ -168,6 +188,13 @@ impl Usage {
         if CAD_EXPORTS.contains(&program) {
             *self.cad_exports.entry(program.to_string()).or_default() += 1;
         }
+    }
+
+    /// *Reset id* (#383): a new random installation id. A finished report not
+    /// sent yet names the old one and is dropped.
+    pub fn reset_id(&mut self) {
+        self.install_id = Some(new_install_id());
+        self.pending = None;
     }
 
     /// One more minute with the window in front (at most a day's worth).
@@ -408,6 +435,30 @@ mod tests {
                 "nothing counts the usage action {a}"
             );
         }
+    }
+
+    #[test]
+    fn do_not_track_turns_the_report_off() {
+        let with = |name: &'static str, value: &'static str| {
+            opted_out(move |n| (n == name).then(|| value.to_string()))
+        };
+        assert!(with("DO_NOT_TRACK", "1"));
+        assert!(with("TEAMCRAFT_NO_TELEMETRY", "true"));
+        assert!(!with("DO_NOT_TRACK", "0"));
+        assert!(!with("DO_NOT_TRACK", ""));
+        assert!(!opted_out(|_| None));
+    }
+
+    #[test]
+    fn a_reset_id_is_new_and_drops_the_unsent_report() {
+        let mut u = Usage::default();
+        u.roll("2026-11-20", "deb", None);
+        u.tick();
+        u.roll("2026-11-21", "deb", None);
+        let before = u.install_id.clone();
+        u.reset_id();
+        assert!(u.install_id.is_some() && u.install_id != before);
+        assert!(u.pending.is_none());
     }
 
     #[test]

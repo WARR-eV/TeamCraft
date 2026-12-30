@@ -125,3 +125,15 @@
    takes no room, but stays there for screen readers */
 .viewer-measure-text { order: 1; flex: 0 0 100%; height: 3em; line-height: 1.5; overflow-y: auto; }
 .viewer-measure-text:empty { position: absolute; height: 0; }
+
+/* 2D drawing preview (shared/js/drawing.js) */
+.drawing-canvas { display: block; width: 100%; height: 70vh; min-height: 20rem; touch-action: none; cursor: grab;
+  border-radius: var(--radius); background: var(--viewer-bg); color: var(--text); }
+.drawing-canvas:active { cursor: grabbing; }
+.drawing-canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.drawing-info { display: flex; flex-wrap: wrap; gap: 0 16px; margin-bottom: 6px; }
+.drawing-info > p { margin: 0; }
+.drawing-info > .hint { flex: 0 0 100%; }
+.drawing-layers { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; }
+.drawing-layers[hidden] { display: none; }
+.drawing-swatch { margin: 0 4px; }
