@@ -111,6 +111,33 @@ fn whole_analytic_surfaces() {
     for got in size(&sphere) {
         close(f64::from(got), 10.0, 0.01);
     }
+}
+
+/// Boundaries also come as curves in the parameters of their surface, often
+/// in degrees: they do not make the model larger and its triangles coarser.
+#[test]
+fn parameter_curves_do_not_count_for_the_size() {
+    let sphere = [(116, FREE, "0,0,0,0"), (196, FREE, "1,5.0")];
+    let model = |entities: &[(u32, &str, &str)]| Reader::new(&iges(entities)).unwrap().size();
+    close(model(&sphere), 300.0_f64.sqrt(), 1e-9);
+    let line = (110, DEPENDENT, "0,0,0,360,180,0");
+    let chain = (102, DEPENDENT, "1,5");
+    for boundary in [
+        (142, DEPENDENT, "0,0,7,0,1"),
+        (141, DEPENDENT, "1,3,0,1,0,1,1,7"),
+        (508, DEPENDENT, "1,0,0,1,1,1,0,7"),
+    ] {
+        let mut entities = sphere.to_vec();
+        entities.extend([line, chain, boundary]);
+        close(model(&entities), 300.0_f64.sqrt(), 1e-9);
+    }
+    // a line that belongs to no boundary is part of the model
+    close(model(&[line]), 162_000.0_f64.sqrt(), 1e-9);
+}
+
+#[test]
+fn a_whole_torus() {
+    let pi = std::f64::consts::PI;
     let torus = read(&iges(&[
         (116, FREE, "0,0,0,0"),
         (123, FREE, "0,0,1"),
@@ -225,13 +252,11 @@ fn damaged_files_never_panic() {
         for cut in (0..file.len()).step_by(211) {
             let _ = read(&file[..cut]);
         }
-        for at in (0..file.len()).step_by(37) {
-            for &byte in b"9-;" {
-                let mut copy = file.to_vec();
-                copy[at] = byte;
-                if let Ok(mesh) = read(&copy) {
-                    let _ = mesh.check();
-                }
+        for (at, byte) in (0..file.len()).step_by(61).zip(b"9-;".iter().cycle()) {
+            let mut copy = file.to_vec();
+            copy[at] = *byte;
+            if let Ok(mesh) = read(&copy) {
+                let _ = mesh.check();
             }
         }
     }

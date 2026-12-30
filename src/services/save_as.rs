@@ -4,7 +4,7 @@
 //! author, exactly like a freshly created item.
 //!
 //! In the source's project group the copied files go into a sub-folder named
-//! after the new item number ([`copy_folder`]): the desktop working folder has
+//! after the new item number (`copy_folder`): the desktop working folder has
 //! one place per group, folder and file name, so a copy in the same folder
 //! would claim the place of its source (#713). The file names stay, the CAD
 //! files reference each other by them.
@@ -48,7 +48,7 @@ pub struct SaveAs {
 /// * **Notifications:** none; the author becomes a watcher of the new item.
 /// * **Webhooks:** none.
 /// * **Folders:** with files, in the group of the source: the copied files and
-///   the new item move one level down ([`copy_folder`]). In another group and
+///   the new item move one level down (`copy_folder`). In another group and
 ///   without files the folders are those of the source.
 /// * **Mass settings:** the density override always; with files the length
 ///   unit and units shown per file and the chosen geometry file, mapped to

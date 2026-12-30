@@ -31,7 +31,7 @@
   <div class="card">
     <p class="meta">{{ t("login.first_start") }}</p>
     <h2>{{ t("login.no_admin") }}</h2>
-    <p class="hint">{{ t("login.needs_code", link=('<strong>' ~ t("login.setup_link") ~ '</strong>')|safe, journal='<code>journalctl -u teamcraft</code>'|safe, cargo='<code>cargo run</code>'|safe, command='<code>teamcraft user create --role admin</code>'|safe) }}</p>
+    <p class="hint">{{ t("login.needs_code", link=('<strong>'|safe ~ t("login.setup_link") ~ '</strong>'|safe)|safe, journal='<code>journalctl -u teamcraft</code>'|safe, cargo='<code>cargo run</code>'|safe, command='<code>teamcraft user create --role admin</code>'|safe) }}</p>
   </div>
   {% endif %}
   <div class="card">
@@ -46,7 +46,7 @@
 
     {% if local_login %}
     {% if demo %}
-    <div class="notice demo-account" role="note">{{ t("login.demo", user=('<strong class="mono">' ~ (demo.username|e) ~ '</strong>')|safe, password=('<strong class="mono">' ~ (demo.password|e) ~ '</strong>')|safe) }}</div>
+    <div class="notice demo-account" role="note">{{ t("login.demo", user=('<strong class="mono">'|safe ~ (demo.username|e) ~ '</strong>'|safe)|safe, password=('<strong class="mono">'|safe ~ (demo.password|e) ~ '</strong>'|safe)|safe) }}</div>
     {% endif %}
     <form class="stack" method="post" action="/login">
       <input type="hidden" name="next" value="{{ next }}">

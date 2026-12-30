@@ -54,7 +54,9 @@ slow-timeout = { period = "10s", terminate-after = 3 }
 
 # Unit tests that are slow by design (debug build: 0.3 s to 15 s locally).
 # The STL exports: six STEP conversions, three files flushed to the vault and
-# waits so that the exports differ in age.
+# waits so that the exports differ in age. The STEP exports do the same with
+# five exports of an Inventor part: 0.3 s on the Windows runner, 1.0-1.2 s on
+# all three attempts on a slow one.
 # The triangle limit builds 8 million triangles (22 s and hundreds of MB on
 # the Windows runner): it runs alone, so it does not starve the tests next
 # to it – the vault tests timed out on every retry while it ran.
@@ -78,6 +80,7 @@ test(=auth::tests::password_hash_round_trip)
 | test(=simmesh::tests::many_appended_arrays_are_fast)
 | test(=simmesh::tests::damaged_fixtures_never_panic)
 | test(=mesh::rhino::tests::damaged_models_are_errors_not_panics)
+| test(=mesh::iges::tests::damaged_files_never_panic)
 | test(=mesh::inventor::exact::tests::damaged_solids_are_errors_not_panics)
 | test(=mesh::inventor::exact::tests::a_solid_that_is_not_the_one_shown_gives_nothing)
 | test(=mesh::inventor::appearance::tests::damaged_and_truncated_files_only_lose_the_colour)
@@ -97,5 +100,6 @@ test(=auth::tests::password_hash_round_trip)
 | test(=llm::http::tests::redirects_are_not_followed_and_the_key_stays_on_the_host)
 | test(=templates::tests::every_rendered_page_is_accessible)
 | test(=preview::tests::stl_exports_are_cached_per_deviation_and_trimmed)
+| test(=preview::tests::step_exports_are_cached_per_name_and_leave_the_preview_alone)
 """
 slow-timeout = { period = "10s", terminate-after = 3 }

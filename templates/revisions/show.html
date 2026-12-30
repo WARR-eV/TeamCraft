@@ -175,7 +175,7 @@
   {% for r in open_requests %}<a href="/requests/{{ r.id }}">{{ r.number }}</a> {{ r.title }} ({{ r.status|label(lang) }}){% if not loop.last %} · {% endif %}{% endfor %}</div>
 {% endif %}
 {% if open_change %}
-<div class="notice">{{ t("rev.part_of_change", change=('<a href="/changes/' ~ open_change.id ~ '">' ~ (open_change.number|e) ~ ' – ' ~ (open_change.title|e) ~ '</a>')|safe, status=open_change.status|label(lang)) }}</div>
+<div class="notice">{{ t("rev.part_of_change", change=('<a href="/changes/'|safe ~ open_change.id ~ '">'|safe ~ (open_change.number|e) ~ ' – '|safe ~ (open_change.title|e) ~ '</a>'|safe)|safe, status=open_change.status|label(lang)) }}</div>
 {% endif %}
 {% if rev.state == "in_work" and rev.checked_out_by and rev.checked_out_by != me.id %}
 <div class="notice">{{ t("rev.held_by", name=rev.checked_out_by_name, at=m.time(rev.checked_out_at), age=rev.checked_out_at|age) }}{% if me.is_admin %} {{ t("rev.held_admin") }}{% endif %}</div>
@@ -396,7 +396,7 @@
         {% if f.solver_line %}<div class="muted small solver-line" title="{{ t("common.solver_title") }}">{{ f.solver_line }}</div>{% endif %}
         {% if f.properties_line %}<div class="muted small design-properties" title="{{ t("rev.design_props") }}">{{ f.properties_line }}</div>{% endif %}</td>
         <td>
-          {% if f.folder %}<span class="mono" title="{{ t("rev.in_working_folder", or=rev.project_code or '', folder=f.folder, filename=f.filename) }}">{{ f.folder }}/</span>
+          {% if f.folder %}<span class="mono" title="{{ t("rev.in_working_folder", group=rev.project_code or '', folder=f.folder, filename=f.filename) }}">{{ f.folder }}/</span>
           {% else %}<span class="dim" title="{{ t("rev.at_top") }}">—</span>{% endif %}
         </td>
         <td class="nowrap" title="SHA-256 {{ f.sha256 }}">
@@ -515,7 +515,7 @@
     </form>
   </div>
   {% elif fh.kind == "locked" %}
-  <p class="notice files-hint" id="add-files">{{ t("rev.locked_files", checked_out_by_name=rev.checked_out_by_name, at=m.time(rev.checked_out_at)) }}{% if me.is_admin %} {{ t("rev.admin_unlock", menu=('<em>' ~ t("rev.more") ~ '</em>')|safe) }}{% endif %}</p>
+  <p class="notice files-hint" id="add-files">{{ t("rev.locked_files", checked_out_by_name=rev.checked_out_by_name, at=m.time(rev.checked_out_at)) }}{% if me.is_admin %} {{ t("rev.admin_unlock", menu=('<em>'|safe ~ t("rev.more") ~ '</em>'|safe)|safe) }}{% endif %}</p>
   {% elif fh.kind == "review" %}
   <p class="notice files-hint" id="add-files">{{ t("rev.in_review_files") }}</p>
   {% elif fh.kind == "frozen" %}
@@ -765,7 +765,7 @@
     <input type="file" name="file" accept=".csv,.tsv,.txt,.xlsx,.xls,.ods" required aria-label="{{ t("rev.result_table") }}">
     <label class="check"><input type="checkbox" name="replace" value="1"> {{ t("rev.replace_all") }}</label>
     <button type="submit">{{ t("rev.import_btn") }}</button>
-    <span class="hint">{{ t("rev.import_cols", span=('<span class="mono">' ~ 'name,value,unit,limit_low,limit_high,load_case' ~ '</span>')|safe) }}</span>
+    <span class="hint">{{ t("rev.import_cols", span=('<span class="mono">'|safe ~ 'name,value,unit,limit_low,limit_high,load_case'|safe ~ '</span>'|safe)|safe) }}</span>
   </form>
   {% endif %}
 </section>
@@ -890,7 +890,7 @@
   <p class="notice">{% if cad_differences.model_state %}{{ t("rev.cad_differs_state", count=cad_differences.lines, state=cad_differences.model_state) }}{% else %}{{ t("rev.cad_differs", count=cad_differences.lines) }}{% endif %} – <a href="/revisions/{{ rev.id }}/bom/from-references">{{ t("rev.compare") }}</a></p>
   {% endif %}
   {% if cad_structure and not lines and references.suggestions.bom %}
-  <p class="notice">{{ t("rev.cad_uses", count=references.suggestions.bom|length, link=('<a href="/revisions/' ~ rev.id ~ '/bom/from-references">' ~ t("rev.create_from_it") ~ '</a>')|safe) }}</p>
+  <p class="notice">{{ t("rev.cad_uses", count=references.suggestions.bom|length, link=('<a href="/revisions/'|safe ~ rev.id ~ '/bom/from-references">'|safe ~ t("rev.create_from_it") ~ '</a>'|safe)|safe) }}</p>
   {% endif %}
   {% if lines %}
   <div class="table-wrap">
@@ -912,7 +912,7 @@
         <td class="mono nowrap">{% if l.restricted %}{{ m.restricted() }}{% else %}<a href="/revisions/{{ l.child_latest_revision_id }}">{{ l.child_number }}</a>{% if interchange and l.child_item_id in interchange.superseded %} <span class="badge badge-out_of_date" title="{{ t("rev.superseded_title") }}">{% if interchange.superseded[l.child_item_id] %}{{ t("rev.superseded_by", number=interchange.superseded[l.child_item_id]) }}{% else %}{{ t("rev.superseded_badge") }}{% endif %}</span>{% endif %}{% endif %}</td>
         <td>{{ l.child_name }}</td>
         <td class="nowrap"><span class="mono">{{ l.child_latest_code }}</span> {{ m.badge(l.child_latest_state) }}
-          {% if l.released_child_code %}<span class="small muted" title="{{ t("rev.released_with_title", child_number=l.child_number, released_child_code=l.released_child_code) }}">{{ t("rev.released_with_mono", code=('<span class="mono">' ~ (l.released_child_code|e) ~ '</span>')|safe) }}</span>{% endif %}</td>
+          {% if l.released_child_code %}<span class="small muted" title="{{ t("rev.released_with_title", child_number=l.child_number, released_child_code=l.released_child_code) }}">{{ t("rev.released_with_mono", code=('<span class="mono">'|safe ~ (l.released_child_code|e) ~ '</span>'|safe)|safe) }}</span>{% endif %}</td>
         {% if can.edit %}
         <td class="num"><input form="line-{{ l.id }}" class="qty" type="text" name="quantity" value="{{ l.quantity|raw_num(6) }}" inputmode="decimal" aria-label="{{ t("rev.qty") }}"> {{ l.child_unit }}</td>
         <td><input form="line-{{ l.id }}" type="text" name="notes" value="{{ l.notes }}" maxlength="500" aria-label="{{ t("common.notes") }}"></td>
@@ -966,7 +966,7 @@
             <td class="mono nowrap">{% if r.restricted %}{{ m.restricted() }}{% else %}<a href="/revisions/{{ r.to_latest_revision_id }}">{{ r.to_number }}</a>{% endif %}</td>
             <td>{{ r.to_name }}{% if r.note %} <span class="small muted">· {{ r.note }}</span>{% endif %}</td>
             <td class="nowrap"><span class="mono">{{ r.to_latest_code }}</span> {{ m.badge(r.to_latest_state) }}
-              {% if r.released_to_code %}<span class="small muted">{{ t("rev.released_with_ref", released_to_code=('<span class="mono">' ~ (r.released_to_code|e) ~ '</span>')|safe) }}</span>{% endif %}</td>
+              {% if r.released_to_code %}<span class="small muted">{{ t("rev.released_with_ref", released_to_code=('<span class="mono">'|safe ~ (r.released_to_code|e) ~ '</span>'|safe)|safe) }}</span>{% endif %}</td>
             {% if can.edit %}
             <td class="right">
               <form class="inline" method="post" action="/references/{{ r.id }}/delete" data-confirm="{{ t("rev.remove_ref_confirm", to_number=r.to_number) }}">
@@ -1046,9 +1046,9 @@
   </div>
   {% if references.files %}
   <h3>{{ t("rev.found_cad") }}</h3>
-  <p class="hint">{{ t("rev.found_hint", strong=('<strong>' ~ t("rev.found_hint_1") ~ '</strong>')|safe) }}</p>
+  <p class="hint">{{ t("rev.found_hint", strong=('<strong>'|safe ~ t("rev.found_hint_1") ~ '</strong>'|safe)|safe) }}</p>
   {% for f in references.files %}
-  <p class="small">{{ t("rev.file_refs", filename=('<strong>' ~ (f.filename|e) ~ '</strong>')|safe) }}</p>
+  <p class="small">{{ t("rev.file_refs", filename=('<strong>'|safe ~ (f.filename|e) ~ '</strong>'|safe)|safe) }}</p>
   <ul class="plain-list file-refs">
     {% for n in f.references %}
     <li><span class="mono small">{{ n.name }}</span> →
@@ -1148,7 +1148,7 @@
       {% for w in where_used %}
         <tr>
           <td class="mono nowrap"><a href="/revisions/{{ w.parent_revision_id }}">{{ w.parent_number }}/{{ w.parent_code }}</a></td>
-          <td>{{ w.parent_name }}{% if w.released_child_code %} <span class="small muted">{{ t("rev.released_with_ref2", released_child_code=('<span class="mono">' ~ (w.released_child_code|e) ~ '</span>')|safe) }}</span>{% endif %}</td>
+          <td>{{ w.parent_name }}{% if w.released_child_code %} <span class="small muted">{{ t("rev.released_with_ref2", released_child_code=('<span class="mono">'|safe ~ (w.released_child_code|e) ~ '</span>'|safe)|safe) }}</span>{% endif %}</td>
           <td>{{ m.badge(w.parent_state) }}</td>
           <td class="num">{{ w.quantity|num(6) }}</td>
         </tr>
@@ -1262,7 +1262,7 @@
         <label class="grow">{{ t("common.note") }} <input type="text" name="note" placeholder="{{ t("rev.reason_ph") }}" maxlength="500"></label>
         <button type="submit">{{ t("rev.supersede_btn") }}</button>
       </form>
-      <p class="hint">{{ t("rev.supersede_hint", number=rev.item_number, page=('<a href="/items/' ~ item.id ~ '/where-used">' ~ t("rev.where_used_page") ~ '</a>')|safe) }}</p>
+      <p class="hint">{{ t("rev.supersede_hint", number=rev.item_number, page=('<a href="/items/'|safe ~ item.id ~ '/where-used">'|safe ~ t("rev.where_used_page") ~ '</a>'|safe)|safe) }}</p>
       {% endif %}
     </div>
   </div>

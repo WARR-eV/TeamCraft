@@ -36,6 +36,6 @@
       <a class="button" href="/admin/attributes">{{ t("common.cancel") }}</a>
     </div>
   </form>
-  <p class="hint">{{ t("adm.key_hint", key=('<span class="mono">' ~ (def.key|e) ~ '</span>')|safe) }}</p>
+  <p class="hint">{{ t("adm.key_hint", key=('<span class="mono">'|safe ~ (def.key|e) ~ '</span>'|safe)|safe) }}</p>
 </div>
 {% endblock %}

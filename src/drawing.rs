@@ -1,7 +1,7 @@
 //! 2D previews of drawings (DXF) and board files (Gerber, Excellon): a small
 //! layered model – layers with name, role, colour and visibility, stroked and
 //! filled paths and texts – that the isolated preview
-//! child writes as JSON, `shared/js/drawing.js` draws and [`png`] turns into
+//! child writes as JSON, `shared/js/drawing.js` draws and `png` turns into
 //! the thumbnail. Sources and limits of the readers:
 //! `docs/src/research/dxf-preview.md` and `gerber-preview.md`.
 //!

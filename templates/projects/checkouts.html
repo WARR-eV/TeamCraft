@@ -10,7 +10,7 @@
 <div class="page-head">
   <div>
     <h1 data-live-project="{{ overview.project_code }}">{{ t("co.heading", code=overview.project_code) }}</h1>
-    <p class="subtitle">{{ t("co.subtitle", group=overview.project_name, revisions=t("co.revisions", count=overview.total), persons=t("co.persons", count=overview.holders|length), cancel=('<em>' ~ t("explorer.cancel_checkout") ~ '</em>')|safe, release=('<em>' ~ t("co.release_with_reason") ~ '</em>')|safe) }}</p>
+    <p class="subtitle">{{ t("co.subtitle", group=overview.project_name, revisions=t("co.revisions", count=overview.total), persons=t("co.persons", count=overview.holders|length), cancel=('<em>'|safe ~ t("explorer.cancel_checkout") ~ '</em>'|safe)|safe, release=('<em>'|safe ~ t("co.release_with_reason") ~ '</em>'|safe)|safe) }}</p>
   </div>
   <div class="actions">
     <a class="button" href="/projects/{{ overview.project_id }}">{{ t("proj.back") }}</a>

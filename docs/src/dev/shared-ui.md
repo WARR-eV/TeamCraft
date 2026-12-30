@@ -54,6 +54,9 @@ flash message with `tr(ctx.lang, "flash.area.what", &[("name", &value)])`:
   plural forms as `{ "one": "…", "other": "…" }`, chosen by `count`. In a
   template: `{{ t("area.what", count=n) }}`; in desktop JavaScript:
   `t("area.what", { count: n })` from `/static/shared/js/i18n.js`.
+  Markup inside a sentence is a value, and every fixed piece of it has its own
+  `|safe` (values stay escaped; a test checks it):
+  `link=('<a href="/items">'|safe ~ t("area.link") ~ '</a>'|safe)`.
 * **A language:** copy `en.json` to `<code>.json` and translate the values
   (keep IDs and placeholders); add the code to `LANGUAGES` in `src/i18n.rs`
   and `shared/js/i18n.js`, its CLDR plural rule to `plural_category`, the

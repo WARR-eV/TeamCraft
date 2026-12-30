@@ -7,7 +7,7 @@
   <div>
     <h1>{{ t("common.attributes") }}</h1>
     <p class="subtitle">
-      {{ t("adm.attr_subtitle", link=('<a href="/items">' ~ t("adm.attr_subtitle_1") ~ '</a>')|safe) }}
+      {{ t("adm.attr_subtitle", link=('<a href="/items">'|safe ~ t("adm.attr_subtitle_1") ~ '</a>'|safe)|safe) }}
     </p>
   </div>
 </div>
@@ -33,7 +33,7 @@
   </table>
   </div>
   {% else %}
-  <p class="empty">{{ t("adm.no_attrs", em=('<em>' ~ t("adm.no_attrs_1") ~ '</em>')|safe) }}</p>
+  <p class="empty">{{ t("adm.no_attrs", em=('<em>'|safe ~ t("adm.no_attrs_1") ~ '</em>'|safe)|safe) }}</p>
   {% endif %}
 </div>
 

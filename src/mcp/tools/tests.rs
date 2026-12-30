@@ -614,7 +614,8 @@ fn open_3d_preview_picks_viewable_files_models_first() {
     let fmt = preview_tools::preview_format;
     assert_eq!(fmt("step", "x.bin"), Some(PreviewFormat::Step));
     assert_eq!(fmt("", "bracket.STL"), Some(PreviewFormat::Stl), "by name");
-    assert_eq!(fmt("", "bracket.iges"), None);
+    assert_eq!(fmt("", "bracket.iges"), Some(PreviewFormat::Iges));
+    assert_eq!(fmt("", "bracket.sat"), None);
     assert_eq!(fmt("", "drawing.pdf"), None);
     assert_eq!(fmt("", "notes.txt"), None);
     let rank = preview_tools::preview_rank;

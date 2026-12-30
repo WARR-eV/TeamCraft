@@ -527,7 +527,7 @@ impl Reader {
                 w: Some(d * scale),
                 ..Shape::default()
             },
-            (Some(path), Some(&Aperture::Rect { w, h, hole }))
+            (Some(_), Some(&Aperture::Rect { w, h, hole }))
                 if hole <= 0.0 && self.rotation == 0.0 && self.plot == Plot::Linear =>
             {
                 Shape {

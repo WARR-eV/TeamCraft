@@ -68,6 +68,6 @@
     </tbody>
   </table>
   </div>
-  {% else %}<p class="empty">{{ t("notifications.watch_empty", watch=('<strong>' ~ t("common.watch") ~ '</strong>')|safe) }}</p>{% endif %}
+  {% else %}<p class="empty">{{ t("notifications.watch_empty", watch=('<strong>'|safe ~ t("common.watch") ~ '</strong>'|safe)|safe) }}</p>{% endif %}
 </section>
 {% endblock %}

@@ -28,7 +28,7 @@
 {% if ungrouped_items %}
 <section class="card" id="ungrouped-items">
   <h2>{{ t("proj.ungrouped_h") }}</h2>
-  <p class="hint">{{ t("proj.ungrouped", count=ungrouped_items, edit=('<em>' ~ t("common.edit") ~ '</em>')|safe) }}</p>
+  <p class="hint">{{ t("proj.ungrouped", count=ungrouped_items, edit=('<em>'|safe ~ t("common.edit") ~ '</em>'|safe)|safe) }}</p>
   <p><a href="/vault?folder=none">{{ t("proj.show_ungrouped") }}</a></p>
 </section>
 {% endif %}

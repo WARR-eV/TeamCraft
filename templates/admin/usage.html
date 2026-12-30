@@ -14,7 +14,7 @@
 <section class="card" id="sharing">
   <h2>{{ t("adm.share_h") }}</h2>
   <p>
-    {% if sharing.on %}<strong>{{ t("adm.sharing_on") }}</strong> {{ t("adm.sharing_on_text") }}{% if not sharing.destination %}{{ t("adm.no_destination", code=('<code>' ~ 'TEAMCRAFT_USAGE_STATISTICS_URL' ~ '</code>')|safe) }}{% endif %}.
+    {% if sharing.on %}<strong>{{ t("adm.sharing_on") }}</strong> {{ t("adm.sharing_on_text") }}{% if not sharing.destination %}{{ t("adm.no_destination", code=('<code>'|safe ~ 'TEAMCRAFT_USAGE_STATISTICS_URL'|safe ~ '</code>'|safe)|safe) }}{% endif %}.
     {% else %}<strong>{{ t("adm.sharing_off") }}</strong> {{ t("adm.nothing_leaves") }}{% endif %}
   </p>
   {% if sharing.fixed_by %}

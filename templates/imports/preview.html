@@ -7,9 +7,9 @@
   <div>
     <h1>{{ t("imp.preview_title", filename=plan.filename) }}</h1>
     <p class="subtitle">
-      {% if plan.target %}{{ t("imp.into", link=('<a class="mono" href="/revisions/' ~ (plan.target|e) ~ '#bom">' ~ (plan.root_label|e) ~ '</a>')|safe) }}
-      {% else %}{% set number %}{% if plan.root_number %}<span class="mono">{{ plan.root_number }}</span>{% else %}{{ t("imp.number_generated") }}{% endif %}{% endset %}{{ t("imp.new_assembly", name=('<strong>' ~ (plan.root_name|e) ~ '</strong>')|safe, number=number) }}{% endif %}
-      · {{ t("imp.group_note", code=plan.project_code) }} · {{ t("imp.nothing_yet", import=('<em>' ~ t("imp.import_word") ~ '</em>')|safe) }}
+      {% if plan.target %}{{ t("imp.into", link=('<a class="mono" href="/revisions/'|safe ~ (plan.target|e) ~ '#bom">'|safe ~ (plan.root_label|e) ~ '</a>'|safe)|safe) }}
+      {% else %}{% set number %}{% if plan.root_number %}<span class="mono">{{ plan.root_number }}</span>{% else %}{{ t("imp.number_generated") }}{% endif %}{% endset %}{{ t("imp.new_assembly", name=('<strong>'|safe ~ (plan.root_name|e) ~ '</strong>'|safe)|safe, number=number) }}{% endif %}
+      · {{ t("imp.group_note", code=plan.project_code) }} · {{ t("imp.nothing_yet", import=('<em>'|safe ~ t("imp.import_word") ~ '</em>'|safe)|safe) }}
     </p>
   </div>
   <div class="actions">
@@ -80,8 +80,8 @@
   </div>
   {% if plan.unused_columns %}
   <p class="hint">{% set columns %}{% for c in plan.unused_columns %}<span class="mono">{{ c }}</span>{% if not loop.last %}, {% endif %}{% endfor %}{% endset %}{{ t("imp.not_imported", columns=columns) }}
-    {% if me.is_admin %}{{ t("imp.define_admin", link=('<a href="/admin/attributes">' ~ t("imp.define_link") ~ '</a>')|safe) }}{% else %}{{ t("imp.define_other") }}{% endif %}</p>
+    {% if me.is_admin %}{{ t("imp.define_admin", link=('<a href="/admin/attributes">'|safe ~ t("imp.define_link") ~ '</a>'|safe)|safe) }}{% else %}{{ t("imp.define_other") }}{% endif %}</p>
   {% endif %}
-  <p class="hint">{{ t("imp.heuristic", em=('<em>' ~ t("imp.heuristic_1") ~ '</em>')|safe) }}</p>
+  <p class="hint">{{ t("imp.heuristic", em=('<em>'|safe ~ t("imp.heuristic_1") ~ '</em>'|safe)|safe) }}</p>
 </section>
 {% endblock %}

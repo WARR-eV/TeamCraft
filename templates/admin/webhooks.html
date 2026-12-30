@@ -7,7 +7,7 @@
   <div>
     <h1>{{ t("adm.webhooks") }}</h1>
     <p class="subtitle">
-      {{ t("adm.webhooks_sub", span=('<span class="mono">' ~ 'POST' ~ '</span>')|safe) }}
+      {{ t("adm.webhooks_sub", span=('<span class="mono">'|safe ~ 'POST'|safe ~ '</span>'|safe)|safe) }}
       <a href="https://warr-ev.github.io/TeamCraft/admin/webhooks.html" rel="noopener">{{ t("adm.check_sig") }}</a>
     </p>
   </div>
@@ -68,7 +68,7 @@
     <p class="hint">
       {% if targets.allowed_hosts %}{% set hosts %}{% for h in targets.allowed_hosts %}<span class="mono">{{ h }}</span>{% if not loop.last %}, {% endif %}{% endfor %}{% endset %}{{ t("adm.allowed_hosts", hosts=hosts) }}
       {% elif targets.allow_private %}{{ t("adm.allow_private") }}
-      {% else %}{{ t("adm.must_public", span=('<span class="mono">' ~ 'TEAMCRAFT_WEBHOOK_ALLOWED_HOSTS' ~ '</span>')|safe) }}{% endif %}
+      {% else %}{{ t("adm.must_public", span=('<span class="mono">'|safe ~ 'TEAMCRAFT_WEBHOOK_ALLOWED_HOSTS'|safe ~ '</span>'|safe)|safe) }}{% endif %}
       {{ t("adm.secret_once") }}
     </p>
     <div class="actions"><button class="primary" type="submit">{{ t("adm.create_webhook") }}</button></div>

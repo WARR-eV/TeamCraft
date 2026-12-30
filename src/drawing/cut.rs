@@ -276,10 +276,7 @@ pub(super) fn analyse(layers: &[Layer], curves: &[Curve]) -> Analysis {
         let mut edge = start;
         let mut outline: Vec<[f64; 2]> = Vec::new();
         let mut extra = 0.0;
-        loop {
-            let Some(&(from, to, curve)) = edges.get(edge) else {
-                break;
-            };
+        while let Some(&(from, to, curve)) = edges.get(edge) {
             if let Some(d) = done.get_mut(edge) {
                 *d = true;
             }

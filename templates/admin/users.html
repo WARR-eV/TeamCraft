@@ -8,9 +8,9 @@
     <h1>{{ t("adm.users") }}</h1>
     <p class="subtitle">
       {% if oidc %}{{ t("adm.sso_users") }}
-      {{ t("adm.sso_groups", admin=('<span class="mono">' ~ (oidc.admin_group|e) ~ '</span>')|safe, editor=('<span class="mono">' ~ (oidc.editor_group|e) ~ '</span>')|safe) }}{% if oidc.viewer_group %}{{ t("adm.sso_viewer", viewer=('<span class="mono">' ~ (oidc.viewer_group|e) ~ '</span>')|safe) }}{% else %}{{ t("adm.sso_everyone", strong=('<strong>' ~ t("adm.sso_every_account") ~ '</strong>')|safe, variable='<span class="mono">TEAMCRAFT_OIDC_VIEWER_GROUP</span>'|safe) }}{% endif %}.
+      {{ t("adm.sso_groups", admin=('<span class="mono">'|safe ~ (oidc.admin_group|e) ~ '</span>'|safe)|safe, editor=('<span class="mono">'|safe ~ (oidc.editor_group|e) ~ '</span>'|safe)|safe) }}{% if oidc.viewer_group %}{{ t("adm.sso_viewer", viewer=('<span class="mono">'|safe ~ (oidc.viewer_group|e) ~ '</span>'|safe)|safe) }}{% else %}{{ t("adm.sso_everyone", strong=('<strong>'|safe ~ t("adm.sso_every_account") ~ '</strong>'|safe)|safe, variable='<span class="mono">TEAMCRAFT_OIDC_VIEWER_GROUP</span>'|safe) }}{% endif %}.
       {% else %}{{ t("adm.local_accounts") }}{% endif %}
-      {{ t("adm.editors_limit", link=('<a href="/projects">' ~ t("adm.editors_limit_1") ~ '</a>')|safe) }}
+      {{ t("adm.editors_limit", link=('<a href="/projects">'|safe ~ t("adm.editors_limit_1") ~ '</a>'|safe)|safe) }}
     </p>
   </div>
 </div>
@@ -39,7 +39,7 @@
 {% if idle_sso %}
 <div class="card" id="idle-sso">
   <h2>{{ t("adm.idle_h") }}</h2>
-  <p class="hint">{{ t("adm.idle_hint", idle_sso_days=idle_sso_days, em=('<em>' ~ t("adm.idle_hint_1") ~ '</em>')|safe) }}</p>
+  <p class="hint">{{ t("adm.idle_hint", idle_sso_days=idle_sso_days, em=('<em>'|safe ~ t("adm.idle_hint_1") ~ '</em>'|safe)|safe) }}</p>
   <div class="table-wrap">
   <table>
     <thead><tr><th scope="col">{{ t("common.username") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("arev.col_last") }}</th><th scope="col">{{ t("adm.last_activity") }}</th><th scope="col">{{ t("adm.idp_logout") }}</th><th scope="col" class="num">{{ t("arev.col_members_t") }}</th><th scope="col" class="num">{{ t("adm.tokens_col") }}</th><th scope="col" class="num">{{ t("season.col_checkouts") }}</th><th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th></tr></thead>

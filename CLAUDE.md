@@ -87,12 +87,15 @@ committed and pushed right away – before the implementation starts.
 ## Architecture
 
 ```text
-src/main.rs        CLI (clap): serve (default), local (test installation, src/localserver.rs), migrate, user, vault check, assistant check, rescan-references, healthcheck, mcp (stdio bridge), preview-mesh and text-extract (hidden)
+src/main.rs        CLI (clap): serve (default), local (test installation, src/localserver.rs), migrate, user, vault check, assistant check, rescan-references, healthcheck, mcp (stdio bridge), preview-mesh, text-extract, preview-drawing, scan-refs and parse-file (hidden)
 src/localserver.rs `teamcraft local`: private PostgreSQL cluster (bundled postgresql/bin, --pg-bin or installed; initdb with a random
                    scram password, 127.0.0.1 + free port, no socket) + the server on 127.0.0.1 via a config overlay; stops PostgreSQL
                    after the server, port file against a second instance, --exit-with-stdin for the desktop app
 src/lib.rs         AppState, router (healthz/readyz, /api/v1, web UI), security headers, request ids (x-request-id,
                    outermost layer; RequestId extension read by web::html_errors), tracing
+src/i18n.rs        message catalogs shared/i18n (t(), plural, numbers and dates); error_message(): English AppError sentences → the
+                   reader's language by the msg.* / term.* templates (JS twin errorMessage in shared/js/i18n.js; guard: every
+                   msg.* template is a literal of src/); error::localized rewrites API/JSON error answers by Accept-Language
 src/ids.rs         typed ids (ItemId, RevisionId, ChangeId, ProjectId, UserId): newtypes over Uuid, transparent for serde/sqlx, no From<Uuid>;
                    the kind is given where an id is made (`ItemId(id)` from a path, `row.typed_id()`, `Actor::user_id()`)
 src/config.rs      env configuration; every variable also as NAME_FILE; all optional for local use
@@ -123,7 +126,11 @@ src/services/      business logic – the only code that writes to the database
                     offboarding (#173): offboarding.rs = holdings report per user + idle SSO users, checkouts.rs =
                     check in all / release_held, deactivation.rs = *Offboard and deactivate* (hand-over, token
                     revocation, releases), ownership.rs = item owner + hand_over, manager_gaps.rs = groups without an
-                    active manager, season.rs = season handover per group)
+                    active manager, season.rs = season handover per group;
+                    save_as.rs: a new item from a revision – files one folder down in the same group, mass settings without
+                    the measured values;
+                    restricted_content.rs = is a file, version, revision or attachment in a restricted group; account_alerts.rs =
+                    notices on password reset and e-mail change of members of need-to-know groups)
 src/web/           HTML handlers (cookie sessions, flash messages, CSRF origin check, error pages,
                    explorer.rs = /vault, auth_pages.rs incl. first-start /setup, imports.rs = BOM import,
                    live_updates.rs = /live/feed + /live/stream + /live/matches of the live pages; WebCtx takes the page's feed cursor
@@ -150,12 +157,15 @@ src/assistant.rs   built-in assistant ("Ask TeamCraft"): tool loop over src/llm 
 src/pagecontext.rs the page the user is on (kind, ids, view, rule, query, rows shown): parsing and caps only – ids are hints
 src/vault.rs       content-addressed file storage (objects/ab/cd/<sha256>)
 src/httprange.rs   Range / If-Range of file downloads (ETag = SHA-256, 206 / 416): resumable downloads
+src/filecache.rs   no-store for files, previews and exports of restricted groups (route table, a test checks it against the routers; #438)
 src/mesh.rs        pure-Rust 3D readers (STL, OBJ, PLY, OFF, 3MF, AMF, glTF, 3DS, PTS/XYZ/LAS, E57 scans placed by their pose with page CRCs checked: mesh/e57.rs, STEP via truck, NX parts via their JT stream: mesh/jt.rs, SOLIDWORKS parts via their display lists: mesh/sw.rs, Inventor parts via their graphics segment: mesh/inventor.rs (exact solid beside it, compared face by face: mesh/inventor/exact.rs), CATIA V5 parts via their CGR data: mesh/catia.rs, Creo parts tessellated from their B-rep: mesh/creo/ (assemblies: mesh/creo/asm.rs, NeuAsmSld), Fusion designs via their display scene: mesh/f3d.rs, all + PN refinement mesh/pn.rs,
                    Rhino .3dm: stored meshes, SubD subdivided, blocks placed: mesh/rhino.rs,
                    SketchUp .skp: faces triangulated (mesh/earcut.rs), components placed: mesh/sketchup.rs, 3–2020 files via vendor/openskp,
                    stand-alone JT 10 files with their scene graph: mesh/jt10.rs, JT 9.5 assemblies through the same
                    scene graph; STEP: mesh/step.rs (`read_part` = one part with a chosen deviation, for STL), mesh/p21.rs,
-                   mesh/tessellated.rs) → TCMESH01;
+                   mesh/tessellated.rs), IGES: mesh/iges/ (file = records, curve, surface, tess = own trimming in the parameter plane),
+                   KiCad boards: mesh/kicad.rs over mesh/sexpr.rs (board from Edge.Cuts; model placements composed by
+                   services/assemblies.rs), VRML models: mesh/vrml.rs → TCMESH01;
                    mesh.rs = read() dispatch only; mesh/model.rs = Mesh, fields, TCMESH01 encode/decode;
                    mesh/helpers.rs = bounded byte access and limits; one file per simple format with its own tests
                    (stl = also writes binary STL, obj, ply, off, three_mf = 3MF+AMF, gltf, three_ds, points = PTS/XYZ/LAS)
@@ -168,6 +178,9 @@ src/preview.rs     preview cache (vault/previews/), isolated conversion in a chi
                    per content hash, deviation and unit, newest four kept)
 src/sandbox.rs     sandbox of the parser children on Linux: `confine` (Landlock: only input and outputs; seccomp: no programs, sockets,
                    other processes), called in main.rs / preview::confine_job before the file is read; the server's `protect_secrets`
+src/isolated.rs    the hidden `teamcraft parse-file` child: every parser of uploads the server needs an answer from at once (search
+                   text, export name, design properties, thumbnails, BOM files, assembly structures), JSON answer; a new parser of
+                   uploaded content goes here as a `Job`, never into `spawn_blocking`
 src/massprops.rs   pure mass properties of closed meshes (Eberly), edge check, inverted-mesh fix, parallel axis
 src/textindex.rs   text extraction from uploads for the full-text search (plain text with its numbers, STEP/IGES strings;
                    PDF via pdftext, HTML via htmltext – both in the isolated `text-extract` child)
@@ -178,6 +191,9 @@ src/htmltext.rs    text of HTML reports (FEA/CFD report generators): own bounded
                    scripts/styles/hidden elements skipped, charset sniffing; run in `text-extract --format html`
 src/resultscan.rs result values from `teamcraft-results.json|csv` and per-group extraction templates (pure, bounded)
 src/cadformat.rs   file formats of CAD/BIM/DCC/mesh/point-cloud programs, stored in files.format
+src/drawing.rs     2D previews (DXF, Gerber, Excellon): layered model, drawing/{tags,dxf,cut}.rs (DXF, area and cut length only when
+                   certain), drawing/{gerber,aperture,excellon,board}.rs (board layers, roles, stacked board view), drawing/png.rs
+                   (thumbnail); preview/drawing.rs = cache + isolated `teamcraft preview-drawing` child; viewer shared/js/drawing.js
 src/cadrefs.rs     file names referenced inside CAD files (assemblies, drawings, STEP, KiCad) for reference tracking
 src/nxpart.rs      NX part stream container (SPLMSSTR): directory, reference streams, preview stream – read with seeks
 src/nxasm.rs       NX assemblies: components + placements from /Root/FastLoad/Structure (OM objects, hash map instance→record);
@@ -216,6 +232,7 @@ templates/         MiniJinja templates, embedded via include_str!
 static/            web-only CSS (style.css) / JS (app.js, live.js = live pages: one stream per browser over Web Locks +
                    BroadcastChannel, reload or a *Reload* line; rules tested by scripts/web-live-rules.test.mjs), embedded
 shared/            UI files of web UI and desktop app (css/skins.css, css/assistant.css, fonts/, js/viewer.js, js/exact-measure.js, js/assistant.js,
+                   js/space-mouse.js = 3D mouse: reports, axes, camera arithmetic, WebHID (scripts/viewer-space-mouse.test.mjs),
                    js/format.js + states.js + markdown.js + dom.js; rules and drift guards in shared/README.md):
                    served at /static/shared/… via a build.rs asset table (scripts under /static/shared/v/<version>/),
                    mirrored into desktop/ui/static/shared by desktop/build.rs; SPDX MPL-2.0 header on every file;
@@ -253,7 +270,8 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    lanes get + upload (one at a time) and free, holds for dialog flows, duplicates refused
                    (scripts/desktop-task-rules.test.mjs); graph.js = the *Graph* tab (navigable BOM/reference graph, SVG +
                    HTML card layer, checked by scripts/desktop-graph-check.mjs = desktop.yml job graph; graph-rules.js = which neighbours it draws,
-                   scripts/desktop-graph-rules.test.mjs), files-view.js = the *Files* view (rail entry, #513),
+                   scripts/desktop-graph-rules.test.mjs), state-bom.js = *Components per model state* under the BOM of the *Structure* tab
+                   (read-only, `GET /files/{id}/components`, #654), files-view.js = the *Files* view (rail entry, #513),
                    home-rules.js = the pinned *Home* tab (recently opened, worklist counts; tabs.js renderWelcome, #513),
                    list-thumbs.js = row pictures of the *Files* view and the search (lazy, IntersectionObserver, #420),
                    quick-search.js + quick-search-rules.js = live suggestions under the title bar's search field (#583),
@@ -261,16 +279,20 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    stl-export.js + desktop/src/stlexport.rs = *Export STL…* on it: a task that writes one STL file per part
                    into a folder chosen in the native dialog (scripts/desktop-person-rules.test.mjs),
                    desktop/src/stepexport.rs = *Export STEP…* of the 3D viewer (Inventor parts, made by the server),
+                   desktop/src/spacemouse.rs + space-mouse.js = 3D mouse (#380): hidraw reader on Linux, source and settings,
                    connect.js + connect-rules.js = connect and sign-in screen; signed in but no answer of the server: tries again,
                    live-tabs.js = open revision tabs follow the server (stamps of POST /revisions/stamps, timer in shell.js),
                    live-rules.js + desktop/src/live.rs = live updates (#603): the app holds the server's event stream, asks the
                    feed and sends `live`; lock marks, tabs, worklist, bell and the CAD add-ins follow (fallback: the feed every 10 s),
                    move-dialog.js + move-rules.js + desktop/src/follow.rs = *Move to…* (files to another folder, preview, Undo; own copies follow, copies moved elsewhere at the next Get – #593),
                    desktop/src/localmove.rs = files of the own check-out moved by hand in the working folder (state moved_locally; the check-in moves them on the server – Move to… refuses checked-out files),
+                   desktop/src/update.rs = the update window: release check, checksum-verified download, in-place swap, signature of
+                   SHA256SUMS.txt against desktop/release-key.pub (empty = unsigned, #467),
                    crash.js = crash reports; desktop/src/commands.rs `blocking` = command work that can wait (keychain,
                    working folder, browser/opener, crash store, settings readers) on the blocking pool – only the instant,
                    click-ordered commands of tests::MAIN_THREAD_COMMANDS run on the main thread (guard test);
                    desktop/src/workspace.rs + layout.rs = working folder, park, local changes;
+                   desktop/src/deleted.rs + deleted.js = files deleted on the server (#716): listed, *Delete locally*, *Add again*;
                    folder-import.js + folder-import-rules.js = *Import a CAD folder* (what it creates:
                    scripts/desktop-folder-import-rules.test.mjs),
                    new-files.js + desktop/src/newfiles.rs = new items from local files, worklist *New on this computer* (#359);
@@ -288,6 +310,9 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    late-rules.js = answers that arrive late: only the newest load of a view or tab shows (scripts/desktop-late-rules.test.mjs),
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);
                    submit-rules.js = a dialog's action that returns its promise is sent once (core.js dialog; scripts/desktop-submit-rules.test.mjs),
+                   dialog-rules.js = a dialog with changed fields is not closed by a click beside it, Esc asks first (#689,
+                   scripts/desktop-dialog-rules.test.mjs); core.js also puts open dialogs aside while an expired sign-in is
+                   renewed (#687),
                    desktop/src/cadlink.rs + cad-addin.js = the link to the CAD add-ins (per-user named pipe / Unix socket,
                    protocol teamcraft.cad, states and untrusted intents; plugins/cad-addins/protocol/vectors.json; the app's own
                    request `open` = an Inventor assembly in a model state and design view, `open_chosen`, #656);

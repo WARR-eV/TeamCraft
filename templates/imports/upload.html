@@ -7,7 +7,7 @@
   <div>
     <h1>{{ t("imp.title") }}</h1>
     {% if target %}
-    <p class="subtitle">{{ t("imp.into_target", code=('<a class="mono" href="/revisions/' ~ (target.id|e) ~ '#bom">' ~ (target.item_number|e) ~ '/' ~ (target.code|e) ~ '</a>')|safe) }} · {{ target.name }} {{ t("imp.into_group", project_code=target.project_code) }}</p>
+    <p class="subtitle">{{ t("imp.into_target", code=('<a class="mono" href="/revisions/'|safe ~ (target.id|e) ~ '#bom">'|safe ~ (target.item_number|e) ~ '/'|safe ~ (target.code|e) ~ '</a>'|safe)|safe) }} · {{ target.name }} {{ t("imp.into_group", project_code=target.project_code) }}</p>
     {% else %}
     <p class="subtitle">{{ t("imp.creates") }}</p>
     {% endif %}
@@ -51,13 +51,13 @@
 <section class="card">
   <h2>{{ t("imp.which") }}</h2>
   <ul class="plain-list">
-    <li>{{ t("imp.li_inventor", strong=('<strong>' ~ t("imp.li_inventor_1") ~ '</strong>')|safe, em=('<em>' ~ t("imp.li_inventor_2") ~ '</em>')|safe, em2=('<em>' ~ t("imp.li_inventor_3") ~ '</em>')|safe) }}</li>
-    <li>{{ t("imp.li_sw", strong=('<strong>' ~ t("imp.li_sw_1") ~ '</strong>')|safe, em=('<em>' ~ t("imp.li_sw_2") ~ '</em>')|safe, span=('<span class="mono">' ~ '1' ~ '</span>')|safe, span2=('<span class="mono">' ~ '1.1' ~ '</span>')|safe, span3=('<span class="mono">' ~ '1.1.2' ~ '</span>')|safe) }}</li>
-    <li>{{ t("imp.li_other", strong=('<strong>' ~ t("imp.li_other_1") ~ '</strong>')|safe, em=('<em>' ~ t("imp.li_other_2") ~ '</em>')|safe, em2=('<em>' ~ t("imp.li_other_3") ~ '</em>')|safe, em3=('<em>' ~ t("imp.li_other_4") ~ '</em>')|safe, em4=('<em>' ~ t("imp.li_other_5") ~ '</em>')|safe, em5=('<em>' ~ t("imp.li_other_6") ~ '</em>')|safe, em6=('<em>' ~ t("imp.li_other_7") ~ '</em>')|safe, em7=('<em>' ~ t("imp.li_other_8") ~ '</em>')|safe, em8=('<em>' ~ t("imp.li_other_9") ~ '</em>')|safe, span=('<span class="mono">' ~ '.1' ~ '</span>')|safe, span2=('<span class="mono">' ~ '..2' ~ '</span>')|safe) }}</li>
-    <li>{{ t("imp.li_step", strong=('<strong>' ~ t("imp.li_step_1") ~ '</strong>')|safe) }}</li>
-    <li>{{ t("imp.li_sc", strong=('<strong>' ~ t("imp.li_sc_1") ~ '</strong>')|safe) }}</li>
-    <li>{{ t("imp.li_class", em=('<em>' ~ t("imp.li_class_1") ~ '</em>')|safe, em2=('<em>' ~ t("imp.li_class_2") ~ '</em>')|safe, em3=('<em>' ~ t("imp.li_class_3") ~ '</em>')|safe, em4=('<em>' ~ t("imp.li_class_4") ~ '</em>')|safe, em5=('<em>' ~ t("imp.li_class_5") ~ '</em>')|safe, em6=('<em>' ~ t("imp.li_class_6") ~ '</em>')|safe) }}</li>
-    <li>{{ t("imp.li_rows", em=('<em>' ~ t("imp.li_rows_1") ~ '</em>')|safe, span=('<span class="mono">' ~ '2,5' ~ '</span>')|safe, span2=('<span class="mono">' ~ '125 g' ~ '</span>')|safe, span3=('<span class="mono">' ~ '4 Stk' ~ '</span>')|safe) }}</li>
+    <li>{{ t("imp.li_inventor", strong=('<strong>'|safe ~ t("imp.li_inventor_1") ~ '</strong>'|safe)|safe, em=('<em>'|safe ~ t("imp.li_inventor_2") ~ '</em>'|safe)|safe, em2=('<em>'|safe ~ t("imp.li_inventor_3") ~ '</em>'|safe)|safe) }}</li>
+    <li>{{ t("imp.li_sw", strong=('<strong>'|safe ~ t("imp.li_sw_1") ~ '</strong>'|safe)|safe, em=('<em>'|safe ~ t("imp.li_sw_2") ~ '</em>'|safe)|safe, span=('<span class="mono">'|safe ~ '1'|safe ~ '</span>'|safe)|safe, span2=('<span class="mono">'|safe ~ '1.1'|safe ~ '</span>'|safe)|safe, span3=('<span class="mono">'|safe ~ '1.1.2'|safe ~ '</span>'|safe)|safe) }}</li>
+    <li>{{ t("imp.li_other", strong=('<strong>'|safe ~ t("imp.li_other_1") ~ '</strong>'|safe)|safe, em=('<em>'|safe ~ t("imp.li_other_2") ~ '</em>'|safe)|safe, em2=('<em>'|safe ~ t("imp.li_other_3") ~ '</em>'|safe)|safe, em3=('<em>'|safe ~ t("imp.li_other_4") ~ '</em>'|safe)|safe, em4=('<em>'|safe ~ t("imp.li_other_5") ~ '</em>'|safe)|safe, em5=('<em>'|safe ~ t("imp.li_other_6") ~ '</em>'|safe)|safe, em6=('<em>'|safe ~ t("imp.li_other_7") ~ '</em>'|safe)|safe, em7=('<em>'|safe ~ t("imp.li_other_8") ~ '</em>'|safe)|safe, em8=('<em>'|safe ~ t("imp.li_other_9") ~ '</em>'|safe)|safe, span=('<span class="mono">'|safe ~ '.1'|safe ~ '</span>'|safe)|safe, span2=('<span class="mono">'|safe ~ '..2'|safe ~ '</span>'|safe)|safe) }}</li>
+    <li>{{ t("imp.li_step", strong=('<strong>'|safe ~ t("imp.li_step_1") ~ '</strong>'|safe)|safe) }}</li>
+    <li>{{ t("imp.li_sc", strong=('<strong>'|safe ~ t("imp.li_sc_1") ~ '</strong>'|safe)|safe) }}</li>
+    <li>{{ t("imp.li_class", em=('<em>'|safe ~ t("imp.li_class_1") ~ '</em>'|safe)|safe, em2=('<em>'|safe ~ t("imp.li_class_2") ~ '</em>'|safe)|safe, em3=('<em>'|safe ~ t("imp.li_class_3") ~ '</em>'|safe)|safe, em4=('<em>'|safe ~ t("imp.li_class_4") ~ '</em>'|safe)|safe, em5=('<em>'|safe ~ t("imp.li_class_5") ~ '</em>'|safe)|safe, em6=('<em>'|safe ~ t("imp.li_class_6") ~ '</em>'|safe)|safe) }}</li>
+    <li>{{ t("imp.li_rows", em=('<em>'|safe ~ t("imp.li_rows_1") ~ '</em>'|safe)|safe, span=('<span class="mono">'|safe ~ '2,5'|safe ~ '</span>'|safe)|safe, span2=('<span class="mono">'|safe ~ '125 g'|safe ~ '</span>'|safe)|safe, span3=('<span class="mono">'|safe ~ '4 Stk'|safe ~ '</span>'|safe)|safe) }}</li>
   </ul>
   <p class="hint">{{ t("imp.heur_upload") }}</p>
 </section>

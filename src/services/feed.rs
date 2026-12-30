@@ -212,7 +212,7 @@ pub async fn cursor_now(pool: &PgPool) -> AppResult<String> {
 ///   change orders and requests the reader may see, the reader's own
 ///   account entries; administrators all but what their policy hides).
 /// * **Change orders:** an entry that gives revisions another state also
-///   names those revisions whose item the reader may see ([`STATE_STEPS`]).
+///   names those revisions whose item the reader may see (`STATE_STEPS`).
 /// * **Data:** subjects only (kind, ids, numbers, the current lock holder of
 ///   a revision the reader can see), never summaries or details; the rows
 ///   and the next cursor come from one snapshot (`REPEATABLE READ`), so the

@@ -153,7 +153,7 @@
   {% elif g and g.choice == "automatic" %}
   <p class="hint">{{ t("mass.geometry_colon") }} <span class="mono">{{ g.file }}</span> ({{ t("mass.auto_chosen") }}{% if g.other_formats %}{{ t("mass.other_formats", count=g.other_formats) }}{% endif %})</p>
   {% elif g and g.choice == "chosen" %}
-  <p class="hint">{{ t("mass.geometry_colon") }} <span class="mono">{{ g.file }}</span> ({{ t("mass.by_hand") }}{% if editable %}{{ t("mass.back_auto", auto=('<em>' ~ t("mass.automatic") ~ '</em>')|safe) }}{% endif %})</p>
+  <p class="hint">{{ t("mass.geometry_colon") }} <span class="mono">{{ g.file }}</span> ({{ t("mass.by_hand") }}{% if editable %}{{ t("mass.back_auto", auto=('<em>'|safe ~ t("mass.automatic") ~ '</em>'|safe)|safe) }}{% endif %})</p>
   {% endif %}
   {% if editable %}
   <form class="stack" method="post" action="/revisions/{{ rev.id }}/mass">

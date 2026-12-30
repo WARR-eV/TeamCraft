@@ -37,7 +37,7 @@ use std::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chacha20poly1305::{
     aead::{generic_array::GenericArray, Aead, Payload},
-    KeyInit, XChaCha20Poly1305,
+    KeyInit, XChaCha20Poly1305, XNonce,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -160,18 +160,20 @@ pub fn seal_secret(key: Option<&SecretKey>, id: Uuid, secret: &str) -> AppResult
     let Some(key) = key else {
         return Ok(secret.to_string());
     };
-    let mut sealed = vec![0u8; SEAL_NONCE];
-    crate::auth::os_random(&mut sealed);
+    // new random bytes for every secret stored
+    let mut nonce = XNonce::default();
+    crate::auth::os_random(&mut nonce);
     let ciphertext = key
         .cipher()
         .encrypt(
-            GenericArray::from_slice(&sealed),
+            &nonce,
             Payload {
                 msg: secret.as_bytes(),
                 aad: id.as_bytes(),
             },
         )
         .map_err(|_| AppError::Other(anyhow::anyhow!("encrypting a webhook secret failed")))?;
+    let mut sealed = nonce.to_vec();
     sealed.extend(ciphertext);
     Ok(format!("{SEALED_PREFIX}{}", URL_SAFE_NO_PAD.encode(sealed)))
 }

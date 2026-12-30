@@ -337,6 +337,7 @@ pub async fn show(
         .filter(|f| f.format == "kicad-pcb")
         .filter_map(|f| Some((f.filename.rsplit_once('.')?.0.to_lowercase(), f.id)))
         .collect();
+    let has_board = file_list.iter().any(|f| is_board_layer(&f.format));
     // Every file together with its version history (newest first).
     let attachments: Vec<serde_json::Value> = file_list
         .into_iter()
@@ -547,7 +548,7 @@ pub async fn show(
             "property_mismatches": property_mismatches,
             "native_without_preview": native_without_preview,
             "main_thumbnail": main_thumbnail,
-            "has_board": file_list.iter().any(|f| is_board_layer(&f.format)),
+            "has_board": has_board,
             "similar": similar_parts,
             "lines": lines,
             "cad_structure": cad_structure,
@@ -1780,6 +1781,7 @@ async fn preview_page(
     } else {
         similar::spawn_ensure(st, &shown.sha256, format);
     }
+    let space_mouse = crate::services::users::space_mouse(&st.db, &ctx.me).await?;
     // what a KiCad board preview does not show
     let board_notes = if format == crate::preview::PreviewFormat::KicadPcb {
         crate::services::assemblies::board_notes(st, &ctx.me, file.revision_id, &shown.sha256)
@@ -1787,7 +1789,6 @@ async fn preview_page(
     } else {
         Vec::new()
     };
-    let space_mouse = crate::services::users::space_mouse(&st.db, &ctx.me).await?;
     render(
         st,
         ctx,
