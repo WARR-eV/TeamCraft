@@ -175,7 +175,13 @@ check-outs and reviews, and a **local working folder**:
 * the *Workspace* tab shows per file where it is, whether it is up to date,
   modified, outdated, in conflict, new, missing or a name clash, whether it
   is read-only, and who holds the lock for how long; opening an outdated
-  file or one somebody else has checked out asks first;
+  file or one somebody else has checked out asks first. A file that cannot be
+  read, because another program holds it, is **In use**: the other files stay
+  usable, *Get files* leaves that one alone, and the message names it – close
+  it there and try again. A file that was **Deleted on the server** stays
+  listed while its copy is on this computer: **Delete locally** removes an
+  unchanged copy and moves a changed one to `.teamcraft/recovered`, **Add
+  again** (with your check-out) uploads it to the revision once more;
 * *Check in…* uploads the selected files as new versions and releases the
   lock – based on the versions they were copied from, so a version somebody
   else checked in meanwhile is never overwritten (see
@@ -202,7 +208,12 @@ check-outs and reviews, and a **local working folder**:
   named in the dialog (also in *Check in all*), with a new file next to it
   that may be the renamed one: the server keeps its version, and changes
   under the new name are not checked in – give the file its old name back
-  first. New parts and assemblies elsewhere in the working folder
+  first. While a file is **In use**, the dialog names it and only **Park** is
+  possible (it keeps the check-out), so a check-out never ends with changes
+  nobody saw; *Check in all* leaves such a check-out checked out. A file
+  **deleted on the server** is listed with an *Add again* box that is never
+  ticked by itself, so a check-in does not bring deleted files back; *Check
+  in all* names the changed ones. New parts and assemblies elsewhere in the working folder
   that the files you check in use are offered before the dialog opens (see
   [New parts in a checked-out assembly](#new-parts-in-a-checked-out-assembly));
 * **Update the BOM from the CAD file** (#407) – a box in *Check in…*,
@@ -299,8 +310,10 @@ check-outs and reviews, and a **local working folder**:
   version), **conflict** (changed here and on the server), **new** (a file
   next to a tracked one, such as a STEP export), **moved on the server**
   (someone moved or renamed the file since you got it: your copy is still at
-  its old place, which the row names – *Get latest* moves it, #593) and
-  **missing**. A
+  its old place, which the row names – *Get latest* moves it, #593),
+  **missing**, **in use** (another program holds the file so that it cannot
+  be read) and **deleted on the server** (your copy is still here: *Delete
+  locally*, or *Add again* with your check-out, as in the Workspace tab). A
   modified file is marked with a small violet wrench (hover it for what it
   means) – violet so it is never mistaken for the amber of a check-out; the
   other states keep their badge, and the state always shows, also beside a
@@ -542,6 +555,12 @@ When the app starts and the server does not answer – no network yet, a server
 that restarts – you stay signed in: the app says so, asks again every few
 seconds (*Try again* does it at once) and opens by itself. *Sign in again* is
 there for a server that answers everybody but you.
+
+When your sign-in expires or is revoked while the app runs, the sign-in screen
+shows once; what still runs in the background does not reset an address you are
+typing or a sign-in waiting for your browser. An open dialog is put aside with
+everything you typed into it and comes back when you sign in again as the same
+user on the same server; with another user or server it is closed.
 
 Sign-in runs through the browser (single sign-on or password, confirmed on a
 TeamCraft page) or with a personal access token. The app keeps the token in
@@ -950,6 +969,13 @@ open, the shortcuts of the menu do nothing on Windows, so nothing you typed is l
 `Space` opens it, Shift+F10 its menu. While a dialog is open, `Tab` stays in
 it. After `Esc` the focus is back where it was; after a button of the dialog
 the next `Tab` goes on from there.
+
+A dialog that only shows something closes with `Esc` or a click beside it. Once
+you changed something in it – typed text, ticked a box, chose a file – a click
+beside it does nothing, and `Esc` first asks *Discard what you typed?*
+(*Keep editing*, also `Enter` or `Esc` again, returns to the dialog). *Cancel*
+closes it at once. Search fields, and settings that are saved as soon as you
+change them, do not count.
 
 ## New parts in a checked-out assembly
 

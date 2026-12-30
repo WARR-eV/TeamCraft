@@ -1068,10 +1068,23 @@ pub struct LocalChanges {
     /// nothing is released blindly).
     pub unreadable: Vec<(CheckoutRef, String)>,
     /// Files this computer had that are not in the working folder any more –
-    /// deleted or renamed by hand: revision id and names, filled in by
+    /// deleted or renamed by hand: revision id and files, filled in by
     /// `workspace_local_changes`. The check-in does not touch them and does
     /// not know a renamed one, so *Check in all* names them.
-    pub gone: Vec<(String, Vec<String>)>,
+    pub gone: Vec<(String, Vec<GoneFile>)>,
+    /// Changed files that were deleted on the server (#716): revision id and
+    /// names, filled in by `workspace_local_changes`. A check-in does not
+    /// bring them back, so *Check in all* names them.
+    pub deleted: Vec<(String, Vec<String>)>,
+}
+
+/// A file that is not in the working folder any more.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GoneFile {
+    pub name: String,
+    /// Where it was, `/`-separated: a new file next to it may be the renamed
+    /// one.
+    pub path: String,
 }
 
 /// Sorts check-outs by the states of their local files (`(name, state)` per

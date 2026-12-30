@@ -275,6 +275,7 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    working folder, browser/opener, crash store, settings readers) on the blocking pool – only the instant,
                    click-ordered commands of tests::MAIN_THREAD_COMMANDS run on the main thread (guard test);
                    desktop/src/workspace.rs + layout.rs = working folder, park, local changes;
+                   desktop/src/deleted.rs + deleted.js = files deleted on the server (#716): listed, *Delete locally*, *Add again*;
                    folder-import.js + folder-import-rules.js = *Import a CAD folder* (what it creates:
                    scripts/desktop-folder-import-rules.test.mjs),
                    new-files.js + desktop/src/newfiles.rs = new items from local files, worklist *New on this computer* (#359);
@@ -292,6 +293,9 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    late-rules.js = answers that arrive late: only the newest load of a view or tab shows (scripts/desktop-late-rules.test.mjs),
                    desktop/src/policy.rs = managed deployment policies (registry / macOS profile / /etc/teamcraft, #378);
                    submit-rules.js = a dialog's action that returns its promise is sent once (core.js dialog; scripts/desktop-submit-rules.test.mjs),
+                   dialog-rules.js = a dialog with changed fields is not closed by a click beside it, Esc asks first (#689,
+                   scripts/desktop-dialog-rules.test.mjs); core.js also puts open dialogs aside while an expired sign-in is
+                   renewed (#687),
                    desktop/src/cadlink.rs + cad-addin.js = the link to the CAD add-ins (per-user named pipe / Unix socket,
                    protocol teamcraft.cad, states and untrusted intents; plugins/cad-addins/protocol/vectors.json; the app's own
                    request `open` = an Inventor assembly in a model state and design view, `open_chosen`, #656);

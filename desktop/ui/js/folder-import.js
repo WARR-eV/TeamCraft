@@ -2,7 +2,7 @@
 // TeamCraft Desktop – Import of a CAD folder tree.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, TAURI, api, append, beginTransfer, call, dialog, enc, errorText, field, h, reportLink, state, toast } from "./core.js";
+import { $, TAURI, api, append, beginTransfer, call, dialog, enc, errorText, field, h, markTyped, reportLink, state, toast } from "./core.js";
 import { label } from "/static/shared/js/format.js";
 import { canEdit, canEditProject, freshProjects, refreshWorklistCount } from "./shell.js";
 import { activeProject, selectView } from "./navigator.js";
@@ -230,7 +230,7 @@ export function openImportFolderDialog() {
   function forgetScan() { if (!running) { scanned = null; plan = null; scannedPath = ""; report.textContent = ""; detected = null; showDetected(); } }
   folder.addEventListener("input", forgetScan);
   var pick = TAURI.dialog ? h("button", { type: "button", on: { click: function () {
-    TAURI.dialog.open({ directory: true, title: "CAD folder to import" }).then(function (dir) { if (dir && !running) { folder.value = dir; forgetScan(); } });
+    TAURI.dialog.open({ directory: true, title: "CAD folder to import" }).then(function (dir) { if (dir && !running) { folder.value = dir; forgetScan(); markTyped(folder); } });
   } } }, "Choose…") : null;
   var project = h("select", null, projects.map(function (p) { return h("option", { value: p.code, text: p.code + " – " + p.name }); }));
   // the group one works in (Home), when one may import into it

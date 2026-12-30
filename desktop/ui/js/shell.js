@@ -2,7 +2,7 @@
 // TeamCraft Desktop – The main window: rail, navigator, status bar, update notice, notifications, long operations.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, ICONS, api, append, badge, call, clear, confirmDialog, dialog, enc, errorText, h, invoke, rememberError, reportLink, run, setStatus, state, svgIcon, toast, tool, transfer, withBuild } from "./core.js";
+import { $, ICONS, api, append, badge, bringDialogsBack, call, clear, confirmDialog, dialog, enc, errorText, h, invoke, rememberError, reportLink, run, setStatus, state, svgIcon, toast, tool, transfer, withBuild } from "./core.js";
 import { checkInAllFailure } from "./report-inputs.js";
 import { bomBoxLabel, bomBoxTitle, bomCheckins, checkinBomText } from "./checkin-bom.js";
 import { installText, misfitQuestion, releasePageArgs, releasePageLabel, serverNote, transferBusy, updateAction } from "./update-rules.js";
@@ -143,6 +143,8 @@ export function enterShell() {
     selectView(state.view);
     renderTabs();
     renderActive();
+    // signed in again: the dialogs that were open when the sign-in expired
+    bringDialogsBack();
     refreshWorklistCount();
     scanNewFiles(false).catch(function () {});
     // the working folder in the background: changes and loose files at once

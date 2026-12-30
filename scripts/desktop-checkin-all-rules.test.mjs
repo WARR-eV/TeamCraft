@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/checkin-all-rules.js");
 const src = fs.readFileSync(file, "utf8");
 const {
-  COMMENT_MAX, DEFAULT_COMMENT, checkedInText, changeSuggestion, checkinAllIntro, checkinAllRows, commentFor, dialogWidth, goneNotice, nameList
+  COMMENT_MAX, DEFAULT_COMMENT, checkedInText, changeSuggestion, checkinAllIntro, checkinAllRows, commentFor, dialogWidth, deletedNotice, goneNotice, nameList
 } = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
@@ -91,6 +91,17 @@ test("files renamed or deleted by hand are named, also in a check-out without ch
   assert.equal(goneNotice(rows), "Not in the working folder: cover.stp (PRT-3/A). The server keeps its version. " +
     "Changes in a renamed file are not checked in – give the file its old name back first.", "PRT-4 stays checked out anyway");
   assert.equal(goneNotice(checkinAllRows(checkouts, report)), "");
+});
+
+test("a renamed file is named with the new file beside it; deleted files with what to do", () => {
+  const rows = checkinAllRows(checkouts, {
+    ...report, gone: [["r3", [{ name: "cover.stp", path: "ROVER/cover.stp" }]]], deleted: [["r3", ["old.txt"]]]
+  });
+  assert.match(goneNotice(rows, (path) => path === "ROVER/cover.stp" ? ["lid.stp"] : []),
+    /^Not in the working folder: cover\.stp \(renamed to lid\.stp\?\) \(PRT-3\/A\)\./);
+  assert.match(goneNotice(rows), /^Not in the working folder: cover\.stp \(PRT-3\/A\)\./);
+  assert.match(deletedNotice(rows), /^Deleted on the server, your changes stay on this computer: old\.txt \(PRT-3\/A\)\. /);
+  assert.equal(deletedNotice(checkinAllRows(checkouts, report)), "");
 });
 
 test("the text on top names what happens", () => {

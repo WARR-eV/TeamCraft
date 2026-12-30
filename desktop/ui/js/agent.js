@@ -3,7 +3,7 @@
 // server's assistant) or on a local ACP agent.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { $, api, append, call, clear, dialog, errorNotice, errorText, field, h, rowKeys, setStatus, state, toast, tool } from "./core.js";
+import { $, api, append, call, clear, dialog, errorNotice, errorText, field, h, markTyped, rowKeys, setStatus, state, toast, tool } from "./core.js";
 import { markdown } from "/static/shared/js/markdown.js";
 import { label } from "/static/shared/js/format.js";
 import { refreshWorklistCount } from "./shell.js";
@@ -755,7 +755,7 @@ export function agentSettingsDialog() {
       var row = h("div.agent-row", null, [
         h("div.agent-row-fields", null, [field("Name", name), field("Program", cmd), field("Arguments", args)]),
         hint ? h("p.hint", { text: hint }) : null,
-        h("button.small", { type: "button", on: { click: function () { row.remove(); } } }, "Remove")
+        h("button.small", { type: "button", on: { click: function () { markTyped(rows); row.remove(); } } }, "Remove")
       ]);
       row.agentEntry = function () { return { name: name.value, command: cmd.value, args: args.value }; };
       rows.appendChild(row);
@@ -766,6 +766,7 @@ export function agentSettingsDialog() {
     var presets = AGENT_PRESETS.map(function (pr) {
       return h("button.chip", { type: "button", on: { click: function () {
         addRow({ name: pr.name, command: windows && pr.command === "npx" ? "npx.cmd" : pr.command, args: pr.args }, pr.hint).focus();
+        markTyped(rows);
       } } }, "+ " + pr.name);
     }).concat([h("button.chip", { type: "button", on: { click: function () { addRow({ name: "", command: "", args: "" }).focus(); } } }, "+ Other agent")]);
     var body = h("div.stack", null, [

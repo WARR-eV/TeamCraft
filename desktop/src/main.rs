@@ -25,6 +25,7 @@ mod commands;
 mod companions;
 mod compat;
 mod crash;
+mod deleted;
 mod discard;
 mod folderimport;
 mod folderwatch;
@@ -320,6 +321,7 @@ fn main() {
             commands::workspace_discard,
             commands::archived_local_scan,
             commands::archived_local_delete,
+            commands::deleted_local_delete,
             commands::workspace_get,
             commands::workspace_cancel,
             commands::workspace_migration_plan,

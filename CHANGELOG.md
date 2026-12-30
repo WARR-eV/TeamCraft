@@ -27,6 +27,19 @@ see the notices in the README.
   signature naming that release (`SHA256SUMS.txt.sig`); the release workflow
   signs when the secret `RELEASE_SIGNING_KEY` exists. **No key is set yet:**
   releases are unsigned and the app behaves as before.
+- **Desktop app: a file deleted on the server is no longer invisible** (#716).
+  Its copy in the working folder is listed as *Deleted on the server* in the
+  *Workspace* tab, in *Local changes* and in the check-in dialog. *Delete
+  locally* removes an unchanged copy and moves a changed one to
+  `.teamcraft/recovered/<date>`; *Add again* uploads it once more and is never
+  ticked by itself. *Check in all* names the changed ones.
+
+### Changed
+
+- **Desktop app: a file another program holds no longer stops the *Workspace*
+  tab** (#683). It is listed as *In use*, the other files stay usable and a
+  *Get* skips it. While there is one, only *Park* is possible, and *Check in
+  all* leaves that check-out checked out.
 
 ### Fixed
 
@@ -59,6 +72,24 @@ see the notices in the README.
   of others (#603).
 - Desktop *Settings → Updates* no longer says that the app never downloads or
   installs anything (the update window does, after a click).
+- **Desktop app: *Check in all* also names the new file that a missing one may
+  have been renamed to** (#691), and *Check in…* looks for new files at that
+  moment instead of using the last scan in the background.
+- **Desktop app: a sign-in that expires while a dialog is open** (#687). The
+  dialog no longer covers the sign-in: it is put aside with what was typed and
+  comes back after signing in again as the same user.
+- **Desktop app: a click beside a dialog no longer discards what was typed**
+  (#689). *Esc* with changed fields asks *Discard what you typed?* first.
+  Dialogs that only show something close as before.
+
+### Security
+
+- Desktop app on Linux: `zbus` 5.19.2 and `zvariant` 5.15.2 fix
+  RUSTSEC-2026-0724, RUSTSEC-2026-0740 and RUSTSEC-2026-0741 (a message on the
+  D-Bus session bus cuts the app off from the bus, fills its memory or ends it)
+  for *Show in folder*. The keychain access still needs `zbus` 4, which gets no
+  fix: `deny.toml` ignores the three advisories for it with the reason, and the
+  threat model accepts them – only the user's own programs reach that bus.
 
 ### Documentation
 
@@ -73,15 +104,6 @@ see the notices in the README.
   gets `TEAMCRAFT_TRUSTED_PROXIES` from the installer.
 - The table of what is sent on the *Privacy* page is whole again (a row had
   slipped above the title).
-
-### Security
-
-- Desktop app on Linux: `zbus` 5.19.2 and `zvariant` 5.15.2 fix
-  RUSTSEC-2026-0724, RUSTSEC-2026-0740 and RUSTSEC-2026-0741 (a message on the
-  D-Bus session bus cuts the app off from the bus, fills its memory or ends it)
-  for *Show in folder*. The keychain access still needs `zbus` 4, which gets no
-  fix: `deny.toml` ignores the three advisories for it with the reason, and the
-  threat model accepts them – only the user's own programs reach that bus.
 
 ## [0.4.0] - 2026-12-27
 
