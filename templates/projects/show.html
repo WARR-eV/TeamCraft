@@ -276,7 +276,7 @@
 <section class="card" id="default-cad">
   <h2>{{ t("proj.cad_h") }}</h2>
   <p>{% if default_cad_label %}{{ t("proj.cad_opens", program=('<strong>' ~ (default_cad_label|e) ~ '</strong>')|safe, action=('<em>' ~ t("proj.checkout_open") ~ '</em>')|safe) }}
-    {% else %}{{ t("proj.cad_each", none=('<span class="muted">' ~ t("proj.cad_none") ~ '</span>')|safe) }}{% endif %}</p>
+    {% else %}{{ t("proj.cad_each", no_cad=('<span class="muted">' ~ t("proj.cad_none") ~ '</span>')|safe) }}{% endif %}</p>
   {% if can_manage %}
   <form class="stack" method="post" action="/projects/{{ project.id }}/default-cad">
     <div class="stack">

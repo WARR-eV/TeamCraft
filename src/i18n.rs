@@ -590,63 +590,59 @@ mod tests {
     ];
 
     /// A Rust source with the continued lines of its literals joined, their
-    /// quotes unescaped and every placeholder written as `{}`.
+    /// quotes unescaped and every placeholder written as `{}`. The text between
+    /// these marks is copied in one piece: all of src/ goes through here within
+    /// the second a unit test has.
     fn normalised(source: &str) -> String {
         let mut joined = String::with_capacity(source.len());
-        let mut chars = source.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c != '\\' {
-                joined.push(c);
-                continue;
-            }
-            match chars.next() {
-                Some('\n' | '\r') => while chars.next_if(|c| c.is_whitespace()).is_some() {},
-                Some(c @ ('"' | '\\')) => joined.push(c),
-                Some('u') => {
-                    let code: String = chars
-                        .by_ref()
-                        .skip_while(|c| *c == '{')
-                        .take_while(|c| *c != '}')
-                        .collect();
-                    joined.extend(u32::from_str_radix(&code, 16).ok().and_then(char::from_u32));
-                }
-                Some(c) => {
-                    joined.push('\\');
+        let mut rest = source;
+        while let Some((before, after)) = rest.split_once('\\') {
+            joined.push_str(before);
+            let mut chars = after.chars();
+            rest = match chars.next() {
+                Some('\n' | '\r') => chars.as_str().trim_start(),
+                Some(c @ ('"' | '\\')) => {
                     joined.push(c);
+                    chars.as_str()
                 }
-                None => joined.push('\\'),
-            }
+                Some('u') => {
+                    let code = chars.as_str().trim_start_matches('{');
+                    let (code, after) = code.split_once('}').unwrap_or((code, ""));
+                    joined.extend(u32::from_str_radix(code, 16).ok().and_then(char::from_u32));
+                    after
+                }
+                _ => {
+                    joined.push('\\');
+                    after
+                }
+            };
         }
+        joined.push_str(rest);
+
         let mut out = String::with_capacity(joined.len());
         let mut rest = joined.as_str();
-        while let Some(c) = rest.chars().next() {
-            if let Some(after) = rest.strip_prefix("{{") {
+        while let Some((before, after)) = rest.split_once('{') {
+            out.push_str(&before.replace("}}", "}"));
+            if let Some(after) = after.strip_prefix('{') {
                 out.push('{');
                 rest = after;
                 continue;
             }
-            if let Some(after) = rest.strip_prefix("}}") {
-                out.push('}');
-                rest = after;
-                continue;
-            }
-            let placeholder = rest
-                .strip_prefix('{')
-                .and_then(|after| after.split_once('}'))
-                .filter(|(inner, _)| {
-                    let name = inner.split(':').next().unwrap_or("");
-                    name.chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
-                        && !inner.contains(['{', '"', '\n'])
-                });
+            let placeholder = after.split_once('}').filter(|(inner, _)| {
+                let name = inner.split(':').next().unwrap_or("");
+                name.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+                    && !inner.contains(['{', '"', '\n'])
+            });
             if let Some((_, after)) = placeholder {
                 out.push_str("{}");
                 rest = after;
             } else {
-                out.push(c);
-                rest = &rest[c.len_utf8()..];
+                out.push('{');
+                rest = after;
             }
         }
+        out.push_str(&rest.replace("}}", "}"));
         out
     }
 
@@ -667,6 +663,8 @@ mod tests {
                 }
             }
         }
+        // the messages not found yet, by their text
+        let mut missing = std::collections::BTreeMap::new();
         for (id, message) in &CATALOGS["en"] {
             if !id.starts_with("msg.") {
                 continue;
@@ -677,16 +675,21 @@ mod tests {
                 .map(|(_, literal)| *literal)
                 .collect();
             if literals.is_empty() {
-                let shape = normalised(message.as_str().unwrap_or_default());
-                assert!(
-                    source.contains(&format!("\"{shape}\"")),
-                    "{id}: no message of src/ reads {shape:?}"
-                );
-            } else {
-                for literal in literals {
-                    assert!(source.contains(literal), "{id}: {literal:?} is gone");
-                }
+                missing.insert(normalised(message.as_str().unwrap_or_default()), id);
+            }
+            for literal in literals {
+                assert!(source.contains(literal), "{id}: {literal:?} is gone");
             }
         }
+        // one walk over the texts between two quotes; a search of all of src/
+        // for each message takes many seconds
+        let longest = missing.keys().map(String::len).max().unwrap_or(0);
+        for text in source.split('"').filter(|text| text.len() <= longest) {
+            missing.remove(text);
+        }
+        // a message with a quote in it is not one text between two quotes
+        missing
+            .retain(|shape, _| !(shape.contains('"') && source.contains(&format!("\"{shape}\""))));
+        assert!(missing.is_empty(), "no message of src/ reads {missing:?}");
     }
 }

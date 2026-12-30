@@ -394,7 +394,7 @@
         {% if f.solver_line %}<div class="muted small solver-line" title="{{ t("common.solver_title") }}">{{ f.solver_line }}</div>{% endif %}
         {% if f.properties_line %}<div class="muted small design-properties" title="{{ t("rev.design_props") }}">{{ f.properties_line }}</div>{% endif %}</td>
         <td>
-          {% if f.folder %}<span class="mono" title="{{ t("rev.in_working_folder", or=rev.project_code or '', folder=f.folder, filename=f.filename) }}">{{ f.folder }}/</span>
+          {% if f.folder %}<span class="mono" title="{{ t("rev.in_working_folder", group=rev.project_code or '', folder=f.folder, filename=f.filename) }}">{{ f.folder }}/</span>
           {% else %}<span class="dim" title="{{ t("rev.at_top") }}">—</span>{% endif %}
         </td>
         <td class="nowrap" title="SHA-256 {{ f.sha256 }}">
