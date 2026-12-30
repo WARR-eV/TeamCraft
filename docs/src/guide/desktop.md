@@ -689,6 +689,25 @@ proxy in your network cuts it, or the server is busy – the app asks every
 checked every 20 seconds and when the window gets the focus back. With a
 server older than this app version only these checks run (as before).
 
+## 3D mouse
+
+The *3D viewer* tab can be moved with a 3D mouse, as in the browser (see
+[Files](files.md#3d-mouse), also for the settings under *Settings → 3D mouse*).
+**Not yet tried with a real device.**
+
+* **Windows:** click **Connect 3D mouse** below the model and pick the device
+  (WebHID of the system's web view; if the button is missing, the web view does
+  not offer it).
+* **Linux:** the app reads the device itself. Your user needs the right to read
+  its `/dev/hidraw*` node; a udev rule grants it, for example in
+  `/etc/udev/rules.d/70-3d-mouse.rules` (then plug the device in again):
+
+  ```text
+  KERNEL=="hidraw*", ATTRS{idVendor}=="256f", TAG+="uaccess"
+  KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c6[0-9a-f][0-9a-f]", TAG+="uaccess"
+  ```
+
+* **macOS:** not supported in the app yet.
 
 ## DXF drawings and board files
 

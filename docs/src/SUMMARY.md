@@ -97,6 +97,7 @@
     - [Text from PDF reports](research/pdf-text-extraction.md)
     - [One provider interface for the assistant](research/agent-interface.md)
     - [Sharing UI code between web and desktop](research/shared-ui.md)
+    - [3D mouse in the 3D viewer](research/3d-mouse.md)
     - [Supersede, replace and alternate parts](research/supersede-alternates.md)
     - [Jira connector for change requests and change orders](research/jira-connector.md)
     - [Previews of native CAD files](research/cad-previews.md)

@@ -1781,6 +1781,7 @@ async fn preview_page(
     } else {
         similar::spawn_ensure(st, &shown.sha256, format);
     }
+    let space_mouse = crate::services::users::space_mouse(&st.db, &ctx.me).await?;
     // what a KiCad board preview does not show
     let board_notes = if format == crate::preview::PreviewFormat::KicadPcb {
         crate::services::assemblies::board_notes(st, &ctx.me, file.revision_id, &shown.sha256)
@@ -1819,6 +1820,7 @@ async fn preview_page(
             "active_state": states.as_ref().and_then(|s| s.active()),
             "chosen_state": chosen_state,
             "state_param": state_param,
+            "space_mouse": space_mouse.to_json(),
         }),
     )
 }

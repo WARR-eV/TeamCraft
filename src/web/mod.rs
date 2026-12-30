@@ -537,6 +537,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/account/skin", post(account::set_skin))
         .route("/account/preferred-cad", post(account::set_preferred_cad))
         .route("/account/language", post(account::set_language))
+        .route("/account/space-mouse", post(account::set_space_mouse))
         // sign-in of the desktop app
         .route(
             "/desktop/authorize",

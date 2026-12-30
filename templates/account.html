@@ -95,6 +95,40 @@
   </form>
 </section>
 
+{% if space_mouse %}
+<section class="card" id="space-mouse">
+  <div class="card-head">
+    <h2>{{ t("account.space_mouse.title") }}</h2>
+    <span class="hint">{{ t("account.space_mouse.scope") }}</span>
+  </div>
+  <form class="stack" method="post" action="/account/space-mouse">
+    <p class="hint">{{ t("account.space_mouse.hint") }}</p>
+    <label class="check"><input type="checkbox" name="enabled" {% if space_mouse.settings.enabled %}checked{% endif %}> {{ t("account.space_mouse.enabled") }}</label>
+    <label class="field">{{ t("account.space_mouse.speed") }}
+      <input type="number" name="speed" min="10" max="400" value="{{ space_mouse.settings.speed }}">
+    </label>
+    <label class="field">{{ t("account.space_mouse.orbit") }}
+      <select name="orbit">
+        <option value="view" {% if space_mouse.settings.orbit == "view" %}selected{% endif %}>{{ t("account.space_mouse.orbit.view") }}</option>
+        <option value="model" {% if space_mouse.settings.orbit == "model" %}selected{% endif %}>{{ t("account.space_mouse.orbit.model") }}</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" name="stop_at_model" {% if space_mouse.settings.stopAtModel %}checked{% endif %}> {{ t("account.space_mouse.stop") }}</label>
+    {% for a in space_mouse.axes %}
+    <fieldset class="plain">
+      {% set axis_id = "account.space_mouse.axis." ~ a.key %}
+      <legend>{{ t(axis_id) }}</legend>
+      <label class="check"><input type="checkbox" name="invert_{{ a.key }}" {% if a.invert %}checked{% endif %}> {{ t("account.space_mouse.invert") }}</label>
+      <label class="field">{{ t("account.space_mouse.speed") }}
+        <input type="number" name="speed_{{ a.key }}" min="10" max="400" value="{{ a.speed }}">
+      </label>
+    </fieldset>
+    {% endfor %}
+    <div class="actions"><button class="primary" type="submit">{{ t("account.space_mouse.save") }}</button></div>
+  </form>
+</section>
+{% endif %}
+
 <section class="card" id="notifications">
   <div class="card-head">
     <h2>Notifications</h2>

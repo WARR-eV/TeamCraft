@@ -217,6 +217,27 @@ Simulation results show the outer surface of the mesh with a colour scale (virid
 canvas and, when the file has
 several fields, a selector – see [Simulations](simulation.md#results-in-3d).
 
+### 3D mouse
+
+A 6-axis controller (SpaceNavigator, SpaceMouse and the other devices of the
+[research page](../research/3d-mouse.md)) moves the 3D viewer: push the cap to
+move the model, pull or push it to zoom, tilt and twist it to turn the model.
+Mouse, touch and keyboard work as before, and without a device nothing moves.
+**Not yet tried with a real device** – please report what moves the wrong way.
+
+* **Browser:** needs WebHID (Chrome, Edge; Firefox and Safari have none, and the
+  button is hidden there). Click **Connect 3D mouse** above the model and pick
+  the device once. An installed vendor driver may keep the device to itself
+  (not checked).
+* **Desktop app:** see [Desktop](desktop.md#3d-mouse).
+* **Settings** (web: *Account → 3D mouse*; desktop: *Settings → 3D mouse*): on or
+  off, speed, per axis invert and speed, whether the view turns around its
+  centre or around the model point in the middle of the view (marked with a
+  small ball while turning), and *Stop zooming in at the model*.
+* **Buttons:** two-button devices: left = fit, right = the next of iso, front,
+  top, right. Devices with view keys: *Fit*, *Top*, *Right*, *Front* and *ISO*
+  (Pro models: *Menu* shows iso). *Reset view* also undoes a sideways roll.
+
 ### Parts as STL files
 
 *Export STL* in the viewer saves the triangles you see. For printing, the

@@ -81,6 +81,14 @@ see the notices in the README.
   parts with closed contours, the area inside the outer contour and the cut
   length are shown only when they are certain. Not yet tried with a flat
   pattern of a CAD program.
+- **3D viewer: a 3D mouse (6-axis controller) moves the view** (#380) – in
+  browsers with WebHID (*Connect 3D mouse*) and in the desktop app on Windows
+  (WebHID) and Linux (hidraw, needs a udev rule), not yet on macOS. Settings per
+  user (web: *Account → 3D mouse*, desktop: *Settings → 3D mouse*): speed,
+  direction and speed per axis, turning around the view centre or the point of
+  the model, no zoom through the model; buttons for *Fit* and the standard
+  views. **Built from public descriptions of the devices, not yet tried with a
+  real one.** Database migration 0086.
 
 ### Changed
 

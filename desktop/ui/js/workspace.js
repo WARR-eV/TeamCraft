@@ -16,6 +16,7 @@ import { stateNames } from "./cad-open-rules.js";
 import { previewRequests } from "./preview-request-rules.js";
 import { previewTimer } from "./preview-timing.js";
 import { previewParts } from "./preview-parts.js";
+import { spaceMouseOptions } from "./space-mouse.js";
 import { checkoutSummary, downloadParts, downloadSummary, incompleteGet, notOpenedText, unknownCopies, unknownCopiesText } from "./get-rules.js";
 import { dropWaiting, holdScope, queueTask, removeIfWaiting, taskStateOf, whenTasksIdle, withScope } from "./tasks.js";
 import { ALL_SCOPE, isAbort, revScope, revsScope, taskKey } from "./task-rules.js";
@@ -239,6 +240,8 @@ export function revViewer(tab, el) {
   // *Large view*: the view and its controls over the whole window, Esc back
   var largeBtn = h("button.small.viewer-large", { type: "button", title: "Show the model over the whole window (Esc: back)",
     on: { click: function () { setLarge(!tab.viewerLarge); } } }, "Large view");
+  // hidden until the viewer finds WebHID without a permitted 3D mouse (#380)
+  var spaceBtn = h("button.small", { type: "button", hidden: true, title: "Allow the app to use a 3D mouse (6-axis controller)" }, "Connect 3D mouse");
   var main;
   function setLarge(on) {
     tab.viewerLarge = on;
@@ -278,7 +281,7 @@ export function revViewer(tab, el) {
     }))),
     // the lists of an assembly above the view: below it they are outside a small window
     main = h("div.viewer-main", null, [h("div.row.viewer-selects", null, [stateSel, viewSel, largeBtn]), h("div.viewer-stage", null, [canvas, overlay]),
-      h("div.viewer-bar", null, [status, h("div.row", null, [upBtn, resetBtn, stlBtn, stepBtn])]),
+      h("div.viewer-bar", null, [status, h("div.row", null, [upBtn, resetBtn, spaceBtn, stlBtn, stepBtn])]),
       otherBox,
       stateSel && tab.viewerState ? h("p.hint", { text: "Components are where they were when this model state was last used in Inventor; Inventor may move some when it is activated." }) : null,
       h("p.hint", { text: "Drag to rotate, right-drag or Shift + drag to pan (other buttons: the mouse setting below the view), wheel to zoom, arrow keys to turn, double-click to reset." })])
@@ -322,6 +325,7 @@ export function revViewer(tab, el) {
       resetBtn: resetBtn,
       upBtn: upBtn,
       shading: previewParts.shading,
+      spaceMouse: spaceMouseOptions(spaceBtn),
       // Inventor models are in millimetres; of other formats nothing says it
       unit: /\.(ipt|iam)$/i.test(current.filename) ? "mm" : "",
       // the exact dimensions of an Inventor part, for *Measure*; in an

@@ -835,6 +835,8 @@ real files and belong to section 3 once such files are at hand.
   placed by its pose, cartesian/spherical, float/scaled integer, colour or intensity, invalid points dropped, thinned
   evenly with a note in the viewer. Open: an openly licensed real scan as a test file (the tests build synthetic
   files), per-scan grouping in the viewer, colours from embedded images
+- [ ] 3D mouse in the 3D viewer (#380): built, not tried with a device (the list of manual tests is on the research page
+  *3D mouse*, `docs/src/research/3d-mouse.md`). Left: that test, a reader for the desktop app on macOS
 - [ ] IGES preview (#372, `src/mesh/iges/`) – read and shown; open: offset surfaces (140), spline surfaces (114), CSG
   solids, copious data (106), subfigure arrays (412, 414); B-rep exports of commercial CAD programs and the entities
   118, 122, 141, 143 and 408 are read by the specification only (no file yet)

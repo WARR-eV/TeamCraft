@@ -229,6 +229,7 @@ templates/         MiniJinja templates, embedded via include_str!
 static/            web-only CSS (style.css) / JS (app.js, live.js = live pages: one stream per browser over Web Locks +
                    BroadcastChannel, reload or a *Reload* line; rules tested by scripts/web-live-rules.test.mjs), embedded
 shared/            UI files of web UI and desktop app (css/skins.css, css/assistant.css, fonts/, js/viewer.js, js/exact-measure.js, js/assistant.js,
+                   js/space-mouse.js = 3D mouse: reports, axes, camera arithmetic, WebHID (scripts/viewer-space-mouse.test.mjs),
                    js/format.js + states.js + markdown.js + dom.js; rules and drift guards in shared/README.md):
                    served at /static/shared/… via a build.rs asset table (scripts under /static/shared/v/<version>/),
                    mirrored into desktop/ui/static/shared by desktop/build.rs; SPDX MPL-2.0 header on every file;
@@ -275,6 +276,7 @@ desktop/           TeamCraft Desktop (Tauri 2, own Cargo project – never part 
                    stl-export.js + desktop/src/stlexport.rs = *Export STL…* on it: a task that writes one STL file per part
                    into a folder chosen in the native dialog (scripts/desktop-person-rules.test.mjs),
                    desktop/src/stepexport.rs = *Export STEP…* of the 3D viewer (Inventor parts, made by the server),
+                   desktop/src/spacemouse.rs + space-mouse.js = 3D mouse (#380): hidraw reader on Linux, source and settings,
                    connect.js + connect-rules.js = connect and sign-in screen; signed in but no answer of the server: tries again,
                    live-tabs.js = open revision tabs follow the server (stamps of POST /revisions/stamps, timer in shell.js),
                    live-rules.js + desktop/src/live.rs = live updates (#603): the app holds the server's event stream, asks the
