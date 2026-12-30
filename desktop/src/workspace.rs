@@ -1530,7 +1530,7 @@ pub async fn status_with(
         };
         let exact = layout::rel_of(root, &path)
             .is_some_and(|r| layout::key_of(&r) == layout::key_of(&e.path));
-        let changed_locally = match local_info(&path, Some(&e).filter(|_| exact)).await {
+        let changed_locally = match local_info(&path, exact.then_some(&e)).await {
             Ok(Some((sha, ..))) => e.sha256.is_empty() || !sha.eq_ignore_ascii_case(&e.sha256),
             Ok(None) => continue,
             Err(_) => true,
