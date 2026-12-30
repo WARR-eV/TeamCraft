@@ -625,10 +625,7 @@ fn join(paths: Vec<Vec<Point>>) -> (Vec<Vec<Point>>, usize) {
             continue;
         };
         let mut reversed = false;
-        loop {
-            let (Some(&first), Some(&last)) = (chain.first(), chain.last()) else {
-                break;
-            };
+        while let (Some(&first), Some(&last)) = (chain.first(), chain.last()) {
             if chain.len() > 2 && distance(first, last) <= JOIN {
                 chain.pop();
                 rings.push(chain);

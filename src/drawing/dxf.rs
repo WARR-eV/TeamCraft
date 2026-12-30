@@ -956,7 +956,7 @@ fn de_boor(
         }
     }
     let [x, y, w] = *d.get(degree)?;
-    (w.abs() > 1e-12).then(|| [x / w, y / w])
+    (w.abs() > 1e-12).then_some([x / w, y / w])
 }
 
 fn spline(

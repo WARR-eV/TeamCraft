@@ -30,6 +30,10 @@ pub(super) enum Bound {
     Parameters(Vec<[f64; 2]>),
 }
 
+/// Around which parameter of a closed surface a boundary goes once, and in
+/// which direction (1 or −1).
+type Winding = (usize, f64);
+
 /// The triangles of one face.
 #[derive(Default)]
 pub(super) struct Patch {
@@ -148,10 +152,9 @@ impl Face<'_> {
         from + direction * step
     }
 
-    /// A boundary in parameters; the flag says whether it goes once around
-    /// a closed surface (axis, direction). `oriented`: the face is on the
+    /// A boundary in parameters. `oriented`: the face is on the
     /// left of the boundary.
-    fn ring(&self, bound: &Bound, oriented: bool) -> Result<(Vec<Corner>, Option<(usize, f64)>)> {
+    fn ring(&self, bound: &Bound, oriented: bool) -> Result<(Vec<Corner>, Option<Winding>)> {
         let mut ring: Vec<Corner> = Vec::new();
         match bound {
             Bound::Parameters(uvs) => {
