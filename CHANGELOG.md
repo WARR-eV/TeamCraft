@@ -22,7 +22,7 @@ see the notices in the README.
   direction and speed per axis, turning around the view centre or the point of
   the model, no zoom through the model; buttons for *Fit* and the standard
   views. **Built from public descriptions of the devices, not yet tried with a
-  real one.** Database migration 0086.
+  real one.** Database migration 0085.
 
 ### Documentation
 
