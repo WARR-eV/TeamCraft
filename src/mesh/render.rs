@@ -451,7 +451,7 @@ fn downsample(depth: &[f64], colour: &[[u8; 3]], w: usize, size: usize) -> Vec<u
 }
 
 /// An 8-bit RGBA PNG (no filtering, zlib-compressed).
-fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+pub(crate) fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     let mut raw = Vec::with_capacity(rgba.len() + height as usize);
     for row in rgba.chunks(width as usize * 4) {
         raw.push(0); // filter: none

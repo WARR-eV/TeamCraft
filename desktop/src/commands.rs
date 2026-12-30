@@ -785,6 +785,11 @@ pub async fn file_bytes(
         // 3D preview meshes, converted by the server
         "mesh" => format!("/files/{id}/mesh"),
         "version-mesh" => format!("/file-versions/{id}/mesh"),
+        // the 2D preview of a DXF, Gerber or drill file (JSON)
+        "drawing" => format!("/files/{id}/drawing"),
+        "version-drawing" => format!("/file-versions/{id}/drawing"),
+        // the stacked Gerber and drill files of a revision (the id is its own)
+        "board" => format!("/revisions/{id}/board"),
         // preview image stored in Inventor / Solid Edge / SolidWorks files
         "thumbnail" => format!("/files/{id}/thumbnail"),
         // logos an administrator replaced (the id is not used)

@@ -50,7 +50,11 @@ fn manifest() -> Vec<Entry> {
 #[tokio::test]
 async fn files_are_unchanged_and_recognised() {
     let entries = manifest();
-    assert_eq!(entries.len(), 36 + 41, "every fixture is listed");
+    assert_eq!(
+        entries.len(),
+        36 + 41 + 3 + 12 + 6 + 4,
+        "every fixture is listed"
+    );
     for e in &entries {
         let shown = e.path.display();
         let data = std::fs::read(&e.path).unwrap_or_else(|err| panic!("{shown}: {err}"));
@@ -1382,4 +1386,245 @@ fn damaged_sketchup_files_never_panic() {
             let _ = mesh::read("sketchup", &data[..cut]);
         }
     }
+}
+
+/// The KiCad test board (`kicad/`, see the README): every model and every
+/// corner of the board where KiCad's own STEP export puts it.
+#[test]
+fn kicad_boards_match_kicads_step_export() {
+    let dir = root().join("kicad");
+    let table = std::fs::read_to_string(dir.join("kicad-7.0.11-positions.tsv")).unwrap();
+    let mut expected = std::collections::BTreeMap::<&str, Vec<[f64; 3]>>::new();
+    for line in table.lines().filter(|l| !l.starts_with('#')) {
+        let mut cells = line.split('\t');
+        let name = cells.next().unwrap();
+        let p: Vec<f64> = cells.map(|c| c.parse().unwrap()).collect();
+        expected.entry(name).or_default().push([p[0], p[1], p[2]]);
+    }
+    let corners = expected.remove("board").unwrap();
+
+    let points = |mesh: &mesh::Mesh| -> Vec<[f64; 3]> {
+        mesh.positions
+            .chunks_exact(3)
+            .map(|p| [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])])
+            .collect()
+    };
+    let distance = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]);
+
+    let board = dir.join("board.kicad_pcb");
+    let placed = mesh::kicad_placements(&board).unwrap();
+    assert!(placed.notes.is_empty(), "{:?}", placed.notes);
+    assert_eq!(placed.models.len(), expected.len());
+    for model in &placed.models {
+        let (format, unit) = if model.name.ends_with(".wrl") {
+            // one VRML unit is 0.1 inch
+            ("vrml", 2.54)
+        } else {
+            ("step", 1.0)
+        };
+        let data = std::fs::read(dir.join("models").join(&model.name)).unwrap();
+        let own = mesh::read(format, &data).unwrap_or_else(|e| panic!("{}: {e}", model.name));
+        let found: Vec<[f64; 3]> = points(&own)
+            .into_iter()
+            .map(|p| {
+                let p = p.map(|v| v * unit);
+                [0, 1, 2].map(|k| {
+                    p[0] * model.rows[0][k]
+                        + p[1] * model.rows[1][k]
+                        + p[2] * model.rows[2][k]
+                        + model.translation[k]
+                })
+            })
+            .collect();
+        let wanted = &expected[model.name.as_str()];
+        for &want in wanted {
+            assert!(
+                found.iter().any(|&p| distance(p, want) < 1e-3),
+                "{}: nothing at {want:?}, but {found:?}",
+                model.name
+            );
+        }
+        for &p in &found {
+            assert!(
+                wanted.iter().any(|&want| distance(p, want) < 1e-3),
+                "{}: {p:?} is not in {wanted:?}",
+                model.name
+            );
+        }
+    }
+
+    // the outline, cut-outs and holes: the edges of the walls at the bottom
+    let mesh = mesh::read("kicad-pcb", &std::fs::read(&board).unwrap()).unwrap();
+    let vertices = points(&mesh);
+    let mut walls = Vec::new();
+    for t in mesh.indices.chunks_exact(3) {
+        let t = [t[0], t[1], t[2]].map(|i| vertices[i as usize]);
+        let low: Vec<[f64; 3]> = t.iter().copied().filter(|p| p[2] < 0.1).collect();
+        if let [a, b] = low[..] {
+            walls.push((a, b));
+        }
+    }
+    for corner in corners {
+        let at = [corner[0], corner[1], 0.0];
+        let near = walls
+            .iter()
+            .map(|&(a, b)| {
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let along = ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / (dx * dx + dy * dy);
+                let along = along.clamp(0.0, 1.0);
+                distance(at, [a[0] + along * dx, a[1] + along * dy, 0.0])
+            })
+            .fold(f64::MAX, f64::min);
+        // KiCad's default: ends this close are one
+        assert!(near < 0.01, "{corner:?} is {near} mm off the outline");
+    }
+    let bounds = mesh.bounds();
+    assert!(bounds[2].abs() < 1e-5 && (bounds[5] - 1.6).abs() < 1e-5);
+}
+
+/// Triangle area of a mesh, mm².
+fn iges_area(mesh: &mesh::Mesh) -> f64 {
+    let p = |i: u32| {
+        let at = i as usize * 3;
+        [0, 1, 2].map(|k| f64::from(mesh.positions[at + k]))
+    };
+    mesh.indices
+        .chunks_exact(3)
+        .map(|t| {
+            let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
+            let u = [0, 1, 2].map(|k| b[k] - a[k]);
+            let v = [0, 1, 2].map(|k| c[k] - a[k]);
+            let n = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ];
+            0.5 * (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt()
+        })
+        .sum()
+}
+
+/// The B-rep solids OpenCASCADE wrote (`iges/occt-*`, see the README): size,
+/// volume and area as their dimensions give them.
+#[test]
+fn iges_solids_keep_their_size_volume_and_area() {
+    let pi = std::f64::consts::PI;
+    let slant = (25.0_f64 + 100.0).sqrt();
+    for (name, size, volume, area) in [
+        ("box-inch", [25.4, 50.8, 76.2], 25.4 * 50.8 * 76.2, 14193.5),
+        (
+            "plate-hole",
+            [20.0, 20.0, 4.0],
+            1600.0 - 36.0 * pi,
+            1120.0 + 6.0 * pi,
+        ),
+        (
+            "cone",
+            [16.0, 16.0, 10.0],
+            pi * 10.0 * 97.0 / 3.0,
+            73.0 * pi + 11.0 * pi * slant,
+        ),
+        ("sphere", [12.0, 12.0, 12.0], 288.0 * pi, 144.0 * pi),
+        ("torus", [26.0, 26.0, 6.0], 180.0 * pi * pi, 120.0 * pi * pi),
+    ] {
+        let data = std::fs::read(root().join(format!("iges/occt-{name}.igs"))).unwrap();
+        let mesh = mesh::read("iges", &data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(mesh.faces, None, "{name}: faces left out");
+        let b = mesh.bounds();
+        for ((lo, hi), want) in b[..3].iter().zip(&b[3..]).zip(size) {
+            let got = f64::from(hi - lo);
+            assert!((got - want).abs() < 0.1, "{name}: size {got}");
+        }
+        let geometry = teamcraft::massprops::compute(&mesh).unwrap();
+        assert!(
+            geometry.closed,
+            "{name}: {} open edges",
+            geometry.open_edges
+        );
+        // triangles lie inside curved surfaces: a little less than exact
+        assert!(
+            (geometry.volume - volume).abs() < 0.03 * volume,
+            "{name}: volume {}",
+            geometry.volume
+        );
+        let got = iges_area(&mesh);
+        assert!((got - area).abs() < 0.02 * area, "{name}: area {got}");
+    }
+}
+
+/// A SolidWorks 2010 export (277 trimmed surfaces, millimetres, one grey 314).
+/// The expected box and area are those OpenCASCADE 7.6 reads from the file.
+#[test]
+fn iges_solidworks_export_shows_every_face() {
+    let data = std::fs::read(root().join("iges/solidworks-impeller.igs")).unwrap();
+    let mesh = mesh::read("iges", &data).unwrap();
+    assert_eq!(mesh.faces, None, "faces left out");
+    assert_eq!(mesh.parts, 277);
+    assert_eq!(mesh.look, Some([192, 192, 192, 255]));
+    let b = mesh.bounds();
+    let expected = [-42.75, -41.68, -33.1, 42.5, 43.0, 2.84];
+    for (got, want) in b.into_iter().zip(expected) {
+        assert!((got - want).abs() < 0.5, "{b:?}");
+    }
+    let area = iges_area(&mesh);
+    assert!((area - 28617.0).abs() < 0.02 * 28617.0, "area {area}");
+}
+
+/// A demo project of KiCad saved by KiCad 7, 8 and 9: outline, drilled holes
+/// and placed models are the same in all three.
+#[test]
+fn kicad_demo_boards_of_three_versions() {
+    let near = |found: &[f32], expected: &[f64]| {
+        found
+            .iter()
+            .zip(expected)
+            .all(|(&a, &b)| (f64::from(a) - b).abs() < 1e-3)
+    };
+    let dir = root().join("kicad-demos");
+    let mut placed = Vec::new();
+    for version in [7, 8, 9] {
+        let path = dir.join(format!("ecc83-pp-{version}.kicad_pcb"));
+        let mesh = mesh::read("kicad-pcb", &std::fs::read(&path).unwrap()).unwrap();
+        // the box of KiCad 7.0.11's STEP export
+        let bounds = mesh.bounds();
+        assert!(
+            near(&bounds, &[121.285, -136.525, 0.0, 173.355, -90.17, 1.6]),
+            "{version}: {bounds:?}"
+        );
+        // the outline less 33 holes: 2 of 1 mm, 10 of 0.8, 4 of 3.2, 8 of
+        // 1.5 and 9 of 1.02 mm (the squares add up to 76.7236)
+        let solid = teamcraft::shape::compute(&mesh).unwrap();
+        assert!(solid.is_valid() && solid.closed, "{version}: {solid:?}");
+        let drilled = std::f64::consts::FRAC_PI_4 * 76.7236;
+        let volume = (52.07 * 46.355 - drilled) * 1.6;
+        assert!(
+            (solid.volume - volume).abs() < 0.02 * drilled * 1.6,
+            "{version}: {} instead of {volume}",
+            solid.volume
+        );
+
+        let board = mesh::kicad_placements(&path).unwrap();
+        assert!(board.notes.is_empty(), "{version}: {:?}", board.notes);
+        let mut models: Vec<_> = board
+            .models
+            .into_iter()
+            .map(|m| (m.name, m.translation, m.rows))
+            .collect();
+        models.sort_by(|a, b| a.0.cmp(&b.0).then(a.1[0].total_cmp(&b.1[0])));
+        assert_eq!(models.len(), 11, "{version}");
+        assert!(models.iter().any(|m| m.0 == "ecc83.wrl"), "{version}");
+        placed.push(models);
+    }
+    assert_eq!(placed[0], placed[1]);
+    assert_eq!(placed[0], placed[2]);
+
+    // the board's own model, measured with the VRML loader of three.js; its
+    // units are 0.1 inch
+    let tube = mesh::read("vrml", &std::fs::read(dir.join("ecc83.wrl")).unwrap()).unwrap();
+    assert_eq!((tube.parts, tube.triangle_count()), (26, 3332));
+    let bounds = tube.bounds();
+    assert!(
+        near(&bounds, &[-4.43, -4.43, -1.1895, 4.43, 4.43, 19.7732]),
+        "{bounds:?}"
+    );
 }

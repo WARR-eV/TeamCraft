@@ -45,6 +45,7 @@ pub mod config;
 pub mod db;
 pub mod delivery;
 pub mod domain;
+pub mod drawing;
 pub mod error;
 pub mod filecache;
 pub mod fusion;

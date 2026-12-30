@@ -80,7 +80,12 @@ pub fn supports(format_id: &str) -> bool {
                 | "creo-part"
                 | "creo-assembly"
                 | "fusion-design"
+                | "iges"
                 | "solidcraft-design"
+                | "dxf"
+                | "gerber"
+                | "excellon"
+                | "kicad-pcb"
         )
 }
 
@@ -575,7 +580,9 @@ pub fn rendered(format_id: &str) -> bool {
             | "sketchup"
             | "creo-part"
             | "creo-assembly"
+            | "iges"
             | "fusion-design"
+            | "kicad-pcb"
     )
 }
 

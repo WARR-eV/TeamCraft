@@ -34,6 +34,8 @@ pub fn rank(format: &str) -> Option<u8> {
         FormatKind::Drawing => Some(3),
         // a stand-alone JT file: after the native files it was exported from
         FormatKind::Visualization => Some(4),
+        // IGES, the one exchange format with a rendered picture: last
+        FormatKind::Exchange => Some(5),
         _ => None,
     }
 }

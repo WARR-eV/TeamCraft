@@ -87,7 +87,7 @@ committed and pushed right away – before the implementation starts.
 ## Architecture
 
 ```text
-src/main.rs        CLI (clap): serve (default), local (test installation, src/localserver.rs), migrate, user, vault check, assistant check, rescan-references, healthcheck, mcp (stdio bridge), preview-mesh, text-extract, scan-refs and parse-file (hidden)
+src/main.rs        CLI (clap): serve (default), local (test installation, src/localserver.rs), migrate, user, vault check, assistant check, rescan-references, healthcheck, mcp (stdio bridge), preview-mesh, text-extract, preview-drawing, scan-refs and parse-file (hidden)
 src/localserver.rs `teamcraft local`: private PostgreSQL cluster (bundled postgresql/bin, --pg-bin or installed; initdb with a random
                    scram password, 127.0.0.1 + free port, no socket) + the server on 127.0.0.1 via a config overlay; stops PostgreSQL
                    after the server, port file against a second instance, --exit-with-stdin for the desktop app
@@ -160,7 +160,9 @@ src/mesh.rs        pure-Rust 3D readers (STL, OBJ, PLY, OFF, 3MF, AMF, glTF, 3DS
                    SketchUp .skp: faces triangulated (mesh/earcut.rs), components placed: mesh/sketchup.rs, 3–2020 files via vendor/openskp,
                    stand-alone JT 10 files with their scene graph: mesh/jt10.rs, JT 9.5 assemblies through the same
                    scene graph; STEP: mesh/step.rs (`read_part` = one part with a chosen deviation, for STL), mesh/p21.rs,
-                   mesh/tessellated.rs) → TCMESH01;
+                   mesh/tessellated.rs), IGES: mesh/iges/ (file = records, curve, surface, tess = own trimming in the parameter plane),
+                   KiCad boards: mesh/kicad.rs over mesh/sexpr.rs (board from Edge.Cuts; model placements composed by
+                   services/assemblies.rs), VRML models: mesh/vrml.rs → TCMESH01;
                    mesh.rs = read() dispatch only; mesh/model.rs = Mesh, fields, TCMESH01 encode/decode;
                    mesh/helpers.rs = bounded byte access and limits; one file per simple format with its own tests
                    (stl = also writes binary STL, obj, ply, off, three_mf = 3MF+AMF, gltf, three_ds, points = PTS/XYZ/LAS)
@@ -186,6 +188,9 @@ src/htmltext.rs    text of HTML reports (FEA/CFD report generators): own bounded
                    scripts/styles/hidden elements skipped, charset sniffing; run in `text-extract --format html`
 src/resultscan.rs result values from `teamcraft-results.json|csv` and per-group extraction templates (pure, bounded)
 src/cadformat.rs   file formats of CAD/BIM/DCC/mesh/point-cloud programs, stored in files.format
+src/drawing.rs     2D previews (DXF, Gerber, Excellon): layered model, drawing/{tags,dxf,cut}.rs (DXF, area and cut length only when
+                   certain), drawing/{gerber,aperture,excellon,board}.rs (board layers, roles, stacked board view), drawing/png.rs
+                   (thumbnail); preview/drawing.rs = cache + isolated `teamcraft preview-drawing` child; viewer shared/js/drawing.js
 src/cadrefs.rs     file names referenced inside CAD files (assemblies, drawings, STEP, KiCad) for reference tracking
 src/nxpart.rs      NX part stream container (SPLMSSTR): directory, reference streams, preview stream – read with seeks
 src/nxasm.rs       NX assemblies: components + placements from /Root/FastLoad/Structure (OM objects, hash map instance→record);

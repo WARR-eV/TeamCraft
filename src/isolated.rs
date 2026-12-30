@@ -57,6 +57,8 @@ pub enum Job {
     FileUses,
     /// What an Inventor part says about its model states.
     PartStates,
+    /// Where the 3D models of a KiCad board go, and what it does not show.
+    KicadBoard,
     /// A STEP assembly as BOM (standard input).
     BomStep,
     /// A SolidCraft design as BOM (standard input).
@@ -92,6 +94,7 @@ impl Job {
                 | Job::InventorAssembly
                 | Job::DesignViews
                 | Job::ModelStates
+                | Job::KicadBoard
         )
     }
 }
@@ -146,6 +149,7 @@ pub fn run_job(job: &Job, path: Option<&Path>, mut input: impl Read) -> anyhow::
         Job::ModelStates => json(&crate::invplace::model_states(file()?)?),
         Job::FileUses => json(&crate::invplace::file_uses(file()?)?),
         Job::PartStates => json(&crate::invstates::part_states(file()?)?),
+        Job::KicadBoard => json(&crate::mesh::kicad_placements(file()?)?),
         Job::BomStep => json(&crate::stepbom::read(&bytes)),
         Job::BomDesign => json(&crate::scbom::read(&bytes)),
         Job::CsvGrid { filename } => json(&crate::bomtable::read_grid(filename, &bytes)),

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ file.filename }} v{{ shown.version }} · {{ t("files.title2d") }}{% endblock %}
+{% block nav_items %}active{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <div>
+    <p class="crumbs"><a href="/items">{{ t("items.title") }}</a><a href="/revisions/{{ rev.id }}#files">{{ rev.item_number }}/{{ rev.code }}</a><span>{{ t("files.crumb2d") }}</span></p>
+    <h1>{{ file.filename }}</h1>
+    {% if shown.comment %}<p class="meta">{{ shown.comment }}</p>{% endif %}
+  </div>
+  <div class="actions">
+    <a class="button primary" href="/file-versions/{{ shown.id }}/download">{{ t("files.download") }}</a>
+  </div>
+</div>
+<dl class="titleblock">
+  <div><dt>{{ t("common.revision") }}</dt><dd><a class="mono" href="/revisions/{{ rev.id }}">{{ rev.item_number }}/{{ rev.code }}</a> {{ rev.name }}</dd></div>
+  <div><dt>{{ t("common.state") }}</dt><dd>{{ m.badge(rev.state) }}</dd></div>
+  <div><dt>{{ t("common.version") }}</dt><dd>v{{ shown.version }}{% if is_current %} <span class="dim">{{ t("files.current") }}</span>{% endif %}</dd></div>
+  <div><dt>{{ t("common.size") }}</dt><dd>{{ shown.size_bytes|filesize }}</dd></div>
+  <div><dt>{{ t("files.uploaded") }}</dt><dd>{{ m.time(shown.uploaded_at) }} · {{ shown.uploaded_by_name }}</dd></div>
+</dl>
+
+{% if not is_current %}
+<div class="notice">{{ t("files.older") }} <a href="/files/{{ file.id }}/preview">{{ t("files.show_current", version=file.version) }}</a></div>
+{% endif %}
+
+<section class="card">
+  <div id="drawing-view" data-src="/file-versions/{{ shown.id }}/drawing" data-name="{{ file.filename }}"></div>
+  <noscript><p>{{ t("files.needs_js") }}</p></noscript>
+  {% if versions|length > 1 %}
+  <p class="small">{{ t("files.versions") }}
+    {% for v in versions %}
+      {% if v.id == shown.id %}<strong>v{{ v.version }}</strong>{% else %}<a href="/file-versions/{{ v.id }}/preview" title="{{ v.comment }}">v{{ v.version }}</a>{% endif %}{% if not loop.last %} · {% endif %}
+    {% endfor %}
+  </p>
+  {% endif %}
+</section>
+<script src="/static/shared/v/{{ assets }}/js/drawing.js" defer></script>
+{% endblock %}

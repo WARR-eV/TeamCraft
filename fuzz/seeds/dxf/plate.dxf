@@ -1,0 +1,128 @@
+  0
+SECTION
+  2
+HEADER
+  9
+$INSUNITS
+ 70
+4
+  0
+ENDSEC
+  0
+SECTION
+  2
+BLOCKS
+  0
+BLOCK
+  2
+HOLE
+ 10
+0.0
+ 20
+0.0
+  0
+CIRCLE
+  8
+0
+ 10
+0.0
+ 20
+0.0
+ 40
+5.0
+  0
+ENDBLK
+  0
+ENDSEC
+  0
+SECTION
+  2
+ENTITIES
+  0
+LWPOLYLINE
+  8
+OUTLINE
+ 90
+4
+ 70
+1
+ 10
+0.0
+ 20
+0.0
+ 10
+100.0
+ 20
+0.0
+ 10
+100.0
+ 20
+50.0
+ 10
+0.0
+ 20
+50.0
+  0
+INSERT
+  8
+HOLES
+  2
+HOLE
+ 10
+20.0
+ 20
+25.0
+  0
+MTEXT
+  8
+NOTES
+ 10
+5.0
+ 20
+60.0
+ 40
+3.5
+  1
+Plate\PThickness %%c2
+  0
+SPLINE
+  8
+BEND
+ 71
+3
+ 40
+0
+ 40
+0
+ 40
+0
+ 40
+0
+ 40
+1
+ 40
+1
+ 40
+1
+ 40
+1
+ 10
+0.0
+ 20
+25.0
+ 10
+30.0
+ 20
+30.0
+ 10
+60.0
+ 20
+20.0
+ 10
+100.0
+ 20
+25.0
+  0
+ENDSEC
+  0
+EOF

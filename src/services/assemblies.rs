@@ -56,7 +56,7 @@
 //!   is not entered again.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     io::Read,
     path::PathBuf,
     sync::{
@@ -77,8 +77,8 @@ use crate::{
     invstates::{self, ModelStates, PartStates},
     isolated::{self, Failure, Job},
     mesh::{
-        part_key as mesh_key, Instance, Instanced, LeftOut, Mesh, PartKey, MAX_DRAWN_TRIANGLES,
-        MAX_TRIANGLES,
+        part_key as mesh_key, BoardPlacements, Instance, Instanced, LeftOut, Mesh, PartKey,
+        MAX_DRAWN_TRIANGLES, MAX_TRIANGLES,
     },
     nxasm::{self, Kind},
     preview::{PreviewFormat, MAX_PARALLEL},
@@ -756,6 +756,11 @@ pub async fn plan(
     state: Option<&str>,
     background: bool,
 ) -> AppResult<Option<Plan>> {
+    if format == "kicad-pcb" {
+        return board_plan(st, actor, revision_id, sha256, background)
+            .await
+            .map(Some);
+    }
     let Some(family) = Family::of(format) else {
         return Ok(None);
     };
@@ -1165,6 +1170,129 @@ fn tally(plan: &Plan, as_saved: &HashSet<String>) -> (usize, Vec<(u32, usize)>) 
     (total, counts)
 }
 
+/// Other rules of composing a KiCad board: another number, another cache key.
+const BOARD_RULES: &[u8] = b"board-rules:1";
+
+/// A KiCad board with the 3D models of its footprints as it was read for the
+/// actor: the plan and what is not shown.
+struct BoardRead {
+    plan: Plan,
+    notes: Vec<String>,
+    /// File names of models found nowhere.
+    missing: BTreeSet<String>,
+}
+
+/// The substrate of the board and every model found by its file name, in the
+/// board's revision first. A `.wrl` model that is nowhere is replaced by a
+/// STEP file of the same name.
+async fn read_board(
+    st: &AppState,
+    actor: &Actor,
+    revision_id: Uuid,
+    sha256: &str,
+) -> AppResult<BoardRead> {
+    let path = st.vault.object_path(sha256)?;
+    let read = isolated::read_file::<BoardPlacements>(Job::KicadBoard, &path).await;
+    let board = from_reader(read, "board")?.unwrap_or_default();
+    // the names a model can be found by, the best first
+    let names = |name: &str| -> Vec<String> {
+        let name = name.to_lowercase();
+        match name.strip_suffix(".wrl") {
+            Some(stem) => vec![name.clone(), format!("{stem}.step"), format!("{stem}.stp")],
+            None => vec![name],
+        }
+    };
+    let keys: Vec<String> = board.models.iter().flat_map(|m| names(&m.name)).collect();
+    let mut found = resolve(&st.db, actor, revision_id, &keys).await?;
+    found.retain(|_, file| matches!(file.format.as_str(), "step" | "vrml"));
+
+    let mut plan = Plan {
+        parts: vec![(sha256.to_string(), nxasm::identity())],
+        other_state: 0,
+        empty_unsure: 0,
+        listed: Listed::default(),
+        over_limit: 0,
+        key: String::new(),
+        part_format: PreviewFormat::KicadPcb,
+    };
+    let mut hasher = Sha256::new();
+    hasher.update(sha256.as_bytes());
+    hasher.update(BOARD_RULES);
+    let mut missing = BTreeSet::new();
+    for model in &board.models {
+        let Some(file) = names(&model.name).iter().find_map(|k| found.get(k)) else {
+            hasher.update(b"\0missing:");
+            hasher.update(model.name.as_bytes());
+            missing.insert(model.name.clone());
+            continue;
+        };
+        hasher.update(b"\0");
+        hasher.update(file.sha256.as_bytes());
+        if plan.parts.len() > MAX_PLACED {
+            plan.over_limit += 1;
+            continue;
+        }
+        // one VRML unit is 0.1 inch in KiCad
+        let unit = if file.format == "vrml" { 2.54 } else { 1.0 };
+        let mut placement = nxasm::identity();
+        placement.rotation = model.rows.map(|row| row.map(|v| v * unit));
+        placement.translation = model.translation;
+        plan.parts
+            .push((format!("{}#{}", file.sha256, file.format), placement));
+    }
+    let digest = hasher.finalize();
+    plan.key = digest.iter().take(12).map(|b| format!("{b:02x}")).collect();
+    Ok(BoardRead {
+        plan,
+        notes: board.notes,
+        missing,
+    })
+}
+
+/// [`plan`] of a KiCad board.
+async fn board_plan(
+    st: &AppState,
+    actor: &Actor,
+    revision_id: Uuid,
+    sha256: &str,
+    background: bool,
+) -> AppResult<Plan> {
+    let _slot = st.previews.plan_slot(background).await?;
+    Ok(read_board(st, actor, revision_id, sha256).await?.plan)
+}
+
+/// What the preview of a KiCad board does not show: the reader's notes and the
+/// models found nowhere, with what the actor may see.
+pub async fn board_notes(
+    st: &AppState,
+    actor: &Actor,
+    revision_id: Uuid,
+    sha256: &str,
+) -> AppResult<Vec<String>> {
+    let _slot = st.previews.plan_slot(false).await?;
+    let read = read_board(st, actor, revision_id, sha256).await?;
+    let mut notes = read.notes;
+    if !read.missing.is_empty() {
+        let shown: Vec<&str> = read
+            .missing
+            .iter()
+            .take(MAX_LISTED)
+            .map(String::as_str)
+            .collect();
+        let more = read.missing.len() - shown.len();
+        let more = if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        };
+        notes.push(format!(
+            "3D models not found, not shown: {}{more}.",
+            shown.join(", ")
+        ));
+    }
+    Ok(notes)
+}
+
 /// The components of an assembly preview ([`mesh`]) that may be shown in
 /// another model state. It plans the preview anew, in a plan slot and within
 /// its time limit, with what the actor may see; nothing of it is cached.
@@ -1476,6 +1604,8 @@ async fn part_meshes(
                         continue;
                     }
                 }
+                // `<hash>#<format>`: a model placed on a KiCad board
+                let (sha, format) = of_format(sha, format);
                 if let Ok(path) = previews.mesh(&vault, sha, format).await {
                     let as_saved = document.is_some();
                     found.push((part, path, as_saved));
@@ -1622,11 +1752,21 @@ pub struct PartContent {
     pub format: PreviewFormat,
 }
 
+/// The content hash and preview format of a mesh key without a model state:
+/// `format`, or the one named after `#`.
+fn of_format(part: &str, format: PreviewFormat) -> (&str, PreviewFormat) {
+    match part.split_once('#') {
+        Some((sha, id)) => (sha, PreviewFormat::of_format(id).unwrap_or(format)),
+        None => (part, format),
+    }
+}
+
 /// What a mesh key ([`Plan::parts`]) stands for. A model state whose shape
 /// turned out unreadable (`as_saved`, [`part_meshes`]) is shown as last
 /// saved, so that is what is measured.
 fn content_of(part: &str, as_saved: &HashSet<String>, format: PreviewFormat) -> PartContent {
     let (sha256, document) = part.split_once('@').unwrap_or((part, ""));
+    let (sha256, format) = of_format(sha256, format);
     let document = if as_saved.contains(part) {
         ""
     } else {

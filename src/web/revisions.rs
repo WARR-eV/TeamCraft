@@ -271,7 +271,8 @@ pub async fn show(
             "id": f.id,
             "filename": f.filename,
             "sha256": f.sha256,
-            "preview": preview_of(f).is_some(),
+            "preview": preview_of(f).is_some() || crate::drawing::supports(&f.format),
+            "drawing": crate::drawing::supports(&f.format),
         })
     });
     // Native CAD files can only be viewed in 3D through a neutral export.
@@ -330,6 +331,13 @@ pub async fn show(
             .contains(&p),
             None => true,
         };
+    // a KiCad project is viewed as the board of the same name
+    let boards: std::collections::HashMap<String, Uuid> = file_list
+        .iter()
+        .filter(|f| f.format == "kicad-pcb")
+        .filter_map(|f| Some((f.filename.rsplit_once('.')?.0.to_lowercase(), f.id)))
+        .collect();
+    let has_board = file_list.iter().any(|f| is_board_layer(&f.format));
     // Every file together with its version history (newest first).
     let attachments: Vec<serde_json::Value> = file_list
         .into_iter()
@@ -339,7 +347,15 @@ pub async fn show(
             let mut value = json!(f);
             value["versions"] = json!(versions);
             value["preview"] = json!(preview);
+            value["drawing"] = json!(crate::drawing::supports(&f.format));
             value["used_by"] = json!(used_by_warning(&f.filename, &file_referrers));
+            if f.format == "kicad-project" {
+                let board = f
+                    .filename
+                    .rsplit_once('.')
+                    .map(|(stem, _)| stem.to_lowercase());
+                value["board_preview"] = json!(board.and_then(|stem| boards.get(&stem)));
+            }
             value
         })
         .collect();
@@ -532,6 +548,7 @@ pub async fn show(
             "property_mismatches": property_mismatches,
             "native_without_preview": native_without_preview,
             "main_thumbnail": main_thumbnail,
+            "has_board": has_board,
             "similar": similar_parts,
             "lines": lines,
             "cad_structure": cad_structure,
@@ -1318,6 +1335,9 @@ async fn rendered_thumbnail(
     file: &FileRecord,
     cache: &std::path::Path,
 ) -> AppResult<Option<thumbnail::Thumbnail>> {
+    if crate::drawing::supports(&file.format) {
+        return drawing_thumbnail(st, file, cache).await;
+    }
     let Some(preview) = crate::preview::PreviewFormat::of_format(&file.format) else {
         return Ok(None);
     };
@@ -1332,7 +1352,12 @@ async fn rendered_thumbnail(
     // An image in the cache is answered at once. Only a missing one is drawn,
     // through `Previews::render`: a few at a time, and once per image however
     // many requests ask for it (a folder of new parts asks for all of them).
-    let mesh = st.previews.mesh(&st.vault, &sha256, preview).await;
+    // a KiCad board is always composed: the board alone would lack its models
+    let mesh = if preview == crate::preview::PreviewFormat::KicadPcb {
+        Err(AppError::not_found(""))
+    } else {
+        st.previews.mesh(&st.vault, &sha256, preview).await
+    };
     if !preview.may_be_assembly() && mesh.is_err() {
         // only assemblies are put together from their parts
         return Ok(None);
@@ -1410,6 +1435,47 @@ async fn rendered_thumbnail(
         })
         .await?
         .map_err(store_failed)
+}
+
+/// The thumbnail of a 2D drawing, drawn from its cached preview. `None` when
+/// the drawing has no preview.
+async fn drawing_thumbnail(
+    st: &AppState,
+    file: &FileRecord,
+    cache: &std::path::Path,
+) -> AppResult<Option<thumbnail::Thumbnail>> {
+    let path = match st
+        .previews
+        .drawing(&st.vault, &file.sha256, &file.format)
+        .await
+    {
+        Ok(path) => path,
+        Err(AppError::BadRequest(_)) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let (cache, sha256) = (cache.to_path_buf(), file.sha256.clone());
+    st.previews
+        .render(
+            &format!("thumbnail of {sha256}"),
+            move || -> anyhow::Result<Option<thumbnail::Thumbnail>> {
+                if let Some(Some(known)) = thumbnail::lookup(&cache, &sha256)? {
+                    return Ok(Some(known));
+                }
+                let found: crate::drawing::Drawing = serde_json::from_slice(&std::fs::read(path)?)?;
+                let image = crate::drawing::png(&found, thumbnail::RENDERED_SIZE).map(|bytes| {
+                    thumbnail::Thumbnail {
+                        content_type: "image/png",
+                        bytes,
+                    }
+                });
+                if let Some(image) = &image {
+                    thumbnail::store(&cache, &sha256, Some(image))?;
+                }
+                Ok(image)
+            },
+        )
+        .await?
+        .map_err(AppError::Other)
 }
 
 /// The preview image of a CAD file, read once and cached next to the 3D
@@ -1649,6 +1715,9 @@ async fn preview_page(
     version: i32,
     query: MeshQuery,
 ) -> AppResult<Response> {
+    if crate::drawing::supports(&file.format) {
+        return drawing_page(st, ctx, file, version).await;
+    }
     let view = query.view;
     let format = preview_of(&file).ok_or_else(no_preview)?;
     let (versions, rev) = tokio::try_join!(
@@ -1712,6 +1781,13 @@ async fn preview_page(
     } else {
         similar::spawn_ensure(st, &shown.sha256, format);
     }
+    // what a KiCad board preview does not show
+    let board_notes = if format == crate::preview::PreviewFormat::KicadPcb {
+        crate::services::assemblies::board_notes(st, &ctx.me, file.revision_id, &shown.sha256)
+            .await?
+    } else {
+        Vec::new()
+    };
     render(
         st,
         ctx,
@@ -1731,6 +1807,7 @@ async fn preview_page(
             // Measure asks for the dimensions of the part that was clicked
             "exact_parts": format == crate::preview::PreviewFormat::InvAssembly,
             "state_note": state_note,
+            "board_notes": board_notes,
             "design_views": views.as_ref().map(|v| v.views.iter().map(|d| json!({
                 "name": d.name,
                 "hidden": d.hidden_components(),
@@ -1744,6 +1821,196 @@ async fn preview_page(
             "state_param": state_param,
         }),
     )
+}
+
+/// The 2D preview page of a drawing (`shared/js/drawing.js`).
+async fn drawing_page(
+    st: &AppState,
+    ctx: &WebCtx,
+    file: FileRecord,
+    version: i32,
+) -> AppResult<Response> {
+    let (versions, rev) = tokio::try_join!(
+        files::versions(&st.db, &ctx.me, file.id),
+        revisions::get(&st.db, &ctx.me, RevisionId(file.revision_id))
+    )?;
+    let shown = versions
+        .iter()
+        .find(|v| v.version == version)
+        .cloned()
+        .ok_or_else(|| AppError::not_found("File version not found."))?;
+    render(
+        st,
+        ctx,
+        "files/drawing.html",
+        json!({
+            "file": file,
+            "rev": rev,
+            "shown": shown,
+            "is_current": shown.version == file.version,
+            "versions": versions,
+        }),
+    )
+}
+
+/// The 2D preview of a drawing as JSON ([`crate::drawing::Drawing`]). Shared
+/// with the REST API; the caller has checked that the file may be read.
+pub(crate) async fn drawing_response(
+    st: &AppState,
+    file: &FileRecord,
+    sha256: &str,
+    request: &HeaderMap,
+) -> AppResult<Response> {
+    if !crate::drawing::supports(&file.format) {
+        return Err(AppError::BadRequest(
+            "There is no 2D preview for this file type – DXF drawings, Gerber and drill files \
+             are supported."
+                .into(),
+        ));
+    }
+    let etag = format!("\"{sha256}-2d{}\"", crate::drawing::VERSION);
+    let not_modified = request
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag));
+    let builder = Response::builder()
+        .header(header::CACHE_CONTROL, "private, no-cache")
+        .header(header::ETAG, etag);
+    let built = if not_modified {
+        builder.status(StatusCode::NOT_MODIFIED).body(Body::empty())
+    } else {
+        let path = st.previews.drawing(&st.vault, sha256, &file.format).await?;
+        let json = tokio::fs::read(&path)
+            .await
+            .map_err(|e| AppError::Other(anyhow::anyhow!("cannot read the preview: {e}")))?;
+        builder
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json))
+    };
+    built.map_err(|e| AppError::Other(anyhow::anyhow!("building the response failed: {e}")))
+}
+
+pub async fn drawing(
+    State(st): State<AppState>,
+    WebUser(me): WebUser,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    let file = files::get(&st.db, &me, id).await?;
+    drawing_response(&st, &file, &file.sha256, &headers).await
+}
+
+pub async fn drawing_version(
+    State(st): State<AppState>,
+    WebUser(me): WebUser,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> AppResult<Response> {
+    let (version, _) = files::get_version(&st.db, &me, id).await?;
+    let file = files::get(&st.db, &me, version.file_id).await?;
+    drawing_response(&st, &file, &version.sha256, &headers).await
+}
+
+/// Gerber and drill files of a revision that the board view stacks at most,
+/// and the bytes of their cached previews together.
+const MAX_BOARD_FILES: usize = 64;
+const MAX_BOARD_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Whether a file is a layer of a board.
+fn is_board_layer(format: &str) -> bool {
+    matches!(format, "gerber" | "excellon")
+}
+
+/// The stacked view of the Gerber and drill files of a revision as JSON
+/// ([`crate::drawing::Drawing`], one layer per file). Shared with the REST
+/// API; checks that the reader may see the revision.
+pub(crate) async fn board_response(
+    st: &AppState,
+    me: &Actor,
+    revision: Uuid,
+) -> AppResult<Response> {
+    let mut layers: Vec<FileRecord> = files::list(&st.db, me, revision)
+        .await?
+        .into_iter()
+        .filter(|f| is_board_layer(&f.format))
+        .collect();
+    if layers.is_empty() {
+        return Err(AppError::not_found(
+            "This revision has no Gerber or drill files.",
+        ));
+    }
+    let mut notes = Vec::new();
+    if layers.len() > MAX_BOARD_FILES {
+        notes.push(format!(
+            "Only the first {MAX_BOARD_FILES} of {} board files are shown.",
+            layers.len()
+        ));
+        layers.truncate(MAX_BOARD_FILES);
+    }
+    let mut cached = Vec::new();
+    let mut total = 0u64;
+    for file in layers {
+        let path = match st
+            .previews
+            .drawing(&st.vault, &file.sha256, &file.format)
+            .await
+        {
+            Ok(path) => path,
+            Err(AppError::BadRequest(why)) => {
+                notes.push(format!("{}: {why}", file.filename));
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        total += tokio::fs::metadata(&path).await.map_or(0, |m| m.len());
+        if total > MAX_BOARD_BYTES {
+            return Err(AppError::BadRequest(
+                "The board files of this revision are too large to stack – open them one by one."
+                    .into(),
+            ));
+        }
+        cached.push((file.filename, path));
+    }
+    let json = st
+        .previews
+        .render(
+            &format!("board of revision {revision}"),
+            move || -> anyhow::Result<Vec<u8>> {
+                let mut drawings = Vec::with_capacity(cached.len());
+                for (name, path) in cached {
+                    let drawing = serde_json::from_slice(&std::fs::read(path)?)?;
+                    drawings.push((name, drawing));
+                }
+                let mut board = crate::drawing::stack(drawings);
+                board.notes.extend(notes);
+                Ok(serde_json::to_vec(&board)?)
+            },
+        )
+        .await?
+        .map_err(AppError::Other)?;
+    Response::builder()
+        .header(header::CACHE_CONTROL, "private, no-cache")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json))
+        .map_err(|e| AppError::Other(anyhow::anyhow!("building the response failed: {e}")))
+}
+
+pub async fn board_data(
+    State(st): State<AppState>,
+    WebUser(me): WebUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Response> {
+    board_response(&st, &me, id).await
+}
+
+/// The page of the board view (`shared/js/drawing.js`).
+pub async fn board(
+    State(st): State<AppState>,
+    ctx: WebCtx,
+    Path(id): Path<Uuid>,
+) -> AppResult<Response> {
+    let rev = revisions::get(&st.db, &ctx.me, RevisionId(id)).await?;
+    render(&st, &ctx, "files/board.html", json!({ "rev": rev }))
 }
 
 /// The preview mesh of a blob (`shared/js/viewer.js` format). The content is
@@ -1773,7 +2040,10 @@ pub(crate) async fn mesh_response(
     let state = query.model_state.as_deref();
     let format = preview_of(file).ok_or_else(no_preview)?;
     // another design view or model state of an Inventor assembly: composed
+    let board = format == crate::preview::PreviewFormat::KicadPcb;
     let direct = match (view, state) {
+        // a KiCad board is composed with its models
+        (None, None) if board => Err(AppError::not_found("")),
         (None, None) => st.previews.mesh(&st.vault, sha256, format).await,
         _ => Err(AppError::BadRequest(
             "Design views and model states are read from Inventor assemblies only.".into(),
@@ -1784,7 +2054,7 @@ pub(crate) async fn mesh_response(
     let path = match direct {
         Ok(path) => path,
         // an NX or SOLIDWORKS assembly: put together from its parts' previews
-        Err(e) if format.may_be_assembly() => crate::services::assemblies::mesh(
+        Err(e) if format.may_be_assembly() => match crate::services::assemblies::mesh(
             st,
             me,
             file.revision_id,
@@ -1796,7 +2066,12 @@ pub(crate) async fn mesh_response(
             false,
         )
         .await?
-        .ok_or(e)?,
+        {
+            Some(path) => path,
+            // nothing to place: the board reader says why
+            None if board => st.previews.mesh(&st.vault, sha256, format).await?,
+            None => return Err(e),
+        },
         Err(e) => return Err(e),
     };
     // an assembly the viewer has parts of: placements and the other parts

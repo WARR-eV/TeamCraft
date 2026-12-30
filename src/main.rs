@@ -144,6 +144,22 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         max_memory_bytes: u64,
     },
+    /// Convert a 2D drawing into its preview (used by the server, in its own
+    /// process with a time limit).
+    #[command(hide = true)]
+    PreviewDrawing {
+        #[arg(long)]
+        format: String,
+        #[arg(long)]
+        input: std::path::PathBuf,
+        #[arg(long)]
+        output: std::path::PathBuf,
+        #[arg(long, default_value_t = teamcraft::drawing::MAX_BYTES)]
+        max_input_bytes: u64,
+        /// Limit the address space of this process (0 = unlimited).
+        #[arg(long, default_value_t = 0)]
+        max_memory_bytes: u64,
+    },
     /// Convert a 3D file into the preview mesh (used by the server, which
     /// runs every conversion in its own process with a time limit).
     #[command(hide = true)]
@@ -434,6 +450,25 @@ fn main() -> ExitCode {
             *max_input_bytes,
         );
     }
+    if let Some(Command::PreviewDrawing {
+        format,
+        input,
+        output,
+        max_input_bytes,
+        max_memory_bytes,
+    }) = &cli.command
+    {
+        teamcraft::preview::limit_memory(*max_memory_bytes);
+        // the parser's panic messages are not meant for users
+        std::panic::set_hook(Box::new(|_| {}));
+        return match teamcraft::preview::drawing_child(format, input, output, *max_input_bytes) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("Error: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if let Some(Command::TextExtract {
         format,
         max_input_bytes,
@@ -528,6 +563,7 @@ async fn run(cli: Cli) -> ExitCode {
     }
     let result = match cli.command.unwrap_or(Command::Serve { no_migrate: false }) {
         Command::PreviewMesh { .. } => unreachable!("handled above"),
+        Command::PreviewDrawing { .. } => unreachable!("handled above"),
         Command::TextExtract { .. } => unreachable!("handled above"),
         Command::ScanRefs { .. } => unreachable!("handled above"),
         Command::ParseFile { .. } => unreachable!("handled above"),

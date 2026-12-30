@@ -689,6 +689,17 @@ proxy in your network cuts it, or the server is busy – the app asks every
 checked every 20 seconds and when the window gets the focus back. With a
 server older than this app version only these checks run (as before).
 
+
+## DXF drawings and board files
+
+A revision with DXF, Gerber or drill files has the tab *2D viewer* (and *2D* in the *Files* tab
+and in the version list): the same view as in the browser, with pan, zoom, layer
+switches and the measured size, area and cut length (see
+[2D preview of DXF drawings](files.md#2d-preview-of-dxf-drawings)). With Gerber
+or drill files the tab also has **Board view**
+([Board files](files.md#board-files-gerber-and-drill-files)). It needs a server
+of this version.
+
 ## The toolbar
 
 The toolbar sits right below the tab strip and acts on the active tab. Its

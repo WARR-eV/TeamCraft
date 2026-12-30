@@ -16,12 +16,13 @@ allocate what a file only claims.
 | Corpus test                  | `tests/parser_corpus.rs`                                                                                                                           | every `cargo test` (stable): seeds and matching fixtures whole, cut and with a few bytes corrupted |
 | Damage test                  | `tests/parser_robustness.rs`                                                                                                                       | every `cargo test`: small hand-made samples, every prefix and hundreds of corruptions              |
 
-The targets are `stepbom`, `swpart`, `nxpart`, `invpart` (Inventor segments, part meshes, the exact solid and assembly placements),
+The targets are `stepbom`, `dxf` (the DXF drawing preview and its thumbnail), `gerber` (a Gerber layer, the board view and its thumbnail), `excellon` (drill files), `kicad` (KiCad boards and their VRML models), `swpart`, `nxpart`, `invpart` (Inventor segments, part meshes, the exact solid and assembly placements),
 `creopart` (the Creo B-rep container, tagged format and tessellation), `cadrefs`, `bomtable`,
 `thumbnail`, `scdesign` (SolidCraft designs: document, linked designs, thumbnail), `textindex`, `htmltext` (HTML reports and the charset detection of text files), `mesh` (STL, OBJ, PLY, OFF,
 3MF, AMF, glTF, 3DS,
 points, LAS, E57, VTK legacy and XML, CalculiX FRD), `mesh_step` (the STEP
-tessellation through `truck`, kept apart because it is slow), `e57` (E57 point
+tessellation through `truck`, kept apart because it is slow), `mesh_iges` (the IGES
+reader), `e57` (E57 point
 clouds: the bytes as they are, then cut to whole pages with every page checksum
 recomputed, so the fuzzer gets past the CRC-32C to the XML, the packets and the
 bit-packed streams; seed `fuzz/seeds/e57/three-points.e57`), `cadformat` (the
@@ -44,7 +45,7 @@ Every reader of untrusted files denies `clippy::unwrap_used`, `expect_used`,
 `indexing_slicing`, `panic` and `unreachable` with `#![deny(...)]` at the
 top of the module. These are `swpart`, `mesh` with its submodules,
 `simmesh`, `stepbom`, `nxpart`, `thumbnail`, `scdesign`, `cadrefs`, `bomtable`,
-`textindex`, `htmltext`, `resultscan`, `cadformat` and `pdftext`, and `config` too. Clippy in CI therefore
+`textindex`, `htmltext`, `resultscan`, `cadformat`, `pdftext` and `drawing`, and `config` too. Clippy in CI therefore
 refuses a new `data[at]`, `data[a..b]` or `.unwrap()` there. Read through the
 bounded helpers in `mesh` (`bytes_at`, `u16_le`, `u32_le`, `f32_le`, `range`,
 `quads`) or `get`, slice patterns (`let [x, y, z] = *v.as_slice() else { … }`),

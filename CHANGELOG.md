@@ -53,6 +53,34 @@ see the notices in the README.
   item numbers or file ids (#438).
 - `TEAMCRAFT_WEBHOOK_SECRET_KEY`: webhook secrets created or rotated with it are
   stored encrypted; secrets stored before keep working (#659).
+- **3D preview of IGES files** (`.igs`, `.iges`, #372): an own pure-Rust reader
+  of the fixed ASCII form – B-rep solids, trimmed and bounded surfaces, analytic
+  and B-spline surfaces, colours, units and subfigures. Faces that are not read
+  are counted in the viewer; IGES files get a rendered thumbnail and can serve
+  as geometry for the mass properties. Checked against the IGES 5.3
+  specification, B-rep solids written with OpenCASCADE and a SolidWorks 2010
+  export. The names of parts are not shown. The full-text search now finds the
+  names inside IGES files.
+- **3D preview of KiCad boards** (`.kicad_pcb`, and from the `.kicad_pro` of the
+  same name, #374): the board from its `Edge.Cuts` outline with cut-outs and
+  drilled pad holes, the STEP and VRML models of the footprints of the same
+  revision (or found by file name) placed on it, and a note on what is not
+  shown. VRML 2.0 files (`.wrl`) have a 3D preview too, and the 3D models of a
+  board are listed under *Found in the CAD files*. No copper or silkscreen
+  layers yet.
+- **2D preview of Gerber and drill files with a board view** (#375): Gerber
+  layers (RS-274X, X2, X3) and Excellon drill files in a zoomable view with
+  thumbnail, and a board view of a revision that stacks them with layer
+  switches, board size, copper layers, hole and slot counts
+  (`GET /api/v1/files/{id}/drawing`, `/file-versions/{id}/drawing`,
+  `/revisions/{id}/board`). Common Gerber extensions (`.gtl`, `.gbl`, `.gts`, …,
+  `.gm1`, `.gko`) are now recognised. Checked with a KiCad 7 board only.
+- **2D preview of DXF drawings** (part of #376): ASCII and binary DXF files in
+  the same view with layer switches, in the browser (*2D view*) and the desktop
+  app (*2D viewer*), and as a thumbnail. The size in millimetres and, for flat
+  parts with closed contours, the area inside the outer contour and the cut
+  length are shown only when they are certain. Not yet tried with a flat
+  pattern of a CAD program.
 
 ### Changed
 
