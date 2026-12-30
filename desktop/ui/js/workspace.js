@@ -23,6 +23,7 @@ import { formatKinds } from "./folder-import.js";
 import { isNewModelOfItsOwn, kindOf, workspacePath } from "./new-files.js";
 import { createForCheckin, newFilesStep, noticeMissingNewFiles } from "./checkin-new.js";
 import { goneFiles, goneText } from "./checkin-new-rules.js";
+import { addDeletedAgain, deleteDeletedLocally } from "./deleted.js";
 import { creationOrder, ownItemSuggestion, ownItemTexts } from "./checkin-new-rules.js";
 import { offerBomUpdate, checkinBomText } from "./checkin-bom.js";
 import { revisionInputs } from "./report-inputs.js";
@@ -369,6 +370,18 @@ export function revWorkspace(tab, el) {
     var conflicts = ws.files.filter(function (f) { return f.state === "conflict"; });
     var clashes = ws.files.filter(function (f) { return f.state === "clash"; });
     var moved = ws.files.filter(function (f) { return f.state === "moved"; });
+    var busy = ws.files.filter(function (f) { return f.state === "in_use"; });
+    var deleted = ws.files.filter(function (f) { return f.state === "deleted"; });
+    var ref = { project: rev.project_code, item: rev.item_number, code: rev.code };
+    // #716: the two actions on a file deleted on the server
+    function deletedButtons(f) {
+      return [
+        h("button.small", { type: "button", title: "Delete the copy on this computer (a changed one moves to .teamcraft/recovered)",
+          on: { click: function () { deleteDeletedLocally(ref, f.name, f.path).then(reloadActive); } } }, "Delete locally"),
+        can.checkin ? h("button.small", { type: "button", title: "Upload this file to the revision again – the check-out stays",
+          on: { click: function () { addDeletedAgain(ref, f.name).then(reloadActive); } } }, "Add again") : null
+      ];
+    }
     var lockedByOther = rev.checked_out_by && rev.checked_out_by !== state.me.id;
     // STEP for the 3D preview, written by the CAD program installed here
     function stepButton(f) {
@@ -428,6 +441,9 @@ export function revWorkspace(tab, el) {
           if (f.state === "moved") stateBadge.title = "Moved or renamed on the server since you got it – your copy is at " + f.moved_from + ". “Get files” moves it here; your changes stay.";
           if (unknownCopies([f]).length) stateBadge.title = "Differs from the server; not copied here by TeamCraft, so its version is unknown.";
           if (f.state === "moved_locally") stateBadge.title = "You moved it here from " + f.moved_locally_from + " – the check-in moves it on the server too.";
+          if (f.state === "in_use") stateBadge.title = f.problem;
+          if (f.state === "deleted") stateBadge.title = "Deleted on the server – your " + (f.changed_locally ? "changed " : "") +
+            "copy is still here. A check-in does not bring it back.";
           if (lockedByOther && isOnDisk(f)) stateBadge = h("span", null, [stateBadge, " ", badge("lock", "Locked by " + rev.checked_out_by_name)]);
           if (f.open_in) {
             var openBadge = badge("pending", "Open in " + f.open_in.program);
@@ -449,7 +465,8 @@ export function revWorkspace(tab, el) {
                 isHere(f) ? h("button.small", { type: "button", on: { click: function () { openLocalFile(tab, f); } } }, "Open") : null,
                 isHere(f) ? stepButton(f) : null,
                 itemDataButton(f),
-                h("button.small", { type: "button", title: "Request a change to " + f.name + " (change request)", on: { click: function () { requestChangeDialog(rev, f.name); } } }, "Request…")
+                f.state === "deleted" ? deletedButtons(f) :
+                  h("button.small", { type: "button", title: "Request a change to " + f.name + " (change request)", on: { click: function () { requestChangeDialog(rev, f.name); } } }, "Request…")
               ])]
           };
         }), { numeric: [3] }) : h("p.empty", { text: t(workspaceEmptyText(can)) }),
@@ -457,6 +474,9 @@ export function revWorkspace(tab, el) {
         clashes.map(function (f) { return f.path + " (" + f.clash_with + ")"; }).join(", ") + ". Nothing was overwritten – give one of them another folder on the revision page." }) : null,
       conflicts.length ? h("p.notice.error", { text: conflicts.length + " file(s) changed here and on the server since you got them: " +
         conflicts.map(function (f) { return f.name; }).join(", ") + ". A check-in would overwrite the newer version, so the server refuses it – rename your copy, get the current files and merge your changes." }) : null,
+      busy.length ? h("p.notice.warn", { text: busy.map(function (f) { return f.problem; }).join(" ") }) : null,
+      deleted.length ? h("p.notice", { text: deleted.length + " file(s) were deleted on the server; your copies are still here: " +
+        deleted.map(function (f) { return f.name + (f.changed_locally ? " (changed by you)" : ""); }).join(", ") + "." }) : null,
       outdated.length ? h("p.notice", { text: outdated.length + " file(s) have a newer version on the server: " +
         outdated.map(function (f) { return f.name; }).join(", ") + " – “Get files” replaces them (your unchanged copies)." }) : null,
       moved.length ? h("p.notice", { text: moved.length + " file(s) were moved or renamed on the server since you got them; your copies are still at their old place: " +
@@ -613,15 +633,17 @@ function isOnDisk(f) {
   return f.state !== "missing" && f.state !== "moved";
 }
 
-/** …and is this revision's own file there (no clash): it can be opened. */
+/** …and is this revision's own file there (no clash, not deleted on the
+ *  server): it can be opened. */
 function isHere(f) {
-  return isOnDisk(f) && f.state !== "clash";
+  return isOnDisk(f) && f.state !== "clash" && f.state !== "deleted";
 }
 
 /** Labels of the sync states of working-folder files. */
 export var SYNC_LABEL = {
   up_to_date: "Up to date", unchanged: "Up to date", modified: "Modified", outdated: "Outdated", conflict: "Conflict",
   "new": "New", missing: "Not in working folder", clash: "Name clash", moved: "Moved on the server", moved_locally: "Moved by you",
+  in_use: "In use", deleted: "Deleted on the server",
   // the server answers "not found": a restricted project group the user left
   inaccessible: "No longer accessible – local copy only"
 };
@@ -1024,8 +1046,21 @@ function checkinFlow(tab, park, rev, hold, guard) {
       .map(function (f) { return { rel: f.path, name: f.name }; });
     return newFilesStep(sending, { then: "continue", usedOnly: true, guardKeys: guard && guard.guardKeys }).then(function (step) { return step ? r.concat([step]) : null; });
   }).then(function (r) {
+    // #691: a file that is gone may have been renamed – look at the new files
+    // as they are now, not as the last background scan saw them
+    if (!r || !goneFiles(r[0].files, []).length) return r;
+    return call("new_files_scan").then(function (scan) { return r.concat([scan.files]); }, function () { return r; });
+  }).then(function (r) {
     if (!r) { hold.release("cancelled"); return; } // the new-files step was cancelled
-    var ws = r[0], programs = r[1], kinds = r[2] || {}, step = r[3];
+    var ws = r[0], programs = r[1], kinds = r[2] || {}, step = r[3], loose = r[4] || [];
+    // #683: a file that cannot be read may hold changes – no check-in until
+    // it is closed (Park keeps the check-out and takes the others)
+    var busy = ws.files.filter(function (f) { return f.state === "in_use"; });
+    var busyText = busy.map(function (f) { return f.problem; }).join(" ");
+    // #716: deleted on the server – added again only when the user ticks it
+    var again = ws.files.filter(function (f) { return f.state === "deleted"; }).map(function (f) {
+      return { name: f.name, changed: f.changed_locally, input: h("input", { type: "checkbox", checked: false }) };
+    });
     // a file moved to another folder by hand: the check-in moves it on the
     // server too (and uploads it only when it changed)
     var candidates = ws.files.filter(function (f) {
@@ -1078,7 +1113,7 @@ function checkinFlow(tab, park, rev, hold, guard) {
     var bomNote = offerBomUpdate(ws, rev, kinds) ? h("label.check", null, [withBom,
       "Update the BOM from the CAD file – adds the parts the assembly uses and corrects counted quantities, never removes a line (not when parking)"]) : null;
     // renamed or deleted by hand: the check-in would end without a word of them
-    var gone = goneText(goneFiles(ws.files, state.newFiles && state.newFiles.scan ? state.newFiles.scan.files : []));
+    var gone = goneText(goneFiles(ws.files, loose));
     var body = h("div.stack", null, [
       h("p.small.muted", null, ["From ", h("span.mono", { text: ws.dir })]),
       gone ? h("p.notice.warn", { role: "status", text: gone }) : null,
@@ -1089,7 +1124,12 @@ function checkinFlow(tab, park, rev, hold, guard) {
           h("p.small.muted", { text: own.note }),
           b.warning
         ]);
-      })) : h("p.empty", { text: "No modified or new files – checking in only ends your check-out; the revision stays in work." }),
+      })) : busy.length ? null : h("p.empty", { text: "No modified or new files – checking in only ends your check-out; the revision stays in work." }),
+      busy.length ? h("p.notice.error", { role: "status", text: busyText + " Until then only Park is possible (it keeps your check-out)." }) : null,
+      again.length ? h("div.stack", null, [h("p.small.muted", { text: "Deleted on the server – your copy is still here. Tick to add a file again:" })]
+        .concat(again.map(function (b) {
+          return h("label.check", null, [b.input, "Add again: " + b.name + (b.changed ? " (changed by you)" : "")]);
+        }))) : null,
       step && step.text ? h("p.small.muted", { text: step.text }) : null,
       strangers ? h("p.notice.warn", { text: strangers }) : null,
       candidates.some(function (f) { return f.open_in; }) ? h("p.notice", { text: "Still open: " +
@@ -1113,7 +1153,7 @@ function checkinFlow(tab, park, rev, hold, guard) {
     // is ended), and the check-in follows with the STEP files written so far.
     var running = false, cancelled = false, phase = "", skipping = false;
     // *Report…* of a failure (#381): the revision, the ticked file names, STEP
-    function ticked() { return boxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.name; }); }
+    function ticked() { return boxes.concat(again).filter(function (b) { return b.input.checked; }).map(function (b) { return b.name; }); }
     function checkinInputs() {
       return revisionInputs(rev, [["files", ticked().join(", ")], ["park", park ? "yes" : ""],
         ["step exports", stepNote && withStep.checked ? "yes" : ""]]);
@@ -1181,7 +1221,8 @@ function checkinFlow(tab, park, rev, hold, guard) {
         });
         return;
       }
-      var files = boxes.filter(function (b) { return b.input.checked; }).map(function (b) { return b.name; });
+      var files = ticked();
+      if (!parking && busy.length) { d.fail(busyText + " Then open Check in again – or park the other files."); return; }
       if (parking && !files.length) { d.fail("Tick the files to park – parking keeps the check-out and uploads only those."); return; }
       running = true; cancelled = false; skipping = false; opts.modal = true;
       // a counted transfer: the update window does not replace the app meanwhile (#466)

@@ -3,7 +3,7 @@
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
 import { previewParts } from "./preview-parts.js";
-import { SKINS, TAURI, api, call, confirmDialog, dialog, errorText, field, h, run, state, toast, withBuild } from "./core.js";
+import { SKINS, TAURI, api, call, confirmDialog, dialog, errorText, field, h, markSaved, markTyped, run, state, toast, withBuild } from "./core.js";
 import { label } from "/static/shared/js/format.js";
 import { LANGUAGES, negotiate, t } from "/static/shared/js/i18n.js";
 import { applySkin } from "./skins.js";
@@ -90,7 +90,7 @@ export function openSettings() {
   var notifyBox = h("div.stack");
   var notify = notificationSettings(notifyBox);
   var addinBox = h("div.stack.cad-addins");
-  var updateCheck = h("input", { type: "checkbox", checked: !!state.session.update_check, disabled: fixedByPolicy("update_check"), on: { change: function () {
+  var updateCheck = h("input", { type: "checkbox", "data-applied": true, checked: !!state.session.update_check, disabled: fixedByPolicy("update_check"), on: { change: function () {
     var on = updateCheck.checked;
     call("set_update_check", { enabled: on }).then(function () {
       state.session.update_check = on;
@@ -120,7 +120,7 @@ export function openSettings() {
   // *Report a problem* (#381): the operator's own tracker instead of GitHub
   var reportUrl = h("input", { type: "url", value: state.session.report_url || "", spellcheck: "false", disabled: fixedByPolicy("report_url"), placeholder: "https://github.com/WARR-eV/TeamCraft/issues/new", on: { change: function () {
     var url = reportUrl.value.trim();
-    call("set_report_url", { url: url }).then(function () { state.session.report_url = url || null; toast("Problem reports go to " + (url || "GitHub")); },
+    call("set_report_url", { url: url }).then(function () { state.session.report_url = url || null; markSaved(reportUrl); toast("Problem reports go to " + (url || "GitHub")); },
       function (e) { toast(errorText(e), "error", "Saving a setting", settingInputs("report address", url ? "custom" : "GitHub")); });
   } } });
   var serverInsecure = h("p.notice.warn.small.hidden", { text: "This server is reached over plain http:// – the token and all data cross the network unencrypted. Ask your administrator for the https:// address." });
@@ -148,7 +148,7 @@ export function openSettings() {
     h("h3", { text: t("settings.workspace") }),
     field("Folder for checked-out files", h("div.row", null, [ws,
       TAURI.dialog ? h("button", { type: "button", on: { click: function () {
-        TAURI.dialog.open({ directory: true, defaultPath: ws.value }).then(function (dir) { if (dir) ws.value = dir; });
+        TAURI.dialog.open({ directory: true, defaultPath: ws.value }).then(function (dir) { if (dir) { ws.value = dir; markTyped(ws); } });
       } } }, "Choose…") : null])),
     h("label.check", null, [withParts, "When checking out an assembly, also get its parts"]),
     h("label.check", null, [watchFolder, "Watch the working folder in the background – the worklist follows your changes, " +

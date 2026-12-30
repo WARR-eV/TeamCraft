@@ -9,10 +9,11 @@
 // second line. The rules are in checkin-all-rules.js.
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { dialog, h } from "./core.js";
+import { call, dialog, h } from "./core.js";
 import { thumbIco } from "./list-thumbs.js";
 import { typeIcon } from "./navigator.js";
-import { COMMENT_MAX, checkinAllIntro, checkinAllRows, commentFor, dialogWidth, goneNotice } from "./checkin-all-rules.js";
+import { COMMENT_MAX, checkinAllIntro, checkinAllRows, commentFor, deletedNotice, dialogWidth, goneNotice } from "./checkin-all-rules.js";
+import { possibleNewNames } from "./checkin-new-rules.js";
 
 function icon(row) {
   return thumbIco(typeIcon((row.entry && row.entry.item_type) || "part"), row.entry);
@@ -46,6 +47,13 @@ function fitHeight(field) {
  * or null when the user cancels.
  */
 export function askCheckInAll(checkouts, report, bom, guard) {
+  // #691: a file that is gone may have been renamed – name the new files
+  if (!((report && report.gone) || []).length) return openCheckInAll(checkouts, report, bom, guard, []);
+  return call("new_files_scan").then(function (scan) { return scan.files; }, function () { return []; })
+    .then(function (loose) { return openCheckInAll(checkouts, report, bom, guard, loose); });
+}
+
+function openCheckInAll(checkouts, report, bom, guard, loose) {
   var rows = checkinAllRows(checkouts, report);
   var fields = [];
   var changedLines = rows.changed.map(function (row) {
@@ -68,10 +76,12 @@ export function askCheckInAll(checkouts, report, bom, guard) {
     cleanLines.length ? h("div.ci-section.ci-clean-section", null,
       [h("div.ci-clean-head", { text: "Checked out, no changes" })].concat(cleanLines)) : null
   ]);
-  var gone = goneNotice(rows);
+  var gone = goneNotice(rows, function (path) { return possibleNewNames(path, loose); });
+  var deleted = deletedNotice(rows);
   var body = h("div.stack.ci-body", null, [
     h("p.ci-intro", { text: checkinAllIntro(rows) }),
     gone ? h("p.notice.warn", { role: "status", text: gone }) : null,
+    deleted ? h("p.notice.warn", { role: "status", text: deleted }) : null,
     list,
     bom ? bom.node : null
   ]);

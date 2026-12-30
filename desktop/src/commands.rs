@@ -1131,6 +1131,34 @@ pub async fn archived_local_delete(
     done
 }
 
+/// *Delete locally* of files deleted on the server (#716): the server is asked
+/// for the revision's files first; of `paths`, the unchanged copies of files
+/// it no longer has are deleted, changed ones move to
+/// `.teamcraft/recovered/<date>` (`src/deleted.rs`).
+#[tauri::command]
+pub async fn deleted_local_delete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project: Option<String>,
+    item: String,
+    code: String,
+    paths: Vec<String>,
+) -> CmdResult<crate::archived::Deleted> {
+    let api = signed_in_api(&state)?;
+    let done = crate::deleted::delete(
+        &api,
+        &workspace_root(&app, &state),
+        project.as_deref(),
+        &item,
+        &code,
+        &paths,
+    )
+    .await;
+    // the CAD add-ins show the deleted files as missing (src/cadlink.rs)
+    state.cad_link.files_changed();
+    done
+}
+
 /// "Get": a revision with its structure (BOM under the revision rule
 /// `latest` or `released`) and the CAD files it references – only missing
 /// and outdated files are downloaded, with progress events and cancel.
@@ -1282,32 +1310,55 @@ pub async fn workspace_local_changes(
     // (revision id, lower-case file name) → path below the working folder
     let mut rels: HashMap<(String, String), String> = HashMap::new();
     let mut gone = Vec::new();
+    let mut deleted = Vec::new();
     for r in revisions {
         let mut lost = Vec::new();
+        let mut left_over = Vec::new();
         let files: Result<Vec<(String, String)>, String> =
             workspace::status(&api, &root, r.project.as_deref(), &r.item, &r.code)
                 .await
-                .map(|s| {
-                    s.files
+                .map_err(|e| e.to_string())
+                .and_then(|s| {
+                    // #683: a file that cannot be read may hold changes – the
+                    // revision is not compared, so it stays checked out
+                    let busy = s
+                        .files
+                        .iter()
+                        .filter_map(|f| f.problem.as_deref())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if !busy.is_empty() {
+                        return Err(busy);
+                    }
+                    Ok(s.files
                         .into_iter()
                         .map(|f| {
                             // a file that was never fetched has no base version
                             if f.state == "missing" && f.base_version.is_some() {
-                                lost.push(f.name.clone());
+                                lost.push(layout::GoneFile {
+                                    name: f.name.clone(),
+                                    path: f.path.clone(),
+                                });
+                            }
+                            if f.state == "deleted" && f.changed_locally {
+                                left_over.push(f.name.clone());
                             }
                             rels.insert((r.id.clone(), f.name.to_lowercase()), f.path);
                             (f.name, f.state)
                         })
-                        .collect()
-                })
-                .map_err(|e| e.to_string());
+                        .collect())
+                });
         if !lost.is_empty() {
             gone.push((r.id.clone(), lost));
+        }
+        if !left_over.is_empty() {
+            deleted.push((r.id.clone(), left_over));
         }
         results.push((r, files));
     }
     let mut report = layout::local_changes(results);
     report.gone = gone;
+    report.deleted = deleted;
     // where the files to check in are: *Check in all* reads them for the
     // names of new files they use (#561)
     for c in &mut report.changed {

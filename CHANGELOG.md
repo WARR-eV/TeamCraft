@@ -13,6 +13,34 @@ see the notices in the README.
 
 ## [Unreleased]
 
+### Added
+
+- **Desktop app: a file deleted on the server is no longer invisible** (#716).
+  Its copy in the working folder is listed as *Deleted on the server* in the
+  *Workspace* tab, in *Local changes* and in the check-in dialog. *Delete
+  locally* removes an unchanged copy and moves a changed one to
+  `.teamcraft/recovered/<date>`; *Add again* uploads it once more and is never
+  ticked by itself. *Check in all* names the changed ones.
+
+### Changed
+
+- **Desktop app: a file another program holds no longer stops the *Workspace*
+  tab** (#683). It is listed as *In use*, the other files stay usable and a
+  *Get* skips it. While there is one, only *Park* is possible, and *Check in
+  all* leaves that check-out checked out.
+
+### Fixed
+
+- **Desktop app: *Check in all* also names the new file that a missing one may
+  have been renamed to** (#691), and *Check in…* looks for new files at that
+  moment instead of using the last scan in the background.
+- **Desktop app: a sign-in that expires while a dialog is open** (#687). The
+  dialog no longer covers the sign-in: it is put aside with what was typed and
+  comes back after signing in again as the same user.
+- **Desktop app: a click beside a dialog no longer discards what was typed**
+  (#689). *Esc* with changed fields asks *Discard what you typed?* first.
+  Dialogs that only show something close as before.
+
 ### Documentation
 
 - **Live demo runbook: moving a demo to the next release.** The installer

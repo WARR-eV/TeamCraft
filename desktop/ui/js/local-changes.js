@@ -36,12 +36,12 @@
 // * Open folder – every row.
 
 /** The states the list shows, in the order of their urgency. */
-export var LOCAL_STATES = ["conflict", "modified", "new", "moved_locally", "outdated", "moved", "missing"];
+export var LOCAL_STATES = ["conflict", "in_use", "modified", "new", "moved_locally", "outdated", "moved", "deleted", "missing"];
 
 /** Labels of the states in the list. */
 export var LOCAL_LABEL = {
   conflict: "Conflict", modified: "Modified", "new": "New", outdated: "Outdated", moved: "Moved on the server",
-  moved_locally: "Moved by you",
+  moved_locally: "Moved by you", in_use: "In use", deleted: "Deleted on the server",
   missing: "Not in working folder"
 };
 
@@ -70,6 +70,8 @@ export function localStateMark(file) {
     title = "Moved or renamed on the server since you got it – your copy is still at " + (file.moved_from || "its old place") +
       ". Get latest moves it here; your changes stay.";
   }
+  if (file.state === "in_use") title = "Cannot be read – close it in the program that holds it.";
+  if (file.state === "deleted") title = "Deleted on the server – your copy is still here. Delete it, or add it again.";
   return {
     kind: file.state === "modified" ? "wrench" : "badge", label: label, title: title,
     notCheckedOut: !!file.without_checkout, warning: file.without_checkout ? WITHOUT_CHECKOUT_WARNING : null
@@ -92,6 +94,8 @@ export function localRowActions(rev, file) {
   if (rev.inaccessible) return ["folder"];
   var changed = file.state === "modified" || file.state === "new";
   if (file.state === "conflict") out.push("merge");
+  // #716: the check-in never brings a deleted file back by itself
+  if (file.state === "deleted") return [rev.checked_out ? "addagain" : "checkout", "delete", "folder"];
   if (changed && !rev.checked_out) out.push("checkout");
   // moved by hand: only ever a file of my check-out
   if ((changed || file.state === "moved_locally") && rev.checked_out) out.push("checkin");
@@ -115,7 +119,7 @@ export function localRowButtons(file, actions, editor) {
   var undo = actions.indexOf("discard") >= 0;
   var loose = !!file.without_checkout && undo;
   var buttons = actions.filter(function (a) {
-    return a !== "discard" && (editor || (a !== "checkout" && a !== "checkin"));
+    return a !== "discard" && (editor || (a !== "checkout" && a !== "checkin" && a !== "addagain"));
   });
   return {
     buttons: buttons,
@@ -638,4 +642,15 @@ export function shownLocalPlan(base, drops, started) {
   return withoutRows(base, function (rev, row) {
     return live.some(function (d) { return d.drop(rev, row); });
   });
+}
+
+/** The question before *Delete locally* of a file deleted on the server
+ *  (#716). */
+export function deleteDeletedPrompt(name) {
+  return {
+    title: "Delete the local copy?",
+    text: name + " was deleted on the server. An unchanged copy is deleted; a changed one moves to the folder " +
+      ".teamcraft/recovered in your working folder. Close the file in your CAD program first.",
+    button: "Delete locally"
+  };
 }
