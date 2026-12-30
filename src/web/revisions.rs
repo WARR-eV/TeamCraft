@@ -337,6 +337,7 @@ pub async fn show(
         .filter(|f| f.format == "kicad-pcb")
         .filter_map(|f| Some((f.filename.rsplit_once('.')?.0.to_lowercase(), f.id)))
         .collect();
+    let has_board = file_list.iter().any(|f| is_board_layer(&f.format));
     // Every file together with its version history (newest first).
     let attachments: Vec<serde_json::Value> = file_list
         .into_iter()
@@ -547,7 +548,7 @@ pub async fn show(
             "property_mismatches": property_mismatches,
             "native_without_preview": native_without_preview,
             "main_thumbnail": main_thumbnail,
-            "has_board": file_list.iter().any(|f| is_board_layer(&f.format)),
+            "has_board": has_board,
             "similar": similar_parts,
             "lines": lines,
             "cad_structure": cad_structure,
