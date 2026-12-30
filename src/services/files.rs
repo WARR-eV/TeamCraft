@@ -273,16 +273,14 @@ impl Upload {
 }
 
 /// The design properties of a SolidCraft design (`scdesign::properties`):
-/// its document read within `scdesign::MAX_DOCUMENT`, off the async worker
-/// threads. Anything unreadable is `None`, never an error – an upload never
+/// its document read within `scdesign::MAX_DOCUMENT`, in the `parse-file`
+/// child. Anything unreadable is `None`, never an error – an upload never
 /// fails over its properties.
 async fn design_properties(path: &std::path::Path) -> Option<crate::scdesign::DesignProperties> {
-    let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        let mut file = std::fs::File::open(path).ok()?;
-        let document = crate::scdesign::document(&mut file)?;
-        crate::scdesign::properties(&document)
-    })
+    crate::isolated::read_file::<Option<crate::scdesign::DesignProperties>>(
+        crate::isolated::Job::DesignProperties,
+        path,
+    )
     .await
     .ok()
     .flatten()

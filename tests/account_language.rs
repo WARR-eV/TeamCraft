@@ -113,3 +113,36 @@ async fn an_unknown_language_is_refused() {
         .unwrap();
     assert_eq!(app.actor("max").await.language, "system");
 }
+
+/// Error messages (#477): the page words them in the reader's language, the
+/// API follows `Accept-Language`, codes stay as they are.
+#[tokio::test]
+async fn error_messages_follow_the_language() {
+    let app = app_or_skip!();
+    let (_, token) = app.user("max", Role::Editor).await;
+    let max = app.login("max").await;
+    for (accept, message) in [
+        (GERMAN, "Artikel 'NOPE-1' nicht gefunden."),
+        ("fr", "Item 'NOPE-1' not found."),
+    ] {
+        let request = Request::builder()
+            .uri("/api/v1/items/NOPE-1")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::ACCEPT_LANGUAGE, accept)
+            .body(Body::empty())
+            .unwrap();
+        let r = app.send(request).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND);
+        assert_eq!(r.json()["error"]["code"], "not_found");
+        assert_eq!(r.json()["error"]["message"], message);
+    }
+    let request = Request::builder()
+        .uri("/no-such-page")
+        .header(header::COOKIE, &max)
+        .header(header::ACCEPT_LANGUAGE, GERMAN)
+        .body(Body::empty())
+        .unwrap();
+    let r = app.send(request).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert!(r.text().contains("Die gesuchte Seite gibt es nicht."));
+}

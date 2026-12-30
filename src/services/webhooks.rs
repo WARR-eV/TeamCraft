@@ -37,7 +37,7 @@ use crate::{
     models::{Change, ChangeRequest, Revision},
     services::{access::project_visible, audit},
     util,
-    webhooks::TargetPolicy,
+    webhooks::{seal_secret, SecretKey, TargetPolicy},
 };
 
 /// Prefix of generated webhook secrets.
@@ -291,6 +291,7 @@ pub async fn create(
     pool: &PgPool,
     actor: &Actor,
     policy: &TargetPolicy,
+    key: Option<&SecretKey>,
     input: WebhookInput,
 ) -> AppResult<(Webhook, String)> {
     actor.require(Role::Admin)?;
@@ -318,7 +319,7 @@ pub async fn create(
     .bind(id)
     .bind(&v.name)
     .bind(&v.url)
-    .bind(&secret)
+    .bind(seal_secret(key, id, &secret)?)
     .bind(&hint)
     .bind(&v.events)
     .bind(input.project_id)
@@ -467,7 +468,12 @@ pub async fn delete(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<String>
 /// * **Audit:** `webhook.rotate_secret`.
 /// * **Notifications / webhooks:** none.
 /// * **Atomic:** one transaction.
-pub async fn rotate_secret(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<(Webhook, String)> {
+pub async fn rotate_secret(
+    pool: &PgPool,
+    actor: &Actor,
+    key: Option<&SecretKey>,
+    id: Uuid,
+) -> AppResult<(Webhook, String)> {
     actor.require(Role::Admin)?;
     let mut tx = pool.begin().await?;
     let (name, _, _) = lock(&mut tx, actor, id).await?;
@@ -477,7 +483,7 @@ pub async fn rotate_secret(pool: &PgPool, actor: &Actor, id: Uuid) -> AppResult<
          WHERE id = $1",
     )
     .bind(id)
-    .bind(&secret)
+    .bind(seal_secret(key, id, &secret)?)
     .bind(&hint)
     .execute(&mut *tx)
     .await?;

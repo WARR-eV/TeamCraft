@@ -27,7 +27,7 @@ export var FOCUS_GAP_MS = 5000;
 /** Most revision ids per request (the server's revisions::MAX_STAMPS). */
 export var MAX_IDS = 200;
 /** Sub-tabs that are not redrawn under the user's hands. */
-export var KEEP_SUBS = ["viewer", "graph"];
+export var KEEP_SUBS = ["viewer", "drawing", "graph"];
 
 /** Whether a tab follows the server: a revision tab whose data carries a stamp. */
 export function followed(tab) {

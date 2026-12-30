@@ -1,26 +1,22 @@
 {% extends "base.html" %}
-{% block title %}Sign in to TeamCraft Desktop{% endblock %}
+{% block title %}{{ t("desktop.title") }}{% endblock %}
 {% block content %}
 <section class="card narrow">
   <p class="meta">TeamCraft Desktop</p>
-  <h1>Sign in on {{ req.device }}?</h1>
-  <p>The TeamCraft desktop app on <strong>{{ req.device }}</strong> asks to work with your account
-    <strong>{{ me.display_name }}</strong> ({{ me.role|label }}). It receives a personal access token that
-    expires after {{ token_days }} days without use and appears on your <a href="/account">account page</a>, where you can revoke
-    it at any time.</p>
+  <h1>{{ t("desktop.heading", device=req.device) }}</h1>
+  <p>{{ t("desktop.asks", device=('<strong>' ~ (req.device|e) ~ '</strong>')|safe) }}
+    <strong>{{ me.display_name }}</strong> ({{ me.role|label(lang) }}). {{ t("desktop.token", token_days=token_days, link=('<a href="/account">' ~ t("desktop.token_1") ~ '</a>')|safe) }}</p>
   {% if demo %}
-  <p class="hint">This is the live demo: everybody shares this account, so the name of your computer is not
-    kept – the app appears here as <strong>{{ req.device }}</strong>. The app can look at everything the demo
-    shows but change nothing, and its token disappears with the nightly reset of the demo.</p>
+  <p class="hint">{{ t("desktop.demo", device=('<strong>' ~ (req.device|e) ~ '</strong>')|safe) }}</p>
   {% endif %}
-  <p class="hint">Only allow this if you have just started the sign-in in TeamCraft Desktop yourself.</p>
+  <p class="hint">{{ t("desktop.only") }}</p>
   <form method="post" action="/desktop/authorize" class="actions">
     <input type="hidden" name="port" value="{{ req.port }}">
     <input type="hidden" name="state" value="{{ req.state }}">
     <input type="hidden" name="challenge" value="{{ req.challenge }}">
     <input type="hidden" name="device" value="{{ req.device }}">
-    <button class="primary" type="submit" name="decision" value="allow">Allow</button>
-    <button type="submit" name="decision" value="deny">Cancel</button>
+    <button class="primary" type="submit" name="decision" value="allow">{{ t("desktop.allow") }}</button>
+    <button type="submit" name="decision" value="deny">{{ t("common.cancel") }}</button>
   </form>
 </section>
 {% endblock %}

@@ -1,5 +1,5 @@
 //! The sandbox of the parser child processes (`preview-mesh`,
-//! `text-extract`): what a file that takes over a parser can still reach.
+//! `text-extract`, `scan-refs`, `parse-file`): what a file that takes over a parser can still reach.
 //!
 //! The children read files anyone with upload rights sent. They already run
 //! with a cleared environment, a time limit and a memory limit – but as the

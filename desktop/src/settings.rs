@@ -200,6 +200,10 @@ pub struct Settings {
     /// unchanged copy in the working folder; `None` = on.
     #[serde(default)]
     pub get_at_start: Option<bool>,
+    /// *Settings → 3D mouse* (#380) as the interface writes it
+    /// (shared/js/space-mouse.js, `normalize`); `None` = the defaults.
+    #[serde(default)]
+    pub space_mouse: Option<serde_json::Value>,
     /// When the release check last ran (seconds since the Unix epoch).
     pub update_checked_at: Option<u64>,
     /// The latest release version the last check found (without the `v`).

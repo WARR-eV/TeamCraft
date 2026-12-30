@@ -154,7 +154,13 @@ pub async fn create(
                 Flash::error(tr(
                     ctx.lang,
                     "flash.change.created_without_revision",
-                    &[("number", &change.number), ("error", &e.public_message())],
+                    &[
+                        ("number", &change.number),
+                        (
+                            "error",
+                            &crate::i18n::error_message(ctx.lang, &e.public_message()),
+                        ),
+                    ],
                 )),
             ));
         }

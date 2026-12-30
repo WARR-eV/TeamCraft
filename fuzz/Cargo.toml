@@ -21,6 +21,27 @@ members = ["."]
 debug = 1
 
 [[bin]]
+name = "gerber"
+path = "fuzz_targets/gerber.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "excellon"
+path = "fuzz_targets/excellon.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dxf"
+path = "fuzz_targets/dxf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "stepbom"
 path = "fuzz_targets/stepbom.rs"
 test = false
@@ -149,6 +170,20 @@ bench = false
 [[bin]]
 name = "pdftext"
 path = "fuzz_targets/pdftext.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mesh_iges"
+path = "fuzz_targets/mesh_iges.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kicad"
+path = "fuzz_targets/kicad.rs"
 test = false
 doc = false
 bench = false

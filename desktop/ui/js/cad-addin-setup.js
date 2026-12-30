@@ -4,7 +4,7 @@
 // work, cad-addin-setup-rules.js decides what is shown).
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { call, confirmDialog, errorText, h, toast } from "./core.js";
+import { call, confirmDialog, errorNotice, errorText, h, toast } from "./core.js";
 import { addinDone, cadAddinView } from "./cad-addin-setup-rules.js";
 
 /** Draws the section into `box` and loads the status. */
@@ -22,7 +22,7 @@ export function cadAddinSettings(box) {
       })));
     }).concat(v.notes.map(function (n) {
       return h(n.level === "warn" ? "p.notice.warn.small" : "p.hint", { text: n.text });
-    })).concat(error ? [h("p.notice.error.small", { role: "alert", text: error })] : []));
+    })).concat(error ? [errorNotice("p.notice.error.small", error, "Setting up the Inventor add-in")] : []));
   }
 
   function apply(action) {
@@ -46,6 +46,6 @@ export function cadAddinSettings(box) {
 
   box.replaceChildren(h("p.hint", { text: "Looking for CAD programs …" }));
   call("cad_addin_status").then(function (s) { status = s; draw(); }, function (err) {
-    box.replaceChildren(h("p.hint", { text: "Not available: " + errorText(err) }));
+    box.replaceChildren(errorNotice("p.hint", "Not available: " + errorText(err), "Looking for CAD programs"));
   });
 }

@@ -127,16 +127,22 @@ async fn open_in_browser(app: AppHandle, url: String) -> CmdResult<()> {
 /// program that takes the file: call it through [`blocking`], as
 /// [`open_file`] does.
 fn open_with_system(app: &AppHandle, path: &std::path::Path) -> CmdResult<()> {
-    // the files of the working folder come from other people
+    refuse_programs(path)?;
+    app.opener()
+        .open_path(path.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| ApiError::local(format!("Could not open {}: {e}", path.display())))
+}
+
+/// The files of the working folder come from other people: one the system
+/// would run is opened neither by the system nor by a CAD program.
+fn refuse_programs(path: &std::path::Path) -> CmdResult<()> {
     if crate::layout::starts_a_program(path) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         return Err(ApiError::local(format!(
             "{name} can run commands on this computer, so TeamCraft does not open it. Use “Show in folder” and start it yourself if you trust where it comes from."
         )));
     }
-    app.opener()
-        .open_path(path.to_string_lossy().to_string(), None::<&str>)
-        .map_err(|e| ApiError::local(format!("Could not open {}: {e}", path.display())))
+    Ok(())
 }
 
 /// [`open_with_system`] off the main thread.
@@ -222,6 +228,8 @@ pub struct Session {
     pub watch_folder: bool,
     /// Outdated copies are replaced when the app starts.
     pub get_at_start: bool,
+    /// The 3D mouse settings (#380), `null` = the defaults.
+    pub space_mouse: Option<serde_json::Value>,
     /// After a crash, ask at the next start whether to share the report.
     pub crash_prompt: bool,
     /// Show the *Support us on Ko-fi* tag once at this start (#403): the
@@ -230,6 +238,8 @@ pub struct Session {
     /// The daily usage report to the own server (#473): the policy, else the
     /// user's choice.
     pub usage_report: bool,
+    /// `DO_NOT_TRACK` or `TEAMCRAFT_NO_TELEMETRY` keeps the report off.
+    pub usage_opted_out: bool,
     /// *Settings → Report problems to* (#381); `None` = GitHub.
     pub report_url: Option<String>,
     /// A *with local server* installation: the connect screen offers *Try
@@ -259,10 +269,12 @@ pub async fn session(app: AppHandle) -> CmdResult<Session> {
             checkout_parts: s.checkout_parts != Some(false),
             watch_folder: s.watch_folder != Some(false),
             get_at_start: s.get_at_start != Some(false),
+            space_mouse: s.space_mouse.clone(),
             report_url: policy::current().report_target(s.report_url.clone()),
             crash_prompt: policy::current().crash_prompt(s.crash_prompt),
             donate_tag: policy::current().donate_tag(s.donate_tag),
-            usage_report: policy::current().usage_report(s.usage_report),
+            usage_report: usage_on(policy::current(), s.usage_report),
+            usage_opted_out: crate::usage::environment_opted_out(),
             server_url: s.server_url.clone(),
             signed_in: s.token.is_some(),
             skin: s.skin.clone().unwrap_or_else(|| "teamcraft".into()),
@@ -776,6 +788,11 @@ pub async fn file_bytes(
         // 3D preview meshes, converted by the server
         "mesh" => format!("/files/{id}/mesh"),
         "version-mesh" => format!("/file-versions/{id}/mesh"),
+        // the 2D preview of a DXF, Gerber or drill file (JSON)
+        "drawing" => format!("/files/{id}/drawing"),
+        "version-drawing" => format!("/file-versions/{id}/drawing"),
+        // the stacked Gerber and drill files of a revision (the id is its own)
+        "board" => format!("/revisions/{id}/board"),
         // preview image stored in Inventor / Solid Edge / SolidWorks files
         "thumbnail" => format!("/files/{id}/thumbnail"),
         // logos an administrator replaced (the id is not used)
@@ -1131,6 +1148,34 @@ pub async fn archived_local_delete(
     done
 }
 
+/// *Delete locally* of files deleted on the server (#716): the server is asked
+/// for the revision's files first; of `paths`, the unchanged copies of files
+/// it no longer has are deleted, changed ones move to
+/// `.teamcraft/recovered/<date>` (`src/deleted.rs`).
+#[tauri::command]
+pub async fn deleted_local_delete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project: Option<String>,
+    item: String,
+    code: String,
+    paths: Vec<String>,
+) -> CmdResult<crate::archived::Deleted> {
+    let api = signed_in_api(&state)?;
+    let done = crate::deleted::delete(
+        &api,
+        &workspace_root(&app, &state),
+        project.as_deref(),
+        &item,
+        &code,
+        &paths,
+    )
+    .await;
+    // the CAD add-ins show the deleted files as missing (src/cadlink.rs)
+    state.cad_link.files_changed();
+    done
+}
+
 /// "Get": a revision with its structure (BOM under the revision rule
 /// `latest` or `released`) and the CAD files it references – only missing
 /// and outdated files are downloaded, with progress events and cancel.
@@ -1282,32 +1327,55 @@ pub async fn workspace_local_changes(
     // (revision id, lower-case file name) → path below the working folder
     let mut rels: HashMap<(String, String), String> = HashMap::new();
     let mut gone = Vec::new();
+    let mut deleted = Vec::new();
     for r in revisions {
         let mut lost = Vec::new();
+        let mut left_over = Vec::new();
         let files: Result<Vec<(String, String)>, String> =
             workspace::status(&api, &root, r.project.as_deref(), &r.item, &r.code)
                 .await
-                .map(|s| {
-                    s.files
+                .map_err(|e| e.to_string())
+                .and_then(|s| {
+                    // #683: a file that cannot be read may hold changes – the
+                    // revision is not compared, so it stays checked out
+                    let busy = s
+                        .files
+                        .iter()
+                        .filter_map(|f| f.problem.as_deref())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if !busy.is_empty() {
+                        return Err(busy);
+                    }
+                    Ok(s.files
                         .into_iter()
                         .map(|f| {
                             // a file that was never fetched has no base version
                             if f.state == "missing" && f.base_version.is_some() {
-                                lost.push(f.name.clone());
+                                lost.push(layout::GoneFile {
+                                    name: f.name.clone(),
+                                    path: f.path.clone(),
+                                });
+                            }
+                            if f.state == "deleted" && f.changed_locally {
+                                left_over.push(f.name.clone());
                             }
                             rels.insert((r.id.clone(), f.name.to_lowercase()), f.path);
                             (f.name, f.state)
                         })
-                        .collect()
-                })
-                .map_err(|e| e.to_string());
+                        .collect())
+                });
         if !lost.is_empty() {
             gone.push((r.id.clone(), lost));
+        }
+        if !left_over.is_empty() {
+            deleted.push((r.id.clone(), left_over));
         }
         results.push((r, files));
     }
     let mut report = layout::local_changes(results);
     report.gone = gone;
+    report.deleted = deleted;
     // where the files to check in are: *Check in all* reads them for the
     // names of new files they use (#561)
     for c in &mut report.changed {
@@ -1874,6 +1942,16 @@ pub fn set_get_at_start(state: State<'_, AppState>, enabled: bool) -> CmdResult<
     Ok(())
 }
 
+/// *Settings → 3D mouse* (#380).
+#[tauri::command]
+pub async fn set_space_mouse(app: AppHandle, settings: serde_json::Value) -> CmdResult<()> {
+    blocking(app, "Saving the 3D mouse settings", move |_, state| {
+        update_settings(state, |s| s.space_mouse = Some(settings))?;
+        Ok(())
+    })
+    .await
+}
+
 /// The stamp of the working folder (src/folderwatch.rs): metadata of the
 /// tracked files only, no content, no server – cheap enough to be taken
 /// every few seconds; the interface scans again when it changes.
@@ -2059,6 +2137,11 @@ pub async fn donate_tag_due(app: AppHandle) -> CmdResult<bool> {
 /// on this computer that were not sent yet.
 #[tauri::command]
 pub fn set_usage_report(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
+    if crate::usage::environment_opted_out() {
+        return Err(ApiError::local(
+            "DO_NOT_TRACK or TEAMCRAFT_NO_TELEMETRY keeps the usage report switched off.",
+        ));
+    }
     usage_report_settable(policy::current())?;
     update_settings(&state, |s| apply_usage_report(s, enabled))?;
     Ok(())
@@ -2121,6 +2204,22 @@ pub fn set_zoom(app: AppHandle, state: State<'_, AppState>, level: f64) -> CmdRe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_starts_a_program_is_given_to_no_program() {
+        for name in ["macro.py", "drawing.pdf.exe", "part.ipt.lnk"] {
+            assert!(
+                refuse_programs(std::path::Path::new(name)).is_err(),
+                "{name}"
+            );
+        }
+        for name in ["part.ipt", "frame.sldasm", "bracket.FCStd", "model.prt.12"] {
+            assert!(
+                refuse_programs(std::path::Path::new(name)).is_ok(),
+                "{name}"
+            );
+        }
+    }
 
     /// Every `api("METHOD", …)` of the user interface is a method the command
     /// knows; one it refused made a setting that could never be saved.
@@ -3032,7 +3131,10 @@ pub async fn cad_addin_apply(
         let inventors = cadaddin::inventors(cadlaunch::installed());
         let turned_off = !policy::current().cad_link();
         let running = cadaddin::inventor_running();
-        if let Some(why) = cadaddin::refusal(action, turned_off, running, &inventors) {
+        let required = policy::current().cad_addins_required();
+        if let Some(why) = cadaddin::required_refusal(action, required)
+            .or_else(|| cadaddin::refusal(action, turned_off, running, &inventors))
+        {
             return Err(ApiError::local(why));
         }
         match action {
@@ -3056,12 +3158,33 @@ fn addin_bundle(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn addin_status(app: &AppHandle) -> cadaddin::Status {
-    cadaddin::status(
+    let mut status = cadaddin::status(
         addin_bundle(app).as_deref(),
         cadaddin::plugin_dir().as_deref(),
         cadlaunch::installed(),
         !policy::current().cad_link(),
-    )
+    );
+    status.required = policy::current().cad_addins_required();
+    status
+}
+
+/// The policy `CadAddinsRequired`: the add-in is installed or updated in the
+/// background at the start of the app. A failure is logged; the next start
+/// tries again.
+pub fn keep_required_cad_addin(app: AppHandle) {
+    if !policy::current().cad_addins_required() {
+        return;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let (Some(bundle), Some(target)) = (addin_bundle(&app), cadaddin::plugin_dir()) else {
+            return;
+        };
+        let inventors = cadaddin::inventors(cadlaunch::installed());
+        let running = cadaddin::inventor_running();
+        if let Err(e) = cadaddin::keep_installed(&bundle, &target, &inventors, running) {
+            eprintln!("CAD add-in not installed although required: {e}");
+        }
+    });
 }
 
 /// Opens a workspace file of a revision with the CAD program chosen for it
@@ -3093,6 +3216,8 @@ pub async fn workspace_open_cad(
             "{file} is not in the working folder – check out or use “Get files” first."
         )));
     };
+    // before any way to a CAD program: a script given to one would run (#659)
+    refuse_programs(&path)?;
     // a group that pins no version lets any running installation open it (#483)
     let any_version = !wish.pins_version();
     let mut plan =
@@ -3899,6 +4024,13 @@ pub(crate) fn usage(state: &State<'_, AppState>, change: impl FnOnce(&mut crate:
     }
 }
 
+/// Whether the usage report is on: never with `DO_NOT_TRACK` or
+/// `TEAMCRAFT_NO_TELEMETRY` in the environment, else the policy, else the
+/// user's choice.
+fn usage_on(policies: &policy::Policies, user: Option<bool>) -> bool {
+    !crate::usage::environment_opted_out() && policies.usage_report(user)
+}
+
 /// [`usage`] without the app state: switched off – by the user or the
 /// policy UsageStatistics = 0 (#378, #473) – nothing is counted, kept or
 /// sent (counts still kept are cleared); else the day rolls to `today` and
@@ -3909,7 +4041,7 @@ fn gate_usage(
     today: &str,
     change: impl FnOnce(&mut crate::usage::Usage),
 ) -> bool {
-    if !policies.usage_report(s.usage_report) {
+    if !usage_on(policies, s.usage_report) {
         if s.usage != crate::usage::Usage::default() {
             s.usage = crate::usage::Usage::default();
             return true;
@@ -3942,13 +4074,24 @@ pub async fn usage_tick(app: AppHandle) -> CmdResult<()> {
     .await
 }
 
+/// *Settings → Privacy → Reset id* (#383): a new random installation id; a
+/// report not sent yet is dropped with the old one.
+#[tauri::command]
+pub async fn usage_reset_id(app: AppHandle) -> CmdResult<()> {
+    blocking(app, "Resetting the installation id", |_, state| {
+        usage(state, |u| u.reset_id());
+        Ok(())
+    })
+    .await
+}
+
 /// Sends a finished day's report to the server the app is signed in to
 /// (`POST /api/v1/usage`); kept for *Show what is sent*. A failure is
 /// silent – the report is replaced by the next day's.
 #[tauri::command]
 pub async fn usage_flush(state: State<'_, AppState>) -> CmdResult<()> {
     usage(&state, |_| {});
-    if !policy::current().usage_report(snapshot(&state).usage_report) {
+    if !usage_on(policy::current(), snapshot(&state).usage_report) {
         return Ok(());
     }
     let Some(pending) = snapshot(&state).usage.pending.clone() else {
@@ -3963,7 +4106,7 @@ pub async fn usage_flush(state: State<'_, AppState>) -> CmdResult<()> {
         // the lock was not held during the send: the report may have been
         // switched off, or a newer day become pending, meanwhile
         let mut s = state.settings.lock().expect("settings lock");
-        let on = policy::current().usage_report(s.usage_report);
+        let on = usage_on(policy::current(), s.usage_report);
         if crate::usage::after_sent(&mut s.usage, pending, on) {
             let _ = s.save(&state.config_dir);
         }
@@ -3979,7 +4122,7 @@ pub async fn usage_show(app: AppHandle) -> CmdResult<Value> {
     blocking(app, "Reading the usage report", |_, state| {
         usage(state, |_| {});
         let s = snapshot(state);
-        let on = policy::current().usage_report(s.usage_report);
+        let on = usage_on(policy::current(), s.usage_report);
         Ok(crate::usage::show(&s.usage, on, crate::usage::package()))
     })
     .await
@@ -4015,9 +4158,54 @@ pub async fn problem_report_open(
     Ok(cut)
 }
 
-/// *Save report…*: the reviewed text into a file the user picks.
+/// The files of the user's check-outs a report can take along (#470): name,
+/// item, revision and size.
 #[tauri::command]
-pub async fn problem_report_save(app: AppHandle, text: String) -> CmdResult<Option<PathBuf>> {
+pub async fn problem_report_files(app: AppHandle) -> CmdResult<Vec<crate::report::Attachable>> {
+    blocking(app, "Reading the working folder", |app, state| {
+        let root = workspace_root(app, state);
+        let index = crate::layout::State::load(&root);
+        Ok(crate::report::checked_out_files(&root, &index))
+    })
+    .await
+}
+
+/// A saved report: the text, and the copy of the attached file.
+#[derive(Serialize)]
+pub struct SavedReport {
+    path: PathBuf,
+    file: Option<PathBuf>,
+}
+
+/// *Save report…*: the reviewed text into a file the user picks. `file` (the
+/// place in the working folder of a file of one of the user's check-outs,
+/// #470) is copied into a new folder beside it.
+#[tauri::command]
+pub async fn problem_report_save(
+    app: AppHandle,
+    text: String,
+    file: Option<String>,
+) -> CmdResult<Option<SavedReport>> {
+    // looked up before the dialog: nothing is written for another file
+    let source = match file {
+        Some(rel) => Some(
+            blocking(
+                app.clone(),
+                "Reading the working folder",
+                move |app, state| {
+                    let root = workspace_root(app, state);
+                    let index = crate::layout::State::load(&root);
+                    crate::report::checked_out_file(&root, &index, &rel).ok_or_else(|| {
+                        ApiError::local(
+                        "That file is not in one of your check-outs any more – nothing was saved.",
+                    )
+                    })
+                },
+            )
+            .await?,
+        ),
+        None => None,
+    };
     let Some(path) = ask_save_path(
         &app,
         "teamcraft-problem-report.md",
@@ -4027,9 +4215,20 @@ pub async fn problem_report_save(app: AppHandle, text: String) -> CmdResult<Opti
     else {
         return Ok(None);
     };
-    std::fs::write(&path, text)
-        .map_err(|e| ApiError::local(format!("The report could not be saved: {e}")))?;
-    Ok(Some(path))
+    blocking(app, "Saving the report", move |_, _| {
+        std::fs::write(&path, text)
+            .map_err(|e| ApiError::local(format!("The report could not be saved: {e}")))?;
+        let file = match source {
+            Some(source) => Some(crate::report::save_beside(&path, &source).map_err(|e| {
+                ApiError::local(format!(
+                    "The report was saved, but the file could not be copied beside it: {e}"
+                ))
+            })?),
+            None => None,
+        };
+        Ok(Some(SavedReport { path, file }))
+    })
+    .await
 }
 
 /// *Settings → Report problems to*: an http(s) address of the operator's

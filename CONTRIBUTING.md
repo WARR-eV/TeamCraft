@@ -27,12 +27,20 @@ How to build, run and test TeamCraft from source is in the README under
    [release checklist](docs/src/dev/release-checklist.md), including the
    manual [desktop update test](docs/src/dev/release-checklist.md#desktop-update-test)
    per install type for each release. Until 1.0 every release raises the
-   middle version number (0.3.0, 0.4.0, …).
+   middle version number (0.3.0, 0.4.0, …). Releases are not signed yet; the
+   desktop app checks a signature of `SHA256SUMS.txt` once the maintainers
+   set a [release signing key](docs/src/dev/release-checklist.md#release-signing-key).
+   A private key never belongs in the repository.
 5. **Security is the strictest part.** Pull requests from people outside the
    maintainers get a strict security and vulnerability review, with an
    automated first pass by CodeRabbit ([Automated security review](docs/src/dev/ci.md#automated-security-review)).
    A pull request that tries to sneak a vulnerability into TeamCraft is
    closed without discussion.
+
+**Texts people read** go through the message catalogs in `shared/i18n/`
+(English and German). [Adding a message or a
+language](docs/src/dev/shared-ui.md#translated-ui-adding-a-message-or-a-language)
+says how, also for error messages.
 
 **Never commit secrets:** no passwords, tokens, private keys, `.env` files,
 database dumps or vault data. If it happens anyway, tell the maintainers

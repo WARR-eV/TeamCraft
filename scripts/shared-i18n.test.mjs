@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = fs.readFileSync(path.join(root, "shared/js/i18n.js"), "utf8");
-const { fill, negotiate, supported, t, useCatalogs } =
+const { errorMessage, fill, negotiate, supported, t, useCatalogs } =
   await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 const catalog = (lang) => JSON.parse(fs.readFileSync(path.join(root, "shared/i18n", lang + ".json"), "utf8"));
 
@@ -43,6 +43,18 @@ test("the same answers as the Rust twin (src/i18n.rs)", () => {
   assert.equal(negotiate(["de-DE", "de", "en"]), "de");
   useCatalogs({ en: catalog("en"), de: catalog("de") }, "en");
   assert.equal(t("nav.notifications.unread", { count: 3 }), "3 unread notifications");
+});
+
+test("error messages of the server, as the Rust twin words them", () => {
+  useCatalogs({ en: catalog("en"), de: catalog("de") }, "de");
+  assert.equal(errorMessage("Item not found."), "Artikel nicht gefunden.");
+  assert.equal(errorMessage("Item 'PRT-1' not found."), "Artikel 'PRT-1' nicht gefunden.");
+  assert.equal(errorMessage("Description must not be empty."), "Beschreibung darf nicht leer sein.");
+  assert.equal(errorMessage("Folder 'a.': '..' is not allowed – folders are relative to the project group."),
+    "Ordner 'a.': '..' ist nicht erlaubt – Ordner sind relativ zur Projektgruppe.");
+  assert.equal(errorMessage("Something new."), "Something new.");
+  useCatalogs({ en: catalog("en"), de: catalog("de") }, "en");
+  assert.equal(errorMessage("Item not found."), "Item not found.");
 });
 
 test("every ID the desktop scripts use exists in English, every catalog only known IDs", () => {

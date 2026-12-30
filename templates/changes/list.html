@@ -1,23 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Changes{% endblock %}
+{% block title %}{{ t("nav.changes") }}{% endblock %}
 {% block nav_changes %}active{% endblock %}
 {% block tc_context %}data-tc-kind="changes"{% if status %} data-tc-filter-status="{{ status }}"{% endif %}{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <h1>Changes</h1>
+    <h1>{{ t("nav.changes") }}</h1>
   </div>
-  {% if me.can_edit %}<div class="actions">{{ m.new_button("/changes/new", "New change") }}</div>{% endif %}
+  {% if me.can_edit %}<div class="actions">{{ m.new_button("/changes/new", t("dash.new_change")) }}</div>{% endif %}
 </div>
 
 <div class="card">
   <form class="inline" method="get" action="/changes">
-    <select name="status" aria-label="Status">
-      <option value="">All states</option>
-      {% for s in statuses %}<option value="{{ s.value }}" {% if status == s.value %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
+    <select name="status" aria-label="{{ t("common.status") }}">
+      <option value="">{{ t("changes.all_states") }}</option>
+      {% for s in statuses %}<option value="{{ s.value }}" {% if status == s.value %}selected{% endif %}>{{ m.choice(s.value, s.label, lang) }}</option>{% endfor %}
     </select>
-    <button type="submit">Filter</button>
+    <button type="submit">{{ t("common.filter") }}</button>
   </form>
 </div>
 
@@ -25,7 +25,7 @@
   {% if changes %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Number</th><th scope="col">Title</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Author</th><th scope="col">Created</th><th scope="col">Closed</th></tr></thead>
+    <thead><tr><th scope="col">{{ t("common.number") }}</th><th scope="col">{{ t("common.title") }}</th><th scope="col">{{ t("common.priority") }}</th><th scope="col">{{ t("common.status") }}</th><th scope="col">{{ t("common.author") }}</th><th scope="col">{{ t("common.created") }}</th><th scope="col">{{ t("common.closed") }}</th></tr></thead>
     <tbody>
     {% for c in changes %}
       <tr>
@@ -42,6 +42,6 @@
   </table>
   </div>
   {{ m.pager(pagination, "status=" ~ status) }}
-  {% else %}<p class="empty">No changes found.</p>{% endif %}
+  {% else %}<p class="empty">{{ t("changes.none") }}</p>{% endif %}
 </div>
 {% endblock %}

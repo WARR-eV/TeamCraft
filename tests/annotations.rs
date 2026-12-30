@@ -86,6 +86,18 @@ async fn notes_on_a_model_version() {
         let r = app.api(Method::POST, &notes, &vera, Some(body)).await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text());
     }
+    // a missing field and a missing body answer the documented JSON too
+    for (uri, body) in [
+        (
+            notes.as_str(),
+            Some(json!({ "x": 0, "y": 0, "body": "no z" })),
+        ),
+        ("/api/v1/usage", None),
+    ] {
+        let r = app.api(Method::POST, uri, &vera, body).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{uri}: {}", r.text());
+        assert_eq!(r.json()["error"]["code"], "bad_request");
+    }
 
     // the author removes it; both changes are in the audit log
     let r = app

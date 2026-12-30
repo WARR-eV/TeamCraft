@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}User {{ user.username }}{% endblock %}
+{% block title %}{{ t("adm.user_title", username=user.username) }}{% endblock %}
 {% block nav_users %}active{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
@@ -7,128 +7,127 @@
   <div>
     <h1>{{ user.display_name }} <span class="muted mono">{{ user.username }}</span></h1>
     <p class="subtitle">
-      {% if user.auth_source == "oidc" %}Single sign-on account{% else %}Local account{% endif %}
-      · created {{ m.time(user.created_at) }} · last login {{ m.time(user.last_login_at) }}
+      {{ t("adm.user_dates", account=t("adm.sso_account") if user.auth_source == "oidc" else t("adm.local_account"), created=m.time(user.created_at), login=m.time(user.last_login_at)) }}
     </p>
   </div>
-  <div class="actions"><a class="button" href="/admin/users">← All users</a></div>
+  <div class="actions"><a class="button" href="/admin/users">{{ t("adm.all_users") }}</a></div>
 </div>
 
 <div class="grid grid-2">
   <section class="card">
-    <h2>Profile &amp; permissions</h2>
+    <h2>{{ t("adm.profile") }}</h2>
     {% if user.auth_source == "oidc" %}
-    <div class="notice">The role of SSO users is overwritten from their IdP groups at every login. Deactivating blocks the account in TeamCraft regardless of the IdP.</div>
+    <div class="notice">{{ t("adm.sso_role") }}</div>
     {% endif %}
     <form class="stack" method="post" action="/admin/users/{{ user.id }}">
-      <label>Display name <input type="text" name="display_name" value="{{ user.display_name }}" maxlength="128" required></label>
-      <label>E-mail <input type="email" name="email" value="{{ user.email or '' }}" maxlength="254"></label>
-      <label>Role
-        <select name="role">{% for r in roles %}<option value="{{ r.value }}" {% if r.value == user.role %}selected{% endif %}>{{ r.label }}</option>{% endfor %}</select>
+      <label>{{ t("adm.display_name") }} <input type="text" name="display_name" value="{{ user.display_name }}" maxlength="128" required></label>
+      <label>{{ t("adm.email") }} <input type="email" name="email" value="{{ user.email or '' }}" maxlength="254"></label>
+      <label>{{ t("arev.col_role") }}
+        <select name="role">{% for r in roles %}<option value="{{ r.value }}" {% if r.value == user.role %}selected{% endif %}>{{ m.choice(r.value, r.label, lang) }}</option>{% endfor %}</select>
       </label>
-      <label class="check"><input type="checkbox" name="active" {% if user.active %}checked{% endif %}> Active (deactivated users cannot sign in or use API tokens)</label>
-      <div class="actions"><button class="primary" type="submit">Save</button></div>
+      <label class="check"><input type="checkbox" name="active" {% if user.active %}checked{% endif %}> {{ t("adm.active_users") }}</label>
+      <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
     </form>
   </section>
 
   {% if user.auth_source == "local" %}
   <section class="card">
-    <h2>Reset password</h2>
+    <h2>{{ t("adm.reset_pw") }}</h2>
     <form class="stack" method="post" action="/admin/users/{{ user.id }}/password"
-          data-confirm="Set a new password for {{ user.username }}? All of their sessions end.">
-      <label>New password <span class="hint">at least 10 characters</span>
+          data-confirm="{{ t("adm.pw_confirm", username=user.username) }}">
+      <label>{{ t("adm.new_password") }} <span class="hint">{{ t("adm.pw_hint") }}</span>
         <input type="password" name="password" minlength="10" required autocomplete="new-password">
       </label>
-      <div class="actions"><button type="submit">Set password</button></div>
+      <div class="actions"><button type="submit">{{ t("adm.set_password") }}</button></div>
     </form>
   </section>
   {% endif %}
 </div>
 
 <section class="card">
-  <h2>Hand over work</h2>
-  <p class="hint">Moves the item ownerships, draft and rejected change orders, open change requests and pending reviews of {{ user.display_name }} to another user in one step. Every object is audited; objects the receiver may not own or review are listed and stay.</p>
+  <h2>{{ t("adm.handover_h") }}</h2>
+  <p class="hint">{{ t("adm.handover_hint", display_name=user.display_name) }}</p>
   {% if handover_targets %}
-  <form class="inline" method="post" action="/admin/users/{{ user.id }}/handover" data-confirm="Hand over the work of {{ user.display_name }}?">
-    <select name="to" required aria-label="Hand over to">
+  <form class="inline" method="post" action="/admin/users/{{ user.id }}/handover" data-confirm="{{ t("adm.handover_confirm", display_name=user.display_name) }}">
+    <select name="to" required aria-label="{{ t("adm.handover_to") }}">
       {% for u in handover_targets %}<option value="{{ u.id }}">{{ u.display_name }} ({{ u.username }})</option>{% endfor %}
     </select>
-    <button type="submit">Hand over</button>
+    <button type="submit">{{ t("adm.handover") }}</button>
   </form>
-  {% else %}<p class="empty">No other active CAD editor or administrator to hand over to.</p>{% endif %}
+  {% else %}<p class="empty">{{ t("adm.no_target") }}</p>{% endif %}
 </section>
 
 <section class="card">
-  <h2>Check-outs</h2>
-  <p><a href="/users/{{ user.id }}/holdings">Everything {{ user.display_name }} still holds</a> <span class="hint">– check-outs, open change orders, pending reviews, change requests, owned items, sole manager roles</span></p>
+  <h2>{{ t("season.col_checkouts") }}</h2>
+  <p><a href="/users/{{ user.id }}/holdings">{{ t("adm.everything", display_name=user.display_name) }}</a> <span class="hint">{{ t("adm.everything_hint") }}</span></p>
   {% if held_checkouts > 0 %}
-  <p>{{ user.display_name }} has {{ held_checkouts }} revisions checked out.</p>
+  <p>{{ t("adm.has_checkouts", display_name=user.display_name, held_checkouts=held_checkouts) }}</p>
   <form class="inline" method="post" action="/admin/users/{{ user.id }}/release-checkouts"
-        data-confirm="Release all {{ held_checkouts }} check-outs of {{ user.display_name }}? Changes they have not checked in stay in their working folder.">
-    <button type="submit">Release all {{ held_checkouts }}</button>
+        data-confirm="{{ t("adm.release_all_confirm", held_checkouts=held_checkouts, display_name=user.display_name) }}">
+    <button type="submit">{{ t("adm.release_all", held_checkouts=held_checkouts) }}</button>
   </form>
-  <p class="hint">Each release is audited and {{ user.display_name }} is notified (unless deactivated). Revisions of groups whose need-to-know policy hides them from administrators are not counted; a manager of the group releases those.</p>
-  {% else %}<p class="empty">No check-outs in the groups you can read.</p>{% endif %}
+  <p class="hint">{{ t("adm.release_hint", display_name=user.display_name) }}</p>
+  {% else %}<p class="empty">{{ t("adm.no_checkouts") }}</p>{% endif %}
 </section>
 
 <section class="card" id="offboard">
-  <h2>Offboard and deactivate</h2>
-  <p class="hint">For somebody who leaves: deactivates {{ user.display_name }} and, in the same step, does what you tick below. The account, its history and the audit log stay. Every step is audited.</p>
+  <h2>{{ t("adm.offboard_h") }}</h2>
+  <p class="hint">{{ t("adm.offboard_hint", display_name=user.display_name) }}</p>
   {% if sole_manager_of %}
-  <p><strong>{{ user.display_name }} is the only active manager of {{ sole_manager_of | join(", ") }}.</strong> Name a successor, or confirm below that the group is left without an active manager.</p>
+  <p><strong>{{ t("adm.sole_manager", display_name=user.display_name, sole_manager_of=sole_manager_of | join(", ")) }}</strong> {{ t("adm.successor_hint") }}</p>
   {% endif %}
   <form class="stack" method="post" action="/admin/users/{{ user.id }}/offboard"
-        data-confirm="Deactivate {{ user.display_name }} with the chosen steps?">
-    <label>Hand over the work and the manager roles to
+        data-confirm="{{ t("adm.deactivate_confirm", display_name=user.display_name) }}">
+    <label>{{ t("adm.handover_label") }}
       <select name="hand_over_to">
-        <option value="">nobody</option>
+        <option value="">{{ t("season.nobody") }}</option>
         {% for u in handover_targets %}<option value="{{ u.id }}">{{ u.display_name }} ({{ u.username }})</option>{% endfor %}
       </select>
-      <span class="hint">owned items, draft and rejected change orders, open change requests and pending reviews; the successor becomes a manager of every group {{ user.display_name }} managed</span>
+      <span class="hint">{{ t("adm.handover_detail", display_name=user.display_name) }}</span>
     </label>
-    <label class="check"><input type="checkbox" name="release_checkouts" value="1"{% if held_checkouts > 0 %} checked{% endif %}> Release the {{ held_checkouts }} check-outs <span class="hint">changes never checked in stay only in their working folder</span></label>
-    <label class="check"><input type="checkbox" name="revoke_tokens" value="1" checked> Revoke the API tokens ({{ tokens | length }}) <span class="hint">deleted, so they do not come back if the account is activated again</span></label>
+    <label class="check"><input type="checkbox" name="release_checkouts" value="1"{% if held_checkouts > 0 %} checked{% endif %}> {{ t("adm.release_box", held_checkouts=held_checkouts) }} <span class="hint">{{ t("adm.release_box_hint") }}</span></label>
+    <label class="check"><input type="checkbox" name="revoke_tokens" value="1" checked> {{ t("adm.revoke_box", tokens=tokens | length) }} <span class="hint">{{ t("adm.revoke_box_hint") }}</span></label>
     {% if sole_manager_of %}
-    <label class="check"><input type="checkbox" name="confirm_no_manager" value="1"> Leave {{ sole_manager_of | join(", ") }} without an active manager <span class="hint">only when nobody is named above; administrators can still manage the group</span></label>
+    <label class="check"><input type="checkbox" name="confirm_no_manager" value="1"> {{ t("adm.leave_box", sole_manager_of=sole_manager_of | join(", ")) }} <span class="hint">{{ t("adm.leave_box_hint") }}</span></label>
     {% endif %}
-    <div class="actions"><button class="danger" type="submit">{% if user.active %}Deactivate{% else %}Run the offboarding steps{% endif %}</button></div>
+    <div class="actions"><button class="danger" type="submit">{% if user.active %}{{ t("adm.deactivate") }}{% else %}{{ t("adm.run_offboarding") }}{% endif %}</button></div>
   </form>
 </section>
 
 <section class="card">
-  <h2>Project groups</h2>
+  <h2>{{ t("proj.list_title") }}</h2>
   {% if memberships %}
   <ul class="tag-row">
     {% for p in memberships %}<li><a class="badge badge-member" href="/projects/{{ p.id }}">{{ p.code }}</a></li>{% endfor %}
   </ul>
-  {% else %}<p class="empty">Not a member of any project group – as CAD editor this user cannot change any item.</p>{% endif %}
-  <p class="hint">Memberships are managed on the page of each <a href="/projects">project group</a>.</p>
+  {% else %}<p class="empty">{{ t("adm.not_member") }}</p>{% endif %}
+  <p class="hint">{{ t("adm.managed_on", link=('<a href="/projects">' ~ t("adm.managed_on_1") ~ '</a>')|safe) }}</p>
 </section>
 
 <section class="card">
-  <h2>API tokens</h2>
+  <h2>{{ t("adm.api_tokens") }}</h2>
   {% if tokens %}
   <table>
-    <thead><tr><th scope="col">Name</th><th scope="col">Prefix</th><th scope="col">Scope</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("adm.prefix") }}</th><th scope="col">{{ t("adm.scope") }}</th><th scope="col">{{ t("common.created") }}</th><th scope="col">{{ t("adm.last_used") }}</th><th scope="col">{{ t("adm.expires") }}</th><th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th></tr></thead>
     <tbody>
-    {% for t in tokens %}
+    {% for it in tokens %}
       <tr>
-        <td>{{ t.name }}</td>
-        <td class="mono small">{{ t.token_prefix }}…</td>
-        <td class="small">{{ m.token_scope(t.scope) }}</td>
-        <td class="small nowrap">{{ m.time(t.created_at) }}</td>
-        <td class="small nowrap">{{ m.time(t.last_used_at) }}</td>
+        <td>{{ it.name }}</td>
+        <td class="mono small">{{ it.token_prefix }}…</td>
+        <td class="small">{{ m.token_scope(it.scope) }}</td>
+        <td class="small nowrap">{{ m.time(it.created_at) }}</td>
+        <td class="small nowrap">{{ m.time(it.last_used_at) }}</td>
         <td class="small nowrap">{{ m.token_expiry(t) }}</td>
         <td class="right">
-          <form class="inline" method="post" action="/account/tokens/{{ t.id }}/revoke" data-confirm="Revoke token '{{ t.name }}'?">
+          <form class="inline" method="post" action="/account/tokens/{{ it.id }}/revoke" data-confirm="{{ t("adm.revoke_confirm", name=it.name) }}">
             <input type="hidden" name="back" value="/admin/users/{{ user.id }}">
-            <button class="small danger" type="submit">Revoke</button>
+            <button class="small danger" type="submit">{{ t("adm.revoke") }}</button>
           </form>
         </td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<p class="empty">No API tokens.</p>{% endif %}
+  {% else %}<p class="empty">{{ t("adm.no_tokens") }}</p>{% endif %}
 </section>
 {% endblock %}

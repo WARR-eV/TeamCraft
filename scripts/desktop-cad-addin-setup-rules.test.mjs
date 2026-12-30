@@ -65,6 +65,13 @@ test("the policy refuses install and update, not remove", () => {
   assert.deepEqual(actions(cadAddinView(status({ turned_off: true })).rows[0]), []);
 });
 
+test("a required add-in cannot be removed", () => {
+  const v = cadAddinView(status({ required: true, installed: "current" }));
+  assert.deepEqual(actions(v.rows[0]), []);
+  assert.match(notes(v), /requires the add-in/);
+  assert.deepEqual(actions(cadAddinView(status({ required: true, installed: "current", inventors: [] })).rows[0]), []);
+});
+
 test("Inventor before 2025 gets no button", () => {
   const v = cadAddinView(status({ inventors: [inventor("2024")] }));
   assert.equal(v.rows.length, 1);

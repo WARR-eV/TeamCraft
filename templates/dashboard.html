@@ -1,32 +1,32 @@
 {% extends "base.html" %}
-{% block title %}Dashboard{% endblock %}
+{% block title %}{{ t("nav.dashboard") }}{% endblock %}
 {% block nav_home %}active{% endblock %}
 {% block tc_context %}data-tc-kind="dashboard"{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
-    <h1>Dashboard</h1>
+    <h1>{{ t("nav.dashboard") }}</h1>
     {%- set nr = reviews|length %}{% set ni = impact_groups|length %}{% set nc = checkouts|length %}
     <p class="meta">
       {%- if nr or ni or nc -%}
-      {% if nr %}<a href="#reviews">{{ nr }} review{% if nr != 1 %}s{% endif %} waiting for you</a>{% endif %}
+      {% if nr %}<a href="#reviews">{{ t("dash.reviews_waiting", count=nr) }}</a>{% endif %}
       {%- if nr and (ni or nc) %} · {% endif %}
-      {%- if ni %}<a href="#impacts">{{ ni }} dependent{% if ni != 1 %}s{% endif %} to check</a>{% endif %}
+      {%- if ni %}<a href="#impacts">{{ t("dash.dependents", count=ni) }}</a>{% endif %}
       {%- if ni and nc %} · {% endif %}
-      {%- if nc %}<a href="#checkouts">{{ nc }} revision{% if nc != 1 %}s{% endif %} checked out by you</a>{% endif %}
+      {%- if nc %}<a href="#checkouts">{{ t("dash.checked_out", count=nc) }}</a>{% endif %}
       {%- else -%}
-      Nothing waits for you right now.
+      {{ t("dash.nothing") }}
       {%- endif -%}
     </p>
   </div>
   <div class="actions">
     {% if me.can_edit %}
     {#- New item is the primary action on Home, in the desktop app as well -#}
-    <a class="button" href="/changes/new">New change</a>
-    {{ m.new_button("/items/new", "New item") }}
+    <a class="button" href="/changes/new">{{ t("dash.new_change") }}</a>
+    {{ m.new_button("/items/new", t("items.new")) }}
     {% else %}
-    {{ m.new_button("/requests/new", "Request change") }}
+    {{ m.new_button("/requests/new", t("empty.action.request_change")) }}
     {% endif %}
   </div>
 </div>
@@ -37,11 +37,11 @@
 {% endif %}
 
 <section class="card" id="reviews">
-  <div class="card-head"><h2>Waiting for my review <span class="count">{{ reviews|length }}</span></h2></div>
+  <div class="card-head"><h2>{{ t("dash.my_review") }} <span class="count">{{ reviews|length }}</span></h2></div>
   {% if reviews %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Change</th><th scope="col">Title</th><th scope="col" class="hide-narrow">Priority</th><th scope="col" class="hide-narrow">Author</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">{{ t("common.change") }}</th><th scope="col">{{ t("common.title") }}</th><th scope="col" class="hide-narrow">{{ t("common.priority") }}</th><th scope="col" class="hide-narrow">{{ t("common.author") }}</th><th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th></tr></thead>
     <tbody>
     {% for c in reviews %}
       <tr>
@@ -49,7 +49,7 @@
         <td class="ellipsis" title="{{ c.title }}">{{ c.title }}<span class="show-narrow">{{ m.badge(c.priority) }}</span></td>
         <td class="nowrap hide-narrow">{{ m.badge(c.priority) }}</td>
         <td class="muted nowrap hide-narrow">{{ c.created_by_name }}</td>
-        <td class="row-actions"><a class="button small" href="/changes/{{ c.id }}#decision">Open review</a></td>
+        <td class="row-actions"><a class="button small" href="/changes/{{ c.id }}#decision">{{ t("dash.open_review") }}</a></td>
       </tr>
     {% endfor %}
     </tbody>
@@ -61,34 +61,34 @@
 {% if attention_simulations %}
 <section class="card" id="simulations">
   <div class="card-head">
-    <h2>Simulations to check <span class="count">{{ attention_total }}{% if attention_capped %}+{% endif %}</span></h2>
-    <span class="hint info" title="The latest revision has a result value outside its limits or is based on something that changed.">Failed values or out of date</span>
+    <h2>{{ t("dash.sims") }} <span class="count">{{ attention_total }}{% if attention_capped %}+{% endif %}</span></h2>
+    <span class="hint info" title="{{ t("dash.sims_title") }}">{{ t("dash.sims_hint") }}</span>
   </div>
   <div class="table-wrap">
   <table>
-    <thead><tr><th>Simulation</th><th>Name</th><th>Rev</th><th>Results</th><th>Out of date</th></tr></thead>
+    <thead><tr><th>{{ t("common.simulation") }}</th><th>{{ t("common.name") }}</th><th>{{ t("common.rev") }}</th><th>{{ t("common.results") }}</th><th>{{ t("dash.out_of_date") }}</th></tr></thead>
     <tbody>
     {% for s in attention_simulations %}
     <tr>
       <td class="nowrap mono"><a href="/revisions/{{ s.revision_id }}">{{ s.number }}</a></td>
       <td>{{ s.name }}</td>
       <td class="mono">{{ s.revision_code }}</td>
-      <td>{% if s.failed_count %}<span class="badge badge-fail">{{ s.failed_count }} of {{ s.result_count }} failed</span>{% else %}<span class="muted">ok</span>{% endif %}</td>
-      <td class="small">{% if s.out_of_date %}{{ s.out_of_date|join("; ") }}{% else %}<span class="muted">no</span>{% endif %}</td>
+      <td>{% if s.failed_count %}<span class="badge badge-fail">{{ t("dash.failed_of", n=s.failed_count, total=s.result_count) }}</span>{% else %}<span class="muted">{{ t("dash.ok") }}</span>{% endif %}</td>
+      <td class="small">{% if s.out_of_date %}{{ s.out_of_date|join("; ") }}{% else %}<span class="muted">{{ t("common.no_lower") }}</span>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
-  {% if attention_total > attention_simulations|length %}<p class="small muted">Showing {{ attention_simulations|length }} of {{ attention_total }}{% if attention_capped %}+{% endif %}. <a href="/items?type=simulation&amp;result=failed">All with failed values</a></p>{% else %}<p class="small"><a href="/items?type=simulation&amp;result=failed">Search simulations with failed values</a></p>{% endif %}
+  {% if attention_total > attention_simulations|length %}<p class="small muted">{{ t("dash.showing", n=attention_simulations|length, total=(attention_total ~ ("+" if attention_capped else ""))) }} <a href="/items?type=simulation&amp;result=failed">{{ t("dash.all_failed") }}</a></p>{% else %}<p class="small"><a href="/items?type=simulation&amp;result=failed">{{ t("dash.search_failed") }}</a></p>{% endif %}
 </section>
 {% endif %}
 
 {% if impact_groups %}
 <section class="card" id="impacts">
   <div class="card-head">
-    <h2>Dependents to check <span class="count">{{ impact_groups|length }}</span></h2>
-    <span class="hint info" title="Something these items use or reference was released in a new revision or made obsolete. Acknowledge what needs no change, or revise the item."><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v3.5M8 5.2v.1"/></svg>A part they use was released or made obsolete</span>
+    <h2>{{ t("dash.dependents_title") }} <span class="count">{{ impact_groups|length }}</span></h2>
+    <span class="hint info" title="{{ t("dash.dependents_hint") }}"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v3.5M8 5.2v.1"/></svg>{{ t("dash.dependents_note") }}</span>
   </div>
   {% for g in impact_groups %}{{ m.impact_group(g, "/#impacts", me.can_edit) }}{% endfor %}
 </section>
@@ -97,23 +97,23 @@
 <div class="grid grid-2">
   <section class="card" id="checkouts">
     <div class="card-head">
-      <h2>Checked out by me <span class="count">{{ checkouts|length }}</span></h2>
+      <h2>{{ t("dash.mine") }} <span class="count">{{ checkouts|length }}</span></h2>
       {% if checkouts %}
       <form method="post" action="/checkouts/checkin-all">
-        <button class="small" type="submit" title="Release every lock you hold – the revisions keep their current files. Upload changed files with the revision's own check-in first.">Check in all</button>
+        <button class="small" type="submit" title="{{ t("dash.checkin_all_title") }}">{{ t("dash.checkin_all") }}</button>
       </form>
       {% endif %}
     </div>
     {% if checkouts %}
     <div class="table-wrap">
     <table>
-      <thead><tr><th scope="col">Revision</th><th scope="col">Name</th><th scope="col" class="num">Held for</th></tr></thead>
+      <thead><tr><th scope="col">{{ t("common.revision") }}</th><th scope="col">{{ t("common.name") }}</th><th scope="col" class="num">{{ t("dash.held_for") }}</th></tr></thead>
       <tbody>
       {% for r in checkouts %}
         <tr>
           <td class="nowrap"><a class="mono" href="/revisions/{{ r.id }}">{{ r.item_number }}/{{ r.code }}</a></td>
           <td class="ellipsis" title="{{ r.name }}">{{ r.name }}</td>
-          <td class="num muted" title="Checked out {{ r.checked_out_at|dt }}">{{ r.checked_out_at|age }}</td>
+          <td class="num muted" title="{{ t("dash.checked_out_at", at=r.checked_out_at|dt) }}">{{ r.checked_out_at|age }}</td>
         </tr>
       {% endfor %}
       </tbody>
@@ -124,12 +124,12 @@
 
   <section class="card">
     <div class="card-head">
-      <h2>My open changes <span class="count">{{ my_changes|length }}</span></h2>
+      <h2>{{ t("dash.my_changes") }} <span class="count">{{ my_changes|length }}</span></h2>
     </div>
     {% if my_changes %}
     <div class="table-wrap">
     <table>
-      <thead><tr><th scope="col">Change</th><th scope="col">Title</th><th scope="col">Status</th></tr></thead>
+      <thead><tr><th scope="col">{{ t("common.change") }}</th><th scope="col">{{ t("common.title") }}</th><th scope="col">{{ t("common.status") }}</th></tr></thead>
       <tbody>
       {% for c in my_changes %}
         <tr>
@@ -145,35 +145,35 @@
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>Requests assigned to me <span class="count">{{ (assigned_requests or [])|length }}</span></h2></div>
+    <div class="card-head"><h2>{{ t("dash.assigned") }} <span class="count">{{ (assigned_requests or [])|length }}</span></h2></div>
     {% if assigned_requests %}
     <div class="table-wrap">
     <table>
-      <thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Due</th></tr></thead>
+      <thead><tr><th scope="col">{{ t("common.request") }}</th><th scope="col">{{ t("common.title") }}</th><th scope="col">{{ t("common.status") }}</th><th scope="col">{{ t("dash.due_col") }}</th></tr></thead>
       <tbody>
       {% for r in assigned_requests %}
         <tr>
           <td class="nowrap"><a class="mono" href="/requests/{{ r.id }}">{{ r.number }}</a></td>
           <td class="ellipsis" title="{{ r.title }}">{{ r.title }}</td>
           <td class="nowrap">{{ m.badge(r.status) }}</td>
-          <td class="muted nowrap">{% if r.due_date %}due {{ r.due_date }}{% else %}{{ r.requested_by_name }}{% endif %}</td>
+          <td class="muted nowrap">{% if r.due_date %}{{ t("dash.due", date=r.due_date) }}{% else %}{{ r.requested_by_name }}{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
     </div>
-    {% else %}<p class="empty">No change requests assigned to you.</p>{% endif %}
+    {% else %}<p class="empty">{{ t("dash.none_assigned") }}</p>{% endif %}
   </section>
 
   <section class="card">
     <div class="card-head">
-      <h2>My open requests <span class="count">{{ (my_requests or [])|length }}</span></h2>
-      <a class="button small ghost" href="/requests/new">Request change</a>
+      <h2>{{ t("dash.my_requests") }} <span class="count">{{ (my_requests or [])|length }}</span></h2>
+      <a class="button small ghost" href="/requests/new">{{ t("empty.action.request_change") }}</a>
     </div>
     {% if my_requests %}
     <div class="table-wrap">
     <table>
-      <thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th></tr></thead>
+      <thead><tr><th scope="col">{{ t("common.request") }}</th><th scope="col">{{ t("common.title") }}</th><th scope="col">{{ t("common.status") }}</th></tr></thead>
       <tbody>
       {% for r in my_requests %}
         <tr>
@@ -185,19 +185,19 @@
       </tbody>
     </table>
     </div>
-    {% else %}<p class="empty">Found a problem? Raise a change request – the CAD editors of the item take it from there.</p>{% endif %}
+    {% else %}<p class="empty">{{ t("dash.no_requests") }}</p>{% endif %}
   </section>
 </div>
 
 {#- the product counts change rarely: one slim line below the personal work,
     not a strip above it (#513 T9) -#}
-<ul class="stat-line" aria-label="Product data">
-  <li><a href="/items"><strong>{{ stats.items }}</strong> items</a></li>
+<ul class="stat-line" aria-label="{{ t("dash.product_data") }}">
+  <li><a href="/items"><strong>{{ stats.items }}</strong> {{ t("dash.stat_items") }}</a></li>
   <li><a href="/items?state=in_work"><strong>{{ stats.revisions_in_work }}</strong> WIP</a></li>
-  <li><a href="/items?state=in_review"><strong>{{ stats.revisions_in_review }}</strong> in review</a></li>
-  <li><a href="/items?state=released"><strong>{{ stats.revisions_released }}</strong> released</a></li>
-  <li><a href="/changes"><strong>{{ stats.open_changes }}</strong> open change{% if stats.open_changes != 1 %}s{% endif %}</a></li>
-  <li><a href="/vault"><strong>{{ stats.files }}</strong> files, {{ stats.stored_bytes|filesize }}</a></li>
+  <li><a href="/items?state=in_review"><strong>{{ stats.revisions_in_review }}</strong> {{ t("dash.stat_review") }}</a></li>
+  <li><a href="/items?state=released"><strong>{{ stats.revisions_released }}</strong> {{ t("dash.stat_released") }}</a></li>
+  <li><a href="/changes"><strong>{{ stats.open_changes }}</strong> {{ t("dash.stat_open", count=stats.open_changes) }}</a></li>
+  <li><a href="/vault"><strong>{{ stats.files }}</strong> {{ t("dash.stat_files", size=stats.stored_bytes|filesize) }}</a></li>
 </ul>
 
 <section class="card" id="recent-activity">
@@ -206,16 +206,16 @@
       search to add someone. app.js shows it, remembers the choice per user in
       localStorage and reloads the rows from /dashboard/activity. -#}
   <div class="card-head activity-head">
-    <h2>Recent activity</h2>
-    <div class="activity-filter hidden" role="group" aria-label="Whose activity" data-activity-filter
+    <h2>{{ t("dash.recent") }}</h2>
+    <div class="activity-filter hidden" role="group" aria-label="{{ t("dash.whose") }}" data-activity-filter
          data-user="{{ me.id }}" data-default-exclude-self="{{ 'true' if activity_filter is defined and activity_filter.default_exclude_self else 'false' }}">
-      <label class="check small" title="Hide your own entries"><input type="checkbox" data-activity-self{% if activity_filter is defined and activity_filter.exclude_self %} checked{% endif %}> Only others</label>
+      <label class="check small" title="{{ t("dash.hide_own") }}"><input type="checkbox" data-activity-self{% if activity_filter is defined and activity_filter.exclude_self %} checked{% endif %}> {{ t("dash.only_others") }}</label>
       <span class="activity-people" data-activity-people></span>
       <span class="picker activity-search">
-        <input type="search" class="small" placeholder="Person…" aria-label="Add a person to the activity filter"
+        <input type="search" class="small" placeholder="{{ t("dash.person") }}" aria-label="{{ t("dash.add_person") }}"
           autocomplete="off" maxlength="64" data-activity-search
           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="activity-people-list">
-        <ul class="picker-list hidden" id="activity-people-list" role="listbox" aria-label="Matching people"></ul>
+        <ul class="picker-list hidden" id="activity-people-list" role="listbox" aria-label="{{ t("dash.matching") }}"></ul>
       </span>
     </div>
   </div>

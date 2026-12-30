@@ -32,6 +32,7 @@ import { emptyActionLabel, emptyGroupHint, noGroupsHint, noNewFilesHint, worklis
 import { t } from "/static/shared/js/i18n.js";
 import { newest } from "./late-rules.js";
 import { addArchiveSections, scanArchivedLocal } from "./archive.js";
+import { addDeletedAgain, deleteDeletedLocally } from "./deleted.js";
 
 // ======================================================================
 // Navigator views
@@ -776,17 +777,20 @@ function navSection(title, n, fill, open) {
 // ------------------------------------------------ Local changes (#416)
 
 /** What a row's buttons are called. */
-var LOCAL_ACTION_LABEL = { checkout: "Check out", get: "Get latest", checkin: "Check in…", merge: "Merge…", folder: "Folder" };
+var LOCAL_ACTION_LABEL = { checkout: "Check out", get: "Get latest", checkin: "Check in…", merge: "Merge…", folder: "Folder",
+  addagain: "Add again", "delete": "Delete locally" };
 var LOCAL_ACTION_TITLE = {
   checkout: "Check out this revision and keep your file – it becomes yours to check in",
   get: "Copy the current files of this revision into the working folder – local changes are kept; a copy of a file moved on the server moves to its new place",
   checkin: "Check in your changed files of this revision (new versions; the check-out is released)",
   merge: "Changed here and on the server – open the Workspace tab to merge",
+  addagain: "Upload this file to the revision again – the check-out stays",
+  "delete": "Delete the copy on this computer (a changed one moves to .teamcraft/recovered)",
   folder: "Open the folder of this revision"
 };
 
 /** The worklist section *Local changes*: every file of the working folder
- *  that is modified, outdated, in conflict, new or missing, grouped by item
+ *  that is not up to date (see local-changes.js LOCAL_STATES), grouped by item
  *  (local-changes.js plans it, desktop/src/localchanges.rs scans). Ticked
  *  rows take the bar's actions; every row has its own. */
 function localChangesSection(nav) {
@@ -1029,6 +1033,10 @@ function localRowAction(action, rev, row) {
   // every changed file of the revision goes along: the check-in releases the check-out
   else if (action === "checkin") localCheckin({ changed: [revisionCheckin(rev, [row])].filter(Boolean), unreadable: [] });
   else if (action === "merge") openRevision(rev.item, rev.code, "workspace");
+  else if (action === "addagain" || action === "delete") {
+    var done = action === "delete" ? deleteDeletedLocally(localRef(rev), row.name, row.path) : addDeletedAgain(localRef(rev), row.name);
+    done.then(function () { whenTasksIdle("local-changes", rescanLocalChanges); });
+  }
   else call("workspace_open", Object.assign(localRef(rev), { file: null })).catch(function (e) { toast(errorText(e), "error"); });
 }
 

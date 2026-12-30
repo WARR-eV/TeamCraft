@@ -69,7 +69,7 @@ const SUPPRESSED: u8 = 1;
 const OTHER_STATE: u8 = 2;
 
 /// What a model state says about one occurrence.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 struct Entry {
     id: u32,
     flags: u8,
@@ -78,7 +78,7 @@ struct Entry {
 }
 
 /// One model state.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModelState {
     pub name: String,
     /// The file's `[Primary]`, under whatever name.
@@ -102,7 +102,7 @@ impl ModelState {
 }
 
 /// The model states of a file, `[Primary]` first.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModelStates {
     pub states: Vec<ModelState>,
     /// The first state with the entries of the one active at the last save.
@@ -562,7 +562,7 @@ fn saved_state(d: &[u8]) -> Option<u32> {
 }
 
 /// What a part file says about its model states.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PartStates {
     /// The main document may hold the shape of another state than
     /// `[Primary]`: there are member documents, and the file does not say

@@ -45,7 +45,9 @@ pub mod config;
 pub mod db;
 pub mod delivery;
 pub mod domain;
+pub mod drawing;
 pub mod error;
+pub mod filecache;
 pub mod fusion;
 #[doc(hidden)]
 pub mod fuzz_harness;
@@ -57,6 +59,7 @@ pub mod invasm;
 pub mod invpart;
 pub mod invplace;
 pub mod invstates;
+pub mod isolated;
 pub mod live;
 pub mod llm;
 pub mod localserver;
@@ -217,6 +220,7 @@ pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; img-src 'self' da
 /// Builds the complete HTTP application.
 pub fn router(state: AppState) -> Router {
     let hsts = state.config.cookie_secure;
+    let route_templates = state.config.log_route_templates;
     let app = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -229,6 +233,12 @@ pub fn router(state: AppState) -> Router {
         )
         .nest("/api/v1", api::router(&state))
         .merge(web::router(&state))
+        // files and previews of restricted groups never stay in a browser
+        // cache (#438); applied after the routes, so the matched one is known
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            filecache::no_store_for_restricted,
+        ))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::X_CONTENT_TYPE_OPTIONS,
             HeaderValue::from_static("nosniff"),
@@ -268,9 +278,10 @@ pub fn router(state: AppState) -> Router {
     guarded(app, state.metrics.clone())
         .layer(
             // One INFO line per request. Only the path is recorded: query
-            // strings can carry one-time OIDC codes and search terms.
+            // strings can carry one-time OIDC codes and search terms. With
+            // TEAMCRAFT_LOG_ROUTE_TEMPLATES only the route is (#438).
             TraceLayer::new_for_http()
-                .make_span_with(|req: &axum::http::Request<axum::body::Body>| {
+                .make_span_with(move |req: &axum::http::Request<axum::body::Body>| {
                     let id = req
                         .extensions()
                         .get::<RequestId>()
@@ -279,7 +290,7 @@ pub fn router(state: AppState) -> Router {
                     tracing::info_span!(
                         "http",
                         method = %req.method(),
-                        path = %req.uri().path(),
+                        path = %logged_path(req.extensions(), req.uri(), route_templates),
                         request_id = %id
                     )
                 })
@@ -290,6 +301,34 @@ pub fn router(state: AppState) -> Router {
         // every response header (#381)
         .layer(axum::middleware::from_fn(assign_request_id))
         .with_state(state)
+}
+
+/// What a log line says about the address of a request. With
+/// `route_templates` (`TEAMCRAFT_LOG_ROUTE_TEMPLATES`, #438) only the route
+/// (`/api/v1/items/{number}`): paths name items, revisions and files. An
+/// address no route matches is not written either.
+pub(crate) fn logged_path<'a>(
+    extensions: &'a axum::http::Extensions,
+    uri: &'a axum::http::Uri,
+    route_templates: bool,
+) -> &'a str {
+    if !route_templates {
+        return uri.path();
+    }
+    extensions
+        .get::<axum::extract::MatchedPath>()
+        .map_or("(unmatched)", |m| m.as_str())
+}
+
+tokio::task_local! {
+    /// The id of the request being answered, for code that does not get the
+    /// request (the error notification).
+    static CURRENT_REQUEST: String;
+}
+
+/// The id of the request this task answers; `None` outside a request.
+pub(crate) fn current_request_id() -> Option<String> {
+    CURRENT_REQUEST.try_with(String::clone).ok()
 }
 
 /// Name of the header that carries the id of a request (#381).
@@ -328,8 +367,8 @@ async fn assign_request_id(
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let value = HeaderValue::from_str(&id).expect("an id of [A-Za-z0-9-] is a header value");
     request.headers_mut().insert(name.clone(), value.clone());
-    request.extensions_mut().insert(RequestId(id));
-    let mut response = next.run(request).await;
+    request.extensions_mut().insert(RequestId(id.clone()));
+    let mut response = CURRENT_REQUEST.scope(id, next.run(request)).await;
     response.headers_mut().insert(name, value);
     response
 }
@@ -369,7 +408,7 @@ fn panic_response(err: Box<dyn Any + Send + 'static>) -> Response {
         "unknown panic".to_string()
     };
     tracing::error!(panic = %detail, "request handler panicked");
-    notify::report_error(&format!("panic: {detail}"));
+    notify::report_error("request handler panicked");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         Json(json!({ "error": { "code": "internal", "message": "Internal server error." } })),

@@ -1,28 +1,28 @@
 {% extends "base.html" %}
-{% block title %}My account{% endblock %}
+{% block title %}{{ t("account.title") }}{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
 <div class="page-head">
   <div>
     <h1>{{ user.display_name }}</h1>
     <p class="subtitle">
-      <span class="mono">{{ user.username }}</span> · <span class="badge badge-{{ user.role }}">{{ user.role|label }}</span>
-      · {% if user.auth_source == "oidc" %}signed in via single sign-on{% else %}local account{% endif %}
+      <span class="mono">{{ user.username }}</span> · <span class="badge badge-{{ user.role }}">{{ user.role|label(lang) }}</span>
+      · {% if user.auth_source == "oidc" %}{{ t("account.sso") }}{% else %}{{ t("account.local") }}{% endif %}
     </p>
   </div>
 </div>
 
 <section class="card" id="appearance">
   <div class="card-head">
-    <h2>Appearance</h2>
-    <span class="hint">Only for you; the desktop app has its own choice.</span>
+    <h2>{{ t("common.appearance") }}</h2>
+    <span class="hint">{{ t("account.appearance_scope") }}</span>
   </div>
-  <p class="muted">Choose how TeamCraft looks in this browser.</p>
+  <p class="muted">{{ t("account.appearance_text") }}</p>
   {#- A tiny mock of the page in the skin's own tokens (only the preview carries
       data-skin; the card body stays in the page's tokens): top bar, two rows
       with a primary chip and a state badge. -#}
   {% set mock %}<span class="sp-bar"></span><span class="sp-row"><span class="sp-text"></span><span class="sp-badge"></span></span><span class="sp-row"><span class="sp-text short"></span><span class="sp-chip"></span></span>{% endset %}
-  <div class="scheme-cards" role="group" aria-label="Colour scheme">
+  <div class="scheme-cards" role="group" aria-label="{{ t("account.scheme") }}">
     {% for s in skins %}{% if s.id in ["teamcraft", "teamcraft-day", "teamcraft-night"] %}
     <form method="post" action="/account/skin">
       <input type="hidden" name="skin" value="{{ s.id }}">
@@ -33,13 +33,13 @@
         {%- else -%}
         <span class="skin-preview" data-skin="{{ s.id }}" aria-hidden="true">{{ mock }}</span>
         {%- endif %}
-        <span class="skin-name"><strong>{% if s.id == "teamcraft" %}System{% elif s.id == "teamcraft-day" %}Light{% else %}Dark{% endif %}</strong>{% if s.id == me.skin %}<span class="skin-current">✓ Current</span>{% endif %}</span>
+        <span class="skin-name"><strong>{% if s.id == "teamcraft" %}{{ t("skin.system") }}{% elif s.id == "teamcraft-day" %}{{ t("skin.light") }}{% else %}{{ t("skin.dark") }}{% endif %}</strong>{% if s.id == me.skin %}<span class="skin-current">{{ t("account.current") }}</span>{% endif %}</span>
         <span class="small">{{ s.description }}</span>
       </button>
     </form>
     {% endif %}{% endfor %}
   </div>
-  <h3>Distribution skins <span class="hint">These skins are dark.</span></h3>
+  <h3>{{ t("account.skins") }} <span class="hint">{{ t("account.skins_hint") }}</span></h3>
   <div class="skins">
     {% for s in skins %}{% if s.id not in ["teamcraft", "teamcraft-day", "teamcraft-night"] %}
     <form method="post" action="/account/skin">
@@ -47,14 +47,14 @@
       <button class="skin-card{% if s.id == me.skin %} selected{% endif %}" type="submit"
               aria-pressed="{% if s.id == me.skin %}true{% else %}false{% endif %}">
         <span class="skin-preview" data-skin="{{ s.id }}" aria-hidden="true">{{ mock }}</span>
-        <span class="skin-name"><strong>{{ s.name }}</strong>{% if s.id == me.skin %}<span class="skin-current">✓ Current</span>{% endif %}</span>
+        <span class="skin-name"><strong>{{ s.name }}</strong>{% if s.id == me.skin %}<span class="skin-current">{{ t("account.current") }}</span>{% endif %}</span>
       </button>
     </form>
     {% endif %}{% endfor %}
   </div>
   <div class="hidden" id="keyboard">
-    <h3>Keyboard</h3>
-    <label class="check"><input type="checkbox" data-slash-pref checked> <span><kbd>/</kbd> jumps to the search field <span class="hint">(in this browser; Ctrl+K always works)</span></span></label>
+    <h3>{{ t("account.keyboard") }}</h3>
+    <label class="check"><input type="checkbox" data-slash-pref checked> <span><kbd>/</kbd> {{ t("account.slash") }} <span class="hint">{{ t("account.slash_hint") }}</span></span></label>
   </div>
 </section>
 
@@ -78,134 +78,165 @@
 
 <section class="card" id="cad-preference">
   <div class="card-head">
-    <h2>Preferred CAD program</h2>
-    <span class="hint">Only for you; applies in the browser and the desktop app.</span>
+    <h2>{{ t("account.cad") }}</h2>
+    <span class="hint">{{ t("account.cad_scope") }}</span>
   </div>
   <form class="stack" method="post" action="/account/preferred-cad">
-    <label class="field">Show files of
+    <label class="field">{{ t("account.cad_show") }}
       <select name="preferred_cad" aria-describedby="cad-preference-hint">
-        <option value="" {% if not me.preferred_cad %}selected{% endif %}>All CAD programs alike (default)</option>
+        <option value="" {% if not me.preferred_cad %}selected{% endif %}>{{ t("account.cad_all") }}</option>
         {% for s in cad_families %}<option value="{{ s.id }}" {% if me.preferred_cad == s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
       </select>
-      <span class="hint" id="cad-preference-hint">When a revision has files of your program, native files of other CAD programs
-        (e.g. a SolidWorks copy of an NX part) are listed in a collapsed group below the others. Neutral formats such as STEP, JT, STL
-        and PDF always stay visible, and nothing is hidden from search, downloads or the API.</span>
+      <span class="hint" id="cad-preference-hint">{{ t("account.cad_hint") }}</span>
     </label>
-    <div class="actions"><button class="primary" type="submit">Save</button></div>
+    <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
   </form>
 </section>
 
+{% if space_mouse %}
+<section class="card" id="space-mouse">
+  <div class="card-head">
+    <h2>{{ t("account.space_mouse.title") }}</h2>
+    <span class="hint">{{ t("account.space_mouse.scope") }}</span>
+  </div>
+  <form class="stack" method="post" action="/account/space-mouse">
+    <p class="hint">{{ t("account.space_mouse.hint") }}</p>
+    <label class="check"><input type="checkbox" name="enabled" {% if space_mouse.settings.enabled %}checked{% endif %}> {{ t("account.space_mouse.enabled") }}</label>
+    <label class="field">{{ t("account.space_mouse.speed") }}
+      <input type="number" name="speed" min="10" max="400" value="{{ space_mouse.settings.speed }}">
+    </label>
+    <label class="field">{{ t("account.space_mouse.orbit") }}
+      <select name="orbit">
+        <option value="view" {% if space_mouse.settings.orbit == "view" %}selected{% endif %}>{{ t("account.space_mouse.orbit.view") }}</option>
+        <option value="model" {% if space_mouse.settings.orbit == "model" %}selected{% endif %}>{{ t("account.space_mouse.orbit.model") }}</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" name="stop_at_model" {% if space_mouse.settings.stopAtModel %}checked{% endif %}> {{ t("account.space_mouse.stop") }}</label>
+    {% for a in space_mouse.axes %}
+    <fieldset class="plain">
+      {% set axis_id = "account.space_mouse.axis." ~ a.key %}
+      <legend>{{ t(axis_id) }}</legend>
+      <label class="check"><input type="checkbox" name="invert_{{ a.key }}" {% if a.invert %}checked{% endif %}> {{ t("account.space_mouse.invert") }}</label>
+      <label class="field">{{ t("account.space_mouse.speed") }}
+        <input type="number" name="speed_{{ a.key }}" min="10" max="400" value="{{ a.speed }}">
+      </label>
+    </fieldset>
+    {% endfor %}
+    <div class="actions"><button class="primary" type="submit">{{ t("account.space_mouse.save") }}</button></div>
+  </form>
+</section>
+{% endif %}
+
 <section class="card" id="notifications">
   <div class="card-head">
-    <h2>Notifications</h2>
+    <h2>{{ t("nav.notifications") }}</h2>
     <div class="actions">
-      <a class="button small" href="/notifications">All notifications</a>
+      <a class="button small" href="/notifications">{{ t("account.all_notifications") }}</a>
       <form class="inline" method="post" action="/account/notifications/test">
-        <button class="small" type="submit" title="Creates a notification for you and sends it through every channel you use">Send a test</button>
+        <button class="small" type="submit" title="{{ t("account.test_title") }}">{{ t("account.test") }}</button>
       </form>
     </div>
   </div>
   <form class="stack" method="post" action="/account/notifications">
     <div class="grid grid-2 nested">
       <fieldset class="plain">
-        <legend>Tell me about</legend>
+        <legend>{{ t("account.tell_me") }}</legend>
         {% for k in notify.kinds %}
-        <label class="check"><input type="checkbox" name="want" value="{{ k.value }}" {% if k.on %}checked{% endif %}> {{ k.label }}</label>
+        <label class="check"><input type="checkbox" name="want" value="{{ k.value }}" {% if k.on %}checked{% endif %}> {{ m.choice(k.value, k.label, lang, "notify") }}</label>
         {% endfor %}
-        <p class="hint">Everything appears under the bell in the header (and in the desktop app).</p>
+        <p class="hint">{{ t("account.bell") }}</p>
       </fieldset>
       <fieldset class="plain">
-        <legend>Also send it</legend>
+        <legend>{{ t("account.also") }}</legend>
         <label class="check"><input type="checkbox" name="email" value="on" {% if notify.settings.email %}checked{% endif %}>
-          by e-mail{% if notify.settings.email_address %} to <span class="mono">{{ notify.settings.email_address }}</span>{% endif %}</label>
-        {% if not notify.email_enabled %}<p class="hint">E-mail is not configured on this server (TEAMCRAFT_SMTP_URL).</p>
-        {% elif not notify.settings.email_address %}<p class="hint">Your account has no e-mail address{% if user.auth_source == "oidc" %} – it comes from the single sign-on{% endif %}.</p>{% endif %}
+          {{ t("account.by_email") }}{% if notify.settings.email_address %} {{ t("account.to_address", address=('<span class="mono">' ~ (notify.settings.email_address|e) ~ '</span>')|safe) }}{% endif %}</label>
+        {% if not notify.email_enabled %}<p class="hint">{{ t("account.no_smtp") }}</p>
+        {% elif not notify.settings.email_address %}<p class="hint">{{ t("account.no_address") }}{% if user.auth_source == "oidc" %}{{ t("account.from_sso") }}{% endif %}.</p>{% endif %}
         <label class="check"><input type="checkbox" name="mattermost" value="on" {% if notify.settings.mattermost %}checked{% endif %}>
-          to Mattermost {% if notify.mattermost_direct %}(direct message from the TeamCraft bot){% else %}(mention in the TeamCraft channel){% endif %}</label>
-        <label class="field">Mattermost username
+          {{ t("account.to_mm") }} {% if notify.mattermost_direct %}{{ t("account.mm_direct") }}{% else %}{{ t("account.mm_channel") }}{% endif %}</label>
+        <label class="field">{{ t("account.mm_user") }}
           <input type="text" name="mattermost_username" value="{{ notify.settings.mattermost_username or '' }}" maxlength="64" placeholder="{{ user.username }}" spellcheck="false" aria-describedby="mm-user-hint">
-          <span class="hint" id="mm-user-hint">Leave empty to use your login ({{ user.username }}).</span>
+          <span class="hint" id="mm-user-hint">{{ t("account.mm_hint", login=user.username) }}</span>
         </label>
-        {% if not notify.mattermost_enabled %}<p class="hint">Mattermost is not configured on this server (TEAMCRAFT_MATTERMOST_URL and TEAMCRAFT_MATTERMOST_BOT_TOKEN).</p>
-        {% elif notify.mattermost_legacy_webhook %}<p class="hint">This server still uses the deprecated Mattermost webhook; the administrator should switch to the bot account.</p>{% endif %}
+        {% if not notify.mattermost_enabled %}<p class="hint">{{ t("account.no_mm") }}</p>
+        {% elif notify.mattermost_legacy_webhook %}<p class="hint">{{ t("account.mm_legacy") }}</p>{% endif %}
       </fieldset>
     </div>
-    <div class="actions"><button class="primary" type="submit">Save</button></div>
+    <div class="actions"><button class="primary" type="submit">{{ t("common.save") }}</button></div>
   </form>
 </section>
 
 {% if new_token %}
 <section class="card">
-  <h2>New API token “{{ new_token.name }}” ({{ m.token_scope(new_token.scope) }})</h2>
-  <p>Copy the token now – it is shown only once and cannot be recovered.</p>
+  <h2>{{ t("account.new_token", name=new_token.name, scope=m.token_scope(new_token.scope)) }}</h2>
+  <p>{{ t("account.copy_now") }}</p>
   <div class="token-box" id="new-token">{{ new_token.value }}</div>
-  <div class="actions"><button type="button" data-copy="new-token">Copy</button></div>
-  <h3>Example</h3>
+  <div class="actions"><button type="button" data-copy="new-token">{{ t("common.copy") }}</button></div>
+  <h3>{{ t("account.example") }}</h3>
   <pre class="token-box">curl -H "Authorization: Bearer $TEAMCRAFT_TOKEN" {{ api_base }}/items</pre>
 </section>
 {% endif %}
 
 <div class="grid grid-2">
   <section class="card">
-    <h2>API tokens</h2>
-    <p class="hint">Personal access tokens authenticate scripts and tools against the REST API at <span class="mono">{{ api_base }}</span> with your permissions. A scope narrows a token further: <em>read-only</em> tokens may only read (GET requests and the read-only MCP tools), <em>MCP only</em> tokens may only call the MCP endpoint for AI assistants. Give each script or assistant its own token with the narrowest scope it needs.</p>
+    <h2>{{ t("account.tokens") }}</h2>
+    <p class="hint">{{ t("account.tokens_hint", api=('<span class="mono">' ~ (api_base|e) ~ '</span>')|safe, ro=('<em>' ~ t("token.scope.read_only") ~ '</em>')|safe, mcp=('<em>' ~ t("token.scope.mcp_only") ~ '</em>')|safe) }}</p>
     {% if tokens %}
     <table>
-      <thead><tr><th scope="col">Name</th><th scope="col">Prefix</th><th scope="col">Scope</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col">{{ t("common.name") }}</th><th scope="col">{{ t("account.prefix") }}</th><th scope="col">{{ t("account.scope") }}</th><th scope="col">{{ t("account.last_used") }}</th><th scope="col">{{ t("account.expires") }}</th><th scope="col"><span class="visually-hidden">{{ t("common.actions") }}</span></th></tr></thead>
       <tbody>
-      {% for t in tokens %}
+      {% for token in tokens %}
         <tr>
-          <td>{{ t.name }}</td>
-          <td class="mono small">{{ t.token_prefix }}…</td>
-          <td class="small">{{ m.token_scope(t.scope) }}</td>
-          <td class="small nowrap">{{ m.time(t.last_used_at) }}</td>
-          <td class="small nowrap">{{ m.token_expiry(t) }}</td>
+          <td>{{ token.name }}</td>
+          <td class="mono small">{{ token.token_prefix }}…</td>
+          <td class="small">{{ m.token_scope(token.scope) }}</td>
+          <td class="small nowrap">{{ m.time(token.last_used_at) }}</td>
+          <td class="small nowrap">{{ m.token_expiry(token) }}</td>
           <td class="right">
-            <form class="inline" method="post" action="/account/tokens/{{ t.id }}/revoke" data-confirm="Revoke token '{{ t.name }}'?">
-              <button class="small danger" type="submit">Revoke</button>
+            <form class="inline" method="post" action="/account/tokens/{{ token.id }}/revoke" data-confirm="{{ t("account.revoke_confirm", name=token.name) }}">
+              <button class="small danger" type="submit">{{ t("account.revoke") }}</button>
             </form>
           </td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
-    {% else %}<p class="empty">No tokens yet.</p>{% endif %}
-    <h3>Create token</h3>
+    {% else %}<p class="empty">{{ t("account.no_tokens") }}</p>{% endif %}
+    <h3>{{ t("account.create_token") }}</h3>
     <form class="inline" method="post" action="/account/tokens">
-      <input type="text" name="name" placeholder="Token name, e.g. CAD export script" maxlength="100" required aria-label="Token name">
-      <select name="expires_days" aria-label="Lifetime">
-        <option value="30">30 days</option>
-        <option value="90" selected>90 days</option>
-        <option value="365">1 year</option>
-        {% if not token_max_days %}<option value="never">never expires</option>{% endif %}
+      <input type="text" name="name" placeholder="{{ t("account.token_ph") }}" maxlength="100" required aria-label="{{ t("account.token_name") }}">
+      <select name="expires_days" aria-label="{{ t("account.lifetime") }}">
+        <option value="30">{{ t("account.days30") }}</option>
+        <option value="90" selected>{{ t("account.days90") }}</option>
+        <option value="365">{{ t("account.year") }}</option>
+        {% if not token_max_days %}<option value="never">{{ t("account.never") }}</option>{% endif %}
       </select>
-      <select name="scope" aria-label="Scope">
-        <option value="full" selected>full access</option>
-        <option value="write">read and write (no approving)</option>
-        <option value="read_only">read-only</option>
-        <option value="mcp_only">MCP only</option>
+      <select name="scope" aria-label="{{ t("account.scope") }}">
+        <option value="full" selected>{{ t("token.scope.full") }}</option>
+        <option value="write">{{ t("account.write_scope") }}</option>
+        <option value="read_only">{{ t("token.scope.read_only") }}</option>
+        <option value="mcp_only">{{ t("token.scope.mcp_only") }}</option>
       </select>
-      <button type="submit">Create</button>
+      <button type="submit">{{ t("common.create") }}</button>
     </form>
     {% if token_max_days and not (sso_token_idle_days and user.auth_source == "oidc") %}
-    <p class="hint">A new token expires after {{ token_max_days }} days at the latest.</p>
+    <p class="hint">{{ t("account.max_days", days=token_max_days) }}</p>
     {% endif %}
     {% if sso_token_idle_days and user.auth_source == "oidc" %}
-    <p class="hint">Single sign-on accounts: a new token expires after {{ sso_token_idle_days }} days without use at
-      the latest (every use renews it).</p>
+    <p class="hint">{{ t("account.idle_days", days=sso_token_idle_days) }}</p>
     {% endif %}
   </section>
 
   {% if user.auth_source == "local" %}
   <section class="card">
-    <h2>Change password</h2>
+    <h2>{{ t("account.change_pw") }}</h2>
     <form class="stack" method="post" action="/account/password">
-      <label>Current password <input type="password" name="current_password" required autocomplete="current-password"></label>
-      <label>New password <span class="hint">at least 10 characters</span>
+      <label>{{ t("account.current_pw") }} <input type="password" name="current_password" required autocomplete="current-password"></label>
+      <label>{{ t("account.new_pw") }} <span class="hint">{{ t("login.password_hint") }}</span>
         <input type="password" name="new_password" minlength="10" required autocomplete="new-password">
       </label>
-      <label>Repeat new password <input type="password" name="confirm_password" minlength="10" required autocomplete="new-password"></label>
-      <div class="actions"><button class="primary" type="submit">Change password</button></div>
+      <label>{{ t("account.repeat_pw") }} <input type="password" name="confirm_password" minlength="10" required autocomplete="new-password"></label>
+      <div class="actions"><button class="primary" type="submit">{{ t("account.change_pw") }}</button></div>
     </form>
   </section>
   {% endif %}

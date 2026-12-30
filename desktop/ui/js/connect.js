@@ -3,7 +3,7 @@
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
 import { previewParts } from "./preview-parts.js";
-import { $, call, clear, errorText, h, invoke, state, toast, withBuild } from "./core.js";
+import { $, call, clear, errorText, h, invoke, rememberError, reportLink, state, toast, withBuild } from "./core.js";
 import { enterShell } from "./shell.js";
 import { RETRY_MS, failedStart } from "./connect-rules.js";
 
@@ -39,7 +39,16 @@ export function showConnect(step, error) {
   $("signin-server").textContent = $("unreachable-server").textContent = state.session.server_url || "";
   var err = $("connect-error");
   // the same text again (each try) would be read out again
-  if (err.textContent !== (error || "")) err.textContent = error || "";
+  if (err.dataset.shown !== (error || "")) {
+    err.dataset.shown = error || "";
+    err.textContent = error || "";
+    // *Report…* (#381) before the sign-in too
+    if (error) {
+      rememberError("Connecting to the server: " + error);
+      var link = reportLink("Connecting to the server", error);
+      if (link) err.append(" ", link);
+    }
+  }
   err.classList.toggle("hidden", !error);
   if (step === "server") {
     $("connect-notice").classList.add("hidden");

@@ -812,7 +812,9 @@ async fn other_active_managers(
 ///   one stays one) and is only ever raised to manager here; lowering is
 ///   [`demote_manager`].
 /// * **Audit:** `project.add_member`.
-/// * **Notifications / webhooks:** none.
+/// * **Notifications / webhooks:** in a restricted group with a need-to-know
+///   policy a new member or a new manager is reported to the managers (an
+///   access alert, #438); no webhooks.
 /// * **Atomic:** one transaction.
 pub async fn add_member(
     pool: &PgPool,
@@ -835,6 +837,14 @@ pub async fn add_member(
     if user.id == actor.id {
         super::project_policy::forbid_admin_self_add(&mut tx, actor, project_id, manager).await?;
     }
+    // what there was before, to tell a change from a repeated call
+    let before = sqlx::query_scalar::<_, bool>(
+        "SELECT manager FROM project_members WHERE project_id = $1 AND user_id = $2",
+    )
+    .bind(project_id)
+    .bind(user.id)
+    .fetch_optional(&mut *tx)
+    .await?;
     // An existing membership keeps its source: one synchronised from the
     // identity provider stays one (also when its holder is made a manager),
     // so it still ends when the IdP drops the user from the group.
@@ -865,8 +875,24 @@ pub async fn add_member(
             json!({ "user_id": user.id, "manager": manager }),
         )
         .await?;
-        if user.id == actor.id {
-            super::project_policy::note_admin_self_add(&mut tx, actor, &project).await?;
+        let told = user.id == actor.id
+            && super::project_policy::note_admin_self_add(&mut tx, actor, &project).await?;
+        let change = match before {
+            None => Some(format!(
+                "{} added {}{}",
+                actor.username,
+                user.username,
+                if manager { " as manager" } else { "" }
+            )),
+            Some(false) if manager => Some(format!(
+                "{} made {} a manager",
+                actor.username, user.username
+            )),
+            Some(_) => None,
+        };
+        if let Some(change) = change.filter(|_| !told) {
+            super::project_policy::note_membership_change(&mut tx, Some(actor), project_id, change)
+                .await?;
         }
     }
     tx.commit().await?;
@@ -895,7 +921,8 @@ pub async fn add_member(
 ///   SSO refuses them and it cannot come back; a non-member is "not found".
 ///   Check-outs of the removed user are kept and only counted.
 /// * **Audit:** `project.remove_member`.
-/// * **Notifications / webhooks:** none.
+/// * **Notifications / webhooks:** in a restricted group with a need-to-know
+///   policy the managers are told (#438); no webhooks.
 /// * **Atomic:** one transaction.
 pub async fn remove_member(
     pool: &PgPool,
@@ -945,6 +972,17 @@ pub async fn remove_member(
             project.oidc_group.as_deref().unwrap_or("")
         )));
     }
+    // before the row goes: a removed manager is told as well
+    let removed = sqlx::query_scalar::<_, String>("SELECT username FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let change = if user_id == actor.id {
+        format!("{removed} left the group")
+    } else {
+        format!("{} removed {removed}", actor.username)
+    };
+    super::project_policy::note_membership_change(&mut tx, Some(actor), project_id, change).await?;
     let username = sqlx::query_scalar::<_, String>(
         "DELETE FROM project_members pm USING users u
          WHERE pm.project_id = $1 AND pm.user_id = $2 AND u.id = pm.user_id
@@ -995,7 +1033,8 @@ pub async fn remove_member(
 ///   non-member, 409 for a plain member); at least one other *active*
 ///   manager remains, except when an administrator demotes (409).
 /// * **Audit:** `project.demote_manager`.
-/// * **Notifications / webhooks:** none.
+/// * **Notifications / webhooks:** in a restricted group with a need-to-know
+///   policy the managers are told (#438); no webhooks.
 /// * **Atomic:** one transaction.
 pub async fn demote_manager(
     pool: &PgPool,
@@ -1031,6 +1070,14 @@ pub async fn demote_manager(
             project.code
         )));
     }
+    // while still a manager: the demoted one is told as well
+    super::project_policy::note_membership_change(
+        &mut tx,
+        Some(actor),
+        project_id,
+        format!("{} ended the manager role of {username}", actor.username),
+    )
+    .await?;
     sqlx::query(
         "UPDATE project_members SET manager = false WHERE project_id = $1 AND user_id = $2",
     )
@@ -1063,7 +1110,8 @@ pub async fn demote_manager(
 /// * **Locks:** the group row (`FOR UPDATE`), as the other membership changes.
 /// * **Data:** the user is a member ("not found" otherwise).
 /// * **Audit:** `project.member_expiry`.
-/// * **Notifications / webhooks:** none.
+/// * **Notifications / webhooks:** in a restricted group with a need-to-know
+///   policy a changed date is reported to the managers (#438); no webhooks.
 /// * **Atomic:** one transaction.
 pub async fn set_member_expiry(
     pool: &PgPool,
@@ -1079,6 +1127,14 @@ pub async fn set_member_expiry(
         .execute(&mut *tx)
         .await?;
     require_manager(&mut tx, actor, project_id).await?;
+    let before = sqlx::query_scalar::<_, Option<chrono::NaiveDate>>(
+        "SELECT expires_at FROM project_members WHERE project_id = $1 AND user_id = $2",
+    )
+    .bind(project_id)
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
     let username = sqlx::query_scalar::<_, String>(
         "UPDATE project_members pm SET expires_at = $3 FROM users u
          WHERE pm.project_id = $1 AND pm.user_id = $2 AND u.id = pm.user_id
@@ -1103,6 +1159,20 @@ pub async fn set_member_expiry(
         json!({ "user_id": user_id, "expires_at": until }),
     )
     .await?;
+    if before != until {
+        let change = match until {
+            Some(d) => format!(
+                "{} set {username}'s membership to end on {d}",
+                actor.username
+            ),
+            None => format!(
+                "{} removed the end of {username}'s membership",
+                actor.username
+            ),
+        };
+        super::project_policy::note_membership_change(&mut tx, Some(actor), project_id, change)
+            .await?;
+    }
     tx.commit().await?;
     Ok(())
 }

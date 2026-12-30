@@ -5698,6 +5698,12 @@ async fn favorites_searches_save_as_and_bom_compare() {
         .get_page(&format!("/revisions/{asm_rev}/save-as"), Some(&cookie))
         .await;
     assert_eq!(r.status, StatusCode::OK);
+    assert!(
+        r.text()
+            .contains("sub-folder named after the new item number"),
+        "{}",
+        r.text()
+    );
     let r = app
         .post_form(
             "/searches",
@@ -6764,5 +6770,240 @@ async fn inventor_model_states_choose_what_is_shown() {
     std::fs::remove_file(&path).unwrap();
     let counts = counts.unwrap();
     assert_eq!(counts.values().copied().collect::<Vec<_>>(), vec![1]);
+    app.teardown().await;
+}
+
+/// #376: a DXF gets a 2D preview with measured sizes and a thumbnail drawn
+/// from it; readers of the file only.
+#[tokio::test]
+async fn dxf_drawings_get_a_2d_preview_and_a_thumbnail() {
+    let app = app_or_skip!();
+    let (_, eng) = app.user_in("eng", Role::Editor, &["GEARBOX"]).await;
+    app.api(
+        Method::POST,
+        "/api/v1/items",
+        &eng,
+        Some(json!({ "item_type": "part", "name": "Plate", "project": "GEARBOX" })),
+    )
+    .await;
+    let dxf = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/seeds/dxf/plate.dxf"),
+    )
+    .unwrap();
+    let files = app
+        .api_multipart(
+            "/api/v1/items/PRT-000001/revisions/A/files",
+            &eng,
+            &[("plate.dxf", &dxf)],
+            &[],
+        )
+        .await;
+    assert_eq!(files.status, StatusCode::CREATED, "{}", files.text());
+    let files = files.json();
+    let file = &files.as_array().unwrap()[0];
+    assert_eq!(file["format"], "dxf");
+    let id = file["id"].as_str().unwrap().to_string();
+
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{id}/drawing"),
+            &eng,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let drawing = r.json();
+    assert_eq!(drawing["unit"], "mm");
+    assert_eq!(drawing["skipped"], 0);
+    assert_eq!(drawing["size_mm"], json!([100.0, 50.0]));
+    assert_eq!(drawing["cut"]["contours"], 2);
+
+    let thumbnail = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{id}/thumbnail"),
+            &eng,
+            None,
+        )
+        .await;
+    assert_eq!(thumbnail.status, StatusCode::OK, "{}", thumbnail.text());
+    assert_eq!(
+        thumbnail.header("content-type").as_deref(),
+        Some("image/png")
+    );
+
+    let (_, outsider) = app.user_in("outsider", Role::Editor, &["DRONE"]).await;
+    let hidden = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{id}/drawing"),
+            &outsider,
+            None,
+        )
+        .await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn gerber_and_drill_files_stack_into_a_board_view() {
+    let app = app_or_skip!();
+    let (_, eng) = app.user_in("eng", Role::Editor, &["GEARBOX"]).await;
+    app.api(
+        Method::POST,
+        "/api/v1/items",
+        &eng,
+        Some(json!({ "item_type": "assembly", "name": "Board", "project": "GEARBOX" })),
+    )
+    .await;
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/drawing/kicad-board");
+    let names = [
+        "board-F_Cu.gtl",
+        "board-B_Cu.gbl",
+        "board-Edge_Cuts.gm1",
+        "board-PTH.drl",
+        "board-NPTH.drl",
+    ];
+    let contents = names.map(|name| std::fs::read(dir.join(name)).unwrap());
+    let upload: Vec<(&str, &[u8])> = names
+        .iter()
+        .zip(&contents)
+        .map(|(name, data)| (*name, data.as_slice()))
+        .collect();
+    let files = app
+        .api_multipart(
+            "/api/v1/items/ASM-000001/revisions/A/files",
+            &eng,
+            &upload,
+            &[],
+        )
+        .await;
+    assert_eq!(files.status, StatusCode::CREATED, "{}", files.text());
+    let files = files.json();
+    let revision = files[0]["revision_id"].as_str().unwrap().to_string();
+
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/revisions/{revision}/board"),
+            &eng,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let board = r.json();
+    assert_eq!(board["size_mm"], json!([40.0, 30.0]));
+    assert_eq!((&board["holes"], &board["slots"]), (&json!(6), &json!(1)));
+    assert_eq!(board["skipped"], 0);
+    assert_eq!(board["layers"].as_array().unwrap().len(), 5);
+    assert_eq!(board["layers"][0]["role"], "copper-bottom");
+
+    let (_, outsider) = app.user_in("outsider", Role::Editor, &["DRONE"]).await;
+    let hidden = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/revisions/{revision}/board"),
+            &outsider,
+            None,
+        )
+        .await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+}
+
+/// A KiCad board previews with the models of its revision placed where
+/// KiCad's STEP export puts them; a model that is not there is listed.
+#[tokio::test]
+async fn kicad_boards_are_put_together_with_their_models() {
+    let Some(app) = common::setup().await else {
+        return;
+    };
+    let (_, eng) = app.user_in("eng", Role::Editor, &["GEARBOX"]).await;
+    app.api(
+        Method::POST,
+        "/api/v1/items",
+        &eng,
+        Some(json!({ "item_type": "assembly", "name": "Board", "project": "GEARBOX" })),
+    )
+    .await;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cad/kicad");
+    let uri = "/api/v1/items/ASM-000001/revisions/A/files";
+    // f2.step stays out; w1 is used as VRML
+    let mut board = String::new();
+    for name in [
+        "board.kicad_pcb",
+        "f1.step",
+        "f3.step",
+        "f4.step",
+        "f5.step",
+        "f6.step",
+        "b1.step",
+        "b2.step",
+        "b3.step",
+        "w1.wrl",
+    ] {
+        let folder = if name.ends_with(".kicad_pcb") {
+            dir.clone()
+        } else {
+            dir.join("models")
+        };
+        let data = std::fs::read(folder.join(name)).unwrap();
+        let r = app.api_upload(uri, &eng, name, &data).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{name}: {}", r.text());
+        if name.ends_with(".kicad_pcb") {
+            board = r.json()[0]["id"].as_str().unwrap().to_string();
+        }
+    }
+
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{board}/mesh"),
+            &eng,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    let mesh = teamcraft::mesh::Mesh::decode(&r.body).unwrap();
+    let vertices: Vec<[f64; 3]> = mesh
+        .positions
+        .chunks_exact(3)
+        .map(|p| [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])])
+        .collect();
+    let table = std::fs::read_to_string(dir.join("kicad-7.0.11-positions.tsv")).unwrap();
+    for line in table.lines().filter(|l| !l.starts_with('#')) {
+        let mut cells = line.split('\t');
+        let name = cells.next().unwrap();
+        if name == "board" {
+            continue;
+        }
+        let p: Vec<f64> = cells.map(|c| c.parse().unwrap()).collect();
+        let there = vertices
+            .iter()
+            .any(|v| (0..3).all(|k| (v[k] - p[k]).abs() < 0.01));
+        assert_eq!(there, name != "f2.step", "{name} at {p:?}");
+    }
+
+    let cookie = app.login("eng").await;
+    let page = app
+        .get_page(&format!("/files/{board}/preview"), Some(&cookie))
+        .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text());
+    assert!(
+        page.text()
+            .contains("3D models not found, not shown: f2.step."),
+        "{}",
+        page.text()
+    );
+    let r = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{board}/thumbnail"),
+            &eng,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.header("content-type").as_deref(), Some("image/png"));
     app.teardown().await;
 }

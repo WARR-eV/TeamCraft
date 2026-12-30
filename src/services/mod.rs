@@ -7,6 +7,7 @@
 pub mod access;
 pub mod access_log;
 pub mod access_review;
+pub mod account_alerts;
 pub mod annotations;
 pub mod archive;
 pub mod as_built;
@@ -55,6 +56,7 @@ pub mod readiness;
 pub mod references;
 pub mod request_digests;
 pub mod requests;
+pub mod restricted_content;
 pub mod result_proposals;
 pub mod result_templates;
 pub mod retention;

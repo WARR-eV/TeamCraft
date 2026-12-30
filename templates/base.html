@@ -32,12 +32,12 @@
   {%- endif %}
 </head>
 <body>
-<a class="skip-link" href="#main">Skip to the main content</a>
+<a class="skip-link" href="#main">{{ t("base.skip") }}</a>
 <div class="app-glow" aria-hidden="true"></div>
 {% if me %}
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="/" title="Dashboard">
+    <a class="brand" href="/" title="{{ t("nav.dashboard") }}">
       {%- if branding and branding.wide %}
       <img class="brand-wide" src="/branding/wide?v={{ branding.wide }}" alt="{{ (branding.display_name if branding and branding.display_name else instance_name) }}">
       {%- else %}
@@ -47,7 +47,7 @@
       {%- if sub %}<span class="brand-sub">{{ sub }}</span>{% endif %}
       {%- endif %}
     </a>
-    <nav class="nav" aria-label="Main">
+    <nav class="nav" aria-label="{{ t("base.nav_main") }}">
       {%- set cur_home %}{% block nav_home %}{% endblock %}{% endset %}{% set nav_cur = cur_home %}
       <a href="/" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %}>{{ t("nav.dashboard") }}</a>
       {#- one entry for the vault (#513 T13): the folder explorer (/vault) and
@@ -66,36 +66,36 @@
     </nav>
     {% if me.is_admin %}
     <details class="menu nav-admin">
-      <summary>Admin <span class="chev" aria-hidden="true"></span></summary>
+      <summary>{{ t("base.admin") }} <span class="chev" aria-hidden="true"></span></summary>
       <div class="menu-pop">
         {%- set nav_cur %}{% block nav_users %}{% endblock %}{% endset %}
-        <a href="/admin/users" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %}>Users</a>
+        <a href="/admin/users" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %}>{{ t("base.users") }}</a>
         {%- set nav_cur %}{% block nav_attributes %}{% endblock %}{% endset %}
-        <a href="/admin/attributes" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="Custom attributes of items">Attributes</a>
+        <a href="/admin/attributes" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="{{ t("base.attributes_title") }}">{{ t("common.attributes") }}</a>
         {%- set nav_cur %}{% block nav_materials %}{% endblock %}{% endset %}
-        <a href="/materials" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="Material library: densities for the mass properties">Materials</a>
+        <a href="/materials" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="{{ t("base.materials_title") }}">{{ t("base.materials") }}</a>
         {%- set nav_cur %}{% block nav_webhooks %}{% endblock %}{% endset %}
-        <a href="/admin/webhooks" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="Send events to CI, ERP or chat">Webhooks</a>
+        <a href="/admin/webhooks" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="{{ t("base.webhooks_title") }}">Webhooks</a>
         {%- set nav_cur %}{% block nav_ai %}{% endblock %}{% endset %}
-        <a href="/admin/ai" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="Company AI: the assistant and local agents">AI</a>
+        <a href="/admin/ai" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="{{ t("base.ai_title") }}">{{ t("base.ai") }}</a>
         {%- set nav_cur %}{% block nav_branding %}{% endblock %}{% endset %}
-        <a href="/admin/branding" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="Replace the logos">Branding</a>
+        <a href="/admin/branding" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="{{ t("base.branding_title") }}">{{ t("base.branding") }}</a>
         {%- set nav_cur %}{% block nav_usage %}{% endblock %}{% endset %}
-        <a href="/admin/usage" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="What the desktop apps report; sharing with the developers">Usage statistics</a>
+        <a href="/admin/usage" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %} title="{{ t("base.usage_title") }}">{{ t("base.usage") }}</a>
         {%- set nav_cur %}{% block nav_audit %}{% endblock %}{% endset %}
-        <a href="/admin/audit" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %}>Audit log</a>
+        <a href="/admin/audit" class="{{ nav_cur }}"{% if nav_cur|trim == "active" %} aria-current="page"{% endif %}>{{ t("base.audit") }}</a>
       </div>
     </details>
     {% endif %}
     <form class="quicksearch" action="/items" method="get" role="search">
       <input type="search" name="q" placeholder="{{ t("nav.search") }}" aria-label="{{ t("nav.search") }}" aria-keyshortcuts="/"
         autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="quicksearch-suggestions"
-        data-suggest="/items/suggest" data-suggest-open data-suggest-empty="No item matches yet – Enter searches everything, also inside files.">
+        data-suggest="/items/suggest" data-suggest-open data-suggest-empty="{{ t("base.suggest_empty") }}">
       <kbd aria-hidden="true">/</kbd>
-      <ul id="quicksearch-suggestions" class="picker-list hidden" role="listbox" aria-label="Matching items"></ul>
+      <ul id="quicksearch-suggestions" class="picker-list hidden" role="listbox" aria-label="{{ t("base.matching_items") }}"></ul>
     </form>
     {% if assistant_enabled %}
-    <button class="bell assistant-toggle" type="button" id="assistant-toggle" aria-controls="assistant-drawer" aria-expanded="false" aria-label="Ask TeamCraft" title="Ask TeamCraft – the assistant knows the page you are on">
+    <button class="bell assistant-toggle" type="button" id="assistant-toggle" aria-controls="assistant-drawer" aria-expanded="false" aria-label="{{ t("assistant.panel.title") }}" title="{{ t("base.ask_title") }}">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>
     </button>
     {% endif %}
@@ -105,17 +105,17 @@
       {% if unread_notifications %}<span class="bell-count">{{ unread_notifications }}</span>{% endif %}
     </a>
     <details class="menu usermenu">
-      <summary title="Account, appearance and sign out">
+      <summary title="{{ t("base.usermenu_title") }}">
         <span class="avatar avatar-{{ me.avatar or 1 }}" aria-hidden="true">{{ me.initials or "?" }}</span>
         <span class="user-name">{{ me.display_name }}</span>
       </summary>
       <div class="menu-pop menu-right">
         <div class="menu-head">
           <strong>{{ me.display_name }}</strong>
-          <span class="badge badge-role">{{ me.role|label }}</span>
+          <span class="badge badge-role">{{ me.role|label(lang) }}</span>
         </div>
-        <a href="/account">Account</a>
-        <a href="/account#notifications">Notification settings</a>
+        <a href="/account">{{ t("base.account") }}</a>
+        <a href="/account#notifications">{{ t("base.notification_settings") }}</a>
         {#- phones: the sections the bottom bar leaves out (#513 T7) -#}
         <a class="show-phone" href="/vault">{{ t("nav.vault") }}</a>
         <a class="show-phone" href="/projects">{{ t("nav.projects") }}</a>
@@ -124,9 +124,9 @@
         <a class="hide-phone" href="{{ desktop_download_url }}" rel="noopener" title="{{ t("nav.desktop.title") }}">{{ t("nav.desktop") }}</a>
         {%- endif %}
         <div class="menu-sep" role="separator"></div>
-        <p class="menu-label">Appearance</p>
+        <p class="menu-label">{{ t("common.appearance") }}</p>
         <div class="menu-scheme">
-          {% for s in [["teamcraft", "System"], ["teamcraft-day", "Light"], ["teamcraft-night", "Dark"]] %}
+          {% for s in [["teamcraft", t("skin.system")], ["teamcraft-day", t("skin.light")], ["teamcraft-night", t("skin.dark")]] %}
           <form method="post" action="/account/skin">
             <input type="hidden" name="skin" value="{{ s[0] }}">
             <input type="hidden" name="back" value="{{ here }}" data-here>
@@ -135,7 +135,7 @@
           {% endfor %}
         </div>
         <div class="menu-sep" role="separator"></div>
-        <form method="post" action="/logout"><button class="menu-item" type="submit">Sign out</button></form>
+        <form method="post" action="/logout"><button class="menu-item" type="submit">{{ t("base.sign_out") }}</button></form>
       </div>
     </details>
   </div>
@@ -154,7 +154,7 @@
 </nav>
 {% endif %}
 <main id="main" {% block tc_context %}{% endblock %}>
-  {% if demo %}<div class="demo-banner" role="note"><strong>Live demo</strong> – read-only sample data (openly licensed NIST CAD models), reset regularly. Look around as much as you like; changes are refused. <a href="https://github.com/WARR-eV/TeamCraft#quick-start">Install your own TeamCraft</a></div>{% endif %}
+  {% if demo %}<div class="demo-banner" role="note">{{ t("base.demo", title=('<strong>' ~ t("base.demo_title") ~ '</strong>')|safe, install=('<a href="https://github.com/WARR-eV/TeamCraft#quick-start">' ~ t("base.demo_install") ~ '</a>')|safe) }}</div>{% endif %}
   {% if flash %}<div class="flash flash-{{ flash.kind }}" role="{% if flash.kind == 'error' %}alert{% else %}status{% endif %}"><span class="glyph" aria-hidden="true">{% if flash.kind == 'error' %}×{% elif flash.kind == 'success' %}✓{% else %}i{% endif %}</span><span>{{ flash.message }}</span></div>{% endif %}
   {% block content %}{% endblock %}
 </main>
@@ -163,7 +163,7 @@
 {% endif %}
 <footer>
   {% if branding and branding.square %}<img class="footer-mark" src="/branding/square?v={{ branding.square }}" alt="">{% else %}<img class="footer-mark" src="/static/media/logos/TeamCraft_Icon.svg?v={{ assets }}" alt="">{% endif %}
-  TeamCraft {{ version }}{% if build %} · <strong>{{ build }}</strong>{% endif %} · <span title="Work in progress: no official release yet, provided as is, without warranty of any kind">pre-release, no warranty</span> · open-source product lifecycle management · <a href="/formats">file formats</a> · MPL-2.0
+  TeamCraft {{ version }}{% if build %} · <strong>{{ build }}</strong>{% endif %} · <span title="{{ t("base.footer.wip") }}">{{ t("base.footer.prerelease") }}</span> · {{ t("base.footer.tagline") }} · <a href="/formats">{{ t("base.footer.formats") }}</a> · MPL-2.0
 </footer>
 </body>
 </html>

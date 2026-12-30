@@ -4,13 +4,13 @@
     without JavaScript). Free text stays allowed; static/app.js shows the hint for a name that is
     not in the library. `materials` = [{name, label}] from web::mass::material_options. -#}
 {% macro material_field(value, materials, is_admin=false, placeholder="") -%}
-<label>Material
+<label>{{ t("common.material", lang=lang) }}
   <input type="text" name="material" value="{{ value }}" maxlength="200" list="material-options"
          autocomplete="off" data-material-input{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}>
   <datalist id="material-options">
     {%- for mat in materials %}<option value="{{ mat.name }}">{{ mat.label }}</option>{% endfor -%}
   </datalist>
-  <span class="hint hidden" data-material-hint>Not in the material library – the mass properties will report a missing density.{% if is_admin %} <a href="/materials">Open the library</a>{% endif %}</span>
+  <span class="hint hidden" data-material-hint>{{ t("macros.material_missing", lang=lang) }}{% if is_admin %} <a href="/materials">{{ t("macros.material_open", lang=lang) }}</a>{% endif %}</span>
 </label>
 {%- endmacro %}
 
@@ -24,50 +24,50 @@
 {#- A lifecycle / status badge: glyph plus label. -#}
 {% macro badge(value) -%}
 {%- if value in ["low", "normal"] -%}
-<span class="badge badge-{{ value }}">{{ value|label }}</span>
+<span class="badge badge-{{ value }}">{{ value|label(lang) }}</span>
 {%- else -%}
 {%- set g = glyph_char(value) -%}
-<span class="badge badge-{{ value }}">{% if g %}<span class="glyph" aria-hidden="true">{{ g }}</span>{% endif %}{{ value|label }}</span>
+<span class="badge badge-{{ value }}">{% if g %}<span class="glyph" aria-hidden="true">{{ g }}</span>{% endif %}{{ value|label(lang) }}</span>
 {%- endif -%}
 {%- endmacro %}
 
 {#- The state as a glyph only (dense lists); the label is the tooltip. -#}
 {% macro state_glyph(value) -%}
-<span class="state-glyph st-{{ value }}" title="{{ value|label }}" role="img" aria-label="{{ value|label }}">{{ glyph_char(value) or "•" }}</span>
+<span class="state-glyph st-{{ value }}" title="{{ value|label(lang) }}" role="img" aria-label="{{ value|label(lang) }}">{{ glyph_char(value) or "•" }}</span>
 {%- endmacro %}
 
 {#- How a review decision was signed off, and its stated meaning. -#}
 {% macro sign_off(r) -%}
 {%- if r.sign_off_method and r.sign_off_method != "session" -%}
-<span class="small muted block">signed off with {% if r.sign_off_method == "password" %}password{% elif r.sign_off_method == "sso" %}single sign-on{% else %}an API token{% endif %}</span>
+<span class="small muted block">{% if r.sign_off_method == "password" %}{{ t("macros.signoff.password", lang=lang) }}{% elif r.sign_off_method == "sso" %}{{ t("macros.signoff.sso", lang=lang) }}{% else %}{{ t("macros.signoff.token", lang=lang) }}{% endif %}</span>
 {%- endif -%}
 {%- if r.sign_off_meaning %}<span class="small block">“{{ r.sign_off_meaning }}”</span>{% endif -%}
 {%- endmacro %}
 
 {#- The revision letter in its own box. -#}
 {% macro revbox(code) -%}
-<span class="revbox" title="Revision {{ code }}">{{ code }}</span>
+<span class="revbox" title="{{ t("macros.revision_title", code=code, lang=lang) }}">{{ code }}</span>
 {%- endmacro %}
 
 {#- Placeholder for an item of a restricted project group the reader is not
     a member of: no number, no name, no link. -#}
-{% macro restricted(text="Restricted item") -%}
-<span class="badge badge-restricted" title="In a restricted project group you are not a member of">{{ text }}</span>
+{% macro restricted(text="") -%}
+<span class="badge badge-restricted" title="{{ t("macros.restricted_title", lang=lang) }}">{{ text or t("macros.restricted", lang=lang) }}</span>
 {%- endmacro %}
 
 {#- "+N … in groups you cannot see" below a list that left them out. -#}
 {% macro hidden_count(n, what) -%}
-{% if n %}<p class="hint hidden-count">+{{ n }} {{ what }} in groups you cannot see</p>{% endif %}
+{% if n %}<p class="hint hidden-count">{{ t("macros.hidden_count", n=n, what=what, lang=lang) }}</p>{% endif %}
 {%- endmacro %}
 
 {#- How a dependent depends on the item that changed (impacts, impact analysis). -#}
 {% macro relation(r, target="it") -%}
-{% if r == "bom" %}uses {{ target }} in its BOM{% elif r == "drawing" %}is a drawing of {{ target }}{% elif r == "specification" %}is a specification for {{ target }}{% elif r == "reference" %}references {{ target }}{% elif r == "simulation" %}is a simulation based on {{ target }}{% elif r == "file" %}has a CAD file that references {% if target == "it" %}its files{% else %}files of {{ target }}{% endif %}{% else %}depends on {{ target }}{% endif %}
+{% set name = t("macros.relation.it", lang=lang) if target == "it" else target %}{% if r == "bom" %}{{ t("macros.relation.bom", target=name, lang=lang) }}{% elif r == "drawing" %}{{ t("macros.relation.drawing", target=name, lang=lang) }}{% elif r == "specification" %}{{ t("macros.relation.specification", target=name, lang=lang) }}{% elif r == "reference" %}{{ t("macros.relation.reference", target=name, lang=lang) }}{% elif r == "simulation" %}{{ t("macros.relation.simulation", target=name, lang=lang) }}{% elif r == "file" %}{% if target == "it" %}{{ t("macros.relation.file_its", lang=lang) }}{% else %}{{ t("macros.relation.file", target=target, lang=lang) }}{% endif %}{% else %}{{ t("macros.relation.other", target=name, lang=lang) }}{% endif %}
 {%- endmacro %}
 
 {#- The same, short: what links the dependent to the item that changed. -#}
 {% macro relation_short(r) -%}
-{% if r == "bom" %}BOM line{% elif r == "drawing" %}Drawing{% elif r == "specification" %}Specification{% elif r == "reference" %}Reference{% elif r == "simulation" %}Simulation basis{% elif r == "file" %}CAD file reference{% else %}Dependency{% endif %}
+{% if r == "bom" %}{{ t("macros.relation_short.bom", lang=lang) }}{% elif r == "drawing" %}{{ t("macros.relation_short.drawing", lang=lang) }}{% elif r == "specification" %}{{ t("macros.relation_short.specification", lang=lang) }}{% elif r == "reference" %}{{ t("macros.relation_short.reference", lang=lang) }}{% elif r == "simulation" %}{{ t("macros.relation_short.simulation", lang=lang) }}{% elif r == "file" %}{{ t("macros.relation_short.file", lang=lang) }}{% else %}{{ t("macros.relation_short.other", lang=lang) }}{% endif %}
 {%- endmacro %}
 
 {#- Open impacts on one dependent revision (services::impacts::DependentGroup):
@@ -82,16 +82,16 @@
 <article class="impact-group" aria-labelledby="ig-{{ g.revision_id }}">
   <header class="impact-group-head">
     <h3 id="ig-{{ g.revision_id }}">
-      {%- if on_revision %}Check needed: <span class="mono">{{ g.item_number }}/{{ g.revision_code }}</span>
+      {%- if on_revision %}{{ t("macros.check_needed", lang=lang) }} <span class="mono">{{ g.item_number }}/{{ g.revision_code }}</span>
       {%- else %}<a class="mono" href="/revisions/{{ g.revision_id }}">{{ g.item_number }}/{{ g.revision_code }}</a> <span class="impact-group-name">{{ g.item_name }}</span>{% endif -%}
     </h3>
-    <span class="impact-count">{{ n }} change{% if n != 1 %}s{% endif %} to check{% if g.latest_at %} · {{ time(g.latest_at) }}{% endif %}</span>
+    <span class="impact-count">{{ t("macros.changes_to_check", count=n, lang=lang) }}{% if g.latest_at %} · {{ time(g.latest_at) }}{% endif %}</span>
     <div class="actions">
       {% if not on_revision %}
-      <a class="button small ghost" href="/revisions/{{ g.revision_id }}#references">Open</a>
+      <a class="button small ghost" href="/revisions/{{ g.revision_id }}#references">{{ t("common.open", lang=lang) }}</a>
       {% endif %}
       {% if can_ack and n > 1 %}
-      <button class="small ghost" type="button" data-toggle="ack-all-{{ g.revision_id }}" aria-controls="ack-all-{{ g.revision_id }}" aria-expanded="false">Acknowledge all…</button>
+      <button class="small ghost" type="button" data-toggle="ack-all-{{ g.revision_id }}" aria-controls="ack-all-{{ g.revision_id }}" aria-expanded="false">{{ t("macros.ack_all", lang=lang) }}</button>
       {% endif %}
     </div>
   </header>
@@ -99,34 +99,34 @@
   <form class="impact-ack hidden" id="ack-all-{{ g.revision_id }}" method="post" action="/revisions/{{ g.revision_id }}/impacts/acknowledge">
     <input type="hidden" name="back" value="{{ back }}">
     <input type="hidden" name="impacts" value="{{ g.impact_ids }}">
-    <input type="text" name="note" maxlength="2000" required aria-label="Why {{ g.item_number }} needs no change for any of the {{ n }}"
-           placeholder="Why none of the {{ n }} needs a change, e.g. form, fit and function unchanged">
-    <button class="small primary" type="submit">Acknowledge {{ n }}</button>
+    <input type="text" name="note" maxlength="2000" required aria-label="{{ t("macros.ack_why_label", number=g.item_number, n=n, lang=lang) }}"
+           placeholder="{{ t("macros.ack_why_placeholder", n=n, lang=lang) }}">
+    <button class="small primary" type="submit">{{ t("macros.ack_n", n=n, lang=lang) }}</button>
   </form>
   {% endif %}
   <ul class="impact-rows">
     {% for i in g.impacts %}
     <li title="{{ g.item_number }} {{ relation(i.relation) }}{% if i.detail %} ({{ i.detail }}){% endif %}">
-      <span class="impact-source">{% if i.source_restricted %}{{ restricted() }} <span class="impact-source-name">a restricted item this depends on</span>
+      <span class="impact-source">{% if i.source_restricted %}{{ restricted() }} <span class="impact-source-name">{{ t("macros.restricted_source", lang=lang) }}</span>
         {%- else %}<a class="mono" href="/revisions/{{ i.source_revision_id }}">{{ i.source_number }}/{{ i.source_code }}</a>
         <span class="impact-source-name">{{ i.source_name }}</span>{% endif %}</span>
-      <span class="impact-event">{% if i.event == "released" %}released{% else %}<span class="badge badge-obsolete">obsolete</span>{% endif %}
-        {%- if i.change_number %} via <a class="mono link-quiet" href="/changes/{{ i.change_id }}">{{ i.change_number }}</a>{% endif %}</span>
+      <span class="impact-event">{% if i.event == "released" %}{{ t("macros.released_word", lang=lang) }}{% else %}<span class="badge badge-obsolete">{{ t("macros.obsolete_word", lang=lang) }}</span>{% endif %}
+        {%- if i.change_number %} {{ t("macros.via", lang=lang) }} <a class="mono link-quiet" href="/changes/{{ i.change_id }}">{{ i.change_number }}</a>{% endif %}</span>
       <span class="impact-relation">{{ relation_short(i.relation) }}{% if i.detail %} <span class="impact-detail">· {{ i.detail }}</span>{% endif %}</span>
       {#- the group's head shows the latest time; a row only when it differs -#}
       <span class="impact-when">{% if i.created_at != g.latest_at %}{{ time(i.created_at) }}{% endif %}</span>
       {% if can_ack %}
       <details class="menu impact-menu">
-        <summary class="button xs ghost" aria-label="Actions for {{ i.source_number }}/{{ i.source_code }}" title="Actions">⋯</summary>
+        <summary class="button xs ghost" aria-label="{{ t("macros.actions_for", number=i.source_number, code=i.source_code, lang=lang) }}" title="{{ t("common.actions", lang=lang) }}">⋯</summary>
         <div class="menu-pop menu-right">
-          <button class="menu-item" type="button" data-toggle="ack-{{ i.id }}" aria-controls="ack-{{ i.id }}" aria-expanded="false">Acknowledge only this one…</button>
+          <button class="menu-item" type="button" data-toggle="ack-{{ i.id }}" aria-controls="ack-{{ i.id }}" aria-expanded="false">{{ t("macros.ack_one", lang=lang) }}</button>
         </div>
       </details>
       <form class="impact-ack hidden" id="ack-{{ i.id }}" method="post" action="/impacts/{{ i.id }}/acknowledge">
         <input type="hidden" name="back" value="{{ back }}">
-        <input type="text" name="note" maxlength="2000" required aria-label="Why no change is needed for {{ i.source_number }}/{{ i.source_code }}"
-               placeholder="Why no change is needed, e.g. form, fit and function unchanged">
-        <button class="small primary" type="submit">Acknowledge</button>
+        <input type="text" name="note" maxlength="2000" required aria-label="{{ t("macros.ack_one_label", number=i.source_number, code=i.source_code, lang=lang) }}"
+               placeholder="{{ t("macros.ack_one_placeholder", lang=lang) }}">
+        <button class="small primary" type="submit">{{ t("common.acknowledge", lang=lang) }}</button>
       </form>
       {% endif %}
     </li>
@@ -134,12 +134,12 @@
   </ul>
   {% if can_revise %}
   <form class="impact-resolve" method="post" action="/revisions/{{ g.revision_id }}/revise"
-        data-confirm="Create a new revision of {{ g.item_number }} based on {{ g.revision_code }}?">
-    <button class="small" type="submit">Revise {{ g.item_number }}…</button>
-    <span class="hint">Revising and releasing {{ g.item_number }} resolves {% if n == 1 %}it{% else %}all {{ n }}{% endif %} as well.</span>
+        data-confirm="{{ t("macros.revise_confirm", number=g.item_number, code=g.revision_code, lang=lang) }}">
+    <button class="small" type="submit">{{ t("macros.revise", number=g.item_number, lang=lang) }}</button>
+    <span class="hint">{{ t("macros.resolves.revise", number=g.item_number, count=n, lang=lang) }}</span>
   </form>
   {% else %}
-  <p class="hint">{% if g.revision_state == "released" %}Revising and releasing{% else %}Releasing{% endif %} {{ g.item_number }} resolves {% if n == 1 %}it{% else %}all {{ n }}{% endif %} as well.</p>
+  <p class="hint">{% if g.revision_state == "released" %}{{ t("macros.resolves.revise", number=g.item_number, count=n, lang=lang) }}{% else %}{{ t("macros.resolves.release", number=g.item_number, count=n, lang=lang) }}{% endif %}</p>
   {% endif %}
 </article>
 {%- endmacro %}
@@ -166,12 +166,12 @@
 
 {#- What a personal access token may do (`domain::TokenScope`). -#}
 {% macro token_scope(scope) -%}
-{% if scope == "write" %}read and write{% elif scope == "read_only" %}read-only{% elif scope == "mcp_only" %}MCP only{% else %}full access{% endif %}
+{% if scope == "write" %}{{ t("token.scope.write", lang=lang) }}{% elif scope == "read_only" %}{{ t("token.scope.read_only", lang=lang) }}{% elif scope == "mcp_only" %}{{ t("token.scope.mcp_only", lang=lang) }}{% else %}{{ t("token.scope.full", lang=lang) }}{% endif %}
 {%- endmacro %}
 
 {#- What expires: a sliding lifetime renews on every use. -#}
-{% macro token_expiry(t) -%}
-{% if t.expires_at %}{{ time(t.expires_at) }}{% if t.idle_days %} <span class="muted">(after {{ t.idle_days }} days unused)</span>{% endif %}{% else %}never{% endif %}
+{% macro token_expiry(token) -%}
+{% if token.expires_at %}{{ time(token.expires_at) }}{% if token.idle_days %} <span class="muted">{{ t("token.idle", days=token.idle_days, lang=lang) }}</span>{% endif %}{% else %}{{ t("token.never", lang=lang) }}{% endif %}
 {%- endmacro %}
 
 {#- The same, the date alone (narrow columns); the tooltip has the time. -#}
@@ -188,7 +188,7 @@
 
 {#- Who holds the lock; `mine`: the signed-in user. -#}
 {% macro lock(name, mine=false) -%}
-<span class="lock{% if mine %} lock-mine{% endif %}" title="Checked out by {% if mine %}you{% else %}{{ name }}{% endif %}"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>{{ name }}{% if mine %} <span class="dim">(you)</span>{% endif %}</span>
+<span class="lock{% if mine %} lock-mine{% endif %}" title="{% if mine %}{{ t("macros.lock.mine", lang=lang) }}{% else %}{{ t("macros.lock.by", name=name, lang=lang) }}{% endif %}"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>{{ name }}{% if mine %} <span class="dim">{{ t("macros.lock.you", lang=lang) }}</span>{% endif %}</span>
 {%- endmacro %}
 
 {#- The What of a history row: the sentence with only its record number as
@@ -211,7 +211,7 @@
 {% if entries %}
 <div class="table-wrap">
 <table>
-  <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th></tr></thead>
+  <thead><tr><th scope="col">{{ t("macros.pdm_history.when", lang=lang) }}</th><th scope="col">{{ t("common.who", lang=lang) }}</th><th scope="col">{{ t("common.what", lang=lang) }}</th></tr></thead>
   <tbody>
   {% for e in entries %}
     <tr>
@@ -224,19 +224,19 @@
 </table>
 </div>
 {% else %}
-<p class="empty">No activity yet.</p>
+<p class="empty">{{ t("common.no_activity", lang=lang) }}</p>
 {% endif %}
 {%- endmacro %}
 
 {% macro pager(p, base) -%}
 {% if p.pages > 1 %}
 <div class="pagination">
-  {% if p.prev %}<a class="button small" href="?{{ base }}{% if base %}&{% endif %}page={{ p.prev }}">← Previous</a>{% endif %}
-  <span class="muted small">Page {{ p.page }} of {{ p.pages }} · {{ p.total }} total</span>
-  {% if p.next %}<a class="button small" href="?{{ base }}{% if base %}&{% endif %}page={{ p.next }}">Next →</a>{% endif %}
+  {% if p.prev %}<a class="button small" href="?{{ base }}{% if base %}&{% endif %}page={{ p.prev }}">{{ t("pager.previous", lang=lang) }}</a>{% endif %}
+  <span class="muted small">{{ t("pager.page", page=p.page, pages=p.pages, total=p.total, lang=lang) }}</span>
+  {% if p.next %}<a class="button small" href="?{{ base }}{% if base %}&{% endif %}page={{ p.next }}">{{ t("pager.next", lang=lang) }}</a>{% endif %}
 </div>
 {% elif p.total > 0 %}
-<div class="pagination"><span class="muted small">{{ p.total }} total</span></div>
+<div class="pagination"><span class="muted small">{{ t("pager.total", total=p.total, lang=lang) }}</span></div>
 {% endif %}
 {%- endmacro %}
 
@@ -246,8 +246,8 @@
 {% macro assistant_panel(actions, item="", revision="", change="", back="/", hidden=true) -%}
 <section class="card assistant-panel{% if hidden %} hidden{% endif %}" id="assistant-panel">
   <div class="card-head">
-    <h2>Ask TeamCraft</h2>
-    <span class="hint">The assistant reads the PDM data with your rights{% if item %} · {{ item }}{% if revision %}/{{ revision }}{% endif %}{% endif %}{% if change %} · {{ change }}{% endif %}</span>
+    <h2>{{ t("assistant.panel.title", lang=lang) }}</h2>
+    <span class="hint">{{ t("assistant.panel.hint", lang=lang) }}{% if item %} · {{ item }}{% if revision %}/{{ revision }}{% endif %}{% endif %}{% if change %} · {{ change }}{% endif %}</span>
   </div>
   <form class="stack assistant-form" method="post" action="/assistant">
     <input type="hidden" name="item" value="{{ item }}">
@@ -259,16 +259,15 @@
       {% for a in actions %}<button type="submit" name="action" value="{{ a[0] }}">{{ a[1] }}</button>{% endfor %}
     </div>
     {% endif %}
-    <label>Your question <span class="hint">optional with a quick action – e.g. “Which assemblies use this part, and are they released?”</span>
-      <textarea name="question" maxlength="4000" placeholder="Ask about items, structures, changes, reviews …"></textarea>
+    <label>{{ t("assistant.panel.question", lang=lang) }} <span class="hint">{{ t("assistant.panel.question_hint", lang=lang) }}</span>
+      <textarea name="question" maxlength="4000" placeholder="{{ t("assistant.panel.placeholder", lang=lang) }}"></textarea>
     </label>
     <div class="actions">
-      <button class="primary" type="submit" name="action" value="ask">Ask</button>
-      {% if me.can_edit %}<label class="check small"><input type="checkbox" name="allow_drafts" value="1"> Allow drafting change orders, change requests and comments</label>{% endif %}
+      <button class="primary" type="submit" name="action" value="ask">{{ t("assistant.panel.ask", lang=lang) }}</button>
+      {% if me.can_edit %}<label class="check small"><input type="checkbox" name="allow_drafts" value="1"> {{ t("assistant.panel.allow_drafts", lang=lang) }}</label>{% endif %}
       <span class="hint assistant-status" role="status"></span>
     </div>
-    <p class="hint">Read-only unless you allow drafts; it never submits, approves or releases. The question and the data the
-      tools return are sent to {{ assistant_destination | default("the AI provider configured by your administrator") }}.</p>
+    <p class="hint">{{ t("assistant.panel.privacy", dest=assistant_destination | default(t("assistant.panel.provider", lang=lang)), lang=lang) }}</p>
   </form>
 </section>
 {%- endmacro %}
@@ -282,18 +281,25 @@
 {#- The two levels CAD users mix up (#414), one sentence each; the desktop app
     says the same (desktop/ui/js/revision.js, REVISION_HELP / VERSION_HELP). -#}
 {% macro revision_help() -%}
-{{ help("A revision (A, B …) is a state of the item that gets released. Released revisions never change – Revise starts the next one.") }}
+{{ help(t("macros.revision_help", lang=lang)) }}
 {%- endmacro %}
 {% macro version_help() -%}
-{{ help("Every check-in or park stores a new version (v1, v2 …) of a file – the history inside a revision.") }}
+{{ help(t("macros.version_help", lang=lang)) }}
 {%- endmacro %}
 
 {#- The two views of the vault (#513 T13): folders (/vault, by project group)
     and the list (/items, search and filters). One nav entry leads to both;
     this switch sits in the head of either page. -#}
 {% macro vault_views(current) -%}
-<nav class="view-switch" aria-label="Vault view">
-  <a href="/vault"{% if current == "folders" %} aria-current="page"{% endif %} title="Browse by project group, with a detail panel">Folders</a>
-  <a href="/items"{% if current == "list" %} aria-current="page"{% endif %} title="Every item as a list – search and filter by type, project, state">List</a>
+<nav class="view-switch" aria-label="{{ t("view.label", lang=lang) }}">
+  <a href="/vault"{% if current == "folders" %} aria-current="page"{% endif %} title="{{ t("view.folders.title", lang=lang) }}">{{ t("view.folders", lang=lang) }}</a>
+  <a href="/items"{% if current == "list" %} aria-current="page"{% endif %} title="{{ t("view.list.title", lang=lang) }}">{{ t("view.list", lang=lang) }}</a>
 </nav>
+{%- endmacro %}
+
+{#- A fixed choice of the server (its value and English label): the label in
+    English; in other languages the catalog's `<prefix>.<value>`, else the
+    label as it is (#475). -#}
+{% macro choice(value, english, lang, prefix="label") -%}
+{%- if (lang or "en") == "en" %}{{ english }}{% else %}{% set id = prefix ~ "." ~ value %}{% set text = t(id, lang=lang) %}{% if text == id %}{{ english }}{% else %}{{ text }}{% endif %}{% endif -%}
 {%- endmacro %}

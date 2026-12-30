@@ -186,6 +186,16 @@ async fn hand_over_manager_roles(
         .bind(from)
         .execute(&mut *conn)
         .await?;
+        crate::services::project_policy::note_membership_change(
+            &mut *conn,
+            Some(actor),
+            project_id,
+            format!(
+                "{} made {to_name} a manager in place of {from_name}",
+                actor.username
+            ),
+        )
+        .await?;
         audit::record(
             &mut *conn,
             Some(actor),

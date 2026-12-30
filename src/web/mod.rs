@@ -50,9 +50,9 @@ pub(crate) use exact_surfaces::surfaces_response;
 pub(crate) use imports::{options_from as import_options, receive as receive_import};
 pub(crate) use requests::{attachment_response, receive_attachment};
 pub(crate) use revisions::{
-    accepts_gzip, file_response, log_file, mesh_response, receive_uploads,
-    revision_thumbnail_response, take_session_uploads, thumbnail_response, upload_files,
-    version_response, warm_previews, MeshQuery, Received,
+    accepts_gzip, board_response, drawing_response, file_response, log_file, mesh_response,
+    receive_uploads, revision_thumbnail_response, take_session_uploads, thumbnail_response,
+    upload_files, version_response, warm_previews, MeshQuery, Received,
 };
 
 pub(crate) use step_export::step_response;
@@ -194,6 +194,13 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/files/{id}/restore", post(revisions::restore_version))
         .route("/files/{id}/preview", get(revisions::preview))
         .route("/files/{id}/mesh", get(revisions::mesh))
+        .route("/revisions/{id}/board", get(revisions::board))
+        .route("/revisions/{id}/board/data", get(revisions::board_data))
+        .route("/files/{id}/drawing", get(revisions::drawing))
+        .route(
+            "/file-versions/{id}/drawing",
+            get(revisions::drawing_version),
+        )
         .route(
             "/file-versions/{id}/download",
             get(revisions::download_version),
@@ -530,6 +537,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/account/skin", post(account::set_skin))
         .route("/account/preferred-cad", post(account::set_preferred_cad))
         .route("/account/language", post(account::set_language))
+        .route("/account/space-mouse", post(account::set_space_mouse))
         // sign-in of the desktop app
         .route(
             "/desktop/authorize",
@@ -776,6 +784,22 @@ pub(crate) fn render_public(
     let mut data = data;
     let has_flash = flash.is_some();
     if let Value::Object(map) = &mut data {
+        // error messages reach the pages in English and are worded in the
+        // page's language here (#476); success messages are built in it
+        let lang = map
+            .get("lang")
+            .and_then(Value::as_str)
+            .unwrap_or("en")
+            .to_string();
+        if let Some(Value::String(error)) = map.get_mut("error") {
+            *error = crate::i18n::error_message(&lang, error);
+        }
+        let flash = flash.map(|mut flash| {
+            if flash.kind == "error" {
+                flash.message = crate::i18n::error_message(&lang, &flash.message);
+            }
+            flash
+        });
         map.insert("flash".into(), json!(flash));
         map.insert("local_login".into(), json!(st.config.local_login));
         // a hosted live demo: the banner on every page, the account on the login page
@@ -935,6 +959,7 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
         .unwrap_or_else(|| "/".into());
     let is_get = req.method() == Method::GET;
     let skin = skin_from_cookie(req.headers());
+    let accepted = messages::accept_language(req.headers());
     let request_id = req
         .extensions()
         .get::<crate::RequestId>()
@@ -956,7 +981,8 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
     });
     let response = next.run(req).await;
     if passes_through {
-        return response;
+        // shown by the page's own script, in the browser's language
+        return crate::error::localized(response, accepted).await;
     }
     let Some(info) = response.extensions().get::<ErrorInfo>().cloned() else {
         return response;
@@ -978,10 +1004,16 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
             .await
             .unwrap_or_default()
     };
+    let ctx = match shell {
+        Some(shell) if keeps_app_shell(info.status) => error_page_ctx(&st, shell).await,
+        _ => None,
+    };
+    let lang = ctx.as_ref().map_or(accepted, |ctx| ctx.lang);
     let data = json!({
+        "lang": lang,
         "status": info.status.as_u16(),
         "reason": info.status.canonical_reason().unwrap_or("Error"),
-        "message": info.message,
+        "message": crate::i18n::error_message(lang, &info.message),
         // *Copy details* (#381): what a bug report needs, nothing more
         "path": path,
         "time": chrono::Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string(),
@@ -993,10 +1025,6 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
         "skin": skin,
         "branding": branding,
     });
-    let ctx = match shell {
-        Some(shell) if keeps_app_shell(info.status) => error_page_ctx(&st, shell).await,
-        _ => None,
-    };
     let rendered = match &ctx {
         Some(ctx) => render(&st, ctx, "error.html", data),
         None => render_public(&st, "error.html", data, None),
@@ -1017,6 +1045,8 @@ async fn html_errors(State(st): State<AppState>, req: Request, next: Next) -> Re
 fn keeps_json_errors(path: &str) -> bool {
     path.ends_with("/mesh")
         || path.ends_with("/surfaces")
+        || path.ends_with("/drawing")
+        || path.ends_with("/board/data")
         || path == "/uploads"
         || path.starts_with("/uploads/")
         || path.starts_with("/assistant/")
@@ -1069,7 +1099,7 @@ async fn csrf_guard(State(st): State<AppState>, req: Request, next: Next) -> Res
     if !safe && !same_origin(req.headers(), &st.config.public_url) {
         tracing::warn!(
             origin = ?req.headers().get(header::ORIGIN),
-            path = %req.uri().path(),
+            path = %crate::logged_path(req.extensions(), req.uri(), st.config.log_route_templates),
             "blocked cross-site request"
         );
         return AppError::Forbidden(

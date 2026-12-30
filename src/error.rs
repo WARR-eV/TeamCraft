@@ -5,6 +5,7 @@
 //! the body with an HTML error page (or a redirect to the login page).
 
 use axum::{
+    body::Body,
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -120,6 +121,17 @@ impl AppError {
         }
     }
 
+    /// What the error notification says about an error: its kind only. The
+    /// text can name items and files and stays in the server log (#438).
+    pub(crate) fn report_kind(&self) -> &'static str {
+        match self {
+            AppError::Database(_) => "database error",
+            AppError::Io(_) => "file system error",
+            AppError::Template(_) => "page template error",
+            _ => "internal error",
+        }
+    }
+
     /// Message that is safe to show to end users (internal details are hidden).
     pub fn public_message(&self) -> String {
         match self {
@@ -159,7 +171,7 @@ impl IntoResponse for AppError {
             );
         } else if status.is_server_error() && !matches!(self, AppError::Unavailable(_)) {
             tracing::error!(error = %self, "request failed");
-            crate::notify::report_error(&self.to_string());
+            crate::notify::report_error(self.report_kind());
         } else if matches!(&self, AppError::Database(e) if is_unstorable_text(e)) {
             tracing::warn!(error = %self, "the database refused a text of the request");
         }
@@ -179,6 +191,33 @@ impl IntoResponse for AppError {
         response.extensions_mut().insert(info);
         response
     }
+}
+
+/// An error answer with its message in `lang` (#477): the status, the code,
+/// every header and every other field of the body stay, and English and
+/// answers that are no error pass through untouched.
+pub(crate) async fn localized(response: Response, lang: &str) -> Response {
+    if lang == "en" || response.extensions().get::<ErrorInfo>().is_none() {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    // the body is one this module built: small, and in memory already
+    let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
+        return Response::from_parts(parts, Body::empty());
+    };
+    let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return Response::from_parts(parts, Body::from(bytes));
+    };
+    if let Some(message) = value.pointer_mut("/error/message") {
+        if let Some(text) = message
+            .as_str()
+            .map(|english| crate::i18n::error_message(lang, english))
+        {
+            *message = text.into();
+        }
+    }
+    parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+    Response::from_parts(parts, Body::from(value.to_string()))
 }
 
 #[cfg(test)]
@@ -203,6 +242,19 @@ mod tests {
         // other database errors stay internal errors
         let e = AppError::Database(sqlx::Error::PoolClosed);
         assert_eq!(e.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[tokio::test]
+    async fn an_error_answer_is_translated_and_keeps_its_code() {
+        let response = AppError::not_found("Item not found.").into_response();
+        let response = localized(response, "de").await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"]["code"], "not_found");
+        assert_eq!(body["error"]["message"], "Artikel nicht gefunden.");
     }
 
     #[test]

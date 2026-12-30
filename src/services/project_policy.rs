@@ -99,6 +99,66 @@ pub(crate) async fn alert_managers(
     title: String,
     body: String,
 ) -> AppResult<()> {
+    send_to_managers(conn, Some(actor), project_id, title, body).await
+}
+
+/// The code of the group when it is restricted and has a need-to-know
+/// policy: such a group is told about changes of its members and their
+/// accounts (#438). `None` otherwise.
+pub(crate) async fn code_under_policy(
+    conn: &mut PgConnection,
+    project_id: Uuid,
+) -> AppResult<Option<String>> {
+    Ok(sqlx::query_scalar::<_, String>(
+        "SELECT p.code FROM projects p JOIN project_policies pp ON pp.project_id = p.id
+         WHERE p.id = $1 AND p.visibility = 'restricted'",
+    )
+    .bind(project_id)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// Tells the managers of a group with a need-to-know policy (except the
+/// actor; `None` = a single sign-on) about a change of its members: `change`
+/// is the sentence that says what happened. Nothing for other groups.
+pub(crate) async fn note_membership_change(
+    conn: &mut PgConnection,
+    actor: Option<&Actor>,
+    project_id: Uuid,
+    change: String,
+) -> AppResult<()> {
+    let Some(code) = code_under_policy(conn, project_id).await? else {
+        return Ok(());
+    };
+    send_to_managers(
+        conn,
+        actor,
+        project_id,
+        format!("Members of {code} changed"),
+        format!("{code}: {change}"),
+    )
+    .await
+}
+
+/// [`note_membership_change`] for a change of a member's account (password,
+/// e-mail address); the caller has checked the group and words the notice.
+pub(crate) async fn note_account_change(
+    conn: &mut PgConnection,
+    actor: Option<&Actor>,
+    project_id: Uuid,
+    title: String,
+    body: String,
+) -> AppResult<()> {
+    send_to_managers(conn, actor, project_id, title, body).await
+}
+
+async fn send_to_managers(
+    conn: &mut PgConnection,
+    actor: Option<&Actor>,
+    project_id: Uuid,
+    title: String,
+    body: String,
+) -> AppResult<()> {
     let managers: Vec<Uuid> =
         sqlx::query_scalar("SELECT user_id FROM project_members WHERE project_id = $1 AND manager")
             .bind(project_id)
@@ -114,19 +174,20 @@ pub(crate) async fn alert_managers(
         subject: Subject::Personal,
         redacted: None,
     };
-    notifications::notify(conn, Some(actor), &managers, &notice).await?;
+    notifications::notify(conn, actor, &managers, &notice).await?;
     Ok(())
 }
 
 /// Notifies the managers when an administrator adds themselves to a group
-/// with a need-to-know policy (called by `projects::add_member`).
+/// with a need-to-know policy (called by `projects::add_member`). Returns
+/// whether it did.
 pub(crate) async fn note_admin_self_add(
     conn: &mut PgConnection,
     actor: &Actor,
     project: &Project,
-) -> AppResult<()> {
+) -> AppResult<bool> {
     if !actor.is_admin() || admin_read_of(conn, project.id).await? == AdminRead::Implicit {
-        return Ok(());
+        return Ok(false);
     }
     alert_managers(
         conn,
@@ -142,7 +203,8 @@ pub(crate) async fn note_admin_self_add(
             actor.username, project.code
         ),
     )
-    .await
+    .await?;
+    Ok(true)
 }
 
 /// The policy of a group (managers and administrators; a group that is

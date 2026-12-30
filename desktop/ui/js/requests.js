@@ -2,7 +2,7 @@
 // TeamCraft Desktop – Change requests (ECR).
 // Part of the desktop UI (ES modules, no build step; js/main.js starts it).
 
-import { REQUEST_REASONS, TAURI, api, append, badge, call, confirmDialog, dialog, enc, errorText, field, h, invoke, moreMenu, priorityBadge, run, setStatus, state, toast, tool, toolGroup } from "./core.js";
+import { REQUEST_REASONS, TAURI, api, append, badge, call, confirmDialog, dialog, enc, errorText, field, h, markTyped, invoke, moreMenu, priorityBadge, run, setStatus, state, toast, tool, toolGroup } from "./core.js";
 import { fmtDate, fmtSize, label } from "/static/shared/js/format.js";
 import { refreshWorklistCount, watchTool } from "./shell.js";
 import { openTab, reloadActive, renderTabs, table } from "./tabs.js";
@@ -49,7 +49,7 @@ export function requestChangeDialog(rev, filename) {
   var shot = null;
   var shotLabel = h("span.dim.small", { text: "none" });
   var pick = TAURI.dialog ? h("button", { type: "button", on: { click: function () {
-    chooseAttachment().then(function (p) { if (p) { shot = p; shotLabel.textContent = baseName(p); } }, function () {});
+    chooseAttachment().then(function (p) { if (p) { shot = p; shotLabel.textContent = baseName(p); markTyped(pick); } }, function () {});
   } } }, "Choose…") : null;
   var body = h("div.stack", null, [
     h("p.notice.info", { text: "About " + rev.item_number + "/" + rev.code + " – " + rev.name + (filename ? " · file " + filename : "") +

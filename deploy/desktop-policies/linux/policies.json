@@ -8,5 +8,6 @@
   "OrganizationName": "Example Lab",
   "UsageStatistics": 0,
   "ShowDonateTag": 0,
-  "CadAddins": 1
+  "CadAddins": 1,
+  "CadAddinsRequired": 0
 }

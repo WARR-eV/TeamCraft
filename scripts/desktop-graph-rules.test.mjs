@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../desktop/ui/js/graph-rules.js");
 const src = fs.readFileSync(file, "utf8");
 const { componentsPath, graphAloneText, graphAssemblies, graphMissingText, graphSkippedText, hiddenMark, neighbours,
-  nodeTags, placedChoice } = await import(
+  nodeTags, placedChoice, stateLines } = await import(
   "data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 let n = 0;
@@ -151,6 +151,16 @@ test("the notes", () => {
   assert.equal(graphAloneText("PRT-000009"), "PRT-000009 has no BOM children, references or assemblies that use it.");
   assert.equal(graphSkippedText(0, 30), null);
   assert.equal(graphSkippedText(12, 60), "12 of 60 neighbours shown without preview and complexity – open one to see its details.");
+});
+
+test("the parts list of a model state: one line per file and state, whatever design view shows it (#654)", () => {
+  const c = (file_id, model_state, design_view, count) => ({ file_id, model_state, design_view, count });
+  const placed = [c("a", "[Primary]", "[Primary]", 2), c("b", "Long", "[Primary]", 1), c("a", "[Primary]", "Bare", 3),
+    c("a", "Short", "[Primary]", 1)];
+  assert.deepEqual(stateLines(placed).map((l) => [l.file_id, l.model_state, l.count]),
+    [["a", "[Primary]", 5], ["b", "Long", 1], ["a", "Short", 1]]);
+  assert.equal(placed[0].count, 2, "the answer of the server stays as it was");
+  assert.deepEqual(stateLines(undefined), []);
 });
 
 console.log(`${n} tests passed`);

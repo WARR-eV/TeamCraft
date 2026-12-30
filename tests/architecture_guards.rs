@@ -231,6 +231,7 @@ const NOT_AUDITED: &[(&str, &str)] = &[
     ("users::set_preferred_cad", "the user's own display preference"),
     ("users::set_language", "the user's own display preference"),
     ("users::set_skin", "the user's own display preference"),
+    ("users::set_space_mouse", "the user's own display preference"),
     (
         "webhooks::emit",
         "outbox rows written inside the audited transaction of the event",

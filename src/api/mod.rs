@@ -32,6 +32,7 @@ mod surfaces_api;
 use axum::{
     extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
     http::StatusCode,
+    middleware::Next,
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post, put},
     Json, Router,
@@ -404,6 +405,9 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/files/{id}/restore", post(restore_file))
         .route("/file-versions/{id}/content", get(download_version))
         .route("/files/{id}/mesh", get(file_mesh))
+        .route("/revisions/{id}/board", get(revision_board))
+        .route("/files/{id}/drawing", get(file_drawing))
+        .route("/file-versions/{id}/drawing", get(version_drawing))
         .route("/files/{id}/stl", get(stl_api::file_stl))
         .route("/files/{id}/step", get(step_api::file_step))
         .route("/file-versions/{id}/step", get(step_api::version_step))
@@ -527,6 +531,18 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/webhooks/{id}/deliveries", get(webhooks::deliveries))
         .route("/webhook-deliveries/{id}/retry", post(webhooks::retry))
         .fallback(not_found)
+        .layer(axum::middleware::from_fn(localized_errors))
+}
+
+/// Error messages of the REST API in the language of `Accept-Language` (#477);
+/// codes and field names never change, and the MCP endpoint stays English.
+async fn localized_errors(req: Request, next: Next) -> Response {
+    let lang = if req.uri().path().ends_with("/mcp") {
+        "en"
+    } else {
+        crate::i18n::accept_language(req.headers())
+    };
+    crate::error::localized(next.run(req).await, lang).await
 }
 
 /// `Json` extractor whose rejections use the API error format.
@@ -787,6 +803,9 @@ fn index_body() -> Value {
             "GET    /api/v1/files/{id}/stl?deviation=                 a single part as binary STL in millimetres; deviation = largest distance from the surface in mm (0.001–10, default 0.01), for STEP parts – files with their own triangles are exported as stored; 400 for assemblies and files without a 3D preview",
             "GET    /api/v1/files/{id}/step                          an Inventor part (.ipt) as STEP (AP214, mm) from its exact solid, without Inventor; 400 with the reason when the solid is missing, open or not what the 3D preview shows",
             "GET    /api/v1/file-versions/{id}/step",
+            "GET    /api/v1/files/{id}/drawing                        the 2D preview of a DXF, Gerber or drill file: {unit, bounds, size_mm, cut, layers, skipped, holes?, slots?, notes}; size_mm and cut are null unless certain",
+            "GET    /api/v1/revisions/{id}/board                      the Gerber and drill files of a revision stacked, one layer per file with its role; size_mm = size of the outline layer",
+            "GET    /api/v1/file-versions/{id}/drawing",
             "GET    /api/v1/files/{id}/surfaces                      the exact surfaces under the triangles of the 3D preview of an Inventor part (.ipt): {version, triangles, mesh, shown, faces: [[first triangle, count, shape or null]], shapes, edges, edges_left_out} – diameters, lengths and angles in mm and degrees; mesh = fingerprint of the preview mesh they belong to; 400 with the reason like /step",
             "GET    /api/v1/files/{id}/surfaces?part=&key=           the same for one part of an assembly preview (TCMESH02): its place and its key there (16 hex digits), with the view and model_state of that mesh; 409 when this part is not in the preview as it is now",
             "GET    /api/v1/file-versions/{id}/surfaces",
