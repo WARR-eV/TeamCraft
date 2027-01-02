@@ -158,7 +158,7 @@ jobs:
           shared-key: tests-pg${{ matrix.postgres }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         if: ${{ !matrix.coverage }}
         with:
           tool: cargo-nextest
@@ -192,7 +192,7 @@ jobs:
             ./target/debug/teamcraft restore "$RUNNER_TEMP/backup"
 
       - if: ${{ matrix.coverage }}
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: cargo-llvm-cov
       - name: Run the tests with coverage
@@ -253,7 +253,7 @@ jobs:
       - run: cargo build --locked
       - name: type-check every target (tests, examples)
         run: cargo check --locked --all-targets
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: cargo-nextest
       - name: unit tests (the database tests run on Linux; 1 s limit, see .config/nextest.toml)
@@ -283,7 +283,7 @@ jobs:
       - run: cargo build --locked
       - name: type-check every target (tests, examples)
         run: cargo check --locked --all-targets
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: cargo-nextest
       - name: unit tests (the database tests run on Linux; 1 s limit, see .config/nextest.toml)
