@@ -73,7 +73,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 # Signature check of OIDC back-channel logout tokens (RS256, ES256); already
 # in the tree through rustls
 ring = "0.17"
-rpassword = "7"
+rpassword = "8"
 # BOM comparison export and .xlsx files for the import tests (MIT / Apache-2.0)
 rust_xlsxwriter = { version = "0.107", default-features = false }
 serde = { version = "1", features = ["derive"] }
